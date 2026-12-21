@@ -12,7 +12,7 @@
 
 import {
   G0, DEG, clamp, vSub, vAdd, vScale, vNorm, vDot, qRotate, qRotateInv, qFromEuler, qToEuler, qMul,
-  qFromAxisAngle, m3MulV, wrapPi, slew,
+  qFromAxisAngle, m3MulV, wrapPi, slew, vAccum,
 } from '../core/math.js';
 import { LowPass2Vec } from '../core/filters.js';
 import { rotorAero, omegaForThrust, rotorAxisAndHub } from '../physics/rotor.js';
@@ -69,6 +69,11 @@ export class FlightController {
     this.fSf = new LowPass2Vec(3, fc, this.hz);
     this.fT = new LowPass2Vec(this.nR, fc, this.hz);
     this.fS = new LowPass2Vec(this.nS, fc, this.hz);
+    // rotor-speed filter (same dynamics as the other INDI feedback) for the rotor spin-up torque
+    // compensation ("G2" term, Smeur et al. 2016, JGCD 39(3)): differential-RPM yaw control produces a
+    // reaction torque J·dΩ/dt that, at high frequency, is ~10–100× the aerodynamic torque increment.
+    this.fW = new LowPass2Vec(this.nR, fc, this.hz);
+    this.WFprev = null;
   }
 
   reset(state) {
@@ -165,17 +170,31 @@ export class FlightController {
     const sfF = this.fSf.update(sensors.specificForce);
     const TF = this.fT.update(Tmeas);
     const SF = this.fS.update(sensors.servo);
+    const WF = Float64Array.from(this.fW.update(sensors.rotorW));
     if (!this.indiReady) {
       this.fWd.reset(sensors.omegaDot); this.fSf.reset(sensors.specificForce);
       this.fT.reset(Tmeas); this.fS.reset(sensors.servo);
+      this.fW.reset(sensors.rotorW); WF.set(sensors.rotorW);
+      this.WFprev = null;
     }
+    // filtered rotor spin-up reaction torque  M_acc = Σ −s_i J_i dΩ_i/dt a_i  (body frame)
+    const Macc = [0, 0, 0];
+    if (this.WFprev) {
+      for (let i = 0; i < this.nR; i++) {
+        const r = this.model.rotors[i];
+        const ax = sensors.rotors[i].axis;
+        const OmDot = (WF[i] - this.WFprev[i]) / dt;
+        vAccum(Macc, ax, -r.spin * r.J * OmDot);
+      }
+    }
+    this.WFprev = WF;
 
     const req = this.request;
     this.request = null;
     const out = this._modeLogic(dt, sensors, req, { euler, gs, V, alt, t, R, Rt });
 
     // ---- allocation
-    const cmd = this._allocate(dt, sensors, out, { wdF, sfF, TF, SF, Tmeas });
+    const cmd = this._allocate(dt, sensors, out, { wdF, sfF, TF, SF, Tmeas, Macc });
     this.lastCmd = cmd;
     this.status = {
       mode: this.mode, sub: this.sub, chi: this.chi, liftScale: this.liftScale, cruiseScale: this.cruiseScale,
@@ -263,7 +282,7 @@ export class FlightController {
           this.events.push({ t, type: 'touchdown', vz: s.vel[2] });
         }
         if (this.touchdown && (t - this.touchdown.t > 0.4 || Math.abs(s.vel[2]) < 0.15)) {
-          this.collective = Math.max(0, vDot(s.rotors.map((r) => r.T), s.rotors.map(() => 1)));
+          this.collective = Math.max(0, s.rotors.reduce((acc, r) => acc + (Number.isFinite(r.T) ? r.T : 0), 0));
           this._setMode('landed', t);
           this.itemDone = true;
           return { absolute: true, collective: this.collective };
@@ -385,7 +404,16 @@ export class FlightController {
       let target;
       if (this.sub === 'P1') {
         target = Math.max(tr.tiltP1, sched);
-        if (this.type === 'tiltwing') target = Math.max(sched, Math.min(tr.tiltP1, this.chi + 1));
+        if (this.type === 'tiltwing') {
+          // Tilt-wing: lead the airspeed schedule so the forward thrust component exceeds the broadside
+          // wing drag (otherwise chi(V) and V(chi) meet at a low-speed fixed point). Hold the tilt while the
+          // rotors are saturated (no vertical-force margin left) or the vehicle is sinking.
+          const lead = tr.tiltLeadV ?? 3;
+          const schedLead = scheduleFraction(tr.tiltSchedule, V + lead);
+          const rotSat = this.lastCmd ? this.lastCmd.sat.filter((n) => n.startsWith('rotor')).length : 0;
+          const margin = rotSat === 0 && s.vel[2] < 1.0;
+          target = Math.max(tr.tiltP1, margin ? schedLead : Math.min(schedLead, this.chi));
+        }
         this.chi = slew(this.chi, target, tr.tiltRate * dt);
         if (V >= tr.vTrans && this.tMode >= tr.minTime) { this.sub = 'P2'; this.tP2 = 0; }
       } else {
@@ -550,7 +578,9 @@ export class FlightController {
       const att = out.att === 'fw' ? this.attFw : this.attMc;
       const omegaSp = att.rateSetpoint(s.q, out.qSp, out.yawRateFF || 0);
       const alphaDes = att.angularAccelSetpoint(s.omega, omegaSp);
-      const dM = m3MulV(model.inertia, vSub(alphaDes, f.wdF));
+      // ΔM_G1 = I(α_des − ω̇_f) + M_acc,f : remove the transient rotor-acceleration torque from the
+      // measured angular acceleration so only the quasi-steady (thrust/drag-torque) effectiveness is inverted.
+      const dM = vAdd(m3MulV(model.inertia, vSub(alphaDes, f.wdF)), f.Macc || [0, 0, 0]);
       let dF = [0, 0, 0];
       if (out.fDesBody) dF = vScale(vSub(out.fDesBody, f.sfF), m);
       if (out.FxAbs != null) {

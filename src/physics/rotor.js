@@ -90,6 +90,10 @@ const SQRT_HALF_PI = Math.sqrt(Math.PI / 2);
 
 // ----------------------------------------------------------------------------------------- blade geometry
 /** Blade planform/airfoil presets (c/R at 0.75R, tip chord/c75, airfoil). */
+/** Folding-prop model: fraction of stopped-blade load removed when folded, and unfold speed (rad/s). */
+export const FOLD_REDUCTION = 0.9;
+export const FOLD_OMEGA = 40;
+
 export const BLADE_STYLES = {
   // APC Thin Electric (E): wide root, chord peak ≈0.2R at 0.4R, pointed tip (research 01 §2.1 table).
   apcE: { chordRatio75: 0.1285, taper: 0.16 },
@@ -690,7 +694,13 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho) {
   }
   if (wt < 1) {
     const st = tb.stopped;
-    const half = 0.5 * rho * A * (1 - wt);
+    // Folding blades (rotor.fold): a stopped folding prop facing the airflow (Vax > 0) has its blades
+    // swept back flat against the spinner/nacelle by the dynamic pressure; its loads drop to ~10 % of the
+    // fixed stopped-blade value (two thin blades streamwise, CdA ≈ 1–2·10⁻³ m² for 16–20" props). The
+    // blades swing out again centrifugally as the motor spins up; blended linearly over 0…FOLD_OMEGA.
+    let foldK = 1;
+    if (rotor.fold && Vax > 0) foldK = 1 - FOLD_REDUCTION * Math.max(0, 1 - Omega / FOLD_OMEGA);
+    const half = 0.5 * rho * A * (1 - wt) * foldK;
     const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
     const qax = Vax * Math.abs(Vax);
     T += -half * qax * (Vax >= 0 ? st.kAxPos : st.kAxNeg) + half * Vip * Vip * st.kTip;
