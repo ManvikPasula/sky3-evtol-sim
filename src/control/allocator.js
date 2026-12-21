@@ -18,8 +18,10 @@
 //
 //   1. d = b − A u (kept up to date incrementally).
 //   2. Solve the equality-constrained sub-problem on the free set F:  p_F = argmin ‖A_F p − d‖
-//      (Householder QR of A_F — numerically better than normal equations, whose condition number
-//      is cond(A)² ≈ γ·Wv²·σ(B)²/Wu², easily 1e10 for the weights used in INDI allocators).
+//      (column-pivoted Householder QR of A_F — rank-revealing, so a zero or dependent column with
+//      Wu = 0 gets p = 0 and the step is still a true minimiser; numerically better than normal
+//      equations, whose condition number is cond(A)² ≈ γ·Wv²·σ(B)²/Wu², easily 1e10 for the
+//      weights used in INDI allocators).
 //   3. If u + p is feasible: take the full step and compute the Lagrange multipliers of the
 //      bounded actuators  λ_i = W_i·(Aᵀ d)_i. (∂J/∂u_i = −2(Aᵀd)_i, so an actuator at its upper bound
 //      is optimal iff (Aᵀd)_i ≥ 0, at its lower bound iff (Aᵀd)_i ≤ 0, i.e. λ_i ≥ 0.) If all λ ≥ 0 the
@@ -47,49 +49,75 @@
 
 const EPS = 2.220446049250313e-16;
 
-// Module-level scratch (JS is single-threaded; wlsAlloc is not re-entrant).
-let _cap = 0, _capM = 0;
-let A, Q, b, d, y, u, p, diag, W, fixed, freeIdx;
+// Module-level scratch (JS is single-threaded; wlsAlloc is not re-entrant). Each buffer family is
+// sized independently: the (k+m)×m matrices, the (k+m)-vectors and the m-vectors (a later call with
+// more rows but fewer actuators than an earlier one must still find room for its row vectors).
+let _capA = 0, _capV = 0, _capM = 0;
+let A, Q, b, d, y, u, p, z, diag, W, fixed, freeIdx, perm;
 function ensureScratch(nr, m) {
-  if (nr * m <= _cap && m <= _capM) return;
-  _cap = Math.max(nr * m, 2 * _cap);
-  _capM = Math.max(m, _capM, 16);
-  A = new Float64Array(_cap);
-  Q = new Float64Array(_cap);
-  const nv = Math.max(nr, _capM) * 2;
-  b = new Float64Array(nv);
-  d = new Float64Array(nv);
-  y = new Float64Array(nv);
-  u = new Float64Array(_capM);
-  p = new Float64Array(_capM);
-  diag = new Float64Array(_capM);
-  W = new Int8Array(_capM);
-  fixed = new Uint8Array(_capM);
-  freeIdx = new Int32Array(_capM);
+  if (nr * m > _capA) {
+    _capA = Math.max(nr * m, 2 * _capA, 320);
+    A = new Float64Array(_capA);
+    Q = new Float64Array(_capA);
+  }
+  if (nr > _capV) {
+    _capV = Math.max(nr, 2 * _capV, 32);
+    b = new Float64Array(_capV);
+    d = new Float64Array(_capV);
+    y = new Float64Array(_capV);
+  }
+  if (m > _capM) {
+    _capM = Math.max(m, 2 * _capM, 16);
+    u = new Float64Array(_capM);
+    p = new Float64Array(_capM);
+    z = new Float64Array(_capM);
+    diag = new Float64Array(_capM);
+    W = new Int8Array(_capM);
+    fixed = new Uint8Array(_capM);
+    freeIdx = new Int32Array(_capM);
+    perm = new Int32Array(_capM);
+  }
 }
 
 /**
  * Least squares  min ‖Q p − y‖  for the nr×nf column-major matrix stored in Q (destroyed) and
- * right-hand side y (destroyed), by Householder QR. Columns with negligible R_jj (rank deficiency,
- * e.g. an all-zero column when the corresponding Wu is 0) get p_j = 0 (a basic LS solution).
- * Writes p[0..nf-1].
+ * right-hand side y (destroyed), by Householder QR WITH COLUMN PIVOTING (Businger & Golub 1965;
+ * Golub & Van Loan §5.4.1). At step j the remaining column of largest norm (rows j..nr−1) is moved
+ * to position j, so |R_00| ≥ |R_11| ≥ … and the numerical rank r is the first j with
+ * |R_jj| ≤ 1e-13·|R_00|. The leading r×r triangle is solved and the r..nf−1 (dependent) columns get
+ * p = 0 — the "basic" least-squares solution, which is a true minimiser of ‖Q p − y‖.
+ * (Without pivoting, a zero or dependent column — possible when the corresponding Wu = 0 — leaves a
+ * row of R unused and back-substitution then returns a NON-minimising p for the later columns.)
+ * With all Wu_j > 0 the matrix [√γWvB; Wu] has full column rank and r = nf always.
+ * Writes p[0..nf-1] in the caller's column order.
  */
 function householderLS(nr, nf) {
-  let maxDiag = 0;
+  for (let c = 0; c < nf; c++) perm[c] = c;
+  let rank = nf, r00 = 0;
   for (let j = 0; j < nf; j++) {
+    // pivot: remaining column with the largest norm over rows j..nr−1
+    let piv = j, best = -1;
+    for (let c = j; c < nf; c++) {
+      const cc = c * nr;
+      let s2 = 0;
+      for (let i = j; i < nr; i++) s2 += Q[cc + i] * Q[cc + i];
+      if (s2 > best) { best = s2; piv = c; }
+    }
+    const nrm = Math.sqrt(best);
+    if (j === 0) r00 = nrm;
+    if (!(nrm > 1e-13 * r00)) { rank = j; break; } // also catches an all-zero matrix
     const cj = j * nr;
-    let nrm2 = 0;
-    for (let i = j; i < nr; i++) nrm2 += Q[cj + i] * Q[cj + i];
-    if (nrm2 === 0) { diag[j] = 0; continue; }
-    const nrm = Math.sqrt(nrm2);
+    if (piv !== j) {
+      const cp = piv * nr;
+      for (let i = 0; i < nr; i++) { const t = Q[cj + i]; Q[cj + i] = Q[cp + i]; Q[cp + i] = t; }
+      const t = perm[j]; perm[j] = perm[piv]; perm[piv] = t;
+    }
     const x0 = Q[cj + j];
     const alpha = x0 > 0 ? -nrm : nrm;
     const v0 = x0 - alpha;
     Q[cj + j] = v0;
-    const vn2 = nrm2 - x0 * x0 + v0 * v0;
+    const beta = 2 / (best - x0 * x0 + v0 * v0); // ‖v‖² = 2‖x‖(‖x‖ + |x0|) > 0
     diag[j] = alpha;
-    if (vn2 === 0) continue;
-    const beta = 2 / vn2;
     for (let c = j + 1; c < nf; c++) {
       const cc = c * nr;
       let s = 0;
@@ -101,14 +129,14 @@ function householderLS(nr, nf) {
     for (let i = j; i < nr; i++) s += Q[cj + i] * y[i];
     s *= beta;
     for (let i = j; i < nr; i++) y[i] -= s * Q[cj + i];
-    if (Math.abs(alpha) > maxDiag) maxDiag = Math.abs(alpha);
   }
-  const tolR = maxDiag * 1e-13;
-  for (let r = nf - 1; r >= 0; r--) {
+  for (let r = nf - 1; r >= rank; r--) z[r] = 0;
+  for (let r = rank - 1; r >= 0; r--) {
     let s = y[r];
-    for (let c = r + 1; c < nf; c++) s -= Q[c * nr + r] * p[c];
-    p[r] = Math.abs(diag[r]) > tolR ? s / diag[r] : 0;
+    for (let c = r + 1; c < rank; c++) s -= Q[c * nr + r] * z[c];
+    z[r] = s / diag[r];
   }
+  for (let c = 0; c < nf; c++) p[perm[c]] = z[c];
 }
 
 /**

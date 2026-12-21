@@ -1,0 +1,487 @@
+// Tests for src/physics/rotor.js — BEMT tables, rotor loads, inversion, wake model.
+// Reference data: docs/research/01-rotor-motor-battery.md §3 (UIUC/APC/T-Motor; provenance tags there).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildRotorTable, rotorAero, omegaForThrust, rotorWashVelocity, rotorAxisAndHub, defaultBladeGeometry,
+  staticPerformance, propellerPoint, bemtPoint, axialInducedRatio, inducedInflow, clearRotorTableCache,
+  estimateRotorInertia,
+} from '../src/physics/rotor.js';
+
+const IN = 0.0254;
+const RPM = (2 * Math.PI) / 60;
+const P3 = Math.PI ** 3 / 4, P4 = Math.PI ** 4 / 4; // rotor → prop coefficient conversion factors
+
+function prop(Din, Pin, style = 'apcE', extra = {}) {
+  const D = Din * IN, pitch = Pin * IN;
+  return {
+    name: `${Din}x${Pin}${style}`, D, R: D / 2, pitch, blades: 2, spin: 1, hub: [0, 0, 0], axis: [0, 0, -1],
+    tiltServo: -1, blade: { ...defaultBladeGeometry(D, pitch, 2, style), ...(extra.blade || {}) },
+  };
+}
+const relErr = (a, b) => (a - b) / b;
+const finite3 = (v) => v.every((x) => Number.isFinite(x));
+
+// shared rotors (tables built once, cached)
+const APC10x5 = prop(10, 5);
+const APC15x8 = prop(15, 8);
+const APC18x8 = prop(18, 8);
+const APC20x10 = prop(20, 10);
+const APC17x10 = prop(17, 10);
+const CF18 = prop(18, 6.1, 'carbon');
+const CF15 = prop(15, 5, 'carbon');
+const CF20 = prop(20, 6, 'carbon');
+
+// ---------------------------------------------------------------------------------------------------------
+test('table: grid coverage, structure, caching and build time < 300 ms per rotor type', () => {
+  clearRotorTableCache();
+  const times = [];
+  for (const r of [prop(16, 10), prop(26, 12, 'carbon'), prop(14, 8.5), prop(22, 6.6, 'carbon')]) {
+    const t0 = performance.now();
+    const tb = buildRotorTable(r);
+    times.push(performance.now() - t0);
+    assert.ok(tb.lam[0] <= -0.25 && tb.lam[tb.lam.length - 1] >= 0.6, 'λc grid covers [−0.25, 0.6]');
+    assert.equal(tb.mu[0], 0);
+    assert.ok(tb.mu[tb.mu.length - 1] >= 0.6, 'μ grid covers [0, 0.6]');
+    const N = tb.lam.length * tb.mu.length;
+    for (const k of ['CT', 'CQ', 'CH', 'LI', 'CM']) {
+      assert.equal(tb[k].length, N);
+      assert.ok(tb[k].every(Number.isFinite), `${k} finite`);
+    }
+    assert.ok(tb.CT0 > 0 && tb.CQ0 > 0 && tb.FM0 > 0.5 && tb.FM0 < 0.8);
+    assert.equal(typeof tb.key, 'string');
+    // cache: identical geometry ⇒ same object, instantly
+    const t1 = performance.now();
+    assert.equal(buildRotorTable({ ...r }), tb);
+    assert.ok(performance.now() - t1 < 5);
+  }
+  console.log(`  table build times (ms): ${times.map((t) => t.toFixed(0)).join(', ')}`);
+  assert.ok(Math.max(...times) < 300, `max build time ${Math.max(...times).toFixed(0)} ms`);
+  // a different pitch is a different table
+  assert.notEqual(buildRotorTable(prop(16, 10)), buildRotorTable(prop(16, 9)));
+});
+
+test('hover consistency: vi = sqrt(T/(2ρA)) within 3 % (and coefficient conventions)', () => {
+  for (const r of [APC10x5, CF18, APC18x8]) {
+    for (const rpm of [2500, 4000, 6000]) {
+      for (const rho of [1.0, 1.225, 1.34]) {
+        const a = rotorAero(r, rpm * RPM, [0, 0, 0], r.axis, rho);
+        const vh = Math.sqrt(a.T / (2 * rho * Math.PI * r.R ** 2));
+        assert.ok(Math.abs(relErr(a.vi, vh)) < 0.03, `${r.name} ${rpm} rpm: vi ${a.vi} vs ${vh}`);
+        assert.ok(Math.abs(a.Pmech - a.Q * rpm * RPM) < 1e-9);
+        assert.deepEqual(a.Hvec, [0, 0, 0]);
+      }
+    }
+    const s = staticPerformance(r, 1.225, 5000 * RPM);
+    assert.ok(Math.abs(s.CT / s.CTr - P3) < 1e-9 && Math.abs(s.CP / s.CPr - P4) < 1e-9, 'π³/4 and π⁴/4 conversions');
+    assert.ok(Math.abs(s.FM - s.CT ** 1.5 / (Math.sqrt(Math.PI / 2) * s.CP)) < 1e-9, 'FM prop-convention identity');
+  }
+});
+
+test('momentum limit: Cd = 0, no tip loss ⇒ FM ≤ 1 and close to 1; Glauert limits of inducedInflow', () => {
+  const ideal = prop(18, 8, 'apcE', { blade: { cd0: 0, cd2: 0, tipLoss: false, clmax: 3 } });
+  const s = staticPerformance(ideal, 1.225, 4000 * RPM);
+  console.log(`  ideal (Cd=0, F=1) FM = ${s.FM.toFixed(4)} (non-uniform inflow of a helical-pitch blade ⇒ κ > 1)`);
+  assert.ok(s.FM <= 1 + 1e-9 && s.FM > 0.9, `FM ${s.FM}`);
+  // ideal rotor must beat the real one
+  assert.ok(s.FM > staticPerformance(APC18x8, 1.225, 4000 * RPM).FM + 0.2);
+  // Glauert inflow limits
+  const CT = 0.01;
+  assert.ok(Math.abs(inducedInflow(0, 0, CT) - Math.sqrt(CT / 2)) < 1e-12, 'hover λi = √(CT/2)');
+  for (const mu of [0.3, 0.6]) {
+    const li = inducedInflow(0, mu, CT);
+    assert.ok(Math.abs(li * Math.sqrt(mu * mu + li * li) - CT / 2) < 1e-12, 'Glauert equation satisfied');
+    assert.ok(Math.abs(relErr(li, CT / (2 * mu))) < 0.01 + (CT / (2 * mu * mu)) ** 2, 'μ ≫ λ: λi → CT/(2μ)');
+  }
+  for (const lc of [0.05, 0.2, 0.5]) {
+    const li = inducedInflow(lc, 0, CT);
+    const exact = -lc / 2 + Math.sqrt((lc * lc) / 4 + CT / 2); // axial climb momentum theory
+    assert.ok(Math.abs(li - exact) < 1e-12, 'climb: exact momentum theory');
+  }
+});
+
+test('vortex-ring curve: Leishman points and continuity at x = 0 and x = −2', () => {
+  // Leishman κ = 1.15 curve normalised by κ (see rotor.js header): 1.15→1, 1.97→1.71, 1.18→≈1.0
+  assert.ok(Math.abs(axialInducedRatio(0) - 1) < 1e-12);
+  assert.ok(Math.abs(axialInducedRatio(-1) - 1.966 / 1.15) < 0.005, `x=−1: ${axialInducedRatio(-1)}`);
+  assert.ok(Math.abs(axialInducedRatio(-2) - 1.0) < 1e-9, 'meets windmill-brake branch at x = −2');
+  // continuity (and C¹ at 0): small steps give small changes everywhere in [−4, 2]
+  let maxJump = 0;
+  for (let x = -4; x < 2; x += 0.001) maxJump = Math.max(maxJump, Math.abs(axialInducedRatio(x + 0.001) - axialInducedRatio(x)));
+  assert.ok(maxJump < 0.05, `max jump ${maxJump}`); // the WB branch has a vertical tangent at x = −2
+  const d0m = (axialInducedRatio(0) - axialInducedRatio(-1e-5)) / 1e-5, d0p = (axialInducedRatio(1e-5) - axialInducedRatio(0)) / 1e-5;
+  assert.ok(Math.abs(d0m - d0p) < 1e-3 && Math.abs(d0p + 0.5) < 1e-3, 'C¹ at x = 0, slope −1/2');
+  // windmill-brake asymptote vi/vh → 1/|x|
+  assert.ok(Math.abs(axialInducedRatio(-10) * 10 - 1) < 0.02);
+  // with edgewise speed μ ≥ 1.5 λh the correction vanishes (pure Glauert)
+  const CT = 0.01, lh = Math.sqrt(CT / 2);
+  const lc = -1.5 * lh, mu = 2 * lh;
+  const li = inducedInflow(lc, mu, CT);
+  assert.ok(Math.abs(li * Math.sqrt(mu * mu + (lc + li) ** 2) - CT / 2) < 1e-12);
+});
+
+test('static validation vs published APC-E / T-Motor data (±15 %), research 01 §3.1', () => {
+  const rho = 1.225;
+  const rows = [];
+  const check = (name, val, ref, tol = 0.15) => {
+    const e = relErr(val, ref);
+    rows.push(`${name}: ${val.toFixed(4)} vs ${ref} (${(100 * e).toFixed(1)} %)`);
+    assert.ok(Math.abs(e) <= tol, `${name}: ${val} vs ${ref}`);
+  };
+  const inBand = (name, val, lo, hi, tol = 0.15) => {
+    rows.push(`${name}: ${val.toFixed(4)} in [${lo}, ${hi}]`);
+    assert.ok(val >= lo * (1 - tol) && val <= hi * (1 + tol), `${name} ${val} outside [${lo}, ${hi}] ±${tol * 100} %`);
+  };
+  // P2: APC 10×5E static (UIUC Vol. 1, 4000–6000 rpm): CT0 ≈ 0.10, CP0 ≈ 0.040–0.045, FM ≈ 0.6
+  for (const rpm of [4000, 6000]) {
+    const s = staticPerformance(APC10x5, rho, rpm * RPM);
+    check(`APC10x5E CT0 @${rpm}`, s.CT, 0.10);
+    check(`APC10x5E CP0 @${rpm}`, s.CP, 0.0425);
+    check(`APC10x5E FM @${rpm}`, s.FM, 0.60);
+    // thrust / shaft power at the stated rpm from the published coefficients
+    const n = rpm / 60, D = APC10x5.D;
+    check(`APC10x5E T(${rpm} rpm) N`, s.T, 0.10 * rho * n * n * D ** 4);
+    check(`APC10x5E P(${rpm} rpm) W`, s.P, 0.0425 * rho * n ** 3 * D ** 5);
+  }
+  // P1: APC 10×5E at J = 0.346: CT 0.0543, CP 0.0323, η 0.58 (tolerances ±8 % CT / ±12 % CP in research)
+  const p1 = propellerPoint(APC10x5, 0.346, rho, 5000 * RPM);
+  check('APC10x5E CT(J=.346)', p1.CT, 0.0543, 0.08);
+  check('APC10x5E CP(J=.346)', p1.CP, 0.0323, 0.12);
+  check('APC10x5E η(J=.346)', p1.eta, 0.58, 0.10);
+  // P3: APC-E P/D 0.44–0.55 (UIUC Vol. 4): CT0 0.09–0.11, CP0 0.035–0.050, FM 0.58–0.68
+  for (const r of [APC15x8, APC18x8, APC20x10]) {
+    const s = staticPerformance(r, rho, 4500 * RPM);
+    inBand(`${r.name} CT0`, s.CT, 0.09, 0.11);
+    inBand(`${r.name} CP0`, s.CP, 0.035, 0.050);
+    inBand(`${r.name} FM`, s.FM, 0.58, 0.68, 0.05);
+  }
+  // P4: APC-E P/D 0.55–0.8: CT0 0.10–0.13, CP0 0.045–0.07
+  const s17 = staticPerformance(APC17x10, rho, 4500 * RPM);
+  inBand('APC17x10E CT0', s17.CT, 0.10, 0.13);
+  inBand('APC17x10E CP0', s17.CP, 0.045, 0.07);
+  // P7: T-Motor carbon 15×5 … 24×7.2: CT0 0.06–0.075, CP0 0.019–0.028, FM 0.62–0.75
+  for (const r of [CF15, CF18, CF20]) {
+    const s = staticPerformance(r, rho, 4500 * RPM);
+    inBand(`${r.name} CT0`, s.CT, 0.06, 0.075);
+    inBand(`${r.name} CP0`, s.CP, 0.019, 0.028);
+    inBand(`${r.name} FM`, s.FM, 0.62, 0.75, 0.05);
+  }
+  // cross-check with the research's independent BEMT script [B] (static table, research 01 §3.2)
+  const sB = staticPerformance(CF18, rho, 5000 * RPM);
+  check('CF18x6.1 T @5000 vs [B] 25.4 N', sB.T, 25.4);
+  check('CF18x6.1 P @5000 vs [B] 314 W', sB.P, 314, 0.30); // [B] used a higher Re-dependent cd0
+  const s15 = staticPerformance(APC15x8, rho, 5000 * RPM);
+  check('APC15x8E T @5000 vs [B] 17.6 N', s15.T, 17.6);
+  const s20 = staticPerformance(APC20x10, rho, 4000 * RPM);
+  check('APC20x10E T @4000 vs [B] 34.1 N', s20.T, 34.1);
+  check('APC20x10E P @4000 vs [B] 420 W', s20.P, 420);
+  console.log('  ' + rows.join('\n  '));
+});
+
+test('density scaling: static thrust at fixed rpm ∝ ρ (−10 °C: +9.5 %, 40 °C: −8 %)', () => {
+  const Om = 4500 * RPM;
+  const T15 = rotorAero(CF18, Om, [0, 0, 0], CF18.axis, 1.225).T;
+  assert.ok(Math.abs(rotorAero(CF18, Om, [0, 0, 0], CF18.axis, 1.341).T / T15 - 1.341 / 1.225) < 1e-9);
+  assert.ok(Math.abs(rotorAero(CF18, Om, [0, 0, 0], CF18.axis, 1.127).T / T15 - 1.127 / 1.225) < 1e-9);
+});
+
+test('axial flight: CT(J) monotone, zero-thrust J, efficiency peak', () => {
+  for (const r of [APC10x5, APC15x8, APC18x8, APC17x10, CF18]) {
+    const PD = r.pitch / r.D;
+    let prev = Infinity, J0 = NaN, etaMax = 0, Jpk = 0;
+    for (let J = 0; J <= 1.4 * PD + 0.3; J += 0.01) {
+      const p = propellerPoint(r, J, 1.225, 5000 * RPM);
+      assert.ok(p.CT < prev + 1e-9, `${r.name}: CT not decreasing at J=${J}`);
+      if (prev > 0 && p.CT <= 0 && Number.isNaN(J0)) J0 = J - 0.01 * (p.CT / (p.CT - prev) + 0) ;
+      if (p.CT > 0 && p.eta > etaMax) { etaMax = p.eta; Jpk = J; }
+      prev = p.CT;
+    }
+    // Zero-lift (aerodynamic) pitch of the cambered section at 0.75R: P_aero/D = 0.75π·tan(θ75 − α0)
+    const th75 = Math.atan(PD / (0.75 * Math.PI));
+    const PDaero = 0.75 * Math.PI * Math.tan(th75 - r.blade.alpha0);
+    console.log(`  ${r.name}: J0 = ${J0.toFixed(3)} = ${(J0 / PD).toFixed(2)}·P/D = ${(J0 / PDaero).toFixed(2)}·P_aero/D;` +
+      ` η_max = ${etaMax.toFixed(3)} at J = ${Jpk.toFixed(2)} (${(Jpk / PD).toFixed(2)}·P/D)`);
+    // Spec band (0.8–1.1)·pitch applies to the zero-lift pitch; vs geometric P/D the measured APC-E value is
+    // 1.15–1.35 (research 01 P6), i.e. 0.8–1.4 overall.
+    assert.ok(J0 / PDaero >= 0.8 && J0 / PDaero <= 1.1, `${r.name} J0/(P_aero/D) = ${J0 / PDaero}`);
+    assert.ok(J0 / PD >= 0.8 && J0 / PD <= 1.45, `${r.name} J0/(P/D) = ${J0 / PD}`);
+    assert.ok(etaMax >= 0.55 && etaMax <= 0.85, `${r.name} η_max ${etaMax}`);
+    assert.ok(Jpk / PD > 0.7 && Jpk / PD < 1.15, `${r.name} J(η_max)/(P/D) = ${Jpk / PD}`);
+  }
+  // research P5: P/D ≈ 0.5 APC-E η_max 0.62–0.72; P/D 0.55–0.8 higher (0.72–0.82)
+  let e10 = 0, e17 = 0;
+  for (let J = 0.05; J < 1; J += 0.005) {
+    e10 = Math.max(e10, propellerPoint(APC10x5, J).eta);
+    e17 = Math.max(e17, propellerPoint(APC17x10, J).eta);
+  }
+  assert.ok(e10 >= 0.62 - 0.05 && e10 <= 0.72 + 0.05, `APC10x5 η_max ${e10}`);
+  assert.ok(e17 > e10 && e17 >= 0.72 - 0.05, `APC17x10 η_max ${e17}`);
+});
+
+test('edgewise flow at fixed Ω: thrust rise (research P8), power ≈ const, H opposes Vip, hub moment', () => {
+  const r = CF18, rho = 1.225, Om = 4500 * RPM, OR = Om * r.R;
+  const a0 = rotorAero(r, Om, [0, 0, 0], r.axis, rho);
+  const expect = { 0.05: [0.02, 0.10], 0.10: [0.12, 0.25], 0.15: [0.22, 0.38] }; // ΔT/T0 bands (+5/+15–20/+25–35 %)
+  let prevT = a0.T;
+  for (const mu of [0.05, 0.10, 0.15, 0.2, 0.3]) {
+    const v = [mu * OR, 0.3 * mu * OR, 0]; // in-plane velocity, arbitrary in-plane direction
+    const a = rotorAero(r, Om, v, r.axis, rho);
+    const dT = a.T / a0.T - 1, dP = a.Pmech / a0.Pmech - 1;
+    if (expect[mu]) assert.ok(dT >= expect[mu][0] && dT <= expect[mu][1], `μ=${mu}: ΔT/T0 = ${dT}`);
+    assert.ok(Math.abs(dP) < 0.15, `μ=${mu}: ΔP/P0 = ${dP}`);
+    assert.ok(a.T > prevT, 'thrust monotone in μ at α_p = 90°');
+    prevT = a.T;
+    // H-force opposes the in-plane hub velocity, lies in the rotor plane
+    const Vip = v;
+    const hDot = a.Hvec[0] * Vip[0] + a.Hvec[1] * Vip[1] + a.Hvec[2] * Vip[2];
+    const Hn = Math.hypot(...a.Hvec), Vn = Math.hypot(...Vip);
+    assert.ok(hDot < 0 && Math.abs(hDot / (Hn * Vn) + 1) < 1e-9, 'H anti-parallel to Vip');
+    assert.ok(Math.abs(a.Hvec[2]) < 1e-12);
+    assert.ok(Hn < 0.15 * a.T, 'H is a small fraction of T');
+    // force decomposition
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(a.F[k] - (a.T * r.axis[k] + a.Hvec[k])) < 1e-12);
+    assert.ok(Math.abs(a.mu - mu * Math.hypot(1, 0.3)) < 1e-12 && Math.abs(a.lamC) < 1e-12);
+  }
+  // research 01 §2.3 BEMT check, 18×6.1 at 4500 rpm, edgewise 10 m/s: H ≈ 0.49 N, M_roll ≈ 0.65 N m
+  const a10 = rotorAero(r, Om, [10, 0, 0], r.axis, rho);
+  const H10 = Math.hypot(...a10.Hvec), M10 = Math.hypot(...a10.Mhub);
+  console.log(`  CF18x6.1 @4500 rpm, 10 m/s edgewise: T/T0 = ${(a10.T / a0.T).toFixed(3)}, H = ${H10.toFixed(3)} N, M_roll = ${M10.toFixed(3)} N m`);
+  assert.ok(H10 > 0.49 * 0.6 && H10 < 0.49 * 1.6, `H ${H10}`);
+  assert.ok(M10 > 0.65 * 0.7 && M10 < 0.65 * 1.4, `M_roll ${M10}`);
+  // roll moment: advancing side (s·(v̂×a)) lifts more ⇒ M = −s·v̂·|M|; flips with the spin direction
+  const rCW = { ...r, spin: -1 };
+  const b = rotorAero(rCW, Om, [10, 0, 0], r.axis, rho);
+  assert.ok(a10.Mhub[0] < 0 && b.Mhub[0] > 0 && Math.abs(a10.Mhub[0] + b.Mhub[0]) < 1e-12);
+  assert.ok(Math.abs(b.T - a10.T) < 1e-12, 'thrust independent of spin direction');
+});
+
+test('dense sweep: Ω ∈ [0, Ωmax], |V| ≤ 35 m/s in all directions — finite, bounded, continuous', () => {
+  const r = APC18x8, rho = 1.225, OmMax = 7000 * RPM, A = Math.PI * r.R ** 2, R = r.R;
+  const Tmax0 = rotorAero(r, OmMax, [0, 0, 0], r.axis, rho).T;
+  const bound = (V) => 3 * Tmax0 + rho * A * V * V; // generous physical bound on |T|, |H|
+  const dirs = [];
+  for (let th = 0; th <= Math.PI + 1e-9; th += Math.PI / 12) dirs.push([Math.sin(th), 0.2 * Math.sin(th), -Math.cos(th)]);
+  // Continuity is checked as a Lipschitz bound derived from T = CT ρA(ΩR)², CT = CT(λ = V/ΩR, μ):
+  //   |∂T/∂Ω| ≤ ρAR²(2Ω|CT|max + (V/R)|∂CT/∂λ|max),  |CT| ≤ 0.05, |∂CT/∂λ| ≤ 0.5 (rotor convention);
+  //   |∂T/∂V| ≤ ρA(ΩR|∂CT/∂λ|max + 2V·cmax) for direction changes. Steps are small (ΔΩ = Ωmax/300, Δθ = 1°),
+  // so a table branch jump or a seam between the table and the stopped-rotor model would exceed the bound.
+  let n = 0, worstO = 0, worstD = 0;
+  const nO = 300, dOm = OmMax / nO;
+  for (const V of [0, 2, 5, 10, 20, 35]) {
+    for (const d0 of dirs) {
+      const dn = Math.hypot(...d0), v = d0.map((c) => (c / dn) * V);
+      let prev = null;
+      for (let k = 0; k <= nO; k++) {
+        const Om = k * dOm;
+        const a = rotorAero(r, Om, v, r.axis, rho);
+        n++;
+        assert.ok(finite3(a.F) && finite3(a.Hvec) && finite3(a.wakeDir) && finite3(a.Mhub), 'finite vectors');
+        assert.ok([a.T, a.Q, a.vi, a.Pmech, a.lamC, a.mu].every(Number.isFinite), 'finite scalars');
+        assert.ok(Math.abs(a.T) < bound(V) && Math.hypot(...a.Hvec) < bound(V), 'bounded');
+        assert.ok(Math.abs(Math.hypot(...a.wakeDir) - 1) < 1e-9);
+        if (prev) {
+          const bT = rho * A * R * R * (2 * Om * 0.05 + (V / R) * 0.5) * dOm;
+          const rat = Math.max(Math.abs(a.T - prev.T) / bT, Math.abs(a.Q - prev.Q) / (0.15 * R * bT));
+          worstO = Math.max(worstO, rat);
+          assert.ok(rat < 1, `jump at V=${V}, dir=${d0}, Ω=${Om.toFixed(1)}: T ${prev.T} → ${a.T}, Q ${prev.Q} → ${a.Q}`);
+        }
+        prev = a;
+      }
+    }
+  }
+  // continuity in flow direction at fixed Ω (1° steps), including a stopped and a slowly turning rotor
+  const dth = Math.PI / 180;
+  for (const Om of [0, 300 * RPM, 1500 * RPM, 4500 * RPM]) {
+    for (const V of [10, 35]) {
+      let prev = null;
+      for (let deg = 0; deg <= 360; deg += 1) {
+        const th = deg * dth;
+        const a = rotorAero(r, Om, [V * Math.sin(th), 0, -V * Math.cos(th)], r.axis, rho);
+        if (prev) {
+          const bF = rho * A * (Om * R * 0.5 + 2 * V) * V * dth;
+          const rat = Math.hypot(a.F[0] - prev.F[0], a.F[1] - prev.F[1], a.F[2] - prev.F[2]) / bF;
+          worstD = Math.max(worstD, rat);
+          assert.ok(rat < 1, `direction jump Ω=${Om.toFixed(0)} V=${V} at ${deg}°`);
+        }
+        prev = a;
+      }
+    }
+  }
+  console.log(`  ${n} Ω-sweep evaluations; worst step / Lipschitz bound: ${worstO.toFixed(2)} (Ω), ${worstD.toFixed(2)} (direction)`);
+  assert.equal(n, 6 * 13 * 301);
+});
+
+test('stopped / windmilling rotor: small bounded drag, correct signs', () => {
+  const r = APC18x8, rho = 1.225, A = Math.PI * r.R ** 2, q = 0.5 * rho * 20 * 20;
+  const sigma = buildRotorTable(r).sigma;
+  // edgewise (quadplane lift rotor in cruise), random parking azimuth average
+  const e = rotorAero(r, 0, [20, 0, 0], r.axis, rho);
+  assert.ok(e.Hvec[0] < 0 && Math.abs(e.Hvec[0]) < 2.7, `edgewise stopped drag ${e.Hvec[0]} N (Raymer broadside ≤ 2.7 N)`);
+  assert.ok(Math.abs(e.Hvec[0]) > 0.1);
+  assert.equal(e.Q, 0);
+  assert.equal(e.vi, 0);
+  // axial flow from the front (stopped pusher in cruise): drag along −a of order (0.8–1.6)·σ·A·q, windmill torque
+  const ax = rotorAero(r, 0, [20 * r.axis[0], 20 * r.axis[1], 20 * r.axis[2]], r.axis, rho);
+  const DqA = -ax.T / (q * sigma * A);
+  console.log(`  stopped axial drag D/(qσA) = ${DqA.toFixed(2)} (Raymer ≈ 0.8, flat plate ≈ 1.2–1.6); edgewise drag ${(-e.Hvec[0]).toFixed(2)} N`);
+  assert.ok(DqA > 0.6 && DqA < 1.8);
+  assert.ok(ax.Q < 0, 'axial flow drives a stopped prop in its normal direction (windmill)');
+  // axial flow from behind reverses both
+  const bx = rotorAero(r, 0, [-20 * r.axis[0], -20 * r.axis[1], -20 * r.axis[2]], r.axis, rho);
+  assert.ok(bx.T > 0 && bx.Q > 0);
+  // rotor at rest in still air: exactly zero loads
+  const z = rotorAero(r, 0, [0, 0, 0], r.axis, rho);
+  assert.ok(z.T === 0 && z.Q === 0 && z.vi === 0 && z.Hvec.every((c) => c === 0));
+});
+
+test('omegaForThrust inverts rotorAero to 0.5 % over hover / climb / descent / edgewise / cruise', () => {
+  const rho = 1.225;
+  const cases = [];
+  for (const r of [CF18, APC15x8]) {
+    const OmMax = 7000 * RPM;
+    for (const v of [[0, 0, 0], [0, 0, -3], [0, 0, 2], [0, 0, 6], [8, 0, 0], [15, 0, -1], [25, 5, 0], [0, 0, -12]]) {
+      for (const frac of [0.15, 0.4, 0.8]) {
+        const Tmax = rotorAero(r, OmMax, v, r.axis, rho).T;
+        if (!(Tmax > 0)) continue;
+        cases.push([r, v, frac * Tmax, OmMax]);
+      }
+    }
+  }
+  // pusher in forward flight (axis along +x, V along +x ⇒ λc > 0)
+  const pusher = { ...APC15x8, axis: [1, 0, 0] };
+  for (const V of [10, 20, 30]) cases.push([pusher, [V, 0, 0], 5, 9000 * RPM]);
+  let worst = 0;
+  for (const [r, v, T, OmMax] of cases) {
+    const Om = omegaForThrust(r, T, v, r.axis, rho, OmMax);
+    assert.ok(Om > 0 && Om <= OmMax);
+    const Tb = rotorAero(r, Om, v, r.axis, rho).T;
+    // relative Ω error: |ΔT| / (dT/dΩ · Ω)
+    const dT = (rotorAero(r, Om * 1.001, v, r.axis, rho).T - Tb) / (0.001 * Om);
+    const err = Math.abs(Tb - T) / Math.max(dT * Om, 1e-9);
+    worst = Math.max(worst, err);
+    assert.ok(err < 0.005, `Ω error ${err} for T=${T} v=${v}`);
+  }
+  console.log(`  ${cases.length} inversions, worst relative Ω error ${worst.toExponential(2)}`);
+  // saturation and zero
+  assert.equal(omegaForThrust(CF18, 1e6, [0, 0, 0], CF18.axis, rho, 500), 500);
+  assert.equal(omegaForThrust(CF18, 0, [0, 0, 0], CF18.axis, rho, 500), 0);
+  assert.equal(omegaForThrust(CF18, -3, [0, 0, 0], CF18.axis, rho, 500), 0);
+});
+
+test('bilinear table interpolation error < 1 % (operating envelope), < 4 % in the vortex-ring corner', () => {
+  // Reference: a fresh BEMT solve (bemtPoint) at every cell centre of the grid — the worst place for bilinear
+  // interpolation. Error metric: |ΔC| / max(C0, |C_local|) (relative error with the static value as floor,
+  // so that zero crossings do not blow it up); additionally |ΔCT|/CT0 < 1 % where the rotor produces thrust.
+  for (const r of [CF18, APC17x10]) {
+    const tb = buildRotorTable(r), rho = 1.225, OR = 100, Om = OR / r.R, A = Math.PI * r.R ** 2;
+    let worstOp = 0, worstVrs = 0, worstPos = 0, nOp = 0;
+    for (let i = 0; i < tb.lam.length - 1; i++) {
+      for (let j = 0; j < tb.mu.length - 1; j++) {
+        const l = 0.5 * (tb.lam[i] + tb.lam[i + 1]), m = 0.5 * (tb.mu[j] + tb.mu[j + 1]);
+        if (l < -0.25 || l > 0.6 || m > 0.65) continue;
+        const d = bemtPoint(r, l, m);
+        const a = rotorAero(r, Om, [m * OR, 0, -l * OR], r.axis, rho);
+        const dT = Math.abs(a.T / (rho * A * OR * OR) - d.CT), dQ = Math.abs(a.Q / (rho * A * OR * OR * r.R) - d.CQ);
+        const e = Math.max(dT / Math.max(tb.CT0, Math.abs(d.CT)), dQ / Math.max(tb.CQ0, Math.abs(d.CQ)));
+        if (l < -0.1 && m < 0.15) worstVrs = Math.max(worstVrs, e);
+        else {
+          worstOp = Math.max(worstOp, e);
+          nOp++;
+          if (d.CT > 0) worstPos = Math.max(worstPos, dT / tb.CT0);
+        }
+      }
+    }
+    console.log(`  ${r.name}: ${nOp} cells, worst relative error ${(100 * worstOp).toFixed(2)} % (envelope),` +
+      ` |ΔCT|/CT0 ${(100 * worstPos).toFixed(2)} % (T > 0), ${(100 * worstVrs).toFixed(2)} % (VRS corner)`);
+    assert.ok(worstOp < 0.01, `envelope ${worstOp}`);
+    assert.ok(worstPos < 0.01, `positive thrust ${worstPos}`);
+    assert.ok(worstVrs < 0.04, `VRS ${worstVrs}`);
+  }
+});
+
+test('rotorWashVelocity: ≈ vi at the disk, → 2vi downstream, contraction, zero outside the wake', () => {
+  const R = 0.2, vi = 7, a = [0, 0, -1], hub = [0.5, 0.3, -0.1];
+  const st = [{ hub, axis: a, R, vi, wakeDir: [0, 0, 1] }];
+  const at = (d, rp = 0) => rotorWashVelocity(st, [hub[0] + rp, hub[1], hub[2] + d]);
+  // at the disk centre: vi along −a (i.e. +z, downward for a lift rotor)
+  const w0 = at(0);
+  assert.ok(Math.abs(w0[2] - vi) < 1e-9 && Math.abs(w0[0]) < 1e-12);
+  // far downstream (before the 5R fade): v = vi(1 + d/√(R²+d²)) → 2vi
+  const w4 = at(4.5 * R);
+  assert.ok(Math.abs(w4[2] - vi * (1 + 4.5 / Math.sqrt(1 + 4.5 ** 2))) < 1e-9 && w4[2] > 1.95 * vi);
+  // mass-flux: contracted radius Rw = R/√(1+k); inside the core full speed, outside zero
+  const d = 2 * R, k = d / Math.sqrt(R * R + d * d), Rw = R / Math.sqrt(1 + k);
+  assert.ok(Math.abs(at(d, 0.7 * Rw)[2] - vi * (1 + k)) < 1e-9, 'core');
+  assert.deepEqual(at(d, 1.01 * Rw), [0, 0, 0]);
+  assert.ok(Math.abs(Rw ** 2 * vi * (1 + k) - R * R * vi) < 1e-12, 'v·Rw² = vi·R²');
+  // smooth radial edge, faded beyond 5R, zero beyond 8R and far upstream
+  const e1 = at(d, 0.85 * Rw)[2], e2 = at(d, 0.95 * Rw)[2];
+  assert.ok(e1 > e2 && e2 > 0 && e1 < vi * (1 + k));
+  assert.ok(at(6 * R)[2] < at(4.9 * R)[2] && at(6 * R)[2] > 0);
+  assert.deepEqual(at(8.01 * R), [0, 0, 0]);
+  assert.deepEqual(at(-1.6 * R), [0, 0, 0]);
+  assert.deepEqual(at(0, 1.5 * R), [0, 0, 0]);
+  // continuity through the disk plane (upstream inflow acceleration)
+  assert.ok(Math.abs(at(-1e-6)[2] - at(1e-6)[2]) < 1e-4);
+  assert.ok(at(-0.5 * R)[2] > 0 && at(-0.5 * R)[2] < vi);
+  // skewed wake: follows wakeDir, velocity still along −a
+  const sk = [{ hub: [0, 0, 0], axis: a, R, vi, wakeDir: [Math.SQRT1_2, 0, Math.SQRT1_2] }];
+  const ws = rotorWashVelocity(sk, [0.3 * Math.SQRT1_2, 0, 0.3 * Math.SQRT1_2]);
+  assert.ok(ws[2] > vi && Math.abs(ws[0]) < 1e-12);
+  assert.deepEqual(rotorWashVelocity(sk, [0, 0, 0.3]), [0, 0, 0]); // straight below is outside the skewed tube
+  // superposition of rotors and continuity of a long sweep
+  const two = [...st, { hub: [hub[0], hub[1], hub[2]], axis: a, R, vi: 3, wakeDir: [0, 0, 1] }];
+  assert.ok(Math.abs(rotorWashVelocity(two, [hub[0], hub[1], hub[2] + R])[2] - (vi + 3) * (1 + Math.SQRT1_2)) < 1e-9);
+  let prev = at(-2 * R);
+  for (let z = -2 * R; z < 9 * R; z += 0.001) {
+    const w = at(z, 0.5 * R);
+    assert.ok(Math.abs(w[2] - prev[2]) < 0.05 * vi, `jump at d=${z}`);
+    prev = w;
+  }
+  // consistency with rotorAero in hover
+  const r = { ...CF18, hub: [0, 0, 0] };
+  const h = rotorAero(r, 4500 * RPM, [0, 0, 0], r.axis, 1.225);
+  const w = rotorWashVelocity([{ hub: r.hub, axis: r.axis, R: r.R, vi: h.vi, wakeDir: h.wakeDir }], [0, 0, 0.001]);
+  assert.ok(Math.abs(relErr(w[2], h.vi)) < 0.01 && Math.abs(relErr(h.vi, Math.sqrt(h.T / (2 * 1.225 * Math.PI * r.R ** 2)))) < 0.03);
+  assert.ok(Math.abs(h.wakeDir[2] - 1) < 1e-12 && Math.abs(h.wakeDir[0]) < 1e-12, 'hover wake straight down');
+});
+
+test('rotorAxisAndHub: tilt-rotor and tilt-wing conventions, pivot rotation', () => {
+  // hub 0.1 m above the tilt pivot (FRD: −z is up); rigid rotation about the hinge carries it 0.1 m forward
+  const r = { axis: [0, 0, -1], hub: [0.6, 0.4, -0.16], tiltServo: 1, pivot: [0.6, 0.4, -0.06], hinge: [0, -1, 0] };
+  const s90 = Float64Array.from([0, Math.PI / 2]);
+  const { axis, hub } = rotorAxisAndHub(r, s90);
+  assert.ok(Math.abs(axis[0] - 1) < 1e-12 && Math.abs(axis[2]) < 1e-12, 'δ=+90° ⇒ forward');
+  assert.ok(Math.abs(hub[0] - 0.7) < 1e-12 && Math.abs(hub[1] - 0.4) < 1e-12 && Math.abs(hub[2] + 0.06) < 1e-12,
+    'hub swings about the pivot');
+  const h45 = rotorAxisAndHub(r, [0, Math.PI / 4]);
+  assert.ok(Math.abs(Math.hypot(h45.hub[0] - 0.6, h45.hub[2] + 0.06) - 0.1) < 1e-12, 'pivot distance preserved');
+  assert.ok(Math.abs(h45.axis[0] - Math.SQRT1_2) < 1e-12 && Math.abs(h45.axis[2] + Math.SQRT1_2) < 1e-12);
+  const z = rotorAxisAndHub(r, Float64Array.from([0, 0]));
+  assert.deepEqual(z.axis, r.axis);
+  assert.deepEqual(rotorAxisAndHub({ ...r, tiltServo: -1 }, s90).axis, r.axis);
+  // tilt wing: cruise pose axis forward, hinge +y, δ = +90° ⇒ up
+  const tw = { axis: [1, 0, 0], hub: [0.3, 0.5, 0], tiltServo: 0, pivot: [0, 0.5, 0], hinge: [0, 1, 0] };
+  const t = rotorAxisAndHub(tw, [Math.PI / 2]);
+  assert.ok(Math.abs(t.axis[2] + 1) < 1e-12 && Math.abs(t.axis[0]) < 1e-12);
+});
+
+test('rotorAero performance: ≥ 200k evaluations per second', () => {
+  const r = CF18;
+  const v = [12, 1, -2];
+  let s = 0;
+  const t0 = performance.now();
+  const N = 100000;
+  for (let i = 0; i < N; i++) s += rotorAero(r, 300 + (i % 100), v, r.axis, 1.2).T;
+  const dt = performance.now() - t0;
+  console.log(`  rotorAero: ${((dt / N) * 1000).toFixed(2)} µs/call`);
+  assert.ok(Number.isFinite(s) && dt < 500);
+});
+
+test('inertia estimate matches research values (prop + bell)', () => {
+  // research 05 §4: 18″ 5.7–8.3e-4, 20″ 9.1e-4–1.2e-3, 14″ 4.1e-4, 26″ 3.5e-3 (folding)
+  const J18 = estimateRotorInertia(18 * IN), J20 = estimateRotorInertia(20 * IN), J14 = estimateRotorInertia(14 * IN);
+  assert.ok(J18 > 4.5e-4 && J18 < 9e-4, `J18 ${J18}`);
+  assert.ok(J20 > 7e-4 && J20 < 1.3e-3, `J20 ${J20}`);
+  assert.ok(J14 > 2.5e-4 && J14 < 5e-4, `J14 ${J14}`);
+});

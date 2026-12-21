@@ -1,0 +1,863 @@
+// rotor.js — propeller / lift-rotor aerodynamics for the Sky 3-1 eVTOL simulator (SPEC §2.2).
+//
+// MODEL
+// -----
+// Quasi-steady annular blade-element / momentum theory (BEMT) precomputed into non-dimensional tables over
+// the axial inflow ratio λc = Vax/(ΩR) (Vax = −v_hub·a, positive for flow entering from the front, i.e. climb /
+// forward flight of a pusher) and advance ratio μ = |Vip|/(ΩR), looked up at run time by bilinear
+// interpolation and dimensionalised with the instantaneous Ω and ρ:
+//     T = CT ρA(ΩR)²,   Q = CQ ρA(ΩR)²R,   H = CH ρA(ΩR)²,   M_hub = CM ρA(ΩR)²R,   A = πR²   (rotor conv.)
+// Prop convention (APC/UIUC) used for validation: CTp = T/(ρn²D⁴) = (π³/4)CT, CPp = P/(ρn³D⁵) = (π⁴/4)CQ,
+// J = V/(nD) = π·λc, η = J·CTp/CPp, FM = CT^1.5/(√2·CQ) = CTp^1.5/(√(π/2)·CPp).
+// table.CT0 / CQ0 are the static rotor-convention coefficients (controller.js uses CQ0/CT0·R = Q/T).
+//
+// Blade element (Leishman, Principles of Helicopter Aerodynamics 2nd ed. ch. 3; Johnson, Rotorcraft
+// Aeromechanics ch. 4). Station x = r/R ∈ [0.15, 1], azimuth ψ (advancing blade at ψ = +90°):
+//     u_T = x + μ sinψ,  u_P = λ = λc + λi(x),  φ = atan2(u_P, u_T),  α = θ(x) − φ  (wrapped to ±π)
+//     dCT/dx = (Nb ĉ/2π)⟨ū²(Cl cosφ − Cd sinφ)⟩_ψ           ū² = u_T² + u_P²,  ĉ = c/R
+//     dCQ/dx = (Nb ĉ/2π)⟨ū²(Cl sinφ + Cd cosφ)⟩_ψ · x
+//     dCH/dx = (Nb ĉ/2π)⟨ū²(Cl sinφ + Cd cosφ) sinψ⟩_ψ     (> 0 = opposing the in-plane hub velocity Vip)
+//     dCM/dx = (Nb ĉ/2π)⟨ū²(Cl cosφ − Cd sinφ) sinψ⟩_ψ · x (advancing side lifts more ⇒ hub roll moment)
+// Radial flow μ cosψ is ignored (independence principle). u_T depends on ψ only through sinψ, so the ψ-average
+// is a midpoint rule on ψ ∈ [−π/2, π/2] with 12 stations (≡ 24 stations around the disk). Radial integration:
+// 16-point Gauss–Legendre on [0.15, 1]. Section pitch from the geometric pitch length P (SPEC):
+// θ(x) = atan(P/(2πxR)) + pitchOffset. Planform: chordShape() (APC-E: chord peak ≈ 1.25·c75 at 0.4R, pointed
+// tip; carbon: straighter), research 01 §2.1.
+//
+// Momentum side, per annulus (Glauert, with Prandtl tip loss F in the momentum term):
+//     dCT/dx = 4 F x λi √(μ² + λ²)   ⇔   λi(x) = inducedInflow(λc, μ, (dCT/dx)/(2Fx))
+//     F = (2/π) acos(e^−f),  f = (Nb/2)(1 − x)√(x² + λ²)/(x|λ|)
+// solved for λi(x) at every annulus by a secant-expanded bracket + Illinois iteration (each annulus has a
+// unique root with the softened stall below; verified numerically for M = 15, not for M ≥ 20).
+// inducedInflow(λc, μ, CT) is a single-valued inflow model used both per annulus and for the disk:
+//   CT > 0: λi = λh·E,  λh = √(CT/2),  E·√(m² + (x_e + E)²) = 1,  x = λc/λh, m = μ/λh;
+//           x_e = x in climb; in descent x_e = x + w(m)(1/e(x) − e(x) − x), w = 1 − smoothstep(0.75, 1.5, m),
+//           where e(x) = vi/vh = axialInducedRatio(x) is the empirical axial curve: Leishman's vortex-ring
+//           polynomial (κ = 1.15, k1..k4 = −1.125, −1.372, −1.718, −0.655) normalised by κ (= momentum theory at
+//           x = 0), C¹-blended to the normal-working-state branch over x ∈ [−0.6, 0] and corrected by an x⁴ term
+//           to meet the windmill-brake branch −x/2 − √(x²/4 − 1) at x = −2. With m = 0 this reproduces e(x)
+//           exactly; at m ≥ 1.5 it is pure Glauert; the root is unique for every (x, m).
+//   CT ≤ 0: λi = CT/(2√(μ² + λc² + |CT|/2)) (windmill states; smooth through CT = 0).
+// The disk-equivalent λi = inducedInflow(λc, μ, CT_total) is stored in the table (LI) and used for vi and the
+// wake, so hover vi = √(T/(2ρA)) exactly (SPEC hover-consistency check); the annular solution itself is
+// non-uniform (ideal-blade FM with Cd = 0 and F = 1 is 0.96, i.e. κ ≈ 1.04 from inflow non-uniformity).
+//
+// Section aerodynamics, valid over ±180° (Beard & McLain 2012 sigmoid blend):
+//     attached   Cl = Clα(α − α0),  Cd = cd0 + cd2(Cl_att − clCdMin)²
+//     flat plate Cn = cd90 sinα,  Cl = Cn cosα,  Cd = cd0 + Cn sinα
+//     σ(α) blend with M = 15 /rad (softened: rotational stall delay; a sharp drop creates multiple BEMT roots);
+//     the sigmoid centre is found numerically so that the PEAK of the blended curve equals clmax.
+// Defaults (calibrated, see "Validation"): Clα 6.2/rad, α0 −4°, cd0 0.0257 (apcE) / 0.0213 (carbon) at
+// Re75 = 1e5, scaled ∝ (Re75/1e5)^−0.3 with Re75 from a nominal 90 m/s tip speed (size effect only; Re is
+// constant within one table), cd2 0.07 / 0.05, clCdMin 0.3, clmax 1.35, cd90 1.6. Compressibility, blade
+// flexibility, dynamic inflow and dynamic stall are neglected (tip Mach < 0.45 for all presets).
+//
+// Stopped / slowly turning rotors and out-of-grid inflow: the table is used inside its grid and blended by a
+// smoothstep weight w (λc within 0.05 of the low edge, within 0.10 of the high edge, μ within 0.2 of μmax, or
+// Ω → 0) toward a stopped-blade strip model integrated from the same section polar at Ω = 0:
+//     T_s = −½ρ Vax|Vax| kAx A + ½ρ Vip² kTip A,   H_s = ½ρ |V| Vip kIp A,   Q_s = ½ρ Vax|Vax| kQ A R
+// (kIp averaged over a random parking azimuth, ⟨|sinψ|³⟩ = 4/(3π); kQ gives the windmill starting torque).
+// Result: continuous, bounded and NaN-free for any Ω ≥ 0 and any velocity (tests: dense Ω/V/direction sweeps).
+//
+// Grids: λc ∈ [−0.30, 0.70] (62 points: 0.02 steps below −0.21, 0.01 in [−0.21, 0.09], 0.02 to 0.38, 0.025
+// to 0.575, then 0.60/0.65/0.70); μ ∈ [0, 0.90] (21 points, 0.015 steps near hover). Table points are solved by
+// continuation from hover (warm-started annulus inflow). Bilinear error vs a fresh BEMT solve at cell centres:
+// < 0.7 % (relative, floor at the static value) over λc ∈ [−0.25, 0.6], μ ≤ 0.65, except the vortex-ring corner
+// λc < −0.1, μ < 0.15 (≤ 3.5 %). Tables are cached in a module Map keyed by the resolved geometry. Build time
+// ≈ 100–140 ms per rotor type (Node 22, first build incl. JIT).
+//
+// Wake (rotorWashVelocity): actuator-disk stream tube along wakeDir (= normalised −v_hub − vi·a), velocity
+// along −a:  v(d) = vi(1 + d/√(R² + d²)),  Rw(d) = R/√(1 + d/√(R² + d²))  (mass flux v·Rw² = vi·R²), smooth
+// radial edge over the outer 20 % of Rw, faded out between 5R and 8R downstream; also applied for
+// −1.5R < d < 0 (inflow acceleration ahead of the disk, same formula with Rw = R) so the velocity is continuous
+// through the disk plane (SPEC only requires 0 < d < 8R).
+//
+// Validation (tests/rotor.test.js, research 01 §3): APC 10×5E static CT0 0.095 / CP0 0.040 / FM 0.59 vs UIUC
+// 0.10 / 0.040–0.045 / 0.6; at J = 0.346 CT 0.0553, CP 0.0316, η 0.60 vs 0.0543, 0.0323, 0.58; APC-E 15–20″
+// and T-Motor carbon 15–20″ inside the published CT0/CP0/FM bands ±15 %; zero-thrust J = 1.25–1.42·P/D
+// (0.94–0.96 × the aerodynamic pitch); η_max 0.61–0.74; edgewise thrust rise +6.5/+20/+32 % at μ = 0.05/0.1/0.15.
+//
+// SPEC deviations / extensions: annular (not uniform-inflow) BEMT; rotorAero additionally returns H, Mhub
+// (hub roll moment, not used by model.js), lamC, mu; table also stores CM, LI; extra exports bemtPoint,
+// propellerPoint, axialInducedRatio, inducedInflow, estimateRotorInertia, chordShape, clearRotorTableCache.
+// Blade fields are taken from rotor.blade, else rotor.prop, else the rotor itself, else the style defaults.
+
+import { clamp, smoothstep, rodrigues, rotateAboutPivot } from '../core/math.js';
+
+const PI = Math.PI;
+const TWO_PI = 2 * Math.PI;
+const SQRT_HALF_PI = Math.sqrt(Math.PI / 2);
+
+// ----------------------------------------------------------------------------------------- blade geometry
+/** Blade planform/airfoil presets (c/R at 0.75R, tip chord/c75, airfoil). */
+export const BLADE_STYLES = {
+  // APC Thin Electric (E): wide root, chord peak ≈0.2R at 0.4R, pointed tip (research 01 §2.1 table).
+  apcE: { chordRatio75: 0.1285, taper: 0.16 },
+  // Carbon multirotor (T-Motor style): narrower, straighter planform.
+  carbon: { chordRatio75: 0.1175, taper: 0.43 },
+};
+const AIRFOIL_DEFAULT = {
+  cla: 6.2, // per rad (thin cambered low-Re section, effective incl. rotational lift augmentation)
+  alpha0: -4 * PI / 180, // zero-lift angle relative to the geometric-pitch chord line
+  cd0: 0.0257, // minimum profile drag at Re75 = 1e5; scaled by (Re75/1e5)^-0.3 in defaultBladeGeometry
+  cd2: 0.07, // Cd = cd0 + cd2 (Cl − clCdMin)²
+  clCdMin: 0.3,
+  clmax: 1.35, // effective peak Cl of the blended curve (sigmoid centre at α−α0 = clmax/Clα + 0.075 rad)
+  cd90: 1.6, // flat-plate normal-force coefficient at 90° (research 01 §2.1)
+};
+// 'carbon' multirotor props: thinner, less cambered sections, smoother finish (higher FM, lower J0)
+const AIRFOIL_CARBON = { cd0: 0.0213, cd2: 0.05 };
+/** Nominal operating point for the Reynolds-number size correction of cd0 (tip speed 90 m/s, ISA SL). */
+const RE_TIP_SPEED = 90, RE_NU = 1.789e-5 / 1.225;
+const X_HUB = 0.15;
+const STALL_M_DEFAULT = 15;
+
+/**
+ * Sensible default blade for a propeller of diameter D (m), pitch length (m) and blade count.
+ * style 'apcE' (default, APC Thin-Electric-like) or 'carbon' (T-Motor-like multirotor carbon prop).
+ */
+export function defaultBladeGeometry(D, pitch, blades = 2, style = 'apcE') {
+  const key = BLADE_STYLES[style] ? style : 'apcE';
+  const st = BLADE_STYLES[key];
+  const af = { ...AIRFOIL_DEFAULT, ...(key === 'carbon' ? AIRFOIL_CARBON : {}) };
+  // Reynolds size effect evaluated once at a nominal hover-like condition (cd0 ∝ Re^-0.3, research 01 §0):
+  // Re75 = 0.75·V_tip·c75/ν.  (Within one table Re is held constant; see header.)
+  const c75 = st.chordRatio75 * (D / 2);
+  const Re75 = (0.75 * RE_TIP_SPEED * c75) / RE_NU;
+  const cd0 = af.cd0 * Math.pow(clamp(Re75, 2e4, 1e6) / 1e5, -0.3);
+  return {
+    style: key,
+    chordRatio75: st.chordRatio75,
+    taper: st.taper,
+    ...af,
+    cd0,
+    Re75,
+    // informational
+    D, pitch, blades,
+  };
+}
+
+/** Normalised chord distribution c(x)/c(0.75) for a given taper (= c_tip/c_75). */
+export function chordShape(x, taper) {
+  const tp = clamp(taper, 0.05, 1.5);
+  const m = Math.max(1.0, 1.67 - 0.63 * tp); // peak (x = 0.4) chord ratio; fits APC-E and carbon rows
+  // quadratic outboard of 0.4R through (0.4, m), (0.75, 1), (1, taper)
+  const c2 = (m - 1 + 1.4 * (tp - 1)) / 0.21;
+  const b = 4 * (tp - 1) - 0.25 * c2;
+  let s;
+  if (x >= 0.4) {
+    const d = x - 0.75;
+    s = 1 + b * d + c2 * d * d;
+  } else {
+    const t = clamp((x - X_HUB) / (0.4 - X_HUB), 0, 1);
+    s = m * (0.7 + 0.3 * Math.sin(0.5 * PI * t));
+  }
+  return Math.max(s, 0.02);
+}
+
+/** Polar moment of inertia estimate of prop + motor bell about the shaft (kg m²), research 01 §4.4 / 05 §4. */
+export function estimateRotorInertia(D, blades = 2) {
+  return 1.5e-4 + 0.022 * Math.pow(D, 5) * (blades / 2);
+}
+
+// ----------------------------------------------------------------------------------------- quadrature helpers
+function gaussLegendre(n) {
+  const x = new Float64Array(n), w = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let z = Math.cos(PI * (i + 0.75) / (n + 0.5));
+    let pp = 1;
+    for (let it = 0; it < 100; it++) {
+      let p1 = 1, p2 = 0;
+      for (let j = 1; j <= n; j++) {
+        const p3 = p2;
+        p2 = p1;
+        p1 = ((2 * j - 1) * z * p2 - (j - 1) * p3) / j;
+      }
+      pp = (n * (z * p1 - p2)) / (z * z - 1);
+      const z1 = z;
+      z = z1 - p1 / pp;
+      if (Math.abs(z - z1) < 1e-15) break;
+    }
+    x[i] = z;
+    w[i] = 2 / ((1 - z * z) * pp * pp);
+  }
+  return { x, w };
+}
+
+const NR_DEFAULT = 16;
+const NPSI_HALF_DEFAULT = 12;
+
+// Default grids (non-uniform; finer where CT(λc, μ) has curvature: hover/descent and low μ).
+function defaultLamGrid() {
+  const g = [];
+  for (let v = -0.30; v < -0.21 - 1e-9; v += 0.02) g.push(v);
+  for (let v = -0.21; v < 0.10 - 1e-9; v += 0.01) g.push(v);
+  for (let v = 0.10; v < 0.40 - 1e-9; v += 0.02) g.push(v);
+  for (let v = 0.40; v < 0.60 - 1e-9; v += 0.025) g.push(v);
+  g.push(0.60, 0.65, 0.70);
+  return Float64Array.from(g.map((v) => Math.round(v * 1e6) / 1e6));
+}
+function defaultMuGrid() {
+  return Float64Array.from([0, 0.015, 0.03, 0.045, 0.06, 0.075, 0.09, 0.105, 0.12, 0.15, 0.175, 0.20, 0.25, 0.30,
+    0.35, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90]);
+}
+
+// ----------------------------------------------------------------------------------------- blade model
+const BLADE_KEYS = ['chordRatio75', 'taper', 'cla', 'alpha0', 'cd0', 'cd2', 'clCdMin', 'clmax', 'cd90', 'stallM',
+  'pitchOffset', 'tipLoss'];
+/**
+ * Effective blade geometry. Precedence: rotor.blade.* > rotor.prop.* > rotor.* (the vehicle presets keep
+ * style / chordRatio75 / taper on the prop record) > calibrated defaults of the style ('apcE' if none given).
+ */
+function resolveGeometry(geom) {
+  const D = geom.D ?? 2 * geom.R;
+  const R = geom.R ?? D / 2;
+  const pitch = geom.pitch ?? 0.5 * D;
+  const Nb = geom.blades ?? 2;
+  const pr = geom.prop && typeof geom.prop === 'object' ? geom.prop : null;
+  const style = geom.blade?.style ?? pr?.style ?? geom.style ?? 'apcE';
+  const blade = { ...defaultBladeGeometry(D, pitch, Nb, style) };
+  for (const src of [geom, pr, geom.blade]) {
+    if (!src) continue;
+    for (const k of BLADE_KEYS) if (src[k] !== undefined) blade[k] = src[k];
+  }
+  return { D: 2 * R, R, pitch, Nb, blade };
+}
+
+/**
+ * Sigmoid centre (α − α0) such that the peak of the blended Cl(α) curve equals clmax (bisection).
+ * Blend: Cl = (1−σ)·Clα(α−α0) + σ·cd90 sinα cosα (Beard & McLain 2012 with sharpness M).
+ */
+function stallCentre(cla, clmax, M, a0, cd90) {
+  const peak = (as) => {
+    let best = -Infinity;
+    for (let ae = 0; ae < as + 0.6; ae += 0.002) {
+      const e1 = Math.exp(Math.min(50, -M * (ae - as))), e2 = Math.exp(Math.min(50, M * (ae + as)));
+      const sig = (1 + e1 + e2) / ((1 + e1) * (1 + e2));
+      const al = ae + a0;
+      const cl = (1 - sig) * cla * ae + sig * cd90 * Math.sin(al) * Math.cos(al);
+      if (cl > best) best = cl;
+    }
+    return best;
+  };
+  let lo = clmax / cla, hi = clmax / cla + 1.0;
+  for (let it = 0; it < 40; it++) {
+    const mid = 0.5 * (lo + hi);
+    if (peak(mid) > clmax) hi = mid; else lo = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+function makeSection(bl) {
+  const cla = bl.cla, a0 = bl.alpha0, cd0 = bl.cd0, cd2 = bl.cd2, clm = bl.clCdMin ?? 0.3;
+  const cd90 = bl.cd90 ?? 1.6, M = bl.stallM ?? STALL_M_DEFAULT;
+  const as = stallCentre(cla, bl.clmax, M, a0, cd90);
+  const out = new Float64Array(2);
+  function sect(alpha) {
+    const ae = alpha - a0;
+    let z1 = -M * (ae - as); z1 = z1 > 50 ? 50 : z1 < -50 ? -50 : z1;
+    let z2 = M * (ae + as); z2 = z2 > 50 ? 50 : z2 < -50 ? -50 : z2;
+    const e1 = Math.exp(z1), e2 = Math.exp(z2);
+    const sig = (1 + e1 + e2) / ((1 + e1) * (1 + e2));
+    const clA = cla * ae;
+    const dcl = clA - clm;
+    const cdA = cd0 + cd2 * dcl * dcl;
+    const s = Math.sin(alpha), c = Math.cos(alpha);
+    const cn = cd90 * s;
+    out[0] = (1 - sig) * clA + sig * cn * c;
+    out[1] = (1 - sig) * cdA + sig * (cd0 + cn * s);
+    return out;
+  }
+  sect.stallCentre = as;
+  return sect;
+}
+
+function makeBladeModel(g, nr, npsiHalf) {
+  const { R, pitch, Nb, blade } = g;
+  const gl = gaussLegendre(nr);
+  const xs = new Float64Array(nr), wx = new Float64Array(nr), cs = new Float64Array(nr), th = new Float64Array(nr);
+  for (let j = 0; j < nr; j++) {
+    const u = 0.5 * (gl.x[j] + 1); // (0,1)
+    const x = X_HUB + (1 - X_HUB) * u;
+    xs[j] = x;
+    wx[j] = 0.5 * gl.w[j] * (1 - X_HUB);
+    cs[j] = blade.chordRatio75 * chordShape(x, blade.taper);
+    th[j] = Math.atan(pitch / (TWO_PI * x * R)) + (blade.pitchOffset || 0);
+  }
+  const sinPsi = new Float64Array(npsiHalf);
+  for (let k = 0; k < npsiHalf; k++) sinPsi[k] = Math.sin(-PI / 2 + ((k + 0.5) * PI) / npsiHalf);
+  // solidity σ = Nb ∫ĉ dx / π (over the bladed annulus)
+  let cint = 0;
+  for (let j = 0; j < nr; j++) cint += cs[j] * wx[j];
+  return { R, Nb, xs, wx, cs, th, nr, npsi: npsiHalf, sinPsi, sect: makeSection(blade), sigma: (Nb * cint) / PI,
+    tipLoss: blade.tipLoss !== false };
+}
+
+const _be = new Float64Array(4);
+const _an = new Float64Array(4);
+/** Prandtl tip-loss factor (Glauert local-angle form) at station x for total inflow ratio λ. */
+function tipLoss(halfNb, x, lam) {
+  const alam = Math.abs(lam);
+  if (alam < 1e-12) return 1;
+  const f = (halfNb * (1 - x) * Math.sqrt(x * x + lam * lam)) / (x * alam);
+  return f < 40 ? (2 / PI) * Math.acos(Math.exp(-f)) : 1;
+}
+/**
+ * Azimuth-averaged blade-element loading of annulus j at inflow ratio λ and advance ratio μ.
+ * Writes _an = [dCT/dx, dCQ/dx, dCH/dx, dCMroll/dx].
+ */
+function annulusLoads(G, j, lam, mu) {
+  const x = G.xs[j], t = G.th[j], sect = G.sect;
+  const np = mu > 0 ? G.npsi : 1;
+  const sp = G.sinPsi;
+  let tj = 0, qj = 0, hj = 0, mj = 0;
+  for (let k = 0; k < np; k++) {
+    const s = np === 1 ? 0 : sp[k];
+    const uT = x + mu * s;
+    const U2 = uT * uT + lam * lam;
+    if (U2 < 1e-24) continue;
+    const U = Math.sqrt(U2);
+    let a = t - Math.atan2(lam, uT);
+    if (a > PI) a -= TWO_PI; else if (a < -PI) a += TWO_PI;
+    const sc = sect(a);
+    const cl = sc[0], cd = sc[1];
+    const cph = uT / U, sph = lam / U;
+    const dT = U2 * (cl * cph - cd * sph);
+    const dP = U2 * (cl * sph + cd * cph);
+    tj += dT; qj += dP; hj += dP * s; mj += dT * s;
+  }
+  const k = (G.Nb * G.cs[j]) / (TWO_PI * np);
+  _an[0] = tj * k; _an[1] = qj * k * x; _an[2] = hj * k; _an[3] = mj * k * x;
+  return _an;
+}
+
+// ----------------------------------------------------------------------------------------- inflow model
+const VRS_K = [1.15, -1.125, -1.372, -1.718, -0.655];
+function vrsPoly(x) {
+  return (VRS_K[0] + x * (VRS_K[1] + x * (VRS_K[2] + x * (VRS_K[3] + x * VRS_K[4])))) / VRS_K[0];
+}
+const VRS_CORR = vrsPoly(-2) - 1; // ≈ 0.0226: makes the curve meet the windmill-brake branch at x = −2
+/** Momentum normal-working-state branch vi/vh (exact for climb, x = Vc/vh). */
+function momentumNormal(x) {
+  return -x / 2 + Math.sqrt((x * x) / 4 + 1);
+}
+/**
+ * Axial-flight induced velocity ratio vi/vh as a function of x = Vc/vh (all x): momentum theory in climb,
+ * Leishman's empirical vortex-ring curve in descent (normalised, C¹ at x = 0), windmill-brake for x < −2.
+ */
+export function axialInducedRatio(x) {
+  if (x >= 0) return momentumNormal(x);
+  if (x <= -2) return -x / 2 - Math.sqrt(Math.max(0, (x * x) / 4 - 1));
+  const x2 = x / 2;
+  const emp = vrsPoly(x) - VRS_CORR * x2 * x2 * x2 * x2;
+  if (x >= -0.6) {
+    const s = smoothstep(0, -0.6, x);
+    return momentumNormal(x) + s * (emp - momentumNormal(x));
+  }
+  return emp;
+}
+
+/**
+ * Unique root E ≥ 0 of  E·√(m² + (xe + E)²) = 1  (normalised Glauert equation). Unique whenever
+ * xe ≥ 0, or m > 1/√2, or xe ≥ −1.45 (the minimum of the effective axial ratio below), which covers every
+ * call made by inducedInflow.
+ */
+function glauertE(xe, m) {
+  if (xe >= 0) {
+    // convex & increasing in E ⇒ Newton from an upper bound converges monotonically
+    let E = m > 1 ? 1 / m : 1;
+    for (let it = 0; it < 40; it++) {
+      const y = xe + E, s = Math.sqrt(m * m + y * y);
+      const d = (E * s - 1) / (s + (E * y) / s);
+      E -= d;
+      if (Math.abs(d) < 1e-14) break;
+    }
+    return E;
+  }
+  // safeguarded Newton on the bracket [0, hi]
+  let lo = 0, hi = 1 - xe;
+  if (m > 0) hi = Math.min(hi, 1 / m);
+  let E = 0.5 * (lo + hi);
+  for (let it = 0; it < 80; it++) {
+    const y = xe + E, s = Math.sqrt(m * m + y * y);
+    const f = E * s - 1;
+    if (f > 0) hi = E; else lo = E;
+    const df = s + (E * y) / s;
+    let En = df > 1e-12 ? E - f / df : NaN;
+    if (!(En > lo && En < hi)) En = 0.5 * (lo + hi);
+    if (Math.abs(En - E) < 1e-15 || hi - lo < 1e-15) return En;
+    E = En;
+  }
+  return E;
+}
+
+/**
+ * Effective axial inflow ratio that makes Glauert's equation reproduce the empirical axial curve e(x):
+ * with m = 0, E(E + x_eff) = 1 ⇔ x_eff = 1/e − e (= x in climb). Continuous and C¹ at x = 0, equals 0 at
+ * x = −2 (windmill-brake junction), minimum ≈ −1.44 near x = −1.45.
+ */
+function axialEffective(x) {
+  if (x >= 0) return x;
+  const e = axialInducedRatio(x);
+  return 1 / e - e;
+}
+
+/**
+ * Induced inflow ratio λi (uniform/annulus momentum, Glauert form) for given λc, μ and thrust coefficient CT
+ * (rotor convention, CT = T/(ρA(ΩR)²)):
+ *   CT > 0:  λi = λh·E,  λh = √(CT/2),  E·√(m² + (x_eff + E)²) = 1,  x = λc/λh, m = μ/λh,
+ *            x_eff = x (climb) or x + w(m)(1/e(x) − e(x) − x) (descent), w = 1 − smoothstep(0.75, 1.5, m)
+ *            ⇒ exact Glauert for climb / forward flight, Leishman's empirical VRS curve in axial descent.
+ *   CT ≤ 0:  λi = CT / (2√(μ² + λc² + |CT|/2))  (smooth windmill/turbine-state approximation).
+ */
+export function inducedInflow(lamC, mu, CT) {
+  if (!(CT > 1e-12)) {
+    return CT / (2 * Math.sqrt(mu * mu + lamC * lamC + 0.5 * Math.abs(CT) + 1e-30));
+  }
+  const lh = Math.sqrt(0.5 * CT);
+  const x = lamC / lh, m = mu / lh;
+  let xe = x;
+  if (x < 0) {
+    const w = 1 - smoothstep(0.75, 1.5, m);
+    if (w > 0) xe = x + w * (axialEffective(x) - x);
+  }
+  return lh * glauertE(xe, m);
+}
+
+/**
+ * Robust root of an (essentially) increasing scalar residual: secant with expansion until bracketed, then
+ * Illinois. slope0 is the expected derivative (for the first step).
+ */
+function solveIncreasing(res, x0, slope0, tol, lo = -2, hi = 2) {
+  let f0 = res(x0);
+  if (Math.abs(f0) < tol) return x0;
+  let x1 = x0 - f0 / slope0;
+  if (Math.abs(x1 - x0) < 1e-8) x1 = x0 + (f0 > 0 ? -1e-8 : 1e-8);
+  x1 = clamp(x1, lo, hi);
+  let f1 = res(x1);
+  let it = 0;
+  while (f0 * f1 > 0 && it < 60) {
+    if (Math.abs(f1) < tol) return x1;
+    const dir = x1 - x0;
+    let xn = f1 !== f0 ? x1 - (f1 * dir) / (f1 - f0) : x1 + dir;
+    if (!Number.isFinite(xn) || (xn - x1) * -Math.sign(f1) <= 0) xn = x1 - Math.sign(f1) * Math.max(Math.abs(dir) * 2, 1e-6);
+    x0 = x1; f0 = f1;
+    x1 = clamp(xn, lo, hi);
+    f1 = res(x1);
+    it++;
+    if (x1 === x0) break;
+  }
+  if (Math.abs(f1) < tol) return x1;
+  if (f0 * f1 > 0) {
+    // not bracketed (non-physical input): damped fixed point on x = x − res(x)/slope0
+    let x = x1;
+    for (let k = 0; k < 300; k++) x = clamp(x - (0.5 * res(x)) / slope0, lo, hi);
+    return x;
+  }
+  let a = x0, fa = f0, b = x1, fb = f1, side = 0, c = b;
+  for (let k = 0; k < 80; k++) {
+    c = (a * fb - b * fa) / (fb - fa);
+    const fc = res(c);
+    if (Math.abs(fc) < tol || Math.abs(b - a) < 1e-14) break;
+    if (fc * fb > 0) { b = c; fb = fc; if (side === -1) fa *= 0.5; side = -1; }
+    else { a = c; fa = fc; if (side === 1) fb *= 0.5; side = 1; }
+  }
+  return c;
+}
+
+/**
+ * Annular BEMT solution at (λc, μ). Each annulus satisfies the Glauert momentum balance with Prandtl tip loss
+ *     dCT/dx = 4 F x λi √(μ² + λ²)   ⇔  λi = inducedInflow(λc, μ, (dCT/dx)/(2 F x))
+ * (the vortex-ring correction is therefore applied with the local loading). lamI (Float64Array(nr)) holds the
+ * warm start and receives the solution. Totals go to _be = [CT, CQ, CH, CMroll]. Returns the equivalent
+ * uniform (momentum) induced inflow λi = inducedInflow(λc, μ, CT) used for vi and the wake.
+ */
+function solvePoint(G, lamC, mu, lamI) {
+  const halfNb = 0.5 * G.Nb;
+  let CT = 0, CQ = 0, CH = 0, CM = 0;
+  for (let j = 0; j < G.nr; j++) {
+    const x = G.xs[j];
+    const res = (li) => {
+      const lam = lamC + li;
+      const dct = annulusLoads(G, j, lam, mu)[0];
+      const F = G.tipLoss ? Math.max(tipLoss(halfNb, x, lam), 1e-3) : 1;
+      return li - inducedInflow(lamC, mu, dct / (2 * F * x));
+    };
+    const li = solveIncreasing(res, lamI[j], 1.5, 1e-11);
+    lamI[j] = li;
+    const L = annulusLoads(G, j, lamC + li, mu);
+    const w = G.wx[j];
+    CT += w * L[0]; CQ += w * L[1]; CH += w * L[2]; CM += w * L[3];
+  }
+  _be[0] = CT; _be[1] = CQ; _be[2] = CH; _be[3] = CM;
+  return inducedInflow(lamC, mu, CT);
+}
+
+// ----------------------------------------------------------------------------------------- table build
+const TABLE_CACHE = new Map();
+
+function geometryKey(g, opts) {
+  const b = g.blade;
+  const f = (v) => (typeof v === 'number' ? +v.toPrecision(10) : v);
+  return JSON.stringify([
+    f(g.R), f(g.pitch), g.Nb, f(b.chordRatio75), f(b.taper), f(b.cla), f(b.alpha0), f(b.cd0), f(b.cd2),
+    f(b.clCdMin ?? 0.3), f(b.clmax), f(b.cd90 ?? 1.6), f(b.stallM ?? STALL_M_DEFAULT), b.tipLoss !== false, f(b.pitchOffset || 0),
+    opts.nr ?? NR_DEFAULT, opts.npsi ?? NPSI_HALF_DEFAULT,
+    opts.lam ? Array.from(opts.lam).map(f) : 'L', opts.mu ? Array.from(opts.mu).map(f) : 'M',
+  ]);
+}
+
+/**
+ * Build (or fetch from cache) the non-dimensional performance table of a rotor.
+ * rotorGeom: { D | R, pitch, blades, blade? } (a full Rotor works). opts: { lam, mu, nr, npsi, cache }.
+ */
+export function buildRotorTable(rotorGeom, opts = {}) {
+  const g = resolveGeometry(rotorGeom);
+  const key = geometryKey(g, opts);
+  if (opts.cache !== false && TABLE_CACHE.has(key)) return TABLE_CACHE.get(key);
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const G = makeBladeModel(g, opts.nr ?? NR_DEFAULT, opts.npsi ?? NPSI_HALF_DEFAULT);
+  const lam = opts.lam ? Float64Array.from(opts.lam) : defaultLamGrid();
+  const mu = opts.mu ? Float64Array.from(opts.mu) : defaultMuGrid();
+  const nL = lam.length, nM = mu.length, N = nL * nM;
+  const CT = new Float64Array(N), CQ = new Float64Array(N), CH = new Float64Array(N);
+  const LI = new Float64Array(N), CM = new Float64Array(N);
+  // Sweep each μ column outward from hover (λc = 0), warm-starting every annulus from the neighbouring
+  // λc point (first column) or from the previous μ column at the same λc.
+  const nr = G.nr;
+  const iL0 = lam.findIndex((v) => Math.abs(v) < 1e-12);
+  const start = iL0 >= 0 ? iL0 : 0;
+  const order = [];
+  for (let i = start; i < nL; i++) order.push(i);
+  for (let i = start - 1; i >= 0; i--) order.push(i);
+  let prev = null; // Float64Array(nL*nr) of the previous μ column
+  for (let jm = 0; jm < nM; jm++) {
+    const m = mu[jm];
+    const cur = new Float64Array(nL * nr);
+    const li = new Float64Array(nr);
+    for (let n = 0; n < order.length; n++) {
+      const i = order[n];
+      if (prev) li.set(prev.subarray(i * nr, i * nr + nr));
+      else if (n === 0) li.fill(0.06);
+      else if (i === start - 1) li.set(cur.subarray(start * nr, start * nr + nr));
+      // else: keep the previous (neighbouring λc) solution in li
+      const liEq = solvePoint(G, lam[i], m, li);
+      const idx = i * nM + jm;
+      CT[idx] = _be[0]; CQ[idx] = _be[1]; CH[idx] = _be[2]; CM[idx] = _be[3]; LI[idx] = liEq;
+      cur.set(li, i * nr);
+    }
+    prev = cur;
+  }
+  // stopped-blade coefficients (Ω = 0), per ½ρV² and disk area A (Q additionally per R)
+  const sect = G.sect;
+  let kAxPos = 0, kAxNeg = 0, kQPos = 0, kQNeg = 0, kIp = 0, kTip = 0;
+  for (let j = 0; j < G.nr; j++) {
+    const x = G.xs[j], w = G.wx[j] * G.cs[j], t = G.th[j];
+    // axial flow from the front (φ = +90°): dT ∝ −Cd, dQ ∝ +Cl·x ; from behind (φ = −90°): dT ∝ +Cd, dQ ∝ −Cl·x
+    let s = sect(wrap(t - PI / 2)); kAxPos += w * s[1]; kQPos += w * s[0] * x;
+    s = sect(wrap(t + PI / 2)); kAxNeg += w * s[1]; kQNeg += -w * s[0] * x;
+    // edgewise (u_P = 0): forward-flow half (α = θ) and reverse-flow half (α = θ − π)
+    const sf = sect(t), cdF = sf[1], clF = sf[0];
+    const sr = sect(wrap(t - PI)), cdR = sr[1], clR = sr[0];
+    kIp += w * 0.5 * (cdF + cdR);
+    kTip += w * 0.5 * (clF - clR);
+  }
+  const kb = G.Nb / PI; // Nb R² ∫ĉ(..)dx / (πR²)
+  const stopped = {
+    kAxPos: kb * kAxPos, kAxNeg: kb * kAxNeg, kQPos: kb * kQPos, kQNeg: kb * kQNeg,
+    kIp: kb * kIp * (4 / (3 * PI)), kTip: kb * kTip * 0.5,
+  };
+  // hover / zero-thrust reference values
+  const i0 = iL0 >= 0 ? iL0 : 0;
+  const CT0 = CT[i0 * nM], CQ0 = CQ[i0 * nM];
+  let lamZero = lam[nL - 1];
+  for (let i = i0; i < nL - 1; i++) {
+    const a = CT[i * nM], b = CT[(i + 1) * nM];
+    if (a > 0 && b <= 0) { lamZero = lam[i] + ((lam[i + 1] - lam[i]) * a) / (a - b); break; }
+  }
+  const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const table = {
+    lam, mu, nLam: nL, nMu: nM, CT, CQ, CH, LI, CM,
+    CT0, CQ0, FM0: CT0 > 0 && CQ0 > 0 ? Math.pow(CT0, 1.5) / (Math.SQRT2 * CQ0) : 0,
+    lamZero, sigma: G.sigma, stopped, key,
+    geometry: { D: g.D, R: g.R, pitch: g.pitch, blades: g.Nb, blade: { ...g.blade } },
+    buildMs: t1 - t0,
+    // blend limits (table fully used inside, stopped-blade model outside)
+    lamLo: lam[0], lamLoFull: lam[0] + 0.05, lamHiFull: lam[nL - 1] - 0.10, lamHi: lam[nL - 1],
+    muHiFull: mu[nM - 1] - 0.2, muHi: mu[nM - 1],
+  };
+  if (opts.cache !== false) TABLE_CACHE.set(key, table);
+  return table;
+}
+
+function wrap(a) {
+  a = (a + PI) % TWO_PI;
+  if (a < 0) a += TWO_PI;
+  return a - PI;
+}
+
+/** Clear the module-level table cache (tests / memory). */
+export function clearRotorTableCache() {
+  TABLE_CACHE.clear();
+}
+
+/**
+ * Direct (non-tabulated) BEMT evaluation at a given (λc, μ) — reference for table-accuracy tests.
+ * Returns { CT, CQ, CH, CM, lamI } in rotor convention.
+ */
+export function bemtPoint(rotorGeom, lamC, mu, opts = {}) {
+  const g = resolveGeometry(rotorGeom);
+  const G = makeBladeModel(g, opts.nr ?? NR_DEFAULT, opts.npsi ?? NPSI_HALF_DEFAULT);
+  // continuation from hover to the requested point for a robust warm start
+  const li = new Float64Array(G.nr).fill(0.06);
+  const steps = 8;
+  let liEq = 0;
+  for (let k = 1; k <= steps; k++) liEq = solvePoint(G, (lamC * k) / steps, (mu * k) / steps, li);
+  return { CT: _be[0], CQ: _be[1], CH: _be[2], CM: _be[3], lamI: liEq, lamIRadial: Float64Array.from(li), x: Float64Array.from(G.xs) };
+}
+
+// ----------------------------------------------------------------------------------------- table lookup
+function locate(grid, n, v) {
+  if (v <= grid[0]) return 0;
+  if (v >= grid[n - 1]) return n - 2;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (grid[mid] <= v) lo = mid; else hi = mid;
+  }
+  return lo;
+}
+
+const _lk = new Float64Array(5); // CT, CQ, CH, LI, CM
+/** Bilinear table lookup at (λc, μ) clamped to the grid; writes _lk. */
+function lookup(tb, lamC, mu) {
+  const lam = tb.lam, mug = tb.mu, nL = tb.nLam, nM = tb.nMu;
+  const l = lamC < lam[0] ? lam[0] : lamC > lam[nL - 1] ? lam[nL - 1] : lamC;
+  const m = mu < 0 ? 0 : mu > mug[nM - 1] ? mug[nM - 1] : mu;
+  const i = locate(lam, nL, l), j = locate(mug, nM, m);
+  const tl = (l - lam[i]) / (lam[i + 1] - lam[i]);
+  const tm = (m - mug[j]) / (mug[j + 1] - mug[j]);
+  const i00 = i * nM + j, i01 = i00 + 1, i10 = i00 + nM, i11 = i10 + 1;
+  const w00 = (1 - tl) * (1 - tm), w01 = (1 - tl) * tm, w10 = tl * (1 - tm), w11 = tl * tm;
+  let a = tb.CT;
+  _lk[0] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
+  a = tb.CQ;
+  _lk[1] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
+  a = tb.CH;
+  _lk[2] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
+  a = tb.LI;
+  _lk[3] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
+  a = tb.CM;
+  _lk[4] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
+  return _lk;
+}
+
+/** Table-validity weight (1 inside the grid, smoothly → 0 at its edges). */
+function tableWeight(tb, lamC, mu) {
+  let w = 1;
+  if (lamC < tb.lamLoFull) w *= smoothstep(tb.lamLo, tb.lamLoFull, lamC);
+  if (lamC > tb.lamHiFull) w *= 1 - smoothstep(tb.lamHiFull, tb.lamHi, lamC);
+  if (mu > tb.muHiFull) w *= 1 - smoothstep(tb.muHiFull, tb.muHi, mu);
+  return w;
+}
+
+function ensureTable(rotor) {
+  if (!rotor.table) rotor.table = buildRotorTable(rotor);
+  return rotor.table;
+}
+
+// Scalar core shared by rotorAero / omegaForThrust. Writes _core = [T, Q, H, vi, Mroll, lamC, mu].
+const _core = new Float64Array(7);
+function rotorCore(rotor, tb, Omega, Vax, Vip, rho) {
+  const R = rotor.R ?? rotor.D / 2;
+  const A = PI * R * R;
+  const Om = Omega > 0 ? Omega : 0;
+  const OR = Om * R;
+  const ORs = OR > 1e-9 ? OR : 1e-9;
+  let lamC = Vax / ORs, mu = Vip / ORs;
+  if (lamC > 1e6) lamC = 1e6; else if (lamC < -1e6) lamC = -1e6;
+  if (mu > 1e6) mu = 1e6;
+  const wt = OR > 1e-9 ? tableWeight(tb, lamC, mu) : 0;
+  let T = 0, Q = 0, H = 0, vi = 0, Mr = 0;
+  if (wt > 0) {
+    const c = lookup(tb, lamC, mu);
+    const q = rho * A * OR * OR;
+    T = wt * c[0] * q;
+    Q = wt * c[1] * q * R;
+    H = wt * c[2] * q;
+    vi = wt * c[3] * OR;
+    Mr = wt * c[4] * q * R;
+  }
+  if (wt < 1) {
+    const st = tb.stopped;
+    const half = 0.5 * rho * A * (1 - wt);
+    const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
+    const qax = Vax * Math.abs(Vax);
+    T += -half * qax * (Vax >= 0 ? st.kAxPos : st.kAxNeg) + half * Vip * Vip * st.kTip;
+    Q += half * qax * (Vax >= 0 ? st.kQPos : -st.kQNeg) * R;
+    H += half * Vmag * Vip * st.kIp;
+  }
+  _core[0] = T; _core[1] = Q; _core[2] = H; _core[3] = vi; _core[4] = Mr; _core[5] = lamC; _core[6] = mu;
+  return _core;
+}
+
+// ----------------------------------------------------------------------------------------- public API
+/**
+ * Aerodynamic loads of one rotor.
+ * @param rotor   Rotor (SPEC §2.2); its table is built lazily if absent.
+ * @param Omega   rotor speed, rad/s (≥ 0; negative treated as 0)
+ * @param vRelHub hub velocity relative to the air, body frame (m/s)
+ * @param axis    unit thrust axis (body)
+ * @param rho     air density (kg/m³)
+ * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H }
+ *   T thrust along axis (N), Q aerodynamic torque absorbed (N m, ≥0 when absorbing power),
+ *   Hvec in-plane force (opposes Vip), F = T·a + Hvec, vi induced velocity (m/s, along −a),
+ *   wakeDir unit wake convection direction, Mhub hub roll moment (body, N m; not used by SPEC model.js).
+ */
+export function rotorAero(rotor, Omega, vRelHub, axis, rho) {
+  const tb = ensureTable(rotor);
+  const ax = axis[0], ay = axis[1], az = axis[2];
+  const Vax = vRelHub[0] * ax + vRelHub[1] * ay + vRelHub[2] * az;
+  const px = vRelHub[0] - Vax * ax, py = vRelHub[1] - Vax * ay, pz = vRelHub[2] - Vax * az;
+  const Vip = Math.sqrt(px * px + py * py + pz * pz);
+  const c = rotorCore(rotor, tb, Omega, Vax, Vip, rho);
+  const T = c[0], Q = c[1], H = c[2], vi = c[3], Mr = c[4];
+  let hx = 0, hy = 0, hz = 0, mx = 0, my = 0, mz = 0;
+  if (Vip > 1e-9) {
+    const ux = px / Vip, uy = py / Vip, uz = pz / Vip;
+    hx = -H * ux; hy = -H * uy; hz = -H * uz;
+    const sMr = -(rotor.spin ?? 1) * Mr;
+    mx = sMr * ux; my = sMr * uy; mz = sMr * uz;
+  }
+  // wake convects with the air relative to the hub plus the induced velocity
+  let wx = -vRelHub[0] - vi * ax, wy = -vRelHub[1] - vi * ay, wz = -vRelHub[2] - vi * az;
+  const wn = Math.sqrt(wx * wx + wy * wy + wz * wz);
+  if (wn > 1e-9) { wx /= wn; wy /= wn; wz /= wn; } else { wx = -ax; wy = -ay; wz = -az; }
+  const Om = Omega > 0 ? Omega : 0;
+  return {
+    T, Q, H,
+    Hvec: [hx, hy, hz],
+    F: [T * ax + hx, T * ay + hy, T * az + hz],
+    vi, lamC: c[5], mu: c[6],
+    Pmech: Q * Om,
+    wakeDir: [wx, wy, wz],
+    Mhub: [mx, my, mz],
+  };
+}
+
+/** Thrust only (no allocation). */
+function thrustOnly(rotor, tb, Om, Vax, Vip, rho) {
+  return rotorCore(rotor, tb, Om, Vax, Vip, rho)[0];
+}
+
+/**
+ * Rotor speed giving thrust T at the given inflow (inverse of rotorAero.T), clamped to [0, OmegaMax].
+ * Safeguarded secant on a bracket, initial guess from a linear CT(λc) model. Returns 0 for T ≤ 0.
+ */
+export function omegaForThrust(rotor, T, vRelHub, axis, rho, OmegaMax) {
+  if (!(T > 0)) return 0;
+  const tb = ensureTable(rotor);
+  const R = rotor.R ?? rotor.D / 2;
+  const A = PI * R * R;
+  const Vax = vRelHub[0] * axis[0] + vRelHub[1] * axis[1] + vRelHub[2] * axis[2];
+  const px = vRelHub[0] - Vax * axis[0], py = vRelHub[1] - Vax * axis[1], pz = vRelHub[2] - Vax * axis[2];
+  const Vip = Math.sqrt(px * px + py * py + pz * pz);
+  const Omax = OmegaMax > 0 && Number.isFinite(OmegaMax) ? OmegaMax : 1e5 / R;
+  const fhi = thrustOnly(rotor, tb, Omax, Vax, Vip, rho) - T;
+  if (fhi <= 0) return Omax;
+  const flo = thrustOnly(rotor, tb, 0, Vax, Vip, rho) - T;
+  if (flo >= 0) return 0;
+  // initial guess: CT ≈ CT0 (1 − λc/λz)  ⇒ quadratic in ΩR
+  const CT0 = tb.CT0 > 1e-6 ? tb.CT0 : 0.01;
+  const lz = tb.lamZero > 1e-3 ? tb.lamZero : 0.2;
+  const b = Vax / lz;
+  const disc = b * b + (4 * T) / (rho * A * CT0);
+  let x0 = clamp((0.5 * (b + Math.sqrt(Math.max(disc, 0)))) / R, 1e-6 * Omax, Omax);
+  let lo = 0, fl = flo, hi = Omax, fh = fhi;
+  let f0 = thrustOnly(rotor, tb, x0, Vax, Vip, rho) - T;
+  if (f0 < 0) { lo = x0; fl = f0; } else { hi = x0; fh = f0; }
+  let x1 = clamp(x0 * (f0 < 0 ? 1.05 : 0.95), lo, hi);
+  for (let it = 0; it < 8; it++) {
+    const f1 = thrustOnly(rotor, tb, x1, Vax, Vip, rho) - T;
+    if (Math.abs(f1) <= 1e-6 * T) return x1;
+    if (f1 < 0) { if (x1 > lo) { lo = x1; fl = f1; } } else if (x1 < hi) { hi = x1; fh = f1; }
+    let xn = f1 !== f0 ? x1 - (f1 * (x1 - x0)) / (f1 - f0) : NaN;
+    if (!(xn > lo && xn < hi)) xn = lo - (fl * (hi - lo)) / (fh - fl); // regula falsi fallback
+    if (!(xn > lo && xn < hi)) xn = 0.5 * (lo + hi);
+    x0 = x1; f0 = f1; x1 = xn;
+  }
+  return x1;
+}
+
+/**
+ * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model.
+ * rotorStates: [{ hub, axis, R, vi, wakeDir }]
+ */
+export function rotorWashVelocity(rotorStates, pBody) {
+  let ox = 0, oy = 0, oz = 0;
+  for (let i = 0; i < rotorStates.length; i++) {
+    const s = rotorStates[i];
+    if (!s) continue;
+    const vi = s.vi;
+    if (!(Math.abs(vi) > 1e-6)) continue;
+    const R = s.R, w = s.wakeDir, h = s.hub, a = s.axis;
+    const dx = pBody[0] - h[0], dy = pBody[1] - h[1], dz = pBody[2] - h[2];
+    const d = dx * w[0] + dy * w[1] + dz * w[2];
+    if (d <= -1.5 * R || d >= 8 * R) continue;
+    const ex = dx - d * w[0], ey = dy - d * w[1], ez = dz - d * w[2];
+    const rp = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    const k = d / Math.sqrt(R * R + d * d);
+    const vfac = 1 + k;
+    const Rw = vi > 0 ? R / Math.sqrt(Math.max(vfac, 0.4)) : R;
+    if (rp >= Rw) continue;
+    const fr = 1 - smoothstep(0.8 * Rw, Rw, rp);
+    const fa = d > 5 * R ? 1 - smoothstep(5 * R, 8 * R, d) : d < -0.75 * R ? smoothstep(-1.5 * R, -0.75 * R, d) : 1;
+    const v = vi * vfac * fr * fa;
+    ox -= a[0] * v; oy -= a[1] * v; oz -= a[2] * v;
+  }
+  return [ox, oy, oz];
+}
+
+/** Thrust axis and hub (body frame) of a rotor at the current servo positions. */
+export function rotorAxisAndHub(rotor, servoPos) {
+  const j = rotor.tiltServo;
+  if (j === undefined || j === null || j < 0 || !servoPos) return { axis: rotor.axis, hub: rotor.hub };
+  const d = servoPos[j] || 0;
+  if (d === 0) return { axis: rotor.axis, hub: rotor.hub };
+  const k = rotor.hinge || [0, -1, 0];
+  const pivot = rotor.pivot || rotor.hub;
+  return { axis: rodrigues(rotor.axis, k, d), hub: rotateAboutPivot(rotor.hub, pivot, k, d) };
+}
+
+/**
+ * Static (V = 0) performance at rotor speed Omega (rad/s; default 5000 rpm).
+ * CT, CP are in PROPELLER convention (UIUC/APC: T/(ρn²D⁴), P/(ρn³D⁵)); CTr, CPr in rotor convention.
+ */
+export function staticPerformance(rotor, rho = 1.225, Omega = (5000 * TWO_PI) / 60) {
+  const a = rotorAero(rotor, Omega, [0, 0, 0], rotor.axis || [0, 0, -1], rho);
+  const D = rotor.D ?? 2 * rotor.R, R = D / 2;
+  const n = Omega / TWO_PI;
+  const P = a.Q * Omega;
+  const CT = a.T / (rho * n * n * D ** 4);
+  const CP = P / (rho * n ** 3 * D ** 5);
+  const A = PI * R * R;
+  const FM = a.T > 0 && P > 0 ? Math.pow(a.T, 1.5) / (Math.sqrt(2 * rho * A) * P) : 0;
+  return { T: a.T, Q: a.Q, P, CT, CP, FM, CTr: a.T / (rho * A * (Omega * R) ** 2), CPr: P / (rho * A * (Omega * R) ** 3), vi: a.vi };
+}
+
+/**
+ * Axial-flight propeller coefficients at advance ratio J (prop convention), evaluated through rotorAero.
+ * Returns { J, CT, CP, eta, T, P }.
+ */
+export function propellerPoint(rotor, J, rho = 1.225, Omega = (5000 * TWO_PI) / 60) {
+  const D = rotor.D ?? 2 * rotor.R;
+  const n = Omega / TWO_PI;
+  const V = J * n * D;
+  const ax = rotor.axis || [1, 0, 0];
+  const a = rotorAero(rotor, Omega, [V * ax[0], V * ax[1], V * ax[2]], ax, rho);
+  const P = a.Q * Omega;
+  const CT = a.T / (rho * n * n * D ** 4), CP = P / (rho * n ** 3 * D ** 5);
+  return { J, CT, CP, eta: CP > 1e-9 && CT > 0 ? (J * CT) / CP : 0, T: a.T, P };
+}
+
+export { SQRT_HALF_PI };

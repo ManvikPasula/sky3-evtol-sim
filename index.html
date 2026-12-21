@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sky 3-1 eVTOL Transition Simulator</title>
+  <meta name="description" content="Browser-based 6-DOF flight simulator and configuration trade study for the Stanford Student Robotics Sky 3-1 fixed-wing eVTOL.">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f172a'/%3E%3Cpath d='M4 18h24M16 8v20M9 12h14' stroke='%2338bdf8' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='12' r='3' fill='none' stroke='%23f59e0b' stroke-width='1.6'/%3E%3Ccircle cx='23' cy='12' r='3' fill='none' stroke='%23f59e0b' stroke-width='1.6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="src/ui/styles.css">
+</head>
+<body data-view="sim">
+  <div id="boot" class="boot"><div class="boot-card"><div class="spinner" aria-hidden="true"></div><div id="boot-msg">Starting simulator…</div></div></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0f172a"/><path d="M4 18h24M16 8v20M9 12h14" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/><circle cx="9" cy="12" r="3" fill="none" stroke="#f59e0b" stroke-width="1.6"/><circle cx="23" cy="12" r="3" fill="none" stroke="#f59e0b" stroke-width="1.6"/></svg>
+      <div class="brand-text">
+        <h1 class="title">Sky 3-1 eVTOL Transition Simulator</h1>
+        <div class="subtitle">Stanford Student Robotics · 6-DOF physics · INDI control · trade study</div>
+      </div>
+    </div>
+    <nav class="view-tabs" role="tablist" aria-label="View">
+      <button class="vtab active" role="tab" aria-selected="true" data-view="sim">Simulator</button>
+      <button class="vtab" role="tab" aria-selected="false" data-view="analysis">Analysis &amp; Trade Study</button>
+    </nav>
+    <div class="grow"></div>
+    <div class="preset-picker">
+      <label for="preset-select" class="muted small">Design</label>
+      <select id="preset-select" class="select"></select>
+      <button id="btn-gallery" class="btn icon" title="Browse configuration presets" aria-label="Browse configuration presets">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <span id="chip-physics" class="chip">Physics</span>
+    <span id="chip-scene" class="chip">Scene</span>
+    <div class="btn-group" role="group" aria-label="Export">
+      <button id="btn-csv" class="btn small" title="Download the telemetry log (50 Hz) as CSV">⤓ CSV</button>
+      <button id="btn-json" class="btn small" title="Download parameters, environment and mission summary as JSON">⤓ JSON</button>
+    </div>
+    <button id="btn-help" class="btn icon" title="Help and keyboard shortcuts (H)" aria-label="Help">?</button>
+  </header>
+
+  <div id="toolbar" class="toolbar" role="toolbar" aria-label="Simulation controls">
+    <button id="btn-collapse-left" class="btn icon" title="Show / hide the parameter sidebar" aria-label="Toggle sidebar">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M2 8h12M2 13h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <div class="group">
+      <button id="btn-run" class="btn primary run" title="Start the mission (Space)">▶ Run Mission</button>
+      <button id="btn-pause" class="btn" title="Pause (Space)">❚❚ Pause</button>
+      <button id="btn-step" class="btn" title="Advance 0.1 s of simulated time">Step</button>
+      <button id="btn-reset" class="btn" title="Reset the aircraft to the pad">↺ Reset</button>
+    </div>
+    <div class="group">
+      <label class="inline-label" for="speed">Speed</label>
+      <select id="speed" class="select narrow" title="Simulation speed relative to real time"></select>
+    </div>
+    <div class="group seg-group" role="group" aria-label="Control mode">
+      <button class="seg active" data-mode="auto" aria-pressed="true" title="Autopilot flies the mission">Auto</button>
+      <button class="seg" data-mode="manual" aria-pressed="false" title="Fly with the keyboard (WASD, Q/E, R/F, T, L)">Manual</button>
+    </div>
+    <div class="group clock">
+      <span id="sim-clock" class="mono">t 0:00.0</span>
+      <span id="sim-rt" class="muted small">paused</span>
+    </div>
+    <div class="grow"></div>
+    <div class="group">
+      <span class="muted small lbl">Camera</span>
+      <div id="cameras" class="seg-group"></div>
+    </div>
+    <div class="group">
+      <span class="muted small lbl">Show</span>
+      <div id="toggles" class="toggle-group"></div>
+    </div>
+  </div>
+
+  <main id="view-sim" class="layout">
+    <aside class="sidebar left" aria-label="Design, environment and mission">
+      <div class="side-tabs" role="tablist">
+        <button class="stab active" role="tab" aria-selected="true" data-ltab="vehicle">Vehicle</button>
+        <button class="stab" role="tab" aria-selected="false" data-ltab="env">Environment</button>
+        <button class="stab" role="tab" aria-selected="false" data-ltab="mission">Mission</button>
+      </div>
+      <div class="side-scroll">
+        <section data-lpane="vehicle">
+          <div id="preset-brief" class="panel brief"></div>
+          <div class="panel"><div class="panel-title">Derived metrics</div><div id="derived"></div></div>
+          <div class="panel params-panel"><div class="panel-title">Parameters</div><div id="params"></div></div>
+        </section>
+        <section data-lpane="env" hidden>
+          <div class="panel"><div class="panel-title">Environment</div><div id="env"></div></div>
+        </section>
+        <section data-lpane="mission" hidden>
+          <div class="panel"><div class="panel-title">Mission</div><div id="mission"></div></div>
+        </section>
+      </div>
+    </aside>
+
+    <section class="center">
+      <div id="viewport" class="viewport" aria-label="3-D view">
+        <div id="hud" class="hud"></div>
+        <div id="sticks" class="sticks" aria-hidden="true" title="Manual stick positions">
+          <div class="stick stick-l"><i></i><span>yaw / thr</span></div>
+          <div class="stick stick-r"><i></i><span>roll / pitch</span></div>
+        </div>
+      </div>
+      <div id="dock-wrap" class="dock-wrap">
+        <div id="dock-handle" class="dock-handle" title="Drag to resize the charts" role="separator" aria-orientation="horizontal"></div>
+        <div id="dock-tabs" class="dock-tabs" role="tablist" aria-label="Charts"></div>
+        <div id="dock" class="dock"></div>
+      </div>
+    </section>
+
+    <aside class="sidebar right" aria-label="Telemetry">
+      <div class="side-scroll">
+        <div class="panel"><div id="readouts"></div></div>
+        <div id="result" class="panel result" hidden></div>
+        <div class="panel"><div class="panel-title">Phases &amp; energy</div><div id="phase-table"></div></div>
+        <div class="panel events-panel"><div class="panel-title">Events</div><div id="events"></div></div>
+      </div>
+    </aside>
+  </main>
+
+  <main id="view-analysis" class="analysis" hidden></main>
+
+  <div id="gallery" class="overlay" hidden></div>
+
+  <div id="help" class="overlay" hidden>
+    <div class="help-panel" role="dialog" aria-modal="true" aria-label="Help">
+      <header class="gallery-head">
+        <h2>Using the simulator</h2>
+        <button class="btn icon" data-close aria-label="Close">✕</button>
+      </header>
+      <div class="help-cols">
+        <section>
+          <h3>Workflow</h3>
+          <ol>
+            <li>Pick a <b>design</b> (top bar, or ▦ for the preset cards). Edit any parameter in the <b>Vehicle</b> tab. Derived metrics update live.</li>
+            <li>Set the <b>environment</b> (temperature −10…40 °C, wind, turbulence, discrete gust) and the <b>mission</b>.</li>
+            <li>Press <b>Run Mission</b>. Use <b>Speed</b> for time acceleration. The bottom charts, phase/energy table and events log fill in as it flies.</li>
+            <li>Open <b>Analysis &amp; Trade Study</b> for the power-required curve, the transition corridor, the scored comparison of all presets and the SKY3 requirement checklist.</li>
+            <li>Export the 50 Hz telemetry (<b>CSV</b>) or parameters and summary (<b>JSON</b>).</li>
+          </ol>
+        </section>
+        <section>
+          <h3>Keyboard</h3>
+          <table class="keys">
+            <tr><td><kbd>Space</kbd></td><td>run / pause</td></tr>
+            <tr><td><kbd>W</kbd> <kbd>S</kbd></td><td>pitch: forward / back (hover velocity, FW speed)</td></tr>
+            <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>roll: left / right (hover velocity, FW bank)</td></tr>
+            <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>yaw left / right</td></tr>
+            <tr><td><kbd>R</kbd> <kbd>F</kbd></td><td>climb / descend (R on the ground = take-off)</td></tr>
+            <tr><td><kbd>T</kbd></td><td>transition toggle (hover ⇄ fixed-wing)</td></tr>
+            <tr><td><kbd>L</kbd></td><td>land</td></tr>
+            <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>chase / orbit / side camera</td></tr>
+            <tr><td><kbd>H</kbd></td><td>this help</td></tr>
+          </table>
+          <p class="muted small">Any flight key switches to Manual mode. The flight controller still stabilises the aircraft; the sticks command velocities in hover and speed, bank and climb rate in wing-borne flight.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

@@ -14,9 +14,10 @@ import * as THREE from '../vendor/three.module.min.js';
 import {
   M_NED_TO_THREE, nedToThree, threeToNed, bodyToThree, threeToBody, quatNedToThree, quatThreeToNed,
   setThreeVector, setThreeBodyVector, setThreeQuaternion, applyPoseNed, headingFromThree, threeDirFromHeading,
+  frameAngleScale, stateFromFrame, PHASE_PALETTE, phaseKey, phaseColorOf,
 } from '../src/ui/coords.js';
 import {
-  DEG, qFromEuler, qRotate, qMul, qNormalize, qToDCM, vCross, m3Mul, m3Transpose, m3Det,
+  DEG, qFromEuler, qRotate, qMul, qNormalize, qToDCM, qToEuler, vCross, m3Mul, m3Transpose, m3Det,
 } from '../src/core/math.js';
 import { createRng } from '../src/core/rng.js';
 
@@ -152,4 +153,73 @@ test('heading helpers: 0 = North, 90° = East', () => {
     const psi = (rng.next() * 2 - 1) * Math.PI * 0.999;
     assert.ok(Math.abs(headingFromThree(threeDirFromHeading(psi)) - psi) < 1e-12);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Telemetry-frame helpers. The integration Simulator emits euler/alpha/servos in degrees, the UI mock
+// in radians; the unit is identified from the quaternion (unit-free) with no prior knowledge.
+test('frameAngleScale identifies degree and radian frames from q (random attitudes)', () => {
+  const rng = createRng(99);
+  let n = 0;
+  for (let k = 0; k < 300; k++) {
+    const e = [(rng.next() - 0.5) * 2 * Math.PI * 0.95, (rng.next() - 0.5) * Math.PI * 0.95, (rng.next() - 0.5) * 2 * Math.PI * 0.95];
+    const q = qFromEuler(...e);
+    const eq = qToEuler(q);
+    if (Math.abs(eq[0]) + Math.abs(eq[1]) + Math.abs(eq[2]) < 0.02) continue;
+    assert.equal(frameAngleScale({ q, euler: eq.map((a) => a / DEG) }, 1), DEG, `deg frame ${k}`);
+    assert.equal(frameAngleScale({ q, euler: eq }, DEG), 1, `rad frame ${k}`);
+    n++;
+  }
+  assert.ok(n > 250);
+});
+
+test('frameAngleScale: small but resolvable attitudes, wrap at ±180°, and undecidable fallback', () => {
+  // 2° yaw: deg hypothesis residual 0, rad hypothesis residual |2 − 0.035| → decided
+  const q2 = qFromEuler(0, 0, 2 * DEG);
+  assert.equal(frameAngleScale({ q: q2, euler: [0, 0, 2] }, 1), DEG);
+  assert.equal(frameAngleScale({ q: q2, euler: [0, 0, 2 * DEG] }, DEG), 1);
+  // heading 179.9° reported as −180.1° style wrap must still be recognised
+  const qw = qFromEuler(0, 0, 179.9 * DEG);
+  assert.equal(frameAngleScale({ q: qw, euler: [0, 0, -180.1] }, 1), DEG);
+  // level, north: both hypotheses fit → fallback returned unchanged
+  const q0 = [1, 0, 0, 0];
+  assert.equal(frameAngleScale({ q: q0, euler: [0, 0, 0] }, 1), 1);
+  assert.equal(frameAngleScale({ q: q0, euler: [0, 0, 0] }, DEG), DEG);
+  assert.equal(frameAngleScale(null, 1), 1);
+  assert.equal(frameAngleScale({ q: q2 }, DEG), DEG, 'no euler field');
+  assert.equal(frameAngleScale({ q: q2, euler: [NaN, 0, 0] }, 1), 1, 'non-finite euler');
+});
+
+test('stateFromFrame converts rpm → rad/s and servo units, reusing buffers', () => {
+  const q = qFromEuler(0.1, 0.2, 1.0);
+  const frame = {
+    t: 12.5, pos: [1, 2, -3], vel: [4, 5, 6], q, euler: qToEuler(q).map((a) => a / DEG),
+    rotors: [{ rpm: 6000 }, { rpm: 0 }, { omega: 123.4 }, {}], servos: [90, -10, 0],
+  };
+  const s = stateFromFrame(frame);
+  assert.equal(s.t, 12.5);
+  assert.deepEqual(s.pos, [1, 2, -3]);
+  assert.ok(Math.abs(s.rotorW[0] - 6000 * 2 * Math.PI / 60) < 1e-9, '6000 rpm = 628.3 rad/s');
+  assert.equal(s.rotorW[1], 0);
+  assert.equal(s.rotorW[2], 123.4);
+  assert.equal(s.rotorW[3], 0, 'missing data → 0');
+  close(Array.from(s.servo), [Math.PI / 2, -10 * DEG, 0], 1e-12, 'servo deg → rad');
+  const keep = s.rotorW;
+  const s2 = stateFromFrame({ ...frame, servos: [0.5, 0, 0] }, 1, s);
+  assert.equal(s2, s, 'out object reused');
+  assert.equal(s2.rotorW, keep, 'typed array reused when size matches');
+  close(Array.from(s2.servo), [0.5, 0, 0], 0, 'explicit rad scale');
+});
+
+test('phase palette: simulator and mock phase/mode names map to distinct trail colours', () => {
+  const cases = {
+    takeoff: 'takeoff', spinup: 'takeoff', hover: 'hover', mc: 'hover', front: 'front', 'transition-front': 'front',
+    cruise: 'cruise', fw: 'cruise', back: 'back', 'back-transition': 'back', land: 'land', landed: 'landed', ground: 'landed',
+    crash: 'crash', manual: 'manual', '': 'other', whatever: 'other',
+  };
+  for (const [name, key] of Object.entries(cases)) assert.equal(phaseKey(name), key, name);
+  const main = ['hover', 'front', 'cruise', 'back', 'land'].map((k) => PHASE_PALETTE[k]);
+  assert.equal(new Set(main).size, 5, 'hover/front/fw/back/land colours distinct');
+  for (const c of Object.values(PHASE_PALETTE)) assert.match(c, /^#[0-9a-f]{6}$/);
+  assert.equal(phaseColorOf('fw'), PHASE_PALETTE.cruise);
 });

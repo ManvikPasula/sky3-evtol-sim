@@ -474,7 +474,7 @@ export function createStripChart(canvas, opts = {}) {
 // Static XY chart (analysis tab)
 
 /**
- * createXYChart(canvas, { title, xLabel, yLabel, legend: true }) ->
+ * createXYChart(canvas, { title, xLabel, yLabel, legend: true, legendPos: 'tr'|'tl'|'br'|'bl' }) ->
  *   { setData(data), draw(), resize(), destroy() }
  * data = {
  *   series: [{ label, color, points: [[x, y], ...], kind: 'line'|'scatter', dash, width,
@@ -673,7 +673,10 @@ export function createXYChart(canvas, opts = {}) {
         ctx.font = FONT;
         const lw = Math.max(...items.map((s) => ctx.measureText(s.label).width)) + 30;
         const lh = items.length * 15 + 8;
-        const lx = L + pw - lw - 8, ly = T + 8 + (data.markers?.some((m) => m.label) ? 40 : 0);
+        // opts.legendPos: 'tr' (default) | 'tl' | 'br' | 'bl'
+        const pos = data.legendPos || opts.legendPos || 'tr';
+        const lx = pos[1] === 'l' ? L + 8 : L + pw - lw - 8;
+        const ly = pos[0] === 'b' ? T + ph - lh - 8 : T + 8 + (data.markers?.some((m) => m.label) ? 40 : 0);
         ctx.fillStyle = 'rgba(15,20,27,0.85)';
         ctx.fillRect(lx, ly, lw, lh);
         ctx.strokeStyle = THEME.grid;

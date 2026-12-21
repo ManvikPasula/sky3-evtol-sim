@@ -188,7 +188,8 @@ function randomProblem(r, m, opts = {}) {
   const gamma = gammas[Math.floor(r.next() * gammas.length)];
   const B = Array.from({ length: k }, () => Array.from({ length: m }, () => r.normal()));
   // occasionally zero columns (actuator without effect) and zero rows (unused virtual control)
-  for (let j = 0; j < m; j++) if (r.next() < 0.08) for (let i = 0; i < k; i++) B[i][j] = 0;
+  const zeroCols = opts.zeroCols ?? true;
+  for (let j = 0; j < m; j++) if (r.next() < 0.08 && zeroCols) for (let i = 0; i < k; i++) B[i][j] = 0;
   const Wv = Array.from({ length: k }, () => (r.next() < 0.1 ? 0 : logUniform(r, 1, gamma >= 1e4 ? 30 : 100)));
   const Wu = Array.from({ length: m }, () => logUniform(r, 0.3, 3));
   const umin = [], umax = [];
@@ -226,7 +227,8 @@ test('large gamma, unsaturated: B u = v to 1e-9 and u → weighted minimum-norm 
   const r = createRng(12);
   for (let n = 0; n < 40; n++) {
     const m = 6 + Math.floor(r.next() * 9); // m ≥ k: Bu = v solvable
-    const prob = randomProblem(r, m, { gammas: [1e10] });
+    // no zero columns here: B must have full row rank k for B u = v to be attainable
+    const prob = randomProblem(r, m, { gammas: [1e10], zeroCols: false });
     prob.Wv = prob.Wv.map(() => 1 + 9 * r.next());
     prob.umin = prob.umin.map(() => -1e3); prob.umax = prob.umax.map(() => 1e3);
     const res = wlsAlloc(prob);
@@ -307,23 +309,81 @@ test('zero columns / rank-deficient B: unused actuators go to their preferred va
     umin: [-1, -1, -1, -1, -1], umax: [1, 1, 1, 1, 1], gamma: 1e4 };
   const res = wlsAlloc(prob);
   assert.ok(res.u.every(Number.isFinite));
-  assert.equal(res.u[2], 0.25); // zero column: only the Wu term acts → exactly ud
+  assert.ok(Math.abs(res.u[2] - 0.25) < 1e-14, `u2 = ${res.u[2]}`); // zero column: only the Wu term acts → ud (to rounding)
   assert.equal(res.u[4], -1); // zero column with ud outside bounds → clipped to the bound
   assert.ok(res.saturated[4] && !res.saturated[2]);
   assert.ok(kktViolation(prob, res.u) < 1e-10);
   // Wu = 0 on a zero column: actuator is completely undetermined; must stay finite (warm-start value)
-  const res2 = wlsAlloc({ ...prob, Wu: [1, 1, 0, 1, 0], u0: [0, 0, 0.4, 0, 0.1] });
+  const prob2 = { ...prob, Wu: [1, 1, 0, 1, 0], u0: [0, 0, 0.4, 0, 0.1] };
+  const res2 = wlsAlloc(prob2);
   assert.ok(res2.u.every(Number.isFinite));
-  assert.equal(res2.u[2], 0.4);
-  assert.equal(res2.u[4], 0.1);
-  // all-zero B: u = clamp(ud)
+  assert.ok(Math.abs(res2.u[2] - 0.4) < 1e-14 && Math.abs(res2.u[4] - 0.1) < 1e-14);
+  // ...and the OTHER actuators must still be optimal. (Regression: an unpivoted QR skipped the zero
+  // column's row of R and returned a non-minimising step for the later columns with converged = true,
+  // J = 12.6 instead of 0.936.) Reference: the same problem with the two dead columns removed.
+  assert.ok(kktViolation(prob2, res2.u) < 1e-10, `KKT ${kktViolation(prob2, res2.u)}`);
+  const sub = { B: B.map((row) => [row[0], row[1], row[3]]), v: prob.v, Wv: prob.Wv, Wu: [1, 1, 1], ud: [0, 0, 0], umin: [-1, -1, -1], umax: [1, 1, 1], gamma: 1e4 };
+  const resSub = wlsAlloc(sub);
+  assert.ok(maxAbsDiff([res2.u[0], res2.u[1], res2.u[3]], resSub.u) < 1e-12);
+  assert.ok(Math.abs(res2.cost - resSub.cost) < 1e-12 * (1 + resSub.cost));
+  // all-zero B: u = clamp(ud) (to rounding: the unattainable B-rows carry residuals of ~1e3 that the
+  // Householder reflectors mix with the O(1) Wu rows, so allow a few hundred ulp)
   const res3 = wlsAlloc({ ...prob, B: B.map((row) => row.map(() => 0)) });
-  assert.deepEqual(Array.from(res3.u), [0, 0, 0.25, 0, -1]);
+  assert.ok(maxAbsDiff(res3.u, [0, 0, 0.25, 0, -1]) < 1e-12, `${Array.from(res3.u)}`);
+  assert.equal(res3.u[4], -1);
 });
 
-test('infeasible demand: priority weights give lexicographic saturation (roll/pitch > thrust > yaw)', () => {
+test('rank-deficient A (Wu = 0 on zero / duplicated / dependent columns): KKT-optimal, cost ≤ brute force', () => {
+  // With Wu_j = 0 the stacked matrix [√γWvB; Wu] loses rank whenever B's column j is zero or a
+  // combination of other free columns; the QP is then convex but not strictly convex (u non-unique),
+  // so the solver is checked by its KKT certificate and against the brute-force optimal cost.
+  const r = createRng(4242);
+  let nDef = 0;
+  for (let n = 0; n < 150; n++) {
+    const m = 3 + (n % 6); // 3..8
+    const prob = randomProblem(r, m, { zeroCols: false });
+    const nDead = 1 + Math.floor(r.next() * Math.min(3, m - 1));
+    for (let q = 0; q < nDead; q++) {
+      const j = Math.floor(r.next() * m);
+      prob.Wu[j] = 0;
+      const kind = n % 3;
+      for (let i = 0; i < 6; i++) {
+        if (kind === 0) prob.B[i][j] = 0; // dead actuator
+        else if (kind === 1) prob.B[i][j] = 1.7 * prob.B[i][(j + 1) % m]; // duplicate (scaled) of a neighbour
+        else prob.B[i][j] = prob.B[i][(j + 1) % m] - 0.5 * prob.B[i][(j + 2) % m]; // linear combination
+      }
+    }
+    if (prob.Wu.some((w) => w === 0)) nDef++;
+    const res = wlsAlloc(prob);
+    assert.ok(res.converged && res.u.every(Number.isFinite), `problem ${n}: converged ${res.converged}`);
+    const kkt = kktViolation(prob, res.u);
+    assert.ok(kkt < 1e-9, `problem ${n} (m=${m}): KKT violation ${kkt}`);
+    const ref = bruteForce(prob);
+    assert.ok(res.cost <= ref.J * (1 + 1e-9) + 1e-12, `problem ${n}: cost ${res.cost} > brute force ${ref.J}`);
+    // warm start from an arbitrary interior point must reach the same optimal cost
+    const u0 = prob.umin.map((lo, j) => lo + (prob.umax[j] - lo) * r.next());
+    const res2 = wlsAlloc({ ...prob, u0 });
+    assert.ok(Math.abs(res2.cost - res.cost) <= 1e-9 * (1 + res.cost), `problem ${n}: warm ${res2.cost} vs cold ${res.cost}`);
+  }
+  assert.ok(nDef === 150);
+});
+
+test('scratch buffers grow per dimension: a tall problem after a wide one is solved correctly', () => {
+  // Regression: capacity was checked on (k+m)·m only, so k = 50, m = 4 after k = 6, m = 14 wrote past
+  // the end of the row-vector buffers and returned NaN with converged = true.
+  const r = createRng(5);
+  wlsAlloc(randomProblem(r, 14));
+  for (const [k, m] of [[50, 4], [3, 2], [120, 3], [6, 30]]) {
+    const prob = randomProblem(r, m, { k, zeroCols: false });
+    const res = wlsAlloc(prob);
+    assert.ok(res.converged && res.u.every(Number.isFinite), `k=${k}, m=${m}: ${Array.from(res.u)}`);
+    assert.ok(kktViolation(prob, res.u) < 1e-9, `k=${k}, m=${m}: KKT ${kktViolation(prob, res.u)}`);
+  }
+});
+
+test('infeasible demand on an X-quad: WLS → lexicographic (roll/pitch > thrust > yaw) as priority ratio grows', () => {
   // X-quad, rotor thrust u_i ∈ [0, 10] N, arm 0.25 m, yaw moment coefficient kQ = 0.02 m.
-  // rows: [L, M, N, Fz(up thrust)]
+  // rows: [L, M, N, total up-thrust]
   const l = 0.25 / Math.SQRT2, kQ = 0.02;
   const pos = [[l, l], [-l, -l], [l, -l], [-l, l]]; // FR, RL, FL, RR (x fwd, y right)
   const spin = [1, 1, -1, -1];
@@ -333,45 +393,60 @@ test('infeasible demand: priority weights give lexicographic saturation (roll/pi
     spin.map((s) => -s * kQ), // N = −s·kQ·T
     [1, 1, 1, 1], // total thrust
   ];
-  const umin = [0, 0, 0, 0], umax = [10, 10, 10, 10];
-  const Wv = [1000, 1000, 1, 100];
-  // demand: hover-ish thrust 30 N, large roll 4 N·m, yaw 0.5 N·m (infeasible together)
-  const v = [4, 0, 0.5, 30];
-  const res = wlsAlloc({ B, v, Wv, Wu: [1, 1, 1, 1], ud: [7.5, 7.5, 7.5, 7.5], umin, umax, gamma: 1e4 });
-  const e = res.residualVec;
-  // roll & pitch: attainable → satisfied up to the soft-constraint level
-  assert.ok(Math.abs(e[0]) < 1e-3 && Math.abs(e[1]) < 1e-3, `roll/pitch residual ${e[0]}, ${e[1]}`);
-  // max roll with thrust 30 N: 4 N·m needs ΔT = 4/(2·2·l·...) — check thrust row is next priority:
-  // relative (weighted) errors must be ordered |Wv e|: roll,pitch ≪ thrust; yaw gives way most.
-  assert.ok(Math.abs(e[2]) / 0.5 > 0.5, `yaw should be mostly sacrificed, residual ${e[2]}`);
-  assert.ok(Math.abs(e[3]) < 0.05 * 30, `thrust residual ${e[3]}`);
-  assert.ok(res.saturated.some(Boolean));
-  // Lexicographic reference: (1) roll+pitch exactly; (2) thrust as close as possible given (1);
-  // (3) yaw with the remaining freedom. With 4 rotors, (1)+(2) leaves 1 DOF for yaw within bounds.
-  // Brute-force check: no feasible u achieves |e_roll|,|e_pitch| ≤ 1e-3 with smaller |e_thrust|.
-  const rr = createRng(5);
-  let bestThrustErr = Infinity;
-  for (let n = 0; n < 200000; n++) {
-    const uu = umin.map((lo, j) => lo + (umax[j] - lo) * rr.next());
-    // project onto roll/pitch constraints in the (T1..T4) space using the exact affine structure
-    const ev = B.map((row, i) => row.reduce((s, x, j) => s + x * uu[j], 0) - v[i]);
-    if (Math.abs(ev[0]) < 0.05 && Math.abs(ev[1]) < 0.05) bestThrustErr = Math.min(bestThrustErr, Math.abs(ev[3]));
+  const umin = [0, 0, 0, 0], umax = [10, 10, 10, 10], ud = [7.5, 7.5, 7.5, 7.5];
+  // demand: roll 1 N·m, pitch 0, yaw 0.5 N·m, thrust 38 N — infeasible together.
+  const v = [1.0, 0, 0.5, 38];
+  // Lexicographic reference (exact, by hand): (1) roll & pitch exact; (2) max thrust given (1):
+  // total = 2(T2+T3) − 1/l ≤ 40 − 1/l with equality iff T2 = T3 = 10, then pitch ⇒ T1 = T4 = (20 − 1/l)/2;
+  // (3) no freedom left for yaw ⇒ N = −kQ(T1+T2−T3−T4) = 0, yaw residual −0.5.
+  const T14 = (20 - 1 / l) / 2;
+  const uLex = [T14, 10, 10, T14];
+  const eThrustLex = 40 - 1 / l - 38; // −3.657 N
+  // Soft-weight perturbation theory (Wv = [ρ², ρ², 1, ρ]): trading δF of thrust costs l·δF of roll, so
+  // min ρ⁴(l δF)² + ρ²(eF − δF)² ⇒ roll residual ≈ eF/(ρ² l) + O(ρ⁻⁴).
+  const dist = [];
+  for (const rho of [100, 300, 1000]) {
+    const res = wlsAlloc({ B, v, Wv: [rho * rho, rho * rho, 1, rho], Wu: [1, 1, 1, 1], ud, umin, umax, gamma: 1e6 });
+    const e = res.residualVec;
+    const rollPred = eThrustLex / (rho * rho * l);
+    assert.ok(Math.abs(e[0] - rollPred) < 0.03 * Math.abs(rollPred), `ρ=${rho}: roll residual ${e[0]} vs ${rollPred}`);
+    assert.ok(Math.abs(e[1]) < 1e-8, `pitch residual ${e[1]}`);
+    assert.ok(Math.abs(e[2] + 0.5) < 1e-3, `yaw must be fully sacrificed, residual ${e[2]}`);
+    assert.ok(Math.abs(e[3] - eThrustLex) < 0.02, `thrust residual ${e[3]} vs ${eThrustLex}`);
+    assert.ok(res.saturated[1] && res.saturated[2] && !res.saturated[0] && !res.saturated[3]);
+    dist.push(Math.max(...res.u.map((x, i) => Math.abs(x - uLex[i]))));
   }
-  assert.ok(Math.abs(e[3]) <= bestThrustErr + 0.2, `WLS thrust error ${e[3]} vs sampled best ${bestThrustErr}`);
-  // pseudo-inverse + clipping loses the roll objective
-  const pv = pinvAlloc({ B, v, Wv, Wu: [1, 1, 1, 1], ud: [7.5, 7.5, 7.5, 7.5], umin, umax });
-  assert.ok(Math.abs(pv.residualVec[0]) > 10 * Math.abs(e[0]), 'pinv+clip should violate the roll demand more');
+  // quadratic convergence to the lexicographic solution: ×10 in ρ ⇒ ÷100 in distance
+  const ratio = dist[0] / dist[2];
+  assert.ok(ratio > 80 && ratio < 120, `convergence ratio ${ratio}`);
+  assert.ok(dist[2] < 1e-4, `distance to lexicographic solution ${dist[2]}`);
+  // pseudo-inverse + clipping loses the roll objective (no redistribution after clipping)
+  const pv = pinvAlloc({ B, v, Wv: [1e4, 1e4, 1, 100], Wu: [1, 1, 1, 1], ud, umin, umax });
+  assert.ok(Math.abs(pv.residualVec[0]) > 0.2, `pinv+clip roll residual ${pv.residualVec[0]}`);
 });
 
-test('priority under saturation: high-weight row exact, low-weight row absorbs the deficit', () => {
-  // 2 virtual controls, 2 actuators in [−1,1]; demand outside the attainable set
+test('priority under saturation: analytic soft-constraint optimum, → lexicographic as weight ratio grows', () => {
+  // 2 virtual controls, 2 actuators in [−1,1]; demand outside the attainable set:
+  // rows exact would need u = [1.4, 0.4] (infeasible, 1.4 > 1).
+  // Lexicographic solution: priority row exact with u1 = 1 on its bound, u2 = 0.8 (row 0 first) or
+  // u2 = 0 (row 1 first). With finite weights the soft optimum (u1 = 1 active) is, in both cases,
+  //   u2 = γ w0²·0.8 / (γ (w0² + w1²) + wu²)     (from ∂J/∂u2 = 0 with ud = 0),
+  // so the priority-row residual is 0.8·w_low²/(w_high² + w_low²) + O(wu²/γ).
   const B = [[1, 1], [1, -1]];
-  const v = [1.8, 1.0]; // u = [1.4, 0.4] would be needed for row1+row2 → infeasible (1.4 > 1)
-  for (const [w1, w2, exactRow] of [[100, 1, 0], [1, 100, 1]]) {
-    const res = wlsAlloc({ B, v, Wv: [w1, w2], Wu: [1e-3, 1e-3], umin: [-1, -1], umax: [1, 1], gamma: 1e6 });
-    const e = res.residualVec;
-    assert.ok(Math.abs(e[exactRow]) < 1e-6, `row ${exactRow} residual ${e[exactRow]}`);
-    assert.ok(Math.abs(e[1 - exactRow]) > 0.1);
+  const v = [1.8, 1.0];
+  const wu = 1e-3, gamma = 1e6;
+  for (const ratio of [100, 1000]) {
+    for (const [w0, w1, exactRow] of [[ratio, 1, 0], [1, ratio, 1]]) {
+      const res = wlsAlloc({ B, v, Wv: [w0, w1], Wu: [wu, wu], umin: [-1, -1], umax: [1, 1], gamma });
+      const u2 = (gamma * w0 * w0 * 0.8) / (gamma * (w0 * w0 + w1 * w1) + wu * wu);
+      assert.equal(res.u[0], 1);
+      assert.ok(res.saturated[0] && !res.saturated[1]);
+      assert.ok(Math.abs(res.u[1] - u2) < 1e-12, `u2 ${res.u[1]} vs analytic ${u2}`);
+      const e = res.residualVec;
+      const bound = (0.8 * 1.0001) / (ratio * ratio + 1);
+      assert.ok(Math.abs(e[exactRow]) <= bound, `priority row ${exactRow} residual ${e[exactRow]} > ${bound}`);
+      assert.ok(Math.abs(e[1 - exactRow]) > 0.79, 'low-priority row must absorb the deficit');
+    }
   }
 });
 
@@ -400,11 +475,12 @@ test('warm start: identical solutions with fewer iterations along a slowly varyi
 
 test('degenerate boxes: fixed actuator (umin = umax) and inverted bounds are handled', () => {
   const B = [[1, 1, 1], [0, 1, -1]];
-  const res = wlsAlloc({ B, v: [2, 0.5], umin: [0.3, -1, -1], umax: [0.3, 1, 1], gamma: 1e4 });
+  // u0 fixed at 0.3 ⇒ u1 + u2 = 1.2, u1 − u2 = 0.5 ⇒ u = [0.3, 0.85, 0.35] (attainable)
+  const res = wlsAlloc({ B, v: [1.5, 0.5], umin: [0.3, -1, -1], umax: [0.3, 1, 1], gamma: 1e4 });
   assert.equal(res.u[0], 0.3);
   assert.ok(res.converged && res.saturated[0]);
   assert.ok(Math.abs(res.residualVec[0]) < 1e-3 && Math.abs(res.residualVec[1]) < 1e-3);
-  const res2 = wlsAlloc({ B, v: [2, 0.5], umin: [0.5, -1, -1], umax: [0.1, 1, 1] });
+  const res2 = wlsAlloc({ B, v: [1.5, 0.5], umin: [0.5, -1, -1], umax: [0.1, 1, 1] });
   assert.ok(Math.abs(res2.u[0] - 0.3) < 1e-15 && res2.converged);
 });
 

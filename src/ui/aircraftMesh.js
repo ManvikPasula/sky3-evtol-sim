@@ -30,9 +30,10 @@
 //   y_t = 5t(0.2969√x − 0.1260x − 0.3516x² + 0.2843x³ − 0.1036x⁴)   (closed-TE coefficient)
 //   y_c = m/p²(2px − x²) (x<p),  m/(1−p)²((1−2p) + 2px − x²) (x≥p);  θ = atan(dy_c/dx)
 //   upper = (x − y_t sinθ, y_c + y_t cosθ), lower = (x + y_t sinθ, y_c − y_t cosθ)
-// The Part only carries t/c; camber m for wings is inferred from the section cl0 using thin-airfoil
-// theory for p = 0.4 (α_L0 ≈ −1.037·m rad ⇒ cl0 = 2π·1.037·m ≈ 6.52 m; NACA 4412 → cl0 ≈ 0.26 by
-// this formula... see camberFromCl0 for the exact integral) unless Part.camber is given. Sections are
+// The Part only carries t/c; camber m for wings is inferred from the section cl0 by thin-airfoil
+// theory for p = 0.4: α_L0 = −(1/π)∫₀^π (dy_c/dx)(cos φ − 1) dφ is linear in m, giving
+// cl0 = −2π α_L0 ≈ 11.4·m (NACA 2412: α_L0 = −2.08°, Anderson, Fundamentals of Aerodynamics Ex. 4.6;
+// NACA 4412: −4.15°), unless Part.camber is given; clamped to m ≤ 0.07. Tail groups are symmetric. Sections are
 // streamwise (chord ∥ projection of the body −x axis onto the panel plane, or −surface.xAxis), with
 // surface incidence applied as a nose-up rotation about the span axis ŷ = ẑ × x̂.
 // Where a flap lies on a panel, the panel skin is truncated at the hinge (x_h = 1 − c_f/c) and the
@@ -40,8 +41,9 @@
 //
 // PROPS. Blade twist follows the geometric pitch: θ(r) = atan(P / (2πr)); the leading edge leads in
 // the rotation sense given by the rotor spin s (ω = s·Ω·â), and the blade surfaces offset toward +â
-// (thrust side). Visual spin rate is strobed: Ω_vis = Ω_c·tanh(Ω/Ω_c) with Ω_c = 0.3·(2π/B)·60 rad/s,
-// which keeps the per-frame blade step below the wagon-wheel limit π/B at 60 fps. Disc opacity ∝
+// (thrust side). Visual spin rate is strobed: Ω_vis = Ω_c·tanh(Ω/Ω_c) with Ω_c = 0.3·(2π/B)/Δt_ref
+// (Δt_ref = smoothed frame interval; 0.3·(2π/B)·60 rad/s at 60 fps) and the per-frame step clamped to
+// 0.9π/B, which keeps the blade step below the wagon-wheel limit π/B at any frame rate. Disc opacity ∝
 // Ω/Ω_ref (Ω_ref ≈ 0.75 × no-load speed Kv·V_nom when the motor/battery are known, else 700 rad/s).
 //
 // FORCES. update(state, { showForces, forces }) draws ArrowHelpers (always on top):
@@ -54,6 +56,10 @@
 // ROTOR WASH (opts.showWash): streamtube per rotor along the wake direction
 //   ŵ = normalize(−V_hub,air − v_i â)  (SPEC §2.2),  v_i from forces.rotors[i].vi when provided,
 //   else from momentum theory with Glauert's formula v_i = T / (2ρA·√(V_ip² + (V_ax + v_i)²)).
+//   V_hub,air = opts.wash.airVelBody (CG velocity w.r.t. the air, body frame; ω×r neglected); when it is
+//   missing the hover assumption V = 0 is used, so callers should always supply it (scene.js derives it
+//   from the frame as Rᵀ(v_NED − w_NED) when no Physics.evaluate() result is passed). The solved v_i is
+//   kept in props[k].vi.
 //
 // No DOM access at build time except optional text labels (guarded), so geometry construction can be
 // unit-tested under Node.
@@ -203,7 +209,7 @@ function parseColor(c, fallback) {
 }
 
 const PALETTE = {
-  fuselage: '#e9edf2', wing: '#f4f6f8', tail: '#edf0f3', flap: '#f2a65a', boom: '#2a2e35',
+  fuselage: '#e9edf2', wing: '#f4f6f8', tail: '#edf0f3', flap: '#e3a857', boom: '#2a2e35',
   nacelle: '#3b4049', blade: '#1c1f24', gear: '#50565f', spinner: '#c9ced6', motor: '#8a929e',
   battery: '#ff9f1c', payload: '#2ec4b6', avionics: '#4cc9f0', box: '#b388ff',
 };
@@ -373,7 +379,9 @@ function fuselageGeometry(p) {
     return vDot(nrm, vSub(r0[0], [r0[0][0], center[1], center[2]])) >= 0;
   })();
   const T = (a, b, d) => (test ? gb.tri(a, b, d) : gb.tri(a, d, b));
-  for (let j = 0; j < K; j++) T(ia, idx[0][(j + 1) % K], idx[0][j]);
+  // Nose fan: the shared edge ring0[j]→ring0[j+1] must be traversed opposite to the adjacent body
+  // triangle (which walks it j+1 → j), so the fan is (apex, j, j+1).
+  for (let j = 0; j < K; j++) T(ia, idx[0][j], idx[0][(j + 1) % K]);
   for (let i = 0; i < NS - 1; i++) for (let j = 0; j < K; j++) {
     const j1 = (j + 1) % K;
     T(idx[i][j], idx[i + 1][j], idx[i][j1]);
@@ -383,8 +391,8 @@ function fuselageGeometry(p) {
   const last = rings[NS - 1];
   const tc = last.reduce((acc, q) => vAdd(acc, q), [0, 0, 0]).map((v) => v / K);
   const it = gb.vert(tc);
-  for (let j = 0; j < K; j++) T(it, idx[NS - 1][j], idx[NS - 1][(j + 1) % K]);
-  // the fan orientations above follow the same (x decreasing) ring order → verify & fix by sign test
+  // Tail fan: adjacent body triangle walks ringL[j]→ringL[j+1], so the fan walks j+1 → j.
+  for (let j = 0; j < K; j++) T(it, idx[NS - 1][(j + 1) % K], idx[NS - 1][j]);
   return gb.build();
 }
 
@@ -789,7 +797,7 @@ export function buildAircraftMesh(model, opts = {}) {
           }
           props.push({
             id, rotor: p.rotor ?? props.length, R, B, s, frame, blades, bladeMat, disc, discMat, wake, wakeMat, wtex,
-            wakeLen, phase: (props.length * 1.37) % (2 * Math.PI), omegaRef: omegaRef || 700,
+            wakeLen, vi: 0, phase: (props.length * 1.37) % (2 * Math.PI), omegaRef: omegaRef || 700,
             omegaCap: 0.3 * (2 * Math.PI / B) * 60,
           });
           break;
@@ -901,6 +909,7 @@ export function buildAircraftMesh(model, opts = {}) {
   const _wake = new THREE.Vector3(), _vrel = new THREE.Vector3(), _down = new THREE.Vector3();
   const NEG_Y = new THREE.Vector3(0, -1, 0);
   let lastWall = null, lastT = null;
+  let dtRef = 1 / 60; // smoothed visual frame interval (s) for the prop strobe cap
   let xray = false;
 
   function setArrow(arrow, origin, dir, magnitude, scale) {
@@ -925,7 +934,7 @@ export function buildAircraftMesh(model, opts = {}) {
     xray = !!on;
     for (const m of airframeMats) {
       m.transparent = xray;
-      m.opacity = xray ? 0.2 : 1;
+      m.opacity = xray ? 0.26 : 1;
       m.depthWrite = !xray;
       m.needsUpdate = true;
     }
@@ -964,17 +973,24 @@ export function buildAircraftMesh(model, opts = {}) {
     let dtv = o.dt ?? (lastWall == null ? 0 : clamp(now - lastWall, 0, 0.1));
     if (o.dt == null && state.t != null && lastT != null && state.t === lastT) dtv = 0;
     lastWall = now; lastT = state.t ?? null;
-    // props
+    // props. The strobe cap is defined per frame, not per second: Ω_c = 0.3·(2π/B)/Δt_ref with Δt_ref a
+    // smoothed frame interval, so the step stays ≈ 0.6π/B at ANY steady frame rate (with a fixed 60 fps
+    // cap the props aliased to backward rotation at 30 fps and below). The per-frame step is also hard-
+    // clamped to 0.9π/B so a single long frame can never reverse the apparent spin.
+    if (dtv > 0) dtRef += (clamp(dtv, 1 / 240, 0.1) - dtRef) * 0.15;
+    const capScale = (1 / 60) / dtRef;
     const rw = state.rotorW;
     for (const pr of props) {
       const W_ = rw ? Math.abs(rw[pr.rotor] ?? 0) : 0;
-      const wv = pr.omegaCap * Math.tanh(W_ / pr.omegaCap);
-      pr.phase = (pr.phase + pr.s * wv * dtv) % (2 * Math.PI);
+      const cap = pr.omegaCap * capScale;
+      const wv = cap * Math.tanh(W_ / cap);
+      const step = Math.min(wv * dtv, (0.9 * Math.PI) / pr.B);
+      pr.phase = (pr.phase + pr.s * step) % (2 * Math.PI);
       pr.blades.rotation.y = pr.phase;
       const f = clamp(W_ / pr.omegaRef, 0, 1);
       pr.discMat.opacity = f > 0.02 ? 0.06 + 0.42 * f : 0;
       pr.disc.visible = f > 0.02;
-      pr.bladeMat.opacity = 1 - 0.72 * f;
+      pr.bladeMat.opacity = 1 - 0.85 * f;
       pr.bladeMat.depthWrite = f < 0.5;
     }
     const needPoses = (o.showForces && o.forces !== null) || (washOn || o.showWash);
@@ -1054,6 +1070,7 @@ export function buildAircraftMesh(model, opts = {}) {
             vi = 0.5 * (vi + vn);
           }
         }
+        pr.vi = vi;
         if (!(vi > 0.2)) { pr.wake.visible = false; continue; }
         _wake.copy(_vrel).multiplyScalar(-1).addScaledVector(Y_UP, -vi).normalize();
         pr.wake.quaternion.setFromUnitVectors(NEG_Y, _wake);
@@ -1095,9 +1112,10 @@ function makeLabelSprite(text, color) {
     ctx.fillText(text, 14, cv.height / 2 + 2);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const sm = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
+    // constant screen size (sizeAttenuation off: scale is a fraction of the viewport height)
+    const sm = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false });
     const sp = new THREE.Sprite(sm);
-    const h = 0.035;
+    const h = 0.026;
     sp.scale.set((h * cv.width) / cv.height, h, 1);
     sp.renderOrder = 12;
     return sp;

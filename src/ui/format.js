@@ -330,3 +330,189 @@ export function escapeHtml(s) {
 /** Convert deg ↔ rad helpers re-exported for UI code convenience. */
 export const toDeg = (rad) => rad * RAD;
 export const toRad = (deg) => deg * DEG;
+
+// ------------------------------------------------------------------------------------------
+// Live phase / energy table
+//
+// The real Simulator.summary() closes the current phase as a side effect, so the UI must not call
+// it while a run is in progress. Instead the phase table is accumulated from the 50 Hz telemetry
+// frames. Per phase:
+//   energyWh   = usedWh(end) − usedWh(start)                  (battery energy drawn, incl. avionics)
+//   avgPowerW  = time-weighted mean of Pbus (trapezoidal over frame intervals)
+//   distance   = ground-track path length Σ |Δ(x,y)|           (not the straight-line displacement)
+//   altLoss    = altStart − min(alt)  ≥ 0,  altGain = max(alt) − altStart ≥ 0
+// A phase starts at the first frame carrying its name; the boundary interval between the last frame
+// of phase A and the first frame of phase B is attributed to B (so energies add up to the total).
+
+const _hyp2 = (a, b) => Math.hypot(a, b);
+
+/** Incremental phase statistics from TelemetryFrames. */
+export function createPhaseAccumulator() {
+  const closed = [];
+  let cur = null;
+  let prev = null;
+  function open(f) {
+    const pf = prev || f;
+    cur = {
+      name: f.phase ?? f.mode ?? '?', t0: pf.t, t1: f.t, duration: 0,
+      energyWh: 0, avgPowerW: 0, peakPowerW: 0, distance: 0,
+      altStart: pf.alt, altEnd: f.alt, altMin: Math.min(pf.alt, f.alt), altMax: Math.max(pf.alt, f.alt), altLoss: 0, altGain: 0,
+      maxPitchDeg: 0, maxRollDeg: 0, vMax: 0,
+      _w0: pf.usedWh ?? 0, _pInt: 0,
+    };
+  }
+  function close() {
+    if (cur) closed.push(cur);
+    cur = null;
+  }
+  return {
+    push(f) {
+      if (!f) return;
+      if (prev && f.t < prev.t) { this.reset(); }
+      const name = f.phase ?? f.mode ?? '?';
+      if (!cur || cur.name !== name) { close(); open(f); }
+      const c = cur;
+      if (prev && f.t > prev.t) {
+        const dt = f.t - prev.t;
+        c._pInt += 0.5 * ((prev.Pbus || 0) + (f.Pbus || 0)) * dt;
+        if (f.pos && prev.pos) c.distance += _hyp2(f.pos[0] - prev.pos[0], f.pos[1] - prev.pos[1]);
+      }
+      c.t1 = f.t;
+      c.duration = c.t1 - c.t0;
+      c.energyWh = (f.usedWh ?? 0) - c._w0;
+      c.avgPowerW = c.duration > 0 ? c._pInt / c.duration : (f.Pbus || 0);
+      if (f.Pbus > c.peakPowerW) c.peakPowerW = f.Pbus;
+      c.altEnd = f.alt;
+      if (f.alt < c.altMin) c.altMin = f.alt;
+      if (f.alt > c.altMax) c.altMax = f.alt;
+      c.altLoss = Math.max(0, c.altStart - c.altMin);
+      c.altGain = Math.max(0, c.altMax - c.altStart);
+      if (f.euler) {
+        const r = Math.abs(f.euler[0]), p = Math.abs(f.euler[1]);
+        if (r > c.maxRollDeg) c.maxRollDeg = r;
+        if (p > c.maxPitchDeg) c.maxPitchDeg = p;
+      }
+      if (f.airspeed > c.vMax) c.vMax = f.airspeed;
+      prev = f;
+    },
+    /** Copies of all phases (closed + current), internal fields stripped. */
+    rows() {
+      const all = cur ? [...closed, cur] : closed.slice();
+      return all.map(({ _w0, _pInt, ...r }) => r);
+    },
+    get current() { return cur ? cur.name : null; },
+    reset() { closed.length = 0; cur = null; prev = null; },
+  };
+}
+
+/** Phase rows + totals for a whole frame array (non-mutating; used for mock summaries and exports). */
+export function summarizeFrames(frames) {
+  const acc = createPhaseAccumulator();
+  for (const f of frames) acc.push(f);
+  const phases = acc.rows();
+  const last = frames[frames.length - 1];
+  const first = frames[0];
+  return {
+    phases,
+    totals: {
+      time: last ? last.t - first.t : 0,
+      energyWh: last ? (last.usedWh ?? 0) - (first.usedWh ?? 0) : 0,
+      distance: phases.reduce((a, p) => a + p.distance, 0),
+      peakPowerW: phases.reduce((a, p) => Math.max(a, p.peakPowerW), 0),
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------
+// Simulator events → human-readable log lines
+//
+// Real controller/simulator events are { t, type, ...fields } (src/control/controller.js,
+// src/sim/simulator.js); mock events may carry a ready-made `text`. Levels drive the colour.
+
+const MODE_NAMES = {
+  ground: 'on ground', spinup: 'spin-up', takeoff: 'take-off', hover: 'hover', front: 'front transition',
+  fw: 'fixed-wing', back: 'back transition', land: 'landing', landed: 'landed',
+};
+export function modeName(m) { return MODE_NAMES[m] || String(m ?? ''); }
+
+export function describeEvent(e) {
+  if (!e) return { text: '', level: 'info' };
+  const f1 = (x) => (isNum(x) ? x.toFixed(1) : DASH);
+  const f2 = (x) => (isNum(x) ? x.toFixed(2) : DASH);
+  switch (e.type) {
+    case 'mode': return { text: `Mode: ${modeName(e.from)} → ${modeName(e.to)}`, level: 'phase' };
+    case 'takeoff-complete': return { text: 'Take-off complete, holding hover', level: 'success' };
+    case 'front-transition-start': return { text: 'Front transition started', level: 'phase' };
+    case 'front-transition-abort': return { text: `Front transition aborted (${e.reason ?? 'unknown'})`, level: 'warn' };
+    case 'fw-mode': return { text: `Wing-borne at ${f1(e.V)} m/s${isNum(e.altLoss) ? `, altitude change ${fmtSigned(-e.altLoss, 1)} m` : ''}`, level: 'success' };
+    case 'back-transition-start': return { text: `Back transition started${isNum(e.V) ? ` from ${f1(e.V)} m/s` : ''}`, level: 'phase' };
+    case 'hover-mode': return { text: `Back in hover${isNum(e.gs) ? ` (ground speed ${f1(e.gs)} m/s)` : ''}`, level: 'success' };
+    case 'touchdown': {
+      const vz = Math.abs(e.vz ?? NaN);
+      return { text: `Touchdown at ${f2(vz)} m/s`, level: isNum(vz) && vz > 1.5 ? 'warn' : 'success' };
+    }
+    case 'mission-item-done': return { text: `Mission item done: ${e.item ?? ''}`, level: 'info' };
+    case 'mission-complete': return { text: 'Mission complete', level: 'success' };
+    case 'crash': return { text: `CRASH: ${e.reason ?? 'unknown'}`, level: 'error' };
+    default: {
+      if (e.text) return { text: String(e.text), level: e.level || 'info' };
+      const extra = Object.entries(e).filter(([k, v]) => k !== 't' && k !== 'type' && (typeof v === 'number' || typeof v === 'string'))
+        .map(([k, v]) => `${k}=${typeof v === 'number' ? fmt(v, 2) : v}`).join(' ');
+      return { text: `${e.type ?? 'event'}${extra ? ' ' + extra : ''}`, level: 'info' };
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+// Misc helpers used by the panels
+
+/** Read a dot path ('wing.span', 'rotors.0.D') from an object; undefined when missing. */
+export function getPath(obj, path) {
+  let o = obj;
+  for (const k of String(path).split('.')) {
+    if (o == null || typeof o !== 'object') return undefined;
+    o = o[k];
+  }
+  return o;
+}
+
+/** Write a dot path, creating intermediate objects (or arrays for numeric keys). Returns obj. */
+export function setPath(obj, path, value) {
+  const ks = String(path).split('.');
+  let o = obj;
+  for (let i = 0; i < ks.length - 1; i++) {
+    const k = ks[i];
+    if (o[k] == null || typeof o[k] !== 'object') o[k] = /^\d+$/.test(ks[i + 1]) ? [] : {};
+    o = o[k];
+  }
+  o[ks[ks.length - 1]] = value;
+  return obj;
+}
+
+/** camelCase / snake_case key → 'Title case words' for generic metric listings. */
+export function humanizeKey(k) {
+  const words = String(k).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/\s+/).filter(Boolean)
+    .map((w) => (w.length > 1 && w === w.toUpperCase() ? w : w.toLowerCase()));
+  const s = words.join(' ');
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+/** Small deterministic string hash (FNV-1a, 32 bit) → 8 hex chars, for cache keys. */
+export function hashString(str) {
+  let h = 0x811c9dc5;
+  const s = String(str);
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** Normalise non-negative weights to sum 1 (all-zero → equal weights). */
+export function normalizeWeights(w) {
+  const keys = Object.keys(w);
+  const s = keys.reduce((a, k) => a + Math.max(0, Number(w[k]) || 0), 0);
+  const out = {};
+  for (const k of keys) out[k] = s > 0 ? Math.max(0, Number(w[k]) || 0) / s : 1 / keys.length;
+  return out;
+}

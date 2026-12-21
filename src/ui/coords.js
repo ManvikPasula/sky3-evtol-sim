@@ -19,9 +19,11 @@
 //     q3 = [ w,  M·(x, y, z) ] = [ w,  y, −z, −x ].
 // (Equivalently q3 = m ⊗ q ⊗ m* with m the unit quaternion of M.)
 //
-// All functions are pure and dependency-free (no THREE import) so they run under node:test.
+// All functions are pure (no THREE import; only src/core/math.js) so they run under node:test.
 // Vectors are plain arrays; quaternions use the project convention [w, x, y, z]. Helpers that take
 // an Object3D/Vector3/Quaternion only rely on duck-typed .set() methods.
+
+import { qToEuler } from '../core/math.js';
 
 /** Rotation matrix NED → three (rows), exported for tests / advanced use. */
 export const M_NED_TO_THREE = Object.freeze([
@@ -118,4 +120,93 @@ export function threeDirFromHeading(psi, out = [0, 0, 0]) {
   out[1] = 0;
   out[2] = -Math.cos(psi);
   return out;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Telemetry-frame helpers (pure; used by scene.js / hud.js)
+//
+// SPEC §0 says "SI everywhere in code", but the integration Simulator (src/sim/simulator.js) emits
+// TelemetryFrame angles in DEGREES (euler, alpha, beta, servos, omega in deg/s) while the UI mock
+// (src/ui/mock.js) emits radians. The renderer and HUD therefore detect the angle unit of a frame
+// by comparing its `euler` field with the attitude implied by its quaternion `q` (which is
+// unit-free): the hypothesis (rad or deg) with the smaller residual wins. When the attitude is too
+// close to zero to discriminate, the fallback is used (previous decision, else degrees).
+
+const wrapAngle = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+
+/**
+ * Factor converting a frame's angle fields to radians: 1 (frame is in rad) or π/180 (deg).
+ * @param {object} frame TelemetryFrame-like ({ q, euler })
+ * @param {number} [fallback] returned when undecidable (default π/180, the Simulator's unit)
+ */
+export function frameAngleScale(frame, fallback = Math.PI / 180) {
+  if (!frame || !frame.q || !frame.euler || frame.euler.length < 3) return fallback;
+  const _eul = qToEuler(frame.q);
+  const D = Math.PI / 180;
+  let eRad = 0, eDeg = 0, mag = 0;
+  for (let i = 0; i < 3; i++) {
+    const e = frame.euler[i];
+    if (!Number.isFinite(e)) return fallback;
+    eRad += Math.abs(wrapAngle(e - _eul[i]));
+    eDeg += Math.abs(wrapAngle(e * D - _eul[i]));
+    mag += Math.abs(_eul[i]);
+  }
+  // Undecidable when both hypotheses fit (attitude within ~0.6° of zero on all axes).
+  if (mag < 0.01 || Math.abs(eRad - eDeg) < 0.005) return fallback;
+  return eDeg < eRad ? D : 1;
+}
+
+/**
+ * Build a SimState-like render state from a TelemetryFrame (for consumers that only have frames).
+ * rotorW (rad/s) from rotors[i].omega or rotors[i].rpm·π/30; servo (rad) from frame.servos scaled by
+ * `angleScale` (see frameAngleScale). Reuses `out` and its typed arrays when sizes match.
+ */
+export function stateFromFrame(frame, angleScale = frameAngleScale(frame), out = {}) {
+  out.t = frame.t;
+  out.pos = frame.pos;
+  out.q = frame.q;
+  out.vel = frame.vel;
+  const rot = frame.rotors || [];
+  if (!(out.rotorW instanceof Float64Array) || out.rotorW.length !== rot.length) out.rotorW = new Float64Array(rot.length);
+  for (let i = 0; i < rot.length; i++) {
+    const r = rot[i] || {};
+    out.rotorW[i] = Number.isFinite(r.omega) ? r.omega : Number.isFinite(r.Omega) ? r.Omega : Number.isFinite(r.rpm) ? (r.rpm * Math.PI) / 30 : 0;
+  }
+  const sv = frame.servos || [];
+  if (!(out.servo instanceof Float64Array) || out.servo.length !== sv.length) out.servo = new Float64Array(sv.length);
+  for (let i = 0; i < sv.length; i++) out.servo[i] = Number.isFinite(sv[i]) ? sv[i] * angleScale : 0;
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Flight-phase palette shared by the 3-D trail, its legend and the HUD mode pill. Values match
+// PHASE_COLORS in src/ui/plots.js so charts and the 3-D view agree; duplicated here so that the
+// renderer has no dependency on the charting module.
+export const PHASE_PALETTE = Object.freeze({
+  idle: '#64748b', takeoff: '#22c55e', hover: '#14b8a6', front: '#f59e0b', cruise: '#3b82f6',
+  loiter: '#6366f1', back: '#d946ef', land: '#ec4899', landed: '#475569', manual: '#eab308',
+  crash: '#ef4444', other: '#94a3b8',
+});
+
+/** Canonical phase key for a controller mode/phase string (keyword match; see PHASE_PALETTE). */
+export function phaseKey(phase) {
+  const p = String(phase || '').toLowerCase();
+  if (!p) return 'other';
+  if (p.includes('crash') || p.includes('fail') || p.includes('abort')) return 'crash';
+  if (p === 'idle') return 'idle';
+  if (p.includes('landed') || p.includes('disarm') || p.includes('ground') || p.includes('pre')) return 'landed';
+  if (p.includes('back')) return 'back';
+  if (p.includes('front') || p.includes('transition') || p === 'trans') return 'front';
+  if (p.includes('takeoff') || p.includes('climb') || p.includes('spinup')) return 'takeoff';
+  if (p.includes('land') || p.includes('descent')) return 'land';
+  if (p.includes('loiter') || p.includes('orbit')) return 'loiter';
+  if (p.includes('cruise') || p === 'fw' || p.includes('fixed')) return 'cruise';
+  if (p.includes('hover') || p === 'mc' || p.includes('hold') || p.includes('goto')) return 'hover';
+  if (p.includes('manual')) return 'manual';
+  return 'other';
+}
+
+/** '#rrggbb' colour for a phase/mode string. */
+export function phaseColorOf(phase) {
+  return PHASE_PALETTE[phaseKey(phase)];
 }

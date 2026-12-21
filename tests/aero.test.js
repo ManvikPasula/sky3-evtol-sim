@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   surfaceForces, bodyDragForces, liftingSurfaceCoeffs, lowSpeedCLalpha, oswaldEfficiency,
-  cd90FromAR, stripPose, flapTau, flapMomentFactor, flapChordRatioFromTau,
+  cd90FromAR, stripPose, flapTau, flapMomentFactor, flapChordRatioFromTau, stallAngleForCLmax,
 } from '../src/physics/aero.js';
 import { vDot, vNorm, vCross, vSub, vScale, rodrigues } from '../src/core/math.js';
 
@@ -209,9 +209,16 @@ test('coeffs: flap increments — linear range = CLα·τ·δ, thin-airfoil Cm, 
   const inc = (dd) => liftingSurfaceCoeffs(0, tau * dd * DEG, s, tau).CL - liftingSurfaceCoeffs(0, 0, s).CL;
   near(inc(20) / (s.CLalpha * tau * 20 * DEG), 0.8, 0.03, 'K′(20°)');
   near(inc(40) / (s.CLalpha * tau * 40 * DEG), 0.5, 0.03, 'K′(40°)');
-  // deflection drag (Raymer plain flap) above 10°: 0.0144·E·(δ−10) at δ = 30° (≈ 0.072), plus induced
-  const cd30 = liftingSurfaceCoeffs(-0.3 / s.CLalpha - tau * 30 * DEG * 0.62, tau * 30 * DEG, s, tau); // ~zero net CL
-  assert.ok(cd30.CD - 0.011 > 0.06 && cd30.CD - 0.011 < 0.09, `flap profile drag ${cd30.CD - 0.011}`);
+  // deflection drag (Raymer plain flap) above 10°: 0.0144·E·(δ−10) = 0.072 at δ = 30°, E = 0.25.
+  // Evaluated at α = 0 (fully attached, σ ≈ 1e-4) and with the induced part CL²/(πeA) removed.
+  // (An earlier version picked α for zero net CL, ≈ −12.6°, which sits inside the negative-stall
+  //  blend and mixes in plate drag — the test, not the model, was wrong.)
+  const cd30 = liftingSurfaceCoeffs(0, tau * 30 * DEG, s, tau);
+  const prof30 = cd30.CD - s.airfoil.cd0 - (cd30.CL * cd30.CL) / (Math.PI * s.e * s.AR);
+  near(prof30, 0.0144 * flapChordRatioFromTau(tau) * 20, 5e-4, 'flap deflection drag at 30°');
+  // below 8° the Raymer increment is exactly 0 (C¹ blend over 8–12°)
+  const cd5 = liftingSurfaceCoeffs(0, tau * 5 * DEG, s, tau);
+  near(cd5.CD - s.airfoil.cd0 - (cd5.CL * cd5.CL) / (Math.PI * s.e * s.AR), 0, 1e-5, 'no flap drag at 5°');
   // stalled: positive flap still adds lift at 30° (chord-line rotation), gives aft force at 90°
   assert.ok(liftingSurfaceCoeffs(30 * DEG, tau * 20 * DEG, s, tau).CL > liftingSurfaceCoeffs(30 * DEG, 0, s, tau).CL);
   assert.ok(liftingSurfaceCoeffs(90 * DEG, tau * 20 * DEG, s, tau).CL < -0.05);
@@ -539,4 +546,149 @@ test('performance: surfaceForces is cheap enough for 500 Hz RK4 with ~100 strips
   // budget: 100 strips × 4 RK stages × 500 Hz = 2e5 strip evals per simulated second;
   // stay well under 5 µs/strip (= 1 s wall per sim-second) even on slow machines.
   assert.ok(usPerStrip < 5, `${usPerStrip.toFixed(3)} µs/strip`);
+});
+
+test('overlapping flaps on one strip: equal τ superpose exactly; mixed τ give CLα·Σ τ_i δ_i (small δ) and stay fast', () => {
+  const tA = flapTau(0.25), tB = flapTau(0.4);
+  const mk = (flaps) => rectWing({ n: 4, af: { cl0: 0.2 }, flaps });
+  const V = 20, a = 2 * DEG, qd = 0.5 * RHO * V * V;
+  const lhat = [Math.sin(a), 0, -Math.cos(a)];
+  const lift = (s, sp) => vDot(surfaceForces(s, ctxOf({ vBody: velAt(V, a), servoPos: sp })).F, lhat);
+  // equal τ: two servos on the same strips == one servo with the summed angle (large δ too)
+  const two = mk([{ servo: 0, strips: [0, 1, 2, 3], tau: tA, gain: 1 }, { servo: 1, strips: [0, 1, 2, 3], tau: tA, gain: -1 }]);
+  const one = mk([{ servo: 0, strips: [0, 1, 2, 3], tau: tA, gain: 1 }]);
+  rel(lift(two, Float64Array.of(25 * DEG, 7 * DEG)), lift(one, Float64Array.of(18 * DEG, 0)), 1e-12, 'equal-τ superposition');
+  // mixed τ, small deflections: linear superposition of τ_i δ_i
+  const mix = mk([{ servo: 0, strips: [0, 1, 2, 3], tau: tA, gain: 1 }, { servo: 1, strips: [0, 1, 2, 3], tau: tB, gain: 1 }]);
+  const S = sumArea(mix), CLa = mix.CLalpha;
+  const L0 = lift(mix, Float64Array.of(0, 0));
+  const dL = lift(mix, Float64Array.of(1.5 * DEG, -0.8 * DEG)) - L0;
+  rel(dL, CLa * (tA * 1.5 - tB * 0.8) * DEG * qd * S, 0.01, 'mixed-τ superposition');
+  // continuously varying mixed deflections: bounded τ→(E,k_m) cache keeps the cost per strip low
+  const ctx = ctxOf({ vBody: velAt(V, a), servoPos: new Float64Array(2) });
+  const N = 20000;
+  const t0 = performance.now();
+  for (let i = 0; i < N; i++) {
+    ctx.servoPos[0] = 0.3 * Math.sin(i * 0.013); ctx.servoPos[1] = 0.2 * Math.cos(i * 0.007);
+    surfaceForces(mix, ctx);
+  }
+  const us = ((performance.now() - t0) * 1000) / (N * 4);
+  assert.ok(us < 5, `${us.toFixed(3)} µs/strip with mixed-τ flaps`);
+});
+
+test('stallAngleForCLmax: blended C_L peaks at the requested C_Lmax (builder helper)', () => {
+  for (const [cl0, clmax] of [[0.33, 1.4], [0, 1.0], [0.42, 1.45]]) {
+    const s = rectWing({ af: { cl0, clmax } });
+    const a0 = stallAngleForCLmax(s);
+    assert.ok(Number.isFinite(a0));
+    // linear estimate (clmax − cl0)/CLα would put the peak too low; the blend needs α0 a few ° higher
+    assert.ok(a0 > (clmax - cl0) / s.CLalpha, 'α0 above the linear estimate');
+    s.airfoil.alphaStall = a0;
+    let best = -1, aBest = 0;
+    for (let a = 0; a <= 40; a += 0.01) { const c = liftingSurfaceCoeffs(a * DEG, 0, s).CL; if (c > best) { best = c; aBest = a; } }
+    near(best, clmax, 2e-3, `CLmax cl0=${cl0}`);
+    assert.ok(aBest < a0 / DEG, 'peak occurs below α0');
+  }
+  // unreachable targets → NaN
+  assert.ok(Number.isNaN(stallAngleForCLmax(rectWing({ af: { cl0: 0.5 } }), 0.4)), 'below cl0');
+  assert.ok(Number.isNaN(stallAngleForCLmax(rectWing(), 9)), 'absurdly high');
+});
+
+// ------------------------------------------------------------------ review additions
+test('downwash is a VERTICAL flow deflection: V-tail panel Δα = −atan(tanε·cosΓ), fin unaffected, rotor wash not rotated', () => {
+  // Regression (review): downwash used to be applied as a rotation in each panel's own plane, so a fin
+  // with `downwash` got α = −ε (spurious side force at β = 0) and a V-tail panel got the full ε instead
+  // of its projection ε·cosΓ (the induced velocity ε|V| is vertical in body axes).
+  const V = 20, aw = 0.08, dw = { fromGroup: 'wing', dEpsDAlpha: 0.4, eps0: 0.03 };
+  const eps = 0.03 + 0.4 * aw;
+  const G = 40 * DEG;
+  const panelOf = (side, withDw) => {
+    // V-tail panel: horizontal panel rolled up by Γ about x (right panel: normal [0, sinΓ, cosΓ])
+    const s = rectWing({ b: 0.5, c: 0.2, n: 3, x: -1.1, y0: 0, z: -0.15, eta: 1 });
+    s.group = 'vtail';
+    s.zAxis = [0, side * Math.sin(G), Math.cos(G)];
+    s.yAxis = vCross(s.zAxis, s.xAxis);
+    s.downwash = withDw ? dw : null;
+    return s;
+  };
+  for (const a of [0, 3 * DEG]) {
+    const ctx = ctxOf({ vBody: velAt(V, a), alphaWing: aw, sigmaWing: 0 });
+    let Fy = 0;
+    for (const side of [1, -1]) {
+      const d0 = [], d1 = [];
+      surfaceForces(panelOf(side, false), ctx, d0);
+      Fy += surfaceForces(panelOf(side, true), ctx, d1).F[1];
+      // exact: rotate V by ε about body y, project on the panel (u along x, w along the tilted normal)
+      const Vr = [V * Math.cos(a - eps), 0, V * Math.sin(a - eps)];
+      const n = [0, side * Math.sin(G), Math.cos(G)];
+      const aExp = Math.atan2(vDot(Vr, n), Vr[0]);
+      for (let i = 0; i < d1.length; i++) near(d1[i].alpha, aExp, 1e-12, `V-tail α side ${side}`);
+      if (a === 0) near(d1[0].alpha - d0[0].alpha, -Math.atan(Math.tan(eps) * Math.cos(G)), 1e-12, 'Δα = −atan(tanε cosΓ)');
+    }
+    // symmetric V-tail: lateral components of the two panel forces cancel
+    near(Fy, 0, 1e-9, 'V-tail pair side force');
+  }
+  // vertical fin with a downwash block (builder may attach one to every aft surface): β = 0 → no side
+  // force, α = 0 (downwash does not change sideslip at the fin)
+  const f = fin({ x: -1.0 });
+  f.downwash = dw;
+  const det = [];
+  const rf = surfaceForces(f, ctxOf({ vBody: [V, 0, 0], alphaWing: aw, sigmaWing: 0 }), det);
+  near(rf.F[1], 0, 1e-12, 'fin side force'); near(rf.M[2], 0, 1e-12, 'fin yaw moment');
+  for (const d of det) near(d.alpha, 0, 1e-12, 'fin α');
+  // hover: a tail in pure rotor wash (no free stream) is unaffected by the (meaningless) α_w downwash
+  const tail = rectWing({ b: 0.8, c: 0.2, n: 4, x: -1, eta: 1 });
+  const washAt = () => [0, 0, 12];
+  const dNo = [], dDw = [];
+  const r0 = surfaceForces(tail, ctxOf({ vBody: [0, 0, 0], washAt, alphaWing: 0.1, sigmaWing: 0 }), dNo);
+  tail.downwash = dw;
+  const r1 = surfaceForces(tail, ctxOf({ vBody: [0, 0, 0], washAt, alphaWing: 0.1, sigmaWing: 0 }), dDw);
+  for (let i = 0; i < 3; i++) near(r1.F[i], r0.F[i], 1e-12, 'hover tail force unchanged');
+  for (const d of dDw) near(d.alpha, -Math.PI / 2, 1e-12, 'wash stays vertical');
+});
+
+test('robustness: missing airfoil.cd90 / alphaStall fall back to physical defaults (no NaN); η = 0 blanks a surface', () => {
+  const V = 10, q = 0.5 * RHO * V * V;
+  const ref = rectWing({ af: { cl0: 0.3 } });
+  const noCd90 = rectWing({ af: { cl0: 0.3 } }); delete noCd90.airfoil.cd90;
+  const r = surfaceForces(noCd90, ctxOf({ vBody: [0, 0, V] }));
+  rel(vNorm(r.F), cd90FromAR(noCd90.AR) * q * sumArea(noCd90), 1e-9, 'C_D90 from AR');
+  const noStall = rectWing({ af: { cl0: 0.3 } }); delete noStall.airfoil.alphaStall;
+  for (const a of [5, 14, 25, 120]) {
+    const ctx = ctxOf({ vBody: velAt(20, a * DEG) });
+    const fa = surfaceForces(noStall, ctx).F, fb = surfaceForces(ref, ctx).F;   // ref uses α0 = 14°
+    for (let i = 0; i < 3; i++) { assert.ok(Number.isFinite(fa[i])); near(fa[i], fb[i], 1e-9, `α0 default at ${a}°`); }
+  }
+  const blank = rectWing({ eta: 0 });
+  const rb = surfaceForces(blank, ctxOf({ vBody: velAt(20, 4 * DEG) }));
+  assert.deepEqual([...rb.F, ...rb.M].map((x) => Math.abs(x)), [0, 0, 0, 0, 0, 0]);
+});
+
+test('stalled flap: drooped flaperon cuts hover download by the shortened LE→TE plate (research 02 §6.2)', () => {
+  // Plate geometry (chord units, LE at origin, x aft, z toward +ẑ): hinge at (1−E, 0), TE at
+  // (1−E + E cosδ, E sinδ). Separated-flow normal force acts normal to the LE→TE line and scales with
+  // its length ℓ; reference area stays the strip area.
+  const E = 0.25, tau = flapTau(E), vw = 12, q = 0.5 * RHO * vw * vw;
+  const w = rectWing({ b: 1.2, c: 0.3, n: 6, af: { cl0: 0.3 } });
+  w.flaps = [{ servo: 0, strips: [0, 1, 2, 3, 4, 5], tau, gain: 1 }];
+  const S = sumArea(w);
+  const download = (dDeg) => surfaceForces(w, ctxOf({ vBody: [0, 0, 0], washAt: () => [0, 0, vw], servoPos: Float64Array.of(dDeg * DEG) })).F;
+  const F0 = download(0);
+  rel(F0[2], w.airfoil.cd90 * q * S, 1e-9, 'clean plate download');
+  for (const dDeg of [60, 70]) {
+    const d = dDeg * DEG;
+    const te = [1 - E + E * Math.cos(d), E * Math.sin(d)];
+    const ell = Math.hypot(te[0], te[1]), dAc = Math.atan2(te[1], te[0]);
+    // flow from above: geometric α = −90°, effective plate angle −90° + Δα_c
+    const ap = -Math.PI / 2 + dAc, s = Math.sin(ap), c = Math.cos(ap);
+    const CN = (ell * w.airfoil.cd90 * s) / (0.56 + 0.44 * Math.abs(s));
+    const CD = CN * s + w.airfoil.cd0 * (1 + 0.75 * (1 - c)) * c * c;
+    const F = download(dDeg);
+    rel(F[2], CD * q * S, 1e-6, `download δ=${dDeg}`);
+    const cut = 1 - F[2] / F0[2];
+    assert.ok(cut > 0.12 && cut < 0.25, `δ=${dDeg}: download reduction ${(cut * 100).toFixed(1)} % (≈ flap-chord fraction)`);
+    // chord-line rotation also tilts the plate force: lift (here along −x̂, since l̂ = −x̂ for flow from
+    // above) = qS·C_N cos(ap) — the deflected flaperon pushes the wing aft
+    near(F[0], -CN * c * q * S, 1e-6 * q * S, `chordwise force δ=${dDeg}`);
+  }
 });

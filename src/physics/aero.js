@@ -11,9 +11,19 @@
 //   Air-relative velocity:   V = v_cg + ω × r − w_wind − w_wash(r)
 //   In-plane components:     u = V·x̂p,  w = V·ẑp,  α = atan2(w, u) ∈ (−π, π],  q = ½ ρ (u²+w²) η
 //   (spanwise component discarded: simple sweep / independence principle).
-//   Downwash (aft surfaces):  ε = (1 − σ_w)(ε0 + dε/dα · α_w); the in-plane flow vector is rotated by
-//   −ε so that both α (α_eff = α − ε) AND the lift/drag directions are taken relative to the
-//   deflected local flow (the tail lift vector tilts aft by ε, as in the classical tail analysis).
+//   Downwash (aft surfaces):  ε = (1 − σ_w)(ε0 + dε/dα · α_w). The wing's downwash is a DOWNWARD
+//   deflection of the free stream in the body x–z plane, so the free-stream part of the strip velocity,
+//   V_fs = v_cg + ω×r − w_wind, is rotated about body ŷ by +ε  (V_fs,x' = V_x cos ε + V_z sin ε,
+//   V_fs,z' = V_z cos ε − V_x sin ε, i.e. an induced air velocity ≈ ε|V| downward) BEFORE it is
+//   projected on the panel and before the rotor wash is subtracted. Consequences:
+//     * horizontal tail: α_eff = α − ε exactly (SPEC), and the lift/drag directions follow the deflected
+//       flow (tail lift tilts aft by ε, as in the classical tail analysis);
+//     * V-tail panel with dihedral Γ: Δα = −ε cos Γ (projection of the vertical induced velocity on the
+//       panel normal); vertical fin: no α change, so no spurious side force at β = 0. (A literal
+//       "α −= ε" in every panel's own plane over-states V-tail downwash by 1/cos Γ and gives a fin a
+//       side force — fixed in review.)
+//     * the rotor slipstream is NOT rotated: ε scales with the free stream, so in hover (V_fs ≈ 0) the
+//       noisy α_w of a near-zero CG airspeed has no effect on a tail sitting in rotor wash.
 //   Force directions:  d̂ = −(u x̂p + w ẑp)/|V|,  l̂ = (w x̂p − u ẑp)/|V|
 //   F = q S_i (C_L l̂ + C_D d̂),   M = r × F + q S_i c_i C_m ŷp          (moment about the CG)
 //   ω×r reproduces roll damping (strip theory: C_lp = −(C_Lα + C_D0)/6 for a rectangular wing),
@@ -40,7 +50,8 @@
 //       → 0 for an all-moving surface, E = 1). This REFINES the SPEC placeholder "−0.6·τ·δ".
 //     E is recovered from τ by inverting flapTau() (cached).
 //   * ΔC_D,flap = 0.0144 E (|δ|° − 10)₊  (Raymer, plain flap, per flapped area), with the ramp
-//     smoothed by a softplus of width 2° so the polar stays C¹.
+//     smoothed by a quadratic blend over 8°…12° (exactly 0 below 8°, exactly Raymer above 12°)
+//     so the polar stays C¹ in δ.
 //
 //   Flat plate / separated (post-stall and reversed flow), α_p = α + Δα_c:
 //     C_N  = C_D90 sin α_p / (0.56 + 0.44 |sin α_p|)        (Lindenburg ECN-RX-01-004 / Hoerner)
@@ -57,6 +68,11 @@
 //     chord-line rotation Δα_c = atan2(E sin δ, 1 − E + E cos δ) ≈ E δ ≈ 0.5 τ δ (research 02 §3:
 //     "use α + 0.5·τ·δ inside the plate formulas"). It keeps C_N continuous in δ and gives residual
 //     post-stall control power (and the correct aft-force sign at α = 90°).
+//     The LE→TE plate is also SHORTER than c: ℓ/c = √((1 − E + E cos δ)² + (E sin δ)²), and the
+//     separated-flow normal force scales with plate length, so C_N is multiplied by ℓ/c (reference
+//     area stays the strip area). E.g. E = 0.25: ℓ/c = 0.90 at 60°, 0.87 at 70° — drooped flaperons
+//     cut the hover download by ≈ 15–20 % (research 02 §6.2: "by about the flap chord fraction";
+//     without this factor the model gave only ≈ 4 %).
 //
 // FLAP EFFECTIVENESS  flapTau(E) = r(E) τ_th(E),  τ_th = 1 − (θ_f − sin θ_f)/π,  r(E) = 0.7 + 0.3 E
 //   r(E) fits Nelson's empirical plain-flap data (0.30/0.41/0.52/0.62/0.70 at E = .1/.2/.3/.4/.5,
@@ -67,12 +83,28 @@
 //   oswaldEfficiency Raymer straight wing: e = 1.78(1 − 0.045 A^0.68) − 0.64, clamped to [0.5, 0.95]
 //                    (formula invalid below A≈4 where it exceeds 0.93).
 //   cd90FromAR       Hoerner fit (Lindenburg/StC): C_D90 = 2.0 − 0.82(1 − e^{−17/A})  (1.28 at A = 8)
+//   stallAngleForCLmax  builder helper: the B&M blend (M = 40) peaks ≈ 2.5° BELOW α0 and at only
+//                    ≈ 75–80 % of the linear C_L(α0) (σ(α0) = ½). Given a target C_Lmax it returns the
+//                    α0 for which max_α C_L(α) = C_Lmax exactly (bisection, build-time only).
 //
 // BODY DRAG (bodyDragForces):  V = v_cg + ω×r − w_wind − w_wash(r);  F_i = −½ ρ |V| CdA_i V_i;  M = r × F
 //
 // NOTES / ASSUMPTIONS
 //   * Quasi-steady (no dynamic stall lag, no downwash lag). Uniform 3-D lift slope per strip (no
 //     spanwise lift-distribution solve): adequate for loads/damping, tip loss not modelled.
+//     Lifting-line check (elliptic wing): antisymmetric loading has twice the induced effect of the
+//     symmetric mode, C_lp,LL = −(a0/8)·πA/(πA + 2a0), while strips with the 3-D slope give
+//     −(a0/8)·πA/(πA + a0): roll damping (and aileron power) are ≈ +19 % high at A = 8, a0 = 5.8;
+//     their ratio — steady roll rate per aileron — is unaffected.
+//   * The stall blend σ(α) is a function of the geometric strip α only; a flap shifts C_L but not the
+//     stall angle (K′ saturation stands in for flap-flow separation). This is right for plain flaps
+//     (E ≲ 0.5: measured α_stall drops only 2–4° at large δ) but WRONG for an all-moving surface
+//     (τ = 1, E = 1): such a "flap" at δ = 45° would give C_L ≈ 2 with σ = 0, instead of the stalled
+//     plate's ≈ 0.75. Model stabilators / all-moving fins / tailsitter whole-panel controls with a
+//     tilt servo on the panel (tiltServo/pivot/hinge): the panel axes rotate, so α, stall and the
+//     plate branch are all consistent.
+//   * Reversed flow (|α| → 180°) uses the plate branch only: dC_L/dα ≈ C_D90/0.56 ≈ 2.3 /rad near
+//     ±180° (research §1.6 suggests ≈ 0.75 C_Lα with a separate attached reversed-flow sigmoid).
 //   * ctx.washAt(r, surface.washFrom) is called with the surface's washFrom filter as a 2nd argument
 //     (implementations may ignore it); washFrom === 'none' skips the call. A falsy return = no wash.
 //     The point array passed to washAt is a reused scratch array: washAt must not retain it.
@@ -86,10 +118,10 @@ export const BLEND_M = 40;              // B&M sigmoid sharpness (1/rad); 10–9
 const EXP_CLAMP = 60;                   // clamp for sigmoid exponents
 const FLAP_DELTA_C = 20.9 * DEG;        // large-deflection saturation angle (fit of DATCOM K′)
 const FLAP_DRAG_K = 0.0144;             // Raymer plain-flap deflection drag coefficient (per deg)
-const FLAP_DRAG_W = 2;                  // softplus width (deg) of the 10° drag onset
-const SOFTPLUS0 = FLAP_DRAG_W * Math.log1p(Math.exp(-10 / FLAP_DRAG_W));
+const FLAP_DRAG_W = 4;                  // width (deg) of the C¹ quadratic blend centred on the 10° onset
 const REV_DRAG_K = 0.75;                // friction drag rises to (1 + 2·0.75)·cd0 in reversed flow
 const DEFAULT_TAU = 0.472;              // flapTau(0.25), used when a surface has no flaps
+const DEFAULT_ALPHA_STALL = 14 * DEG;   // used only if airfoil.alphaStall is missing/invalid
 
 // ------------------------------------------------------------------------------------------------
 // Surface-level helpers
@@ -186,10 +218,13 @@ function defaultTau(surface) {
 export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
   const af = surface.airfoil;
   const CLa = surface.CLalpha;
-  const a0p = af.alphaStall;
+  // Robust defaults (a missing field must not turn the whole simulation into NaN):
+  // α0 = 14° (research 02 §1.3 default), C_D90 from the aspect ratio (Hoerner fit).
+  const a0p = af.alphaStall > 0 ? af.alphaStall : DEFAULT_ALPHA_STALL;
   const a0n = af.alphaStallNeg > 0 ? af.alphaStallNeg : a0p;
   const Mb = af.blendM > 0 ? af.blendM : BLEND_M;
   const cd0 = af.cd0 || 0;
+  const cd90 = af.cd90 > 0 ? af.cd90 : cd90FromAR(surface.AR);
 
   // --- B&M blending weight, overflow-safe form
   let x1 = Mb * (a0p - alpha), x2 = Mb * (alpha + a0n);
@@ -199,7 +234,7 @@ export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
   const sig = 1 - att;
 
   // --- flap terms
-  let dAtt = 0, cmFlap = 0, cdFlap = 0, dAlphaPlate = 0;
+  let dAtt = 0, cmFlap = 0, cdFlap = 0, dAlphaPlate = 0, plateLen = 1;
   if (deltaEff) {
     const tau = tauStrip > 0 ? tauStrip : defaultTau(surface);
     const fp = flapProps(tau);
@@ -209,9 +244,13 @@ export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
     dAtt = tau * dK;
     cmFlap = -fp.km * dAtt;
     const ddeg = Math.abs(delta) * RAD - 10;
-    cdFlap = FLAP_DRAG_K * fp.E *
-      (FLAP_DRAG_W * Math.log1p(Math.exp(Math.min(ddeg / FLAP_DRAG_W, EXP_CLAMP))) - SOFTPLUS0);
-    dAlphaPlate = Math.atan2(fp.E * Math.sin(delta), 1 - fp.E + fp.E * Math.cos(delta));
+    // ramp(x) = 0 (x ≤ −W/2), (x + W/2)²/(2W) (|x| < W/2), x (x ≥ W/2): C¹ "(δ − 10°)₊"
+    const ramp = ddeg >= 0.5 * FLAP_DRAG_W ? ddeg
+      : ddeg <= -0.5 * FLAP_DRAG_W ? 0 : ((ddeg + 0.5 * FLAP_DRAG_W) ** 2) / (2 * FLAP_DRAG_W);
+    cdFlap = FLAP_DRAG_K * fp.E * ramp;
+    const ca = 1 - fp.E + fp.E * Math.cos(delta), sb = fp.E * Math.sin(delta);
+    dAlphaPlate = Math.atan2(sb, ca);
+    plateLen = Math.sqrt(ca * ca + sb * sb);
   }
 
   // --- attached branch
@@ -224,7 +263,7 @@ export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
   let ap = alpha + dAlphaPlate;
   if (ap > Math.PI || ap < -Math.PI) ap = Math.atan2(Math.sin(ap), Math.cos(ap));
   const s = Math.sin(ap), c = Math.cos(ap);
-  const CN = (af.cd90 * s) / (0.56 + 0.44 * Math.abs(s));
+  const CN = (plateLen * cd90 * s) / (0.56 + 0.44 * Math.abs(s));
   const CLp = CN * c;
   const CDp = CN * s + cd0 * (1 + REV_DRAG_K * (1 - c)) * c * c;
   const xcp = 0.325 + (0.35 * Math.abs(ap)) / Math.PI;
@@ -236,6 +275,42 @@ export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
   o.Cm = att * Cmatt + sig * Cmp;
   o.sigma = sig;
   return o;
+}
+
+/**
+ * Blend-centre angle α0 (rad, positive-α side) for which the blended C_L(α) of `surface` peaks at
+ * exactly `clmax` (default surface.airfoil.clmax). Uses the surface's CLalpha, cl0, cd90, blendM.
+ * The peak is searched over α ∈ [0, α0 + 10°] (the stall peak, not the post-stall plate hump).
+ * Build-time helper (≈ 3·10³ coefficient evaluations, ~1 ms). Returns NaN if clmax is unreachable
+ * (clmax ≤ cl0, or α0 would exceed 60°).
+ */
+export function stallAngleForCLmax(surface, clmax = surface.airfoil.clmax) {
+  const peak = (a0) => {
+    const s = { CLalpha: surface.CLalpha, AR: surface.AR, e: surface.e,
+      airfoil: { ...surface.airfoil, alphaStall: a0, alphaStallNeg: surface.airfoil.alphaStallNeg || a0 } };
+    const o = {};
+    const f = (a) => liftingSurfaceCoeffs(a, 0, s, 0, o).CL;
+    // coarse scan (0.5°) then golden-section refinement around the best sample
+    const h = 0.5 * DEG;
+    let best = -Infinity, aB = 0;
+    for (let a = 0; a <= a0 + 10 * DEG; a += h) { const c = f(a); if (c > best) { best = c; aB = a; } }
+    let a = Math.max(0, aB - h), b = aB + h;
+    const g = 0.6180339887498949;
+    let c1 = b - g * (b - a), c2 = a + g * (b - a), f1 = f(c1), f2 = f(c2);
+    for (let k = 0; k < 25; k++) {
+      if (f1 > f2) { b = c2; c2 = c1; f2 = f1; c1 = b - g * (b - a); f1 = f(c1); }
+      else { a = c1; c1 = c2; f1 = f2; c2 = a + g * (b - a); f2 = f(c2); }
+    }
+    return Math.max(best, f1, f2);
+  };
+  if (!(clmax > (surface.airfoil.cl0 || 0))) return NaN;
+  let lo = 1 * DEG, hi = 60 * DEG;
+  if (!(peak(hi) >= clmax) || peak(lo) > clmax) return NaN;
+  for (let k = 0; k < 30; k++) {
+    const mid = 0.5 * (lo + hi);
+    if (peak(mid) < clmax) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -303,6 +378,8 @@ export function stripPose(surface, stripIndex, servoPos) {
 let scrDelta = new Float64Array(64);   // Σ τ δ per strip
 let scrTauW = new Float64Array(64);    // Σ τ |δ| per strip
 let scrW = new Float64Array(64);       // Σ |δ| per strip
+let scrTau1 = new Float64Array(64);    // τ of the first active flap on the strip
+let scrMixed = new Uint8Array(64);     // 1 if flaps of different τ are active on the strip
 const COEF = { CL: 0, CD: 0, Cm: 0, sigma: 0 };
 const ZERO3 = [0, 0, 0];
 const RP = [0, 0, 0];                  // scratch point passed to washAt (callee must not retain it)
@@ -319,7 +396,7 @@ export function surfaceForces(surface, ctx, details) {
   const strips = surface.strips;
   const n = strips.length;
   const rho = ctx.rho;
-  const eta = surface.eta > 0 ? surface.eta : 1;
+  const eta = surface.eta >= 0 ? surface.eta : 1;   // η = 0 is honoured (blanked surface); missing → 1
   const vb = ctx.vBody || ZERO3, om = ctx.omega || ZERO3, wb = ctx.windBody || ZERO3;
   const servoPos = ctx.servoPos;
   const washFrom = surface.washFrom === undefined ? 'all' : surface.washFrom;
@@ -344,8 +421,9 @@ export function surfaceForces(surface, ctx, details) {
   if (flaps && flaps.length && servoPos) {
     if (scrDelta.length < n) {
       scrDelta = new Float64Array(2 * n); scrTauW = new Float64Array(2 * n); scrW = new Float64Array(2 * n);
+      scrTau1 = new Float64Array(2 * n); scrMixed = new Uint8Array(2 * n);
     }
-    for (let i = 0; i < n; i++) { scrDelta[i] = 0; scrTauW[i] = 0; scrW[i] = 0; }
+    for (let i = 0; i < n; i++) { scrDelta[i] = 0; scrTauW[i] = 0; scrW[i] = 0; scrMixed[i] = 0; }
     for (let f = 0; f < flaps.length; f++) {
       const fl = flaps[f];
       const d = (fl.gain === undefined ? 1 : fl.gain) * (servoPos[fl.servo] || 0);
@@ -354,6 +432,7 @@ export function surfaceForces(surface, ctx, details) {
       for (let j = 0; j < list.length; j++) {
         const s = list[j];
         if (s < 0 || s >= n) continue;
+        if (scrW[s] === 0) scrTau1[s] = tau; else if (tau !== scrTau1[s]) scrMixed[s] = 1;
         scrDelta[s] += tau * d; scrTauW[s] += tau * ad; scrW[s] += ad;
         anyFlap = true;
       }
@@ -373,28 +452,44 @@ export function surfaceForces(surface, ctx, details) {
       ry = py + R[3] * dx + R[4] * dy + R[5] * dz;
       rz = pz + R[6] * dx + R[7] * dy + R[8] * dz;
     }
-    // V = v + ω×r − wind − wash
+    // V = v + ω×r − wind − wash   (free-stream part rotated by the wing downwash, see header)
     let Vx = vb[0] + q0 * rz - r0 * ry - wb[0];
     let Vy = vb[1] + r0 * rx - p0 * rz - wb[1];
     let Vz = vb[2] + p0 * ry - q0 * rx - wb[2];
+    let wwx = 0, wwy = 0, wwz = 0;
     if (washAt) {
       RP[0] = rx; RP[1] = ry; RP[2] = rz;
       const ww = washAt(RP, washFrom);
-      if (ww) { Vx -= ww[0]; Vy -= ww[1]; Vz -= ww[2]; }
+      if (ww) { wwx = ww[0]; wwy = ww[1]; wwz = ww[2]; }
     }
-    let u = Vx * x0 + Vy * x1 + Vz * x2;
-    let w = Vx * z0 + Vy * z1 + Vz * z2;
+    let uGeo, wGeo, u, w;                // *Geo: in-plane components without downwash (for alphaMean)
+    if (sE !== 0) {
+      uGeo = (Vx - wwx) * x0 + (Vy - wwy) * x1 + (Vz - wwz) * x2;
+      wGeo = (Vx - wwx) * z0 + (Vy - wwy) * z1 + (Vz - wwz) * z2;
+      const vx = Vx * cE + Vz * sE; Vz = Vz * cE - Vx * sE; Vx = vx;   // rotate free stream about ŷ_body
+      Vx -= wwx; Vy -= wwy; Vz -= wwz;
+      u = Vx * x0 + Vy * x1 + Vz * x2;
+      w = Vx * z0 + Vy * z1 + Vz * z2;
+    } else {
+      Vx -= wwx; Vy -= wwy; Vz -= wwz;
+      u = uGeo = Vx * x0 + Vy * x1 + Vz * x2;
+      w = wGeo = Vx * z0 + Vy * z1 + Vz * z2;
+    }
     const V2 = u * u + w * w;
     const area = st.area;
-    const alphaGeo = Math.atan2(w, u);
-    if (sE !== 0) { const uu = u * cE + w * sE; w = w * cE - u * sE; u = uu; }
-    const alpha = sE !== 0 ? Math.atan2(w, u) : alphaGeo;
+    const alpha = Math.atan2(w, u);
 
     let dEff = 0, tauS = 0;
-    if (anyFlap && scrW[i] > 0) { dEff = scrDelta[i]; tauS = scrTauW[i] / scrW[i]; }
+    if (anyFlap && scrW[i] > 0) {
+      dEff = scrDelta[i];
+      // single flap (or equal-τ flaps): exact τ; genuinely mixed τ: |δ|-weighted mean, snapped to a
+      // 1e-6 grid so the τ→(E, k_m) cache stays bounded and hot.
+      tauS = scrMixed[i] ? Math.round((scrTauW[i] / scrW[i]) * 1e6) * 1e-6 : scrTau1[i];
+    }
     liftingSurfaceCoeffs(alpha, dEff, surface, tauS, COEF);
 
-    aSin += area * Math.sin(alphaGeo); aCos += area * Math.cos(alphaGeo);
+    const G2 = sE !== 0 ? uGeo * uGeo + wGeo * wGeo : V2;
+    if (G2 > 1e-24) { const iv = area / Math.sqrt(G2); aSin += iv * wGeo; aCos += iv * uGeo; }
     sigSum += area * COEF.sigma; areaSum += area;
 
     const q = 0.5 * rho * V2 * eta;
