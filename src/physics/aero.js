@@ -1,0 +1,469 @@
+// Aerodynamic surfaces (strip theory, full ±180° angle of attack) and parasite drag bodies.
+//
+// SPEC §2.1. Body frame FRD, origin at the CG. All quantities SI.
+//
+// ------------------------------------------------------------------------------------------------
+// STRIP KINEMATICS (per strip i of a Surface)
+//   Pose: panel axes (x̂ forward along the chord, ẑ normal, ŷ = ẑ × x̂ spanwise) are first rotated by
+//   the tilt servo (Rodrigues about `hinge` through `pivot`, tilt-wing only), then by the incidence i
+//   about the (rotated) ŷ:  x̂p = x̂ cos i − ẑ sin i,  ẑp = ẑ cos i + x̂ sin i  (nose-up positive).
+//   The strip quarter-chord point r rotates with the tilt servo only.
+//   Air-relative velocity:   V = v_cg + ω × r − w_wind − w_wash(r)
+//   In-plane components:     u = V·x̂p,  w = V·ẑp,  α = atan2(w, u) ∈ (−π, π],  q = ½ ρ (u²+w²) η
+//   (spanwise component discarded: simple sweep / independence principle).
+//   Downwash (aft surfaces):  ε = (1 − σ_w)(ε0 + dε/dα · α_w); the in-plane flow vector is rotated by
+//   −ε so that both α (α_eff = α − ε) AND the lift/drag directions are taken relative to the
+//   deflected local flow (the tail lift vector tilts aft by ε, as in the classical tail analysis).
+//   Force directions:  d̂ = −(u x̂p + w ẑp)/|V|,  l̂ = (w x̂p − u ẑp)/|V|
+//   F = q S_i (C_L l̂ + C_D d̂),   M = r × F + q S_i c_i C_m ŷp          (moment about the CG)
+//   ω×r reproduces roll damping (strip theory: C_lp = −(C_Lα + C_D0)/6 for a rectangular wing),
+//   pitch damping of an aft tail (C_mq = −2 η a_t V_H l_t/c̄) and directional stability of a fin.
+//
+// COEFFICIENTS  (liftingSurfaceCoeffs)  — Beard & McLain (2012) eq. 4.9 sigmoid blending
+//   1 − σ(α) = Λ(M(α0⁺ − α)) · Λ(M(α + α0⁻)),  Λ(x) = 1/(1+e^{−x}),  M = 40
+//   (algebraically identical to B&M's σ = (1+e^{−M(α−α0)}+e^{M(α+α0)}) / ((1+e^{−M(α−α0)})(1+e^{M(α+α0)}))
+//    but cannot overflow; exponents are additionally clamped to ±60). α0⁺ = airfoil.alphaStall,
+//    α0⁻ = airfoil.alphaStallNeg (optional, defaults to alphaStall).
+//   C = (1 − σ) C_attached + σ C_plate
+//
+//   Attached (pre-stall), δ = flap angle, δ_K = large-deflection-corrected flap angle:
+//     C_L,a = cl0 + C_Lα (α + τ δ_K)                       (SPEC; cl0 is the 3-D C_L at α = 0)
+//     C_D,a = cd0 + ΔC_D,flap + C_L,a² / (π e A)
+//     C_m,a = cm0 − k_m(E) τ δ_K
+//   * δ_K = δ / (1 + |δ/δc|³)^{1/3}, δc = 20.9°: smooth fit of the DATCOM plain-flap
+//     large-deflection factor K′ (K′δ = 10, 16, 18.6, 20° at δ = 10, 20, 30, 40°; fit gives
+//     9.7, 16.2, 19.0, 20.0°) [research 02 §3].
+//   * k_m: thin-airfoil theory for a plain flap with hinge at θ_f = arccos(2E − 1), E = c_f/c:
+//       Δc_l = 2(π − θ_f + sin θ_f) δ,   Δc_m,c/4 = −½ sin θ_f (1 − cos θ_f) δ   (Abbott & von Doenhoff)
+//     The same viscous reduction is assumed for lift and moment, so per unit effective angle τδ:
+//       k_m = ½ sin θ_f (1 − cos θ_f) / τ_th(E)  (= 1.16, 1.07, 0.97, 0.78 for E = 0.2, 0.25, 0.3, 0.4;
+//       → 0 for an all-moving surface, E = 1). This REFINES the SPEC placeholder "−0.6·τ·δ".
+//     E is recovered from τ by inverting flapTau() (cached).
+//   * ΔC_D,flap = 0.0144 E (|δ|° − 10)₊  (Raymer, plain flap, per flapped area), with the ramp
+//     smoothed by a softplus of width 2° so the polar stays C¹.
+//
+//   Flat plate / separated (post-stall and reversed flow), α_p = α + Δα_c:
+//     C_N  = C_D90 sin α_p / (0.56 + 0.44 |sin α_p|)        (Lindenburg ECN-RX-01-004 / Hoerner)
+//     C_L,p = C_N cos α_p
+//     C_D,p = C_N sin α_p + cd0 (1 + 0.75(1 − cos α_p)) cos² α_p
+//     C_m,p = −C_N (x_cp/c − 0.25),  x_cp/c = 0.325 + 0.35 |α_p|/π   (Hansen/AirfoilPrep; = 0.36c at
+//             20°, 0.5c at 90°, 0.675c at 180°; agrees with Fage & Johansen flat-plate data)
+//   * Lindenburg's C_N replaces SPEC's C_D90 sin α: B&M's Newtonian plate is 2–3× too low at 20–30°.
+//     C_N(90°) = C_D90 exactly; the skin-friction term vanishes at 90° so C_D(90°) = C_D90 exactly.
+//   * Friction term: cd0 at α=0, rising to 2.5·cd0 in fully reversed flow (sharp TE leading,
+//     research 02 §1.6: C_D(180°) ≈ 0.025–0.05). (SPEC had cd0 + C_N sin α.)
+//   * Stalled flap (SPEC: "small residual normal-force increment"): in separated flow the plate force
+//     is normal to the line from the LE to the deflected TE, so the plate sees the geometric
+//     chord-line rotation Δα_c = atan2(E sin δ, 1 − E + E cos δ) ≈ E δ ≈ 0.5 τ δ (research 02 §3:
+//     "use α + 0.5·τ·δ inside the plate formulas"). It keeps C_N continuous in δ and gives residual
+//     post-stall control power (and the correct aft-force sign at α = 90°).
+//
+// FLAP EFFECTIVENESS  flapTau(E) = r(E) τ_th(E),  τ_th = 1 − (θ_f − sin θ_f)/π,  r(E) = 0.7 + 0.3 E
+//   r(E) fits Nelson's empirical plain-flap data (0.30/0.41/0.52/0.62/0.70 at E = .1/.2/.3/.4/.5,
+//   fit 0.29/0.42/0.52/0.62/0.70) and gives τ = 1 for an all-moving surface (research said ≈0.8 τ_th).
+//
+// SURFACE-LEVEL HELPERS
+//   lowSpeedCLalpha  Helmbold/DATCOM: C_Lα = 2πA / (2 + √(A²/κ² (1 + tan²Λ_c/2) + 4)), κ = c_lα/2π
+//   oswaldEfficiency Raymer straight wing: e = 1.78(1 − 0.045 A^0.68) − 0.64, clamped to [0.5, 0.95]
+//                    (formula invalid below A≈4 where it exceeds 0.93).
+//   cd90FromAR       Hoerner fit (Lindenburg/StC): C_D90 = 2.0 − 0.82(1 − e^{−17/A})  (1.28 at A = 8)
+//
+// BODY DRAG (bodyDragForces):  V = v_cg + ω×r − w_wind − w_wash(r);  F_i = −½ ρ |V| CdA_i V_i;  M = r × F
+//
+// NOTES / ASSUMPTIONS
+//   * Quasi-steady (no dynamic stall lag, no downwash lag). Uniform 3-D lift slope per strip (no
+//     spanwise lift-distribution solve): adequate for loads/damping, tip loss not modelled.
+//   * ctx.washAt(r, surface.washFrom) is called with the surface's washFrom filter as a 2nd argument
+//     (implementations may ignore it); washFrom === 'none' skips the call. A falsy return = no wash.
+//     The point array passed to washAt is a reused scratch array: washAt must not retain it.
+//   * Allocation-free inner loop: per-surface axes/rotation are computed once per call; strip flap
+//     angles use module-level scratch arrays (this module is not re-entrant from inside washAt).
+// ------------------------------------------------------------------------------------------------
+
+import { DEG, RAD, rotateAboutPivot } from '../core/math.js';
+
+export const BLEND_M = 40;              // B&M sigmoid sharpness (1/rad); 10–90 % width = 2 ln9/M = 6.3°
+const EXP_CLAMP = 60;                   // clamp for sigmoid exponents
+const FLAP_DELTA_C = 20.9 * DEG;        // large-deflection saturation angle (fit of DATCOM K′)
+const FLAP_DRAG_K = 0.0144;             // Raymer plain-flap deflection drag coefficient (per deg)
+const FLAP_DRAG_W = 2;                  // softplus width (deg) of the 10° drag onset
+const SOFTPLUS0 = FLAP_DRAG_W * Math.log1p(Math.exp(-10 / FLAP_DRAG_W));
+const REV_DRAG_K = 0.75;                // friction drag rises to (1 + 2·0.75)·cd0 in reversed flow
+const DEFAULT_TAU = 0.472;              // flapTau(0.25), used when a surface has no flaps
+
+// ------------------------------------------------------------------------------------------------
+// Surface-level helpers
+
+/** Helmbold/DATCOM low-speed 3-D lift-curve slope (per rad). sweepRad = half-chord sweep. */
+export function lowSpeedCLalpha(AR, clAlpha2D = 2 * Math.PI, sweepRad = 0) {
+  if (!(AR > 0)) return 0;
+  const kappa = clAlpha2D / (2 * Math.PI);
+  const t = Math.tan(sweepRad);
+  return (2 * Math.PI * AR) / (2 + Math.sqrt(((AR * AR) / (kappa * kappa)) * (1 + t * t) + 4));
+}
+
+/** Oswald span efficiency, Raymer straight-wing fit, clamped to [0.5, 0.95]. */
+export function oswaldEfficiency(AR) {
+  if (!(AR > 0)) return 0.9;
+  const e = 1.78 * (1 - 0.045 * Math.pow(AR, 0.68)) - 0.64;
+  return Math.min(0.95, Math.max(0.5, e));
+}
+
+/** Flat-plate normal-force coefficient at 90° vs aspect ratio (Hoerner fit, Lindenburg "StC"). */
+export function cd90FromAR(AR) {
+  if (!(AR > 0)) return 1.98;
+  return 2.0 - 0.82 * (1 - Math.exp(-17 / AR));
+}
+
+function thinAirfoilTau(E) {
+  const th = Math.acos(Math.min(1, Math.max(-1, 2 * E - 1)));
+  return 1 - (th - Math.sin(th)) / Math.PI;
+}
+
+/** Plain-flap effectiveness τ = dα0/dδ for flap-chord ratio E = c_f/c (0..1). */
+export function flapTau(chordRatio) {
+  const E = Math.min(1, Math.max(0, chordRatio));
+  return (0.7 + 0.3 * E) * thinAirfoilTau(E);
+}
+
+// cache tau -> { E, km }
+const flapCache = new Map();
+function flapProps(tau) {
+  let p = flapCache.get(tau);
+  if (p) return p;
+  let E;
+  if (!(tau > 0)) E = 0;
+  else if (tau >= 1) E = 1;
+  else {
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 50; k++) {
+      const mid = 0.5 * (lo + hi);
+      if (flapTau(mid) < tau) lo = mid; else hi = mid;
+    }
+    E = 0.5 * (lo + hi);
+  }
+  let km;
+  if (E <= 1e-9) km = Math.PI / 2;            // limit E → 0
+  else if (E >= 1) km = 0;                    // all-moving surface pivoting at c/4
+  else {
+    const th = Math.acos(2 * E - 1);
+    km = (0.5 * Math.sin(th) * (1 - Math.cos(th))) / thinAirfoilTau(E);
+  }
+  p = { E, km };
+  if (flapCache.size > 256) flapCache.clear();
+  flapCache.set(tau, p);
+  return p;
+}
+
+/** Flap pitching-moment factor k_m (ΔCm_c/4 = −k_m·τ·δ) for a flap of effectiveness tau. */
+export function flapMomentFactor(tau) {
+  return flapProps(tau).km;
+}
+/** Flap chord ratio E recovered from tau (inverse of flapTau). */
+export function flapChordRatioFromTau(tau) {
+  return flapProps(tau).E;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Coefficients
+
+function defaultTau(surface) {
+  const f = surface.flaps;
+  return f && f.length && f[0].tau > 0 ? f[0].tau : DEFAULT_TAU;
+}
+
+/**
+ * Full-range section coefficients of a strip of `surface`.
+ * @param alpha    angle of attack (rad), any value (wrapped internally where it matters)
+ * @param deltaEff effective flap angle Σ τ·gain·δ_servo over the flaps covering the strip (rad) — the
+ *                 SPEC "tau·δe" product (linear, no large-deflection correction; that is applied here)
+ * @param surface  Surface (uses CLalpha, AR, e, airfoil)
+ * @param tauStrip optional τ of the flap on this strip (to recover δ = deltaEff/τ and E);
+ *                 default: surface.flaps[0].tau
+ * @param out      optional result object to fill (allocation-free use)
+ * @returns { CL, CD, Cm, sigma }
+ */
+export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
+  const af = surface.airfoil;
+  const CLa = surface.CLalpha;
+  const a0p = af.alphaStall;
+  const a0n = af.alphaStallNeg > 0 ? af.alphaStallNeg : a0p;
+  const Mb = af.blendM > 0 ? af.blendM : BLEND_M;
+  const cd0 = af.cd0 || 0;
+
+  // --- B&M blending weight, overflow-safe form
+  let x1 = Mb * (a0p - alpha), x2 = Mb * (alpha + a0n);
+  if (x1 > EXP_CLAMP) x1 = EXP_CLAMP; else if (x1 < -EXP_CLAMP) x1 = -EXP_CLAMP;
+  if (x2 > EXP_CLAMP) x2 = EXP_CLAMP; else if (x2 < -EXP_CLAMP) x2 = -EXP_CLAMP;
+  const att = 1 / ((1 + Math.exp(-x1)) * (1 + Math.exp(-x2)));
+  const sig = 1 - att;
+
+  // --- flap terms
+  let dAtt = 0, cmFlap = 0, cdFlap = 0, dAlphaPlate = 0;
+  if (deltaEff) {
+    const tau = tauStrip > 0 ? tauStrip : defaultTau(surface);
+    const fp = flapProps(tau);
+    const delta = deltaEff / tau;                       // physical flap angle
+    const r = delta / FLAP_DELTA_C;
+    const dK = delta / Math.cbrt(1 + Math.abs(r * r * r));
+    dAtt = tau * dK;
+    cmFlap = -fp.km * dAtt;
+    const ddeg = Math.abs(delta) * RAD - 10;
+    cdFlap = FLAP_DRAG_K * fp.E *
+      (FLAP_DRAG_W * Math.log1p(Math.exp(Math.min(ddeg / FLAP_DRAG_W, EXP_CLAMP))) - SOFTPLUS0);
+    dAlphaPlate = Math.atan2(fp.E * Math.sin(delta), 1 - fp.E + fp.E * Math.cos(delta));
+  }
+
+  // --- attached branch
+  const CLatt = (af.cl0 || 0) + CLa * (alpha + dAtt);
+  const ind = surface.AR > 0 && surface.e > 0 ? 1 / (Math.PI * surface.e * surface.AR) : 0;
+  const CDatt = cd0 + cdFlap + CLatt * CLatt * ind;
+  const Cmatt = (af.cm0 || 0) + cmFlap;
+
+  // --- flat-plate branch
+  let ap = alpha + dAlphaPlate;
+  if (ap > Math.PI || ap < -Math.PI) ap = Math.atan2(Math.sin(ap), Math.cos(ap));
+  const s = Math.sin(ap), c = Math.cos(ap);
+  const CN = (af.cd90 * s) / (0.56 + 0.44 * Math.abs(s));
+  const CLp = CN * c;
+  const CDp = CN * s + cd0 * (1 + REV_DRAG_K * (1 - c)) * c * c;
+  const xcp = 0.325 + (0.35 * Math.abs(ap)) / Math.PI;
+  const Cmp = -CN * (xcp - 0.25);
+
+  const o = out || {};
+  o.CL = att * CLatt + sig * CLp;
+  o.CD = att * CDatt + sig * CDp;
+  o.Cm = att * Cmatt + sig * Cmp;
+  o.sigma = sig;
+  return o;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Pose
+
+// Per-call panel axes after tilt + incidence, written into module scratch (no allocation).
+const AX = { x0: 0, x1: 0, x2: 0, y0: 0, y1: 0, y2: 0, z0: 0, z1: 0, z2: 0,
+  tilt: false, R: new Float64Array(9), px: 0, py: 0, pz: 0 };
+
+function computeAxes(surface, servoPos, A) {
+  let xa = surface.xAxis, za = surface.zAxis;
+  let x0 = xa[0], x1 = xa[1], x2 = xa[2], z0 = za[0], z1 = za[1], z2 = za[2];
+  A.tilt = false;
+  const ts = surface.tiltServo;
+  if (ts !== undefined && ts !== null && ts >= 0 && surface.hinge) {
+    const d = servoPos ? servoPos[ts] || 0 : 0;
+    const k = surface.hinge, R = A.R;
+    const c = Math.cos(d), s = Math.sin(d), t = 1 - c;
+    const kx = k[0], ky = k[1], kz = k[2];
+    // Rodrigues rotation matrix R = cI + s[k]x + (1-c) k kᵀ
+    R[0] = c + t * kx * kx;      R[1] = t * kx * ky - s * kz; R[2] = t * kx * kz + s * ky;
+    R[3] = t * kx * ky + s * kz; R[4] = c + t * ky * ky;      R[5] = t * ky * kz - s * kx;
+    R[6] = t * kx * kz - s * ky; R[7] = t * ky * kz + s * kx; R[8] = c + t * kz * kz;
+    const nx0 = R[0] * x0 + R[1] * x1 + R[2] * x2, nx1 = R[3] * x0 + R[4] * x1 + R[5] * x2,
+      nx2 = R[6] * x0 + R[7] * x1 + R[8] * x2;
+    const nz0 = R[0] * z0 + R[1] * z1 + R[2] * z2, nz1 = R[3] * z0 + R[4] * z1 + R[5] * z2,
+      nz2 = R[6] * z0 + R[7] * z1 + R[8] * z2;
+    x0 = nx0; x1 = nx1; x2 = nx2; z0 = nz0; z1 = nz1; z2 = nz2;
+    const pv = surface.pivot || [0, 0, 0];
+    A.px = pv[0]; A.py = pv[1]; A.pz = pv[2];
+    A.tilt = d !== 0;
+  }
+  // span axis y = z × x
+  const y0 = z1 * x2 - z2 * x1, y1 = z2 * x0 - z0 * x2, y2 = z0 * x1 - z1 * x0;
+  const inc = surface.incidence || 0;
+  if (inc) {
+    const ci = Math.cos(inc), si = Math.sin(inc);
+    const xi0 = x0 * ci - z0 * si, xi1 = x1 * ci - z1 * si, xi2 = x2 * ci - z2 * si;
+    const zi0 = z0 * ci + x0 * si, zi1 = z1 * ci + x1 * si, zi2 = z2 * ci + x2 * si;
+    x0 = xi0; x1 = xi1; x2 = xi2; z0 = zi0; z1 = zi1; z2 = zi2;
+  }
+  A.x0 = x0; A.x1 = x1; A.x2 = x2; A.y0 = y0; A.y1 = y1; A.y2 = y2; A.z0 = z0; A.z1 = z1; A.z2 = z2;
+  return A;
+}
+
+/**
+ * Pose of strip `stripIndex` after tilt-servo rotation and incidence (body frame).
+ * @returns { pos, xAxis, yAxis, zAxis }  (new arrays; for renderer/controller use)
+ */
+export function stripPose(surface, stripIndex, servoPos) {
+  const A = computeAxes(surface, servoPos, { R: new Float64Array(9) });
+  const p0 = surface.strips[stripIndex].pos;
+  let pos = [p0[0], p0[1], p0[2]];
+  const ts = surface.tiltServo;
+  if (ts !== undefined && ts !== null && ts >= 0 && surface.hinge) {
+    const d = servoPos ? servoPos[ts] || 0 : 0;
+    if (d) pos = rotateAboutPivot(pos, surface.pivot || [0, 0, 0], surface.hinge, d);
+  }
+  return { pos, xAxis: [A.x0, A.x1, A.x2], yAxis: [A.y0, A.y1, A.y2], zAxis: [A.z0, A.z1, A.z2] };
+}
+
+// ------------------------------------------------------------------------------------------------
+// Forces
+
+let scrDelta = new Float64Array(64);   // Σ τ δ per strip
+let scrTauW = new Float64Array(64);    // Σ τ |δ| per strip
+let scrW = new Float64Array(64);       // Σ |δ| per strip
+const COEF = { CL: 0, CD: 0, Cm: 0, sigma: 0 };
+const ZERO3 = [0, 0, 0];
+const RP = [0, 0, 0];                  // scratch point passed to washAt (callee must not retain it)
+
+/**
+ * Aerodynamic force and moment of one Surface (body frame, moment about the CG).
+ * @param surface Surface (SPEC §2.1)
+ * @param ctx { vBody, omega, windBody, rho, servoPos, washAt, alphaWing, sigmaWing }
+ * @param details optional array; details[i] receives { pos, alpha, CL, CD, Cm, sigma, q, V, F } per strip
+ * @returns { F:[3], M:[3], alphaMean, sigmaMean }  (alphaMean/sigmaMean: area-weighted, w/o downwash —
+ *          handy as ctx.alphaWing / ctx.sigmaWing for downstream surfaces)
+ */
+export function surfaceForces(surface, ctx, details) {
+  const strips = surface.strips;
+  const n = strips.length;
+  const rho = ctx.rho;
+  const eta = surface.eta > 0 ? surface.eta : 1;
+  const vb = ctx.vBody || ZERO3, om = ctx.omega || ZERO3, wb = ctx.windBody || ZERO3;
+  const servoPos = ctx.servoPos;
+  const washFrom = surface.washFrom === undefined ? 'all' : surface.washFrom;
+  const washAt = washFrom === 'none' ? null : ctx.washAt;
+
+  const A = computeAxes(surface, servoPos, AX);
+  const { x0, x1, x2, y0, y1, y2, z0, z1, z2 } = A;
+  const R = A.R, tilt = A.tilt, px = A.px, py = A.py, pz = A.pz;
+
+  // downwash angle (same for every strip of this surface)
+  let cE = 1, sE = 0;
+  if (surface.downwash) {
+    const dw = surface.downwash;
+    const sw = ctx.sigmaWing || 0;
+    const eps = (1 - sw) * ((dw.eps0 || 0) + (dw.dEpsDAlpha || 0) * (ctx.alphaWing || 0));
+    if (eps) { cE = Math.cos(eps); sE = Math.sin(eps); }
+  }
+
+  // flap angles per strip
+  const flaps = surface.flaps;
+  let anyFlap = false;
+  if (flaps && flaps.length && servoPos) {
+    if (scrDelta.length < n) {
+      scrDelta = new Float64Array(2 * n); scrTauW = new Float64Array(2 * n); scrW = new Float64Array(2 * n);
+    }
+    for (let i = 0; i < n; i++) { scrDelta[i] = 0; scrTauW[i] = 0; scrW[i] = 0; }
+    for (let f = 0; f < flaps.length; f++) {
+      const fl = flaps[f];
+      const d = (fl.gain === undefined ? 1 : fl.gain) * (servoPos[fl.servo] || 0);
+      if (!d) continue;
+      const tau = fl.tau, ad = Math.abs(d), list = fl.strips;
+      for (let j = 0; j < list.length; j++) {
+        const s = list[j];
+        if (s < 0 || s >= n) continue;
+        scrDelta[s] += tau * d; scrTauW[s] += tau * ad; scrW[s] += ad;
+        anyFlap = true;
+      }
+    }
+  }
+
+  let Fx = 0, Fy = 0, Fz = 0, Mx = 0, My = 0, Mz = 0;
+  let aSin = 0, aCos = 0, sigSum = 0, areaSum = 0;
+  const p0 = om[0], q0 = om[1], r0 = om[2];
+
+  for (let i = 0; i < n; i++) {
+    const st = strips[i];
+    let rx = st.pos[0], ry = st.pos[1], rz = st.pos[2];
+    if (tilt) {
+      const dx = rx - px, dy = ry - py, dz = rz - pz;
+      rx = px + R[0] * dx + R[1] * dy + R[2] * dz;
+      ry = py + R[3] * dx + R[4] * dy + R[5] * dz;
+      rz = pz + R[6] * dx + R[7] * dy + R[8] * dz;
+    }
+    // V = v + ω×r − wind − wash
+    let Vx = vb[0] + q0 * rz - r0 * ry - wb[0];
+    let Vy = vb[1] + r0 * rx - p0 * rz - wb[1];
+    let Vz = vb[2] + p0 * ry - q0 * rx - wb[2];
+    if (washAt) {
+      RP[0] = rx; RP[1] = ry; RP[2] = rz;
+      const ww = washAt(RP, washFrom);
+      if (ww) { Vx -= ww[0]; Vy -= ww[1]; Vz -= ww[2]; }
+    }
+    let u = Vx * x0 + Vy * x1 + Vz * x2;
+    let w = Vx * z0 + Vy * z1 + Vz * z2;
+    const V2 = u * u + w * w;
+    const area = st.area;
+    const alphaGeo = Math.atan2(w, u);
+    if (sE !== 0) { const uu = u * cE + w * sE; w = w * cE - u * sE; u = uu; }
+    const alpha = sE !== 0 ? Math.atan2(w, u) : alphaGeo;
+
+    let dEff = 0, tauS = 0;
+    if (anyFlap && scrW[i] > 0) { dEff = scrDelta[i]; tauS = scrTauW[i] / scrW[i]; }
+    liftingSurfaceCoeffs(alpha, dEff, surface, tauS, COEF);
+
+    aSin += area * Math.sin(alphaGeo); aCos += area * Math.cos(alphaGeo);
+    sigSum += area * COEF.sigma; areaSum += area;
+
+    const q = 0.5 * rho * V2 * eta;
+    let fx = 0, fy = 0, fz = 0, mcx = 0, mcy = 0, mcz = 0;
+    if (V2 > 1e-12) {
+      const Vn = Math.sqrt(V2);
+      const qs = (q * area) / Vn;
+      const CL = COEF.CL, CD = COEF.CD;
+      // F = qS (CL (w x̂ − u ẑ) + CD (−u x̂ − w ẑ)) / Vn
+      const ax = CL * w - CD * u, az = -CL * u - CD * w;
+      fx = qs * (ax * x0 + az * z0);
+      fy = qs * (ax * x1 + az * z1);
+      fz = qs * (ax * x2 + az * z2);
+      const mc = q * area * st.chord * COEF.Cm;
+      mcx = mc * y0; mcy = mc * y1; mcz = mc * y2;
+    }
+    Fx += fx; Fy += fy; Fz += fz;
+    Mx += ry * fz - rz * fy + mcx;
+    My += rz * fx - rx * fz + mcy;
+    Mz += rx * fy - ry * fx + mcz;
+
+    if (details) {
+      let d = details[i];
+      if (!d) d = details[i] = { pos: [0, 0, 0], F: [0, 0, 0] };
+      if (!d.pos) d.pos = [0, 0, 0];
+      if (!d.F) d.F = [0, 0, 0];
+      d.pos[0] = rx; d.pos[1] = ry; d.pos[2] = rz;
+      d.F[0] = fx; d.F[1] = fy; d.F[2] = fz;
+      d.alpha = alpha; d.CL = COEF.CL; d.CD = COEF.CD; d.Cm = COEF.Cm; d.sigma = COEF.sigma;
+      d.q = q; d.V = Math.sqrt(V2);
+    }
+  }
+  if (details && details.length > n) details.length = n;
+
+  return {
+    F: [Fx, Fy, Fz],
+    M: [Mx, My, Mz],
+    alphaMean: areaSum > 0 ? Math.atan2(aSin, aCos) : 0,
+    sigmaMean: areaSum > 0 ? sigSum / areaSum : 0,
+  };
+}
+
+/**
+ * Parasite drag of bluff bodies (fuselage, booms, nacelles, gear, stopped props, ...).
+ * DragBody = { name, pos (body), CdA:[x,y,z] (m², body axes), washFrom? }
+ * @returns { F:[3], M:[3] }
+ */
+export function bodyDragForces(bodies, ctx) {
+  const rho = ctx.rho;
+  const vb = ctx.vBody || ZERO3, om = ctx.omega || ZERO3, wb = ctx.windBody || ZERO3;
+  const p0 = om[0], q0 = om[1], r0 = om[2];
+  let Fx = 0, Fy = 0, Fz = 0, Mx = 0, My = 0, Mz = 0;
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i];
+    const rx = b.pos[0], ry = b.pos[1], rz = b.pos[2];
+    let Vx = vb[0] + q0 * rz - r0 * ry - wb[0];
+    let Vy = vb[1] + r0 * rx - p0 * rz - wb[1];
+    let Vz = vb[2] + p0 * ry - q0 * rx - wb[2];
+    if (ctx.washAt && b.washFrom !== 'none') {
+      const ww = ctx.washAt(b.pos, b.washFrom === undefined ? 'all' : b.washFrom);
+      if (ww) { Vx -= ww[0]; Vy -= ww[1]; Vz -= ww[2]; }
+    }
+    const Vn = Math.sqrt(Vx * Vx + Vy * Vy + Vz * Vz);
+    const k = -0.5 * rho * Vn;
+    const fx = k * b.CdA[0] * Vx, fy = k * b.CdA[1] * Vy, fz = k * b.CdA[2] * Vz;
+    Fx += fx; Fy += fy; Fz += fz;
+    Mx += ry * fz - rz * fy;
+    My += rz * fx - rx * fz;
+    Mz += rx * fy - ry * fx;
+  }
+  return { F: [Fx, Fy, Fz], M: [Mx, My, Mz] };
+}

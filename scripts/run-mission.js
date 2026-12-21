@@ -1,0 +1,45 @@
+// Headless mission runner:  node scripts/run-mission.js [presetId|all] [missionType] [--wind 6.5] [--temp 15] [--cruise 18] [--csv out.csv] [--trace]
+import fs from 'node:fs';
+import { PRESETS, getPreset } from '../src/vehicle/presets.js';
+import { buildVehicle } from '../src/vehicle/builder.js';
+import { runMission } from '../src/sim/simulator.js';
+
+const args = process.argv.slice(2);
+const flag = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : def; };
+const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--') && !['--trace'].includes(args[i - 1])));
+const id = positional[0] || 'tilt-2p2';
+const missionType = positional[1] || 'transition-test';
+const wind = Number(flag('wind', 0));
+const temp = Number(flag('temp', 15));
+const cruise = flag('cruise', null);
+const csv = flag('csv', null);
+const trace = !!flag('trace', false);
+
+const ids = id === 'all' ? PRESETS.map((p) => p.id) : [id];
+for (const pid of ids) {
+  const params = getPreset(pid);
+  const model = buildVehicle(params);
+  const t0 = Date.now();
+  const env = { tempC: temp, wind: { meanSpeed: wind, meanDirDeg: 90, turbulence: wind > 0 ? 'auto' : 'none', gusts: wind > 0 && missionType === 'hover-gust' ? [{ tStart: 25, duration: 3, amplitude: 3.5, dirDeg: 90 }] : [] } };
+  const { summary, log } = runMission(model, { env, missionType, missionOpts: { cruiseSpeed: cruise ? Number(cruise) : model.control?.cruiseSpeed, cruiseTime: Number(flag('cruiseTime', 30)) }, maxTime: Number(flag('maxTime', 300)) });
+  const wall = (Date.now() - t0) / 1000;
+  console.log(`\n=== ${pid} (${model.name}) mass ${model.mass.toFixed(2)} kg — ${missionType} — sim ${summary.simTime.toFixed(1)} s in ${wall.toFixed(1)} s wall`);
+  console.log(`finished=${summary.finished} crashed=${summary.crashed} ${summary.crashReason || ''} total ${summary.totalWh.toFixed(2)} Wh, touchdown vz ${summary.touchdownVz?.toFixed(2)} m/s, nz ${summary.minNz.toFixed(2)}..${summary.maxNz.toFixed(2)}`);
+  for (const p of summary.phases) {
+    console.log(`  ${p.name.padEnd(8)} t ${p.t0.toFixed(1).padStart(6)}–${p.t1.toFixed(1).padStart(6)}  E ${p.energyWh.toFixed(2).padStart(6)} Wh  Pavg ${p.avgPowerW.toFixed(0).padStart(5)} W  Ppk ${p.peakPowerW.toFixed(0).padStart(5)} W  dist ${p.distance.toFixed(0).padStart(4)} m  alt ${p.altStart.toFixed(1)}→${p.altEnd.toFixed(1)} (min ${p.altMin.toFixed(1)} max ${p.altMax.toFixed(1)})  pitch≤${p.maxPitchDeg.toFixed(0)}° roll≤${p.maxRollDeg.toFixed(0)}° Vmax ${p.vMax.toFixed(1)}`);
+  }
+  if (summary.gustHold) console.log(`  gust hold: rms ${summary.gustHold.rmsM.toFixed(2)} m, max ${summary.gustHold.maxM.toFixed(2)} m, alt max ${summary.gustHold.altMaxM.toFixed(2)} m`);
+  const ev = summary.events.filter((e) => !['mission-item-done'].includes(e.type)).map((e) => `${e.t.toFixed(1)}:${e.type}${e.to ? '→' + e.to : ''}${e.reason ? '(' + e.reason + ')' : ''}`);
+  console.log('  events:', ev.join(' '));
+  if (trace) {
+    for (let i = 0; i < log.length; i += 25) {
+      const f = log[i];
+      console.log(`  t=${f.t.toFixed(1)} ${f.mode}/${f.sub} alt ${f.alt.toFixed(1)} V ${f.airspeed.toFixed(1)} gs ${f.groundspeed.toFixed(1)} vz ${f.vz.toFixed(2)} eul ${f.euler.map((x) => x.toFixed(1)).join(',')} chi ${f.transition.toFixed(2)} P ${f.Pbus.toFixed(0)} T [${f.rotors.map((r) => r.thrust.toFixed(1)).join(',')}] srv [${f.servos.map((x) => x.toFixed(0)).join(',')}] sat ${f.saturation.toFixed(2)} wingL ${f.wingLift.toFixed(0)}`);
+    }
+  }
+  if (csv) {
+    const header = 't,mode,alt,airspeed,groundspeed,vz,roll,pitch,yaw,alpha,Pbus,Vbatt,soc,usedWh,wingLift,rotorLift,transition';
+    const rows = log.map((f) => [f.t, f.mode, f.alt, f.airspeed, f.groundspeed, f.vz, ...f.euler, f.alpha, f.Pbus, f.Vbatt, f.soc, f.usedWh, f.wingLift, f.rotorLift, f.transition].map((x) => (typeof x === 'number' ? x.toFixed(4) : x)).join(','));
+    fs.writeFileSync(ids.length > 1 ? csv.replace('.csv', `-${pid}.csv`) : csv, [header, ...rows].join('\n'));
+  }
+}

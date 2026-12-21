@@ -26,7 +26,7 @@ ETA_ESC = 0.95
 # ---------------------------------------------------------------- motors [S]=T-Motor listings, I0 mostly [M]
 MOTORS = {
     "MN501-S KV300": dict(m=0.170, Kv=300, Rm=0.045, I0=1.0, Imax=40, Pmax=1000),
-    "MN505-S KV320": dict(m=0.225, Kv=320, Rm=0.038, I0=1.6, Imax=55, Pmax=1300),
+    "MN505-S KV320": dict(m=0.225, Kv=320, Rm=0.038, I0=1.8, Imax=55, Pmax=1300),
     "MN601-S KV320": dict(m=0.250, Kv=320, Rm=0.030, I0=1.8, Imax=60, Pmax=1600),
     "MN501-S KV360": dict(m=0.170, Kv=360, Rm=0.031, I0=1.2, Imax=45, Pmax=1100),
     "U8II KV190":    dict(m=0.277, Kv=190, Rm=0.048, I0=1.0, Imax=50, Pmax=1700),
@@ -458,16 +458,17 @@ FUSE_MAIN = dict(L=1.00, W=0.22, H=0.18, x_c=0.05)
 
 PRESETS = []
 
-# 1 ---------------------------------------------------- MAIN 2+2 tilt-rotor
+# 1 ---------------------------------------------------- MAIN 2+2 tilt-rotor (cruise-optimised, asymmetric rotors)
+# Front: 16x10 cruise-biased folding props on MN501-S KV360, tilt 0..90 deg (+ -5..+100 deg travel); rear: 20x6.5 lift props, stop aligned.
 PRESETS.append(dict(
-    key="tilt22", name="2+2 tilt-rotor (MAIN)",
+    key="tilt22", name="2+2 tilt-rotor (MAIN, cruise-optimised)",
     wing=WING_MAIN, airfoil=SD7062, e=0.80, CLmax_ac=1.25,
     tail=dict(type="H-tail on twin booms", Sh=0.105, Sv=0.064, span=0.80, pos=(-1.00, 0, -0.05)),
-    fuse=FUSE_MAIN, booms=[1.58, 1.58], boom_pos=[(-0.27, -0.40, 0.0), (-0.27, 0.40, 0.0)],
-    rotors=[dict(pos=(0.47, -0.40, -0.06), prop="18x8 tilt", motor="MN501-S KV300", tilt=True, cruise=True, spin=+1),
-            dict(pos=(0.47, 0.40, -0.06), prop="18x8 tilt", motor="MN501-S KV300", tilt=True, cruise=True, spin=-1),
-            dict(pos=(-0.52, -0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV300", spin=-1),
-            dict(pos=(-0.52, 0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV300", spin=+1)],
+    fuse=FUSE_MAIN, booms=[1.80, 1.80], boom_pos=[(-0.20, -0.41, 0.0), (-0.20, 0.41, 0.0)],
+    rotors=[dict(pos=(0.70, -0.40, -0.06), prop="16x10 tilt", motor="MN501-S KV360", tilt=True, cruise=True, spin=+1),
+            dict(pos=(0.70, 0.40, -0.06), prop="16x10 tilt", motor="MN501-S KV360", tilt=True, cruise=True, spin=-1),
+            dict(pos=(-0.54, -0.42, -0.06), prop="20x6.5 lift", motor="MN501-S KV300", spin=-1),
+            dict(pos=(-0.54, 0.42, -0.06), prop="20x6.5 lift", motor="MN501-S KV300", spin=+1)],
     n_surface_servos=4, n_tilt=2, gear_mass=0.18, x_cg=-0.02, download=0.03,
     cda_front_hover=0.05, cda_side_hover=0.31,
     payload_pos=(0.05, 0, 0.10), vtol_profile=VT_TILT, V_cruise=17.0,
@@ -479,8 +480,8 @@ PRESETS.append(dict(
     airfoil=SD7062, e=0.82, CLmax_ac=1.20,
     tail=dict(type="conventional T/H on fuselage boom", Sh=0.110, Sv=0.070, span=0.70, pos=(-1.05, 0, -0.10)),
     fuse=dict(L=1.00, W=0.22, H=0.18, x_c=0.0), booms=[0.60], boom_pos=[(-0.75, 0, -0.05)], boom_d=0.025,
-    rotors=[dict(pos=(-0.02, -1.20, -0.14), prop="24x12 tilt", motor="U8II KV150", tilt=True, cruise=True, spin=+1),
-            dict(pos=(-0.02, 1.20, -0.14), prop="24x12 tilt", motor="U8II KV150", tilt=True, cruise=True, spin=-1)],
+    rotors=[dict(pos=(-0.02, -1.20, -0.14), prop="26x12 tilt", motor="U8II KV190", tilt=True, cruise=True, spin=+1),
+            dict(pos=(-0.02, 1.20, -0.14), prop="26x12 tilt", motor="U8II KV190", tilt=True, cruise=True, spin=-1)],
     S=8, cda_front_hover=0.06, cda_side_hover=0.27,
     n_surface_servos=6, n_tilt=2, gear_mass=0.20, x_cg=-0.02, download=0.12,
     cda_extra={"wingtip nacelles": 0.0012}, extra_tilt_mass=0.10,
@@ -492,10 +493,10 @@ PRESETS.append(dict(
     wing=WING_MAIN, airfoil=SD7062, e=0.80, CLmax_ac=1.25,
     tail=dict(type="inverted-V on twin booms", Sh=0.105, Sv=0.064, span=0.80, pos=(-1.00, 0, -0.05)),
     fuse=FUSE_MAIN, booms=[1.58, 1.58], boom_pos=[(-0.27, -0.40, 0.0), (-0.27, 0.40, 0.0)],
-    rotors=[dict(pos=(0.47, -0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV300", spin=+1),
-            dict(pos=(0.47, 0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV300", spin=-1),
-            dict(pos=(-0.52, -0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV300", spin=-1),
-            dict(pos=(-0.52, 0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV300", spin=+1),
+    rotors=[dict(pos=(0.47, -0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV360", spin=+1),
+            dict(pos=(0.47, 0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV360", spin=-1),
+            dict(pos=(-0.52, -0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV360", spin=-1),
+            dict(pos=(-0.52, 0.40, -0.06), prop="18x6.1 lift", motor="MN501-S KV360", spin=+1),
             dict(pos=(-0.48, 0.0, 0.0), prop="14x8.5 cruise", motor="AT3520 KV550", cruise=True, pusher=True, spin=+1)],
     n_surface_servos=4, n_tilt=0, gear_mass=0.18, x_cg=-0.02, download=0.03,
     cda_extra={"pusher installation": 0.0008}, cda_front_hover=0.05, cda_side_hover=0.31,
@@ -598,28 +599,23 @@ def fmt(r, inr):
 
 
 def variants():
-    """Decision variants for the MAIN design (not separate presets)."""
+    """Decision variants (not separate presets)."""
     base = [p for p in PRESETS if p["key"] == "tilt22"][0]
-    v1 = json.loads(json.dumps(base)); v1["key"] = "tilt22_hd"; v1["name"] = "2+2 tilt-rotor, MN505-S on all 4 (hot-day T/W)"
-    for r in v1["rotors"]:
-        r["motor"] = "MN505-S KV320"
-    v2 = json.loads(json.dumps(base)); v2["key"] = "tilt22_kv360"; v2["name"] = "2+2 tilt-rotor, MN501-S KV360 (T/W margin)"
-    for r in v2["rotors"]:
-        r["motor"] = "MN501-S KV360"
-    v4 = json.loads(json.dumps(base)); v4["key"] = "tilt22_asym"; v4["name"] = "2+2 asymmetric: 16x10 tilt fwd at x=0.70, 20x6.5 rear"
-    v4["rotors"][0]["prop"] = v4["rotors"][1]["prop"] = "16x10 tilt"
-    v4["rotors"][0]["motor"] = v4["rotors"][1]["motor"] = "MN501-S KV360"
-    v4["rotors"][0]["pos"] = [0.70, -0.40, -0.06]; v4["rotors"][1]["pos"] = [0.70, 0.40, -0.06]
-    v4["rotors"][2]["prop"] = v4["rotors"][3]["prop"] = "20x6.5 lift"
-    v4["rotors"][2]["pos"] = [-0.54, -0.42, -0.06]; v4["rotors"][3]["pos"] = [-0.54, 0.42, -0.06]
-    v4["booms"] = [1.80, 1.80]
+    sym = json.loads(json.dumps(base)); sym["key"] = "tilt22_sym"; sym["name"] = "2+2 symmetric: 18x8 tilt + 18x6.1 lift, all MN501-S KV300"
+    sym["rotors"][0]["prop"] = sym["rotors"][1]["prop"] = "18x8 tilt"
+    sym["rotors"][2]["prop"] = sym["rotors"][3]["prop"] = "18x6.1 lift"
+    for r in sym["rotors"]:
+        r["motor"] = "MN501-S KV300"
+    sym["rotors"][0]["pos"] = [0.47, -0.40, -0.06]; sym["rotors"][1]["pos"] = [0.47, 0.40, -0.06]
+    sym["rotors"][2]["pos"] = [-0.52, -0.40, -0.06]; sym["rotors"][3]["pos"] = [-0.52, 0.40, -0.06]
+    sym["booms"] = [1.58, 1.58]
     qp = [p for p in PRESETS if p["key"] == "quadplane"][0]
-    v3 = json.loads(json.dumps(qp)); v3["key"] = "quadplane_kv360"; v3["name"] = "Quadplane, MN501-S KV360 lift motors"
+    v3 = json.loads(json.dumps(qp)); v3["key"] = "quadplane_kv300"; v3["name"] = "Quadplane, MN501-S KV300 lift motors"
     for r in v3["rotors"][:4]:
-        r["motor"] = "MN501-S KV360"
+        r["motor"] = "MN501-S KV300"
     op = [p for p in PRESETS if p["key"] == "osprey"][0]
-    out = [v1, v2, v3, v4]
-    for mot, pr in (("U8II KV190", "24x12 tilt"), ("U8II KV150", "26x12 tilt"), ("U8II KV190", "26x12 tilt")):
+    out = [sym, v3]
+    for mot, pr in (("U8II KV150", "24x12 tilt"), ("U8II KV190", "24x12 tilt")):
         v = json.loads(json.dumps(op)); v["key"] = f"osprey_{mot[-5:]}_{pr[:2]}"; v["name"] = f"Osprey {mot} {pr}"
         for r in v["rotors"]:
             r["motor"], r["prop"] = mot, pr
