@@ -1,34 +1,136 @@
-// Steady-state trim using the full plant model.
+// Steady-state trim using the full plant model (the same physics.evaluate() the simulator integrates).
 //
-// trimAt() finds rotor thrusts and control-surface deflections that zero the net force and moment on the
-// aircraft in steady, level, unaccelerated flight at airspeed V for a given transition state χ (tilt
-// fraction) and fuselage pitch θ. It iterates: evaluate the complete physics (rotors at the RPM that gives
-// the current thrust guess, slipstream on surfaces, drag bodies) → residual wrench incl. gravity →
-// weighted-least-squares actuator correction with the same effectiveness matrix the controller uses.
-// The electrical power reported is what the motor/ESC/battery model draws at that operating point,
-// plus the avionics load.
+// PROBLEM. Find rotor thrusts T_i, allocatable control-surface deflections δ_s, allocatable tilt-servo
+// offsets around the transition schedule, and (optionally) the body attitude such that the net force
+// and moment on the aircraft vanish in steady, unaccelerated flight with air-relative velocity V along
+// world x (forward flight / head wind) or world y (side wind, hover station-keeping):
+//
+//     r(u) = [ F_body(u) + R(q)ᵀ m g e_z ;  M_body(u) ] = 0 ,   u = [T, δ_surf, δ_tilt, θ, φ, ψ_b]
+//
+// F, M come from physics.evaluate(): rotor BEMT tables at the RPM that produces T_i at the local
+// inflow (omegaForThrust), slipstream-washed surface strips, drag bodies, stopped/folded rotor drag.
+// The attitude is q = q(0, θ, 0) ⊗ q_x(φ) ⊗ q_z(ψ_b) (pitch, then roll about body x, then a rotation
+// about body z — the latter is the "lean" axis of a nose-up tailsitter in a side wind).
+//
+// SOLVER. Damped Gauss–Newton with bounds and a trust region: each iteration linearises r(u) by finite
+// differences of the COMPLETE residual (thrust targets, servos, attitude — this captures rotor slipstream on
+// wing/tail, inflow-dependent H-forces/torque and wake/strip interactions that an effectiveness matrix
+// misses; steps 5 % of static thrust and 2°, coarse on purpose because wakes crossing discrete surface strips
+// make the residual non-smooth at sub-degree scale; stopped rotors are differentiated on their running branch)
+// and solves the bounded weighted-least-squares step with the same active-set WLS the INDI allocator uses
+// (Härkegård 2002), inside per-iteration move limits. Secondary objective (only active in redundant
+// directions): thrust² weighted by 1/√A_i (→ equal disk loading ≈ minimum induced power), surfaces → 0,
+// tilt → schedule, attitude → the requested starting value. Steps are accepted on a merit function
+// γ‖r‖² + secondary cost (line search, then trust-region shrink); a few polish iterations after convergence.
+// Converged when |ΣF| < 1e-3·W and |ΣM| < 1e-3·W·L_ref (W = weight, L_ref = max(0.3, b/4)).
+//
+// FEASIBILITY. converged (|ΣF| ≤ 3e-3·W, |ΣM| ≤ 3e-3·W·L_ref) AND every running rotor below 98 % of
+// its full-throttle thrust at the local inflow AND every surface inside 98 % of its travel AND, in
+// fixed-wing mode, the wing on the front side of its lift curve (dL/dα > 0 at the trim point: not stalled).
+// Full-throttle thrust = thrust at the motor/prop torque equilibrium at duty 1 (propulsion.fullThrottleOmega)
+// evaluated at the rotor's ACTUAL inflow (a fixed-pitch prop unloads with advance ratio, so it spins faster
+// at full throttle in forward flight: +12 % rpm / +50 % thrust for the Osprey props at 17 m/s) and at the
+// SAGGED bus voltage V = OCV(soc) − R_pack·I_bus at the trim's own bus current — the limit the simulator's
+// ESC (duty ≤ 1 at the loaded bus voltage) and the controller's allocator (_rotorLimits: inflow-dependent
+// full-throttle rpm at the measured Vbatt) both apply. (The static, unloaded-bus limit used before was
+// wrong in both directions: e.g. Osprey airplane mode at 26 m/s, static-rpm thrust −1.3 N vs 39.6 N.)
+// The tight force tolerance matters: cruise drag is only ≈ 8 % of W, so a 2 %·W residual (old code)
+// let the minimum-power search pick candidates with up to 25 % less thrust than drag.
+//
+// MODES. 'all': every rotor may produce thrust (hover / transition); allocatable tilt servos may move
+// ±20° around the scheduled angle (as the controller's MC/transition allocation does). 'fw': rotors with
+// fwMode 'off' are stopped (folding props fold), transition tilts sit at their cruise angle, tilts are not
+// allocated (controller FW mode). χ (0 = hover, 1 = cruise) sets the transition tilt schedule
+// δ = δ_hover + χ(δ_cruise − δ_hover); for a tilt-wing the tilt rotates the wing (and its aero) with the
+// rotors; for an Osprey the nacelles; a tailsitter has no tilt — its transition variable is body pitch.
+//
+// POWER. Electrical bus power from the motor/ESC model at the trim operating point plus avionics.
+// Cost: ≈ 0.3–0.6 ms per Gauss–Newton iteration; a trim converges in 3–10 iterations.
 
-import { G0, DEG, qFromEuler, qRotateInv, vAdd, clamp } from '../core/math.js';
+import { G0, DEG, qFromEuler, qFromAxisAngle, qMul, qRotate, qRotateInv, clamp } from '../core/math.js';
 import { createPhysics } from '../physics/model.js';
 import { createBattery } from '../physics/battery.js';
 import { omegaForThrust, rotorAxisAndHub, rotorAero } from '../physics/rotor.js';
 import { fullThrottleOmega } from '../physics/propulsion.js';
+import { kvToKt } from '../physics/motor.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
 import { wlsAlloc } from '../control/allocator.js';
-import { buildEffectivenessPlan, computeEffectiveness } from '../control/effectiveness.js';
 
+const TILT_TRIM_RANGE = 20 * DEG;   // allocatable tilt authority around the schedule ('all' mode)
+const TOL_CONV = 1e-3, TOL_FEAS = 3e-3;
+const ROTOR_SAT = 0.98, SURF_SAT = 0.98;
+const MOVE_SERVO = 8 * DEG, MOVE_ATT = 5 * DEG, MOVE_THRUST = 0.35;   // per-iteration move limits (trust region; thrust × T_static)
+
+/**
+ * Trim context for one model and environment: physics instance, battery, rotor full-throttle speeds.
+ * env: { tempC = 15, elevation = 0, heightAGL = 30, soc = 0.6 }
+ */
 export function makeTrimContext(model, envIn = {}) {
   const tempC = envIn.tempC ?? 15, elevation = envIn.elevation ?? 0;
   const atmo = atmosphereFromSurfaceTemp(tempC, elevation, envIn.heightAGL ?? 30);
   const physics = createPhysics(model);
   const battery = model.battery ? createBattery(model.battery, tempC) : null;
-  const plan = buildEffectivenessPlan(model);
-  const Vbus = battery ? battery.terminalVoltage(0.6, 0) : 22.2;
+  const soc = envIn.soc ?? 0.6;
+  const Vbus = battery ? battery.terminalVoltage(soc, 0) : 22.2;   // open-circuit (unloaded) bus voltage
+  const Rpack = battery && envIn.sag !== false ? battery.packR(soc) : 0;
+  // static full-throttle speed at the unloaded bus: nominal thrust scale and the solver's first guess only
   const OmMax = model.rotors.map((r) => fullThrottleOmega(r, Vbus, atmo.rho));
-  return { model, physics, battery, plan, rho: atmo.rho, tempC, env: { rho: atmo.rho, tempC, windNED: [0, 0, 0], battery, g: G0 }, OmMax, Vbus };
+  const W = model.mass * G0;
+  const Lref = Math.max(0.3, 0.25 * (model.ref?.b || 2));
+  const wing = model.surfaces.find((s) => s.group === 'wing') || null;
+  const surfCols = [], tiltCols = [], transTilts = [];
+  model.servos.forEach((s, j) => {
+    if (s.kind === 'surface' && s.allocate !== false) surfCols.push(j);
+    if (s.kind === 'tilt') {
+      if (s.allocate) tiltCols.push(j);
+      if (Math.abs((s.cruiseAngle ?? s.hoverAngle ?? 0) - (s.hoverAngle ?? 0)) > 1e-6) transTilts.push(j);
+    }
+  });
+  const A = model.rotors.map((r) => Math.PI * r.R * r.R);
+  return {
+    model, physics, battery, rho: atmo.rho, tempC, soc, W, Lref, wing, surfCols, tiltCols, transTilts, A,
+    usedAh: battery ? (1 - soc) * battery.capacityAh : 0,
+    env: { rho: atmo.rho, tempC, windNED: [0, 0, 0], battery, g: G0 }, OmMax, Vbus, Rpack,
+  };
 }
 
-function tiltServoAngles(model, chi) {
+/** Loaded bus voltage at bus power P: V = OCV − R·I with P = V·I (upper root); OCV without a pack model. */
+export function saggedBusVoltage(ctx, P) {
+  const E = ctx.Vbus, R = ctx.Rpack || 0;
+  if (!(R > 0) || !(P > 0)) return E;
+  const disc = E * E - 4 * R * P;
+  return disc > 0 ? 0.5 * (E + Math.sqrt(disc)) : 0.5 * E;   // beyond the maximum-power point: V = E/2
+}
+
+/**
+ * Full-throttle rotor speed at bus voltage Vbus and hub inflow (vRel, axis): the root of
+ * Kt·(min((V − ΩKt)/Rm, Imax) − I0) = Q_aero(Ω) — the same equation as propulsion.fullThrottleOmega (which
+ * bisects 40 times), solved by a bracketed secant from `guess` (4–6 rotor evaluations; |ΔΩ| < 1e-7·V/Kt).
+ * f is strictly decreasing (motor torque falls, prop torque rises with Ω), so the root is unique.
+ */
+export function fullThrottleOmegaAt(rotor, Vbus, rho, vRel, axis, guess) {
+  const mo = rotor.motor, Kt = kvToKt(mo.Kv), Rm = mo.Rm, I0 = mo.I0 ?? 0, Imax = mo.Imax ?? 1e9;
+  const f = (Om) => Kt * (Math.min((Vbus - Om * Kt) / Rm, Imax) - I0) - rotorAero(rotor, Om, vRel, axis, rho).Q;
+  const top = Vbus / Kt, tol = 1e-7 * top;
+  let lo = 0, hi = top, flo = NaN, fhi = NaN;
+  let x0 = guess > 0 && guess < top ? guess : 0.7 * top;
+  let f0 = f(x0);
+  if (f0 > 0) { lo = x0; flo = f0; } else { hi = x0; fhi = f0; }
+  let x1 = clamp(x0 * (f0 > 0 ? 1.02 : 0.98), lo, hi);
+  for (let it = 0; it < 40; it++) {
+    const f1 = f(x1);
+    if (f1 > 0) { if (x1 >= lo) { lo = x1; flo = f1; } } else if (x1 <= hi) { hi = x1; fhi = f1; }
+    if (Math.abs(x1 - x0) < tol || hi - lo < tol) return x1;
+    let xn = f1 !== f0 ? x1 - (f1 * (x1 - x0)) / (f1 - f0) : NaN;
+    if (!(xn > lo && xn < hi)) xn = Number.isFinite(flo) && Number.isFinite(fhi) ? lo - (flo * (hi - lo)) / (fhi - flo) : 0.5 * (lo + hi);
+    if (!(xn > lo && xn < hi)) xn = 0.5 * (lo + hi);
+    x0 = x1; f0 = f1; x1 = xn;
+  }
+  return 0.5 * (lo + hi);
+}
+
+/** Scheduled servo positions at transition state χ (tilts interpolate hover→cruise, surfaces 0). */
+export function scheduledServos(model, chi) {
   return Float64Array.from(model.servos.map((s) => {
     if (s.kind !== 'tilt') return 0;
     const h = s.hoverAngle ?? 0, c = s.cruiseAngle ?? h;
@@ -36,111 +138,427 @@ function tiltServoAngles(model, chi) {
   }));
 }
 
+function attitudeQ(a) {
+  let q = qFromEuler(0, a[0], 0);
+  if (a[1]) q = qMul(q, qFromAxisAngle([1, 0, 0], a[1]));
+  if (a[2]) q = qMul(q, qFromAxisAngle([0, 0, 1], a[2]));
+  return q;
+}
+
+/** Default pitch range by mode/type (rad). */
+function defaultThetaRange(model, mode) {
+  if (model.vtolType === 'tailsitter') return mode === 'fw' ? [-8 * DEG, 20 * DEG] : [-10 * DEG, 100 * DEG];
+  return mode === 'fw' ? [-8 * DEG, 16 * DEG] : [-15 * DEG, 25 * DEG];
+}
+
+/** Rotors that may produce thrust in a mode. */
+function allowedRotors(model, mode) {
+  return model.rotors.map((r) => (mode === 'fw' ? r.fwMode !== 'off' : true));
+}
+
 /**
- * @param opts { V, chi, theta, mode: 'all'|'fw', iterations }
- * @returns { feasible, Pbus, thrust[], servo[], residualN, residualNm, alphaWing, ev, satRotor }
+ * Evaluate the complete residual at attitude a, thrust targets T and servo positions.
+ * Returns { r[6], rN, rM, ev, state, Tmax[], q }.
  */
-export function trimAt(ctx, { V, chi = 0, theta = 0, mode = 'all', iterations = 8 }) {
-  const { model, physics, env, plan } = ctx;
+function evalPoint(ctx, S, a, T, servo) {
+  const { model, physics, env } = ctx;
+  const q = attitudeQ(a);
+  const st = S.state;
+  st.q = q; st.vel = S.velNED; st.servo = servo;
+  const airVel = qRotateInv(q, S.velNED);
   const nR = model.rotors.length;
-  const m = model.mass, W = m * G0;
-  const q = qFromEuler(0, theta, 0);
-  const servo = tiltServoAngles(model, chi);
-  // rotor availability
-  const allowed = model.rotors.map((r) => {
-    if (mode === 'fw') return r.fwMode !== 'off';
-    if (model.vtolType === 'standard' && r.role === 'cruise') return V > 1; // pusher used only when moving
-    return true;
-  });
-  const surfCols = [];
-  model.servos.forEach((s, j) => { if (s.kind === 'surface' && s.allocate !== false) surfCols.push(j); });
-
-  // initial thrust guess: share weight minus nothing among allowed rotors
-  const T = new Float64Array(nR);
-  const nAllowed = allowed.filter(Boolean).length || 1;
-  for (let i = 0; i < nR; i++) T[i] = allowed[i] ? (mode === 'fw' ? 0.1 * W / nAllowed : W / nAllowed) : 0;
-
-  const state = physics.initialState({ pos: [0, 0, -30], vel: [V, 0, 0], q });
-  let ev, residual = [0, 0, 0, 0, 0, 0], Tmax = new Float64Array(nR);
-  const Lref = Math.max(0.3, 0.25 * (model.ref?.b || 2));
-  const sr = [1 / W, 1 / W, 1 / W, 1 / (W * Lref), 1 / (W * Lref), 1 / (W * Lref)];
-  for (let it = 0; it < iterations; it++) {
-    // RPM for each thrust at this inflow
-    const airVel = qRotateInv(q, [V, 0, 0]);
-    for (let i = 0; i < nR; i++) {
-      const r = model.rotors[i];
-      const { axis } = rotorAxisAndHub(r, servo);
-      Tmax[i] = allowed[i] ? Math.max(0, rotorAero(r, ctx.OmMax[i], airVel, axis, ctx.rho).T) : 0;
-      state.rotorW[i] = T[i] > 1e-3 ? omegaForThrust(r, Math.min(T[i], Tmax[i]), airVel, axis, ctx.rho, ctx.OmMax[i]) : 0;
+  const Tmax = S.TmaxBuf;
+  for (let i = 0; i < nR; i++) {
+    const r = model.rotors[i];
+    const { axis } = rotorAxisAndHub(r, servo);
+    // full-throttle speed at this rotor's inflow and the loaded bus voltage (cached: the thrust columns of
+    // the Jacobian change neither attitude nor servos)
+    let Om = 0;
+    if (S.allowed[i]) {
+      const c = S.omCache[i];
+      if (c.V === S.Vbus && c.a0 === axis[0] && c.a1 === axis[1] && c.a2 === axis[2] && c.v0 === airVel[0] && c.v1 === airVel[1] && c.v2 === airVel[2]) Om = c.om;
+      else {
+        Om = fullThrottleOmegaAt(r, S.Vbus, ctx.rho, airVel, axis, c.om > 0 ? c.om : ctx.OmMax[i]);
+        c.V = S.Vbus; c.a0 = axis[0]; c.a1 = axis[1]; c.a2 = axis[2]; c.v0 = airVel[0]; c.v1 = airVel[1]; c.v2 = airVel[2]; c.om = Om;
+      }
     }
-    state.servo = Float64Array.from(servo);
-    const cmd = { rotorOmegaCmd: Float64Array.from(state.rotorW), servoCmd: Float64Array.from(servo) };
-    ev = physics.evaluate(state, cmd, env);
-    const Fg = qRotateInv(q, [0, 0, W]);
-    const F = vAdd(ev.Fbody, Fg);
-    residual = [F[0], F[1], F[2], ev.Mbody[0], ev.Mbody[1], ev.Mbody[2]];
-    // effectiveness at current point
-    const kQ = ev.rotors.map((r, i) => (r.T > 0.3 ? r.Q / r.T : 0.02));
-    const Tcur = ev.rotors.map((r) => r.T);
-    const { B } = computeEffectiveness(model, physics, plan, state, env, servo, Tcur, kQ, ev.rotorStates, surfCols);
-    const mCols = nR + surfCols.length;
-    const sc = [];
-    for (let i = 0; i < nR; i++) sc.push(Math.max(1, Tmax[i] || 10));
-    surfCols.forEach((j) => { const s = model.servos[j]; sc.push(Math.max(1e-3, s.max - s.min)); });
-    const Bn = B.map((row, r) => row.map((x, c) => x * sr[r] * sc[c]));
-    const v = residual.map((x, r) => -x * sr[r]);
-    const umin = [], umax = [], ud = new Array(mCols).fill(0), Wu = new Array(mCols).fill(1);
-    for (let i = 0; i < nR; i++) { umin.push((0 - Tcur[i]) / sc[i]); umax.push(Math.max(0, Tmax[i] - Tcur[i]) / sc[i]); Wu[i] = 0.3; }
-    surfCols.forEach((j, n) => { const s = model.servos[j]; umin.push((s.min - servo[j]) / sc[nR + n]); umax.push((s.max - servo[j]) / sc[nR + n]); ud[nR + n] = -servo[j] / sc[nR + n]; Wu[nR + n] = 0.2; });
-    const res = wlsAlloc({ B: Bn, v, Wv: [10, 3, 10, 30, 30, 30], Wu, ud, umin, umax, gamma: 1e5, maxIter: 80 });
-    for (let i = 0; i < nR; i++) T[i] = clamp(Tcur[i] + res.u[i] * sc[i], 0, Tmax[i]);
-    surfCols.forEach((j, n) => { const s = model.servos[j]; servo[j] = clamp(servo[j] + res.u[nR + n] * sc[nR + n], s.min, s.max); });
+    S.OmMaxBuf[i] = Om;
+    Tmax[i] = S.allowed[i] ? Math.max(0, rotorAero(r, Om, airVel, axis, ctx.rho).T) : 0;
+    const Ti = Math.min(T[i], Tmax[i]);
+    st.rotorW[i] = Ti > 1e-3 ? omegaForThrust(r, Ti, airVel, axis, ctx.rho, Om) : 0;
   }
-  const resN = Math.hypot(residual[0], residual[1], residual[2]);
-  const resNm = Math.hypot(residual[3], residual[4], residual[5]);
-  const satRotor = ev.rotors.some((r, i) => allowed[i] && Tmax[i] > 0 && r.T > 0.97 * Tmax[i]);
-  const feasible = resN < 0.02 * W && resNm < 0.02 * W * Lref && !satRotor;
+  S.cmd.rotorOmegaCmd = st.rotorW; S.cmd.servoCmd = servo;
+  const ev = physics.evaluate(st, S.cmd, env);
+  const Fg = qRotateInv(q, [0, 0, ctx.W]);
+  const r = [ev.Fbody[0] + Fg[0], ev.Fbody[1] + Fg[1], ev.Fbody[2] + Fg[2], ev.Mbody[0], ev.Mbody[1], ev.Mbody[2]];
+  const rN = Math.hypot(r[0], r[1], r[2]), rM = Math.hypot(r[3], r[4], r[5]);
+  return { r, rN, rM, ev, q, Tmax: Float64Array.from(Tmax), OmMax: Float64Array.from(S.OmMaxBuf), Vbus: S.Vbus, J: Math.hypot(rN / ctx.W, rM / (ctx.W * ctx.Lref)) };
+}
+
+/**
+ * Trim at one flight condition.
+ * @param opts {
+ *   V            airspeed (m/s), air-relative velocity along world x (airDir 'x') or y ('y')
+ *   chi          transition state (tilt schedule), 0 … 1
+ *   mode         'all' | 'fw'
+ *   theta, phi, psiB   starting / preferred attitude (rad); tailsitter hover default θ = 90°
+ *   freeTheta (true), freePhi (false), freePsiB (false)   which attitude angles are trim unknowns
+ *   thetaRange, phiRange, psiBRange   bounds (rad)
+ *   tiltRange    allocatable tilt authority around the schedule (rad, default 20°; 'fw' mode: none)
+ *   iterations   max Gauss–Newton iterations (default 18)
+ *   warm         { T, servo, att } previous solution to start from
+ * }
+ * @returns { feasible, converged, Pbus, thrust[], rpm[], servo[], theta, phi, psiB, residualN, residualNm,
+ *   alphaWing, wingLift, rotorLift, satRotor, satSurface, stalled, rotorPower[], dragN, propPowerW, Tmax[],
+ *   thrustMargin, iterations, V, chi, mode }
+ */
+export function trimAt(ctx, opts = {}) {
+  const { model, physics, W, Lref } = ctx;
+  const V = opts.V ?? 0, chi = opts.chi ?? 0, mode = opts.mode ?? 'all';
+  const nR = model.rotors.length;
+  const tailsitter = model.vtolType === 'tailsitter';
+  const velNED = opts.airDir === 'y' ? [0, V, 0] : [V, 0, 0];
+  const th0 = opts.theta ?? (tailsitter && mode !== 'fw' ? 90 * DEG : 0);
+  const pref = [th0, opts.phi ?? 0, opts.psiB ?? 0];
+  const free = [opts.freeTheta !== false, !!opts.freePhi, !!opts.freePsiB];
+  const ranges = [opts.thetaRange || defaultThetaRange(model, mode), opts.phiRange || [-35 * DEG, 35 * DEG], opts.psiBRange || [-35 * DEG, 35 * DEG]];
+  const freeIdx = [0, 1, 2].filter((k) => free[k]);
+  const allowed = allowedRotors(model, mode);
+  const sched = scheduledServos(model, mode === 'fw' ? 1 : chi);
+  const tiltCols = mode === 'fw' ? [] : ctx.tiltCols;
+  const tiltR = opts.tiltRange ?? TILT_TRIM_RANGE;
+  const servoCols = [...ctx.surfCols, ...tiltCols];
+  const nS = servoCols.length, nA = freeIdx.length, mCols = nR + nS + nA;
+
+  // initial point
+  const att = opts.warm?.att ? opts.warm.att.slice() : pref.slice();
+  for (const k of [0, 1, 2]) att[k] = clamp(att[k], ranges[k][0], ranges[k][1]);
+  const servo = Float64Array.from(sched);
+  if (opts.warm?.servo) for (const j of servoCols) servo[j] = opts.warm.servo[j];
+  for (const j of tiltCols) servo[j] = clamp(servo[j], Math.max(model.servos[j].min, sched[j] - tiltR), Math.min(model.servos[j].max, sched[j] + tiltR));
+  const T = new Float64Array(nR);
+  if (opts.warm?.T) for (let i = 0; i < nR; i++) T[i] = allowed[i] ? opts.warm.T[i] : 0;
+
+  const state = physics.initialState({ pos: [0, 0, -30], vel: velNED, q: attitudeQ(att) });
+  state.usedAh = ctx.usedAh;
+  const S = {
+    state, velNED, allowed, cmd: {}, TmaxBuf: new Float64Array(nR), OmMaxBuf: new Float64Array(nR),
+    omCache: model.rotors.map(() => ({ V: NaN, om: 0 })),
+    Vbus: opts.warm?.Vbus > 0 ? opts.warm.Vbus : ctx.Vbus,   // loaded bus voltage, updated from the trim's own current
+  };
+
+  // fixed scalings
+  const sr = [1 / W, 1 / W, 1 / W, 1 / (W * Lref), 1 / (W * Lref), 1 / (W * Lref)];
+  const Tnom = model.rotors.map((r, i) => Math.max(1, Math.max(0, rotorAero(r, ctx.OmMax[i], [0, 0, 0], r.axis, ctx.rho).T)));
+  let cw = 0;
+  for (let i = 0; i < nR; i++) cw += Tnom[i] / Math.sqrt(ctx.A[i]);
+  cw = (0.1 * nR) / cw;
+  const WuT = Tnom.map((t, i) => cw * t / Math.sqrt(ctx.A[i]));
+  const sc = new Array(mCols), Wu = new Array(mCols);
+  for (let i = 0; i < nR; i++) { sc[i] = Tnom[i]; Wu[i] = WuT[i]; }
+  servoCols.forEach((j, n) => {
+    const s = model.servos[j];
+    sc[nR + n] = s.kind === 'tilt' ? 0.5 : Math.max(1e-3, s.max - s.min);
+    Wu[nR + n] = s.kind === 'tilt' ? 0.3 : 1.0;   // surfaces: trim moments, not lift devices
+  });
+  freeIdx.forEach((k, n) => { sc[nR + nS + n] = 0.3; Wu[nR + nS + n] = 0.05; });
+  const Wv = [1, 1, 1, 3, 3, 3];   // moments first: keeps the path symmetric/balanced while forces converge
+  // FD steps are deliberately coarse (2°, 5 % of static thrust): rotor wakes sweep across discrete wing/tail
+  // strips, so the local derivative is noisy at the sub-degree scale; a secant over a few degrees gives the
+  // smoothed Jacobian Newton needs (and keeps left/right columns consistent for symmetric aircraft).
+  const eps = 2 * DEG;
+
+  // Merit = the nonlinear version of the WLS objective: γ‖r_scaled‖² + ‖Wu (u − u_pref)‖². Line search on
+  // the merit (not on ‖r‖ alone) lets the iteration also walk along the null space of a redundant
+  // actuator set towards the preferred solution (e.g. back to symmetric thrust), and avoids accepting
+  // steps that zero the residual by drifting into an asymmetric, power-wasting corner.
+  const GAMMA = 1e6;
+  const prefCost = (Tv, sv, a) => {
+    let c = 0;
+    for (let i = 0; i < nR; i++) c += (Wu[i] * Math.min(Tv[i], 1e9) / sc[i]) ** 2;
+    servoCols.forEach((j, n) => { const tgt = model.servos[j].kind === 'tilt' ? sched[j] : 0; c += (Wu[nR + n] * (sv[j] - tgt) / sc[nR + n]) ** 2; });
+    freeIdx.forEach((k, n) => { c += (Wu[nR + nS + n] * (a[k] - pref[k]) / sc[nR + nS + n]) ** 2; });
+    return c;
+  };
+  const merit = (p, Tv, sv, a) => GAMMA * p.J * p.J + prefCost(Tv, sv, a);
+  let cur = evalPoint(ctx, S, att, T, servo);
+  // pack sag at the current point's bus power → the full-throttle limit the ESC/controller see (re-evaluated
+  // after every accepted step; the residual changes only where a rotor is clipped at the new limit)
+  const updateSag = (tolFrac) => {
+    const Vn = saggedBusVoltage(ctx, cur.ev.Pbus);
+    if (Math.abs(Vn - S.Vbus) <= tolFrac * ctx.Vbus) return false;
+    const sm = cur.stalledMerit;
+    S.Vbus = Vn;
+    cur = evalPoint(ctx, S, att, T, servo);
+    cur.stalledMerit = sm;
+    return true;
+  };
+  updateSag(1e-3);
+  cur.M = merit(cur, T, servo, att);
+  let it = 0, polish = 0, trust = 1;
+  const maxIt = opts.iterations ?? 18;
+  for (; it < maxIt; it++) {
+    if (cur.rN < TOL_CONV * W && cur.rM < TOL_CONV * W * Lref) {
+      if (polish >= (opts.polish ?? 3) || cur.stalledMerit) break;
+      polish++;
+    }
+    // Jacobian by finite differences of the COMPLETE residual (thrust targets, servos, attitude): this
+    // captures what an effectiveness matrix misses at low speed — rotor slipstream on wing/tail, inflow-
+    // dependent H-forces and torque, tilt-dependent wash — which otherwise stalls the Newton iteration in
+    // the transition corridor. Cost ≈ (nR + nS + nA) evaluations of ≈ 40 µs per iteration.
+    const Tcur = new Float64Array(nR);
+    for (let i = 0; i < nR; i++) Tcur[i] = allowed[i] ? Math.min(T[i], cur.Tmax[i]) : 0;
+    const B = [[], [], [], [], [], []];
+    const pushCol = (p, h) => { for (let row = 0; row < 6; row++) B[row].push((p.r[row] - cur.r[row]) / h); };
+    for (let i = 0; i < nR; i++) {
+      if (!allowed[i]) { for (let row = 0; row < 6; row++) B[row].push(0); continue; }
+      const h = Math.max(0.5, 0.05 * Tnom[i]);
+      if (Tcur[i] < 2 * h) {
+        // stopped / nearly stopped rotor: spinning up removes the stopped-blade (or folded) drag in a jump,
+        // so the slope is taken on the running branch between T = h and 3h
+        const Ta = Float64Array.from(Tcur), Tb = Float64Array.from(Tcur);
+        Ta[i] = h; Tb[i] = 3 * h;
+        const pa = evalPoint(ctx, S, att, Ta, servo), pb = evalPoint(ctx, S, att, Tb, servo);
+        for (let row = 0; row < 6; row++) B[row].push((pb.r[row] - pa.r[row]) / (2 * h));
+        continue;
+      }
+      const hh = Tcur[i] + h > cur.Tmax[i] ? -h : h;
+      const T2 = Float64Array.from(Tcur); T2[i] += hh;
+      pushCol(evalPoint(ctx, S, att, T2, servo), hh);
+    }
+    for (const j of servoCols) {
+      const s = model.servos[j];
+      const h = servo[j] + eps > s.max ? -eps : eps;
+      const sv2 = Float64Array.from(servo); sv2[j] += h;
+      pushCol(evalPoint(ctx, S, att, Tcur, sv2), h);
+    }
+    for (const k of freeIdx) {
+      const h = att[k] + eps > ranges[k][1] ? -eps : eps;
+      const a2 = att.slice(); a2[k] += h;
+      pushCol(evalPoint(ctx, S, a2, Tcur, servo), h);
+    }
+    const Bn = B.map((row, r) => row.map((x, c) => x * sr[r] * sc[c]));
+    const v = cur.r.map((x, r) => -x * sr[r]);
+    // Trust region: move limits keep each Gauss–Newton step inside the region where the linearisation holds
+    // (surface stall, rotor wakes sweeping over wing/tail strips); when no descent is found along the WLS
+    // step, the limits are halved and the bounded WLS is re-solved with the same Jacobian. On the first
+    // cold-start iteration only thrust and allocatable tilts move (rotors carry the weight first, then
+    // surfaces/attitude refine), which avoids saturating surfaces from a T = 0 start.
+    // (The frozen first step used to keep an unlimited thrust move on every trust-region retry, so all four
+    // retries solved the same subproblem; when its step failed the line search the trim aborted at
+    // iteration 0 with the rotors stopped — 82 of 238 cold fixed-wing starts at 10–26 m/s, both starts for
+    // the Osprey at 12–13 m/s. Now the thrust move shrinks on retries and a frozen step without descent
+    // falls through to a normal, unfrozen iteration.)
+    const freeze = it === 0 && !opts.warm;
+    let next = null;
+    for (let tr = 0; tr < 4 && !next; tr++) {
+      const k = trust * (tr === 0 ? 1 : 0.5 ** tr);
+      const umin = new Array(mCols), umax = new Array(mCols), ud = new Array(mCols);
+      const moveT = freeze && tr === 0 ? Infinity : MOVE_THRUST * k;
+      for (let i = 0; i < nR; i++) {
+        if (!allowed[i]) { umin[i] = umax[i] = ud[i] = 0; continue; }
+        umin[i] = Math.max(-Tcur[i], -moveT * Tnom[i]) / sc[i];
+        umax[i] = Math.max(umin[i], Math.min(cur.Tmax[i] - Tcur[i], moveT * Tnom[i]) / sc[i]);
+        ud[i] = -Tcur[i] / sc[i];
+      }
+      servoCols.forEach((j, n) => {
+        const s = model.servos[j];
+        let lo = s.min, hi = s.max, target = 0;
+        if (s.kind === 'tilt') { lo = Math.max(lo, sched[j] - tiltR); hi = Math.min(hi, sched[j] + tiltR); target = sched[j]; }
+        lo = Math.max(lo, servo[j] - MOVE_SERVO * k); hi = Math.min(hi, servo[j] + MOVE_SERVO * k);
+        if (freeze && s.kind !== 'tilt') lo = hi = servo[j];
+        umin[nR + n] = (lo - servo[j]) / sc[nR + n];
+        umax[nR + n] = Math.max(umin[nR + n], (hi - servo[j]) / sc[nR + n]);
+        ud[nR + n] = (target - servo[j]) / sc[nR + n];
+      });
+      freeIdx.forEach((kk, n) => {
+        const c = nR + nS + n;
+        let lo = Math.max(ranges[kk][0], att[kk] - MOVE_ATT * k), hi = Math.min(ranges[kk][1], att[kk] + MOVE_ATT * k);
+        if (freeze) lo = hi = att[kk];
+        umin[c] = (lo - att[kk]) / sc[c];
+        umax[c] = Math.max(umin[c], (hi - att[kk]) / sc[c]);
+        ud[c] = (pref[kk] - att[kk]) / sc[c];
+      });
+      const res = wlsAlloc({ B: Bn, v, Wv, Wu, ud, umin, umax, gamma: GAMMA, maxIter: 100 });
+      // short backtracking along the step, accept on merit decrease
+      let alpha = 1;
+      for (let ls = 0; ls < 2 && !next; ls++, alpha *= 0.5) {
+        const T2 = new Float64Array(nR), sv2 = Float64Array.from(servo), a2 = att.slice();
+        for (let i = 0; i < nR; i++) T2[i] = allowed[i] ? Math.max(0, Tcur[i] + alpha * res.u[i] * sc[i]) : 0;
+        servoCols.forEach((j, n) => { const s = model.servos[j]; sv2[j] = clamp(servo[j] + alpha * res.u[nR + n] * sc[nR + n], s.min, s.max); });
+        freeIdx.forEach((kk, n) => { a2[kk] = clamp(att[kk] + alpha * res.u[nR + nS + n] * sc[nR + nS + n], ranges[kk][0], ranges[kk][1]); });
+        const p = evalPoint(ctx, S, a2, T2, sv2);
+        p.M = merit(p, T2, sv2, a2);
+        if (p.M < cur.M) next = { p, T2, sv2, a2, k: k * alpha };
+      }
+    }
+    if (!next) {
+      if (freeze) continue;   // thrust-only first step found no descent: iterate on all unknowns
+      break;   // no descent even with a small trust region: stuck at a bound / infeasible / optimal
+    }
+    trust = Math.min(1, Math.max(next.k, 0.05) * 2);
+    next.p.stalledMerit = next.p.M > cur.M * (1 - 1e-3);
+    T.set(next.T2); servo.set(next.sv2); att[0] = next.a2[0]; att[1] = next.a2[1]; att[2] = next.a2[2];
+    cur = next.p;
+    if (updateSag(1e-3)) cur.M = merit(cur, T, servo, att);
+  }
+  updateSag(1e-5);   // final consistency: the limit at the converged current
+  const ev = cur.ev;
+  const converged = cur.rN < TOL_FEAS * W && cur.rM < TOL_FEAS * W * Lref;
+  let satRotor = false, thrustMargin = 1;
+  ev.rotors.forEach((r, i) => {
+    if (!allowed[i]) return;
+    // a rotor that cannot produce thrust even at full throttle (prop at/above its zero-thrust advance ratio)
+    // limits an unconverged trim just like a saturated one
+    if (!(cur.Tmax[i] > 0.05)) { if (!converged && T[i] > 0.05) satRotor = true; return; }
+    const f = r.T / cur.Tmax[i];
+    if (r.T > 0.05 && f > ROTOR_SAT) satRotor = true;
+    if (r.T > 0.05) thrustMargin = Math.min(thrustMargin, 1 - f);
+  });
+  let satSurface = false;
+  for (const j of ctx.surfCols) {
+    const s = model.servos[j];
+    if (servo[j] >= s.max - (1 - SURF_SAT) * (s.max - s.min) || servo[j] <= s.min + (1 - SURF_SAT) * (s.max - s.min)) satSurface = true;
+  }
+  // stall check in fixed-wing mode: lift must still rise with α at the trim point
+  let stalled = false;
+  if (mode === 'fw' && converged && V > 1) {
+    const a2 = att.slice(); a2[0] += 1 * DEG;
+    const p = evalPoint(ctx, S, a2, T, servo);
+    stalled = !(p.ev.wingLift > ev.wingLift + 1e-3 * W);
+  }
+  // propulsive power / drag (world flight-path direction)
+  let propPowerW = 0;
+  if (V > 0.1) {
+    const vdir = velNED.map((x) => x / V);
+    for (const r of ev.rotors) {
+      const Fw = qRotate(cur.q, r.F);
+      propPowerW += (Fw[0] * vdir[0] + Fw[1] * vdir[1] + Fw[2] * vdir[2]) * V;
+    }
+  }
+  const feasible = converged && !satRotor && !satSurface && !stalled;
   return {
-    feasible, Pbus: ev.Pbus, thrust: ev.rotors.map((r) => r.T), rpm: ev.rotors.map((r) => r.Omega * 60 / (2 * Math.PI)),
-    servo: Array.from(servo), residualN: resN, residualNm: resNm, alphaWing: ev.alphaWing, theta, chi, V, mode,
-    wingLift: ev.wingLift, rotorLift: ev.rotorLift, satRotor, rotorPower: ev.rotors.map((r) => r.Pbus),
+    feasible, converged, Pbus: ev.Pbus, thrust: ev.rotors.map((r) => r.T), rpm: ev.rotors.map((r) => (r.Omega * 60) / (2 * Math.PI)),
+    servo: Array.from(servo), theta: att[0], phi: att[1], psiB: att[2], residualN: cur.rN, residualNm: cur.rM,
+    alphaWing: ev.alphaWing, wingLift: ev.wingLift, rotorLift: ev.rotorLift, satRotor, satSurface, stalled,
+    rotorPower: ev.rotors.map((r) => r.Pbus), Tmax: Array.from(cur.Tmax), thrustMargin,
+    rpmMax: Array.from(cur.OmMax, (w) => (w * 60) / (2 * Math.PI)), VbusLoaded: S.Vbus,
+    propPowerW, dragN: V > 0.1 ? propPowerW / V : 0, iterations: it, V, chi, mode, airDir: opts.airDir === 'y' ? 'y' : 'x',
+    warm: { T: Array.from(T), servo: Array.from(servo), att: att.slice(), Vbus: S.Vbus },
   };
 }
 
-/** Hover trim (V = 0, level). */
-export function trimHover(ctx) {
+/**
+ * Hover trim (V = 0). Pitch is a trim unknown that prefers level (tailsitter: nose-up 90°): designs whose
+ * pitch control couples force and moment (Osprey: collective nacelle tilt × pivot height) need a small
+ * body-pitch offset to trim, which is what the real aircraft does.
+ */
+export function trimHover(ctx, opts = {}) {
   const pitch0 = ctx.model.vtolType === 'tailsitter' ? 90 * DEG : 0;
-  return trimAt(ctx, { V: 0, chi: 0, theta: pitch0, mode: 'all', iterations: 10 });
+  return trimAt(ctx, { V: 0, chi: 0, theta: pitch0, mode: 'all', iterations: 16, ...opts });
+}
+
+/** First-guess fuselage pitch for wing-borne level flight at V (lift-curve inversion, rad). */
+export function fwPitchGuess(ctx, V) {
+  const { model, rho, W, wing } = ctx;
+  if (!wing || V < 1) return 2 * DEG;
+  const S = model.ref?.S || 0.7;
+  const CL = W / (0.5 * rho * V * V * S);
+  const a = wing.CLalpha || 4.6, cl0 = (wing.airfoil?.cl0 ?? 0.3);
+  const alpha = (CL - cl0) / a;
+  return clamp(alpha - (wing.incidence || 0), -6 * DEG, 14 * DEG);
 }
 
 /**
- * Best (minimum-power) feasible trim at airspeed V, searching transition state and pitch.
- * Returns { best, candidates } where best.modeLabel ∈ 'hover'|'transition'|'fw'.
+ * Fixed-wing (cruise configuration) trim at V with free pitch. The level-flight FW trim is unique, so the
+ * first feasible start is returned; otherwise the closest (lowest residual) infeasible attempt.
+ */
+export function fwTrim(ctx, V, opts = {}) {
+  const th = fwPitchGuess(ctx, V);
+  const starts = [];
+  if (opts.warm) starts.push({ theta: th, warm: opts.warm });
+  starts.push({ theta: th }, { theta: th + 4 * DEG });
+  let closest = null;
+  for (const s of starts) {
+    const r = trimAt(ctx, { V, chi: 1, mode: 'fw', theta: s.theta, warm: s.warm, iterations: opts.iterations ?? 14 });
+    if (r.feasible) return r;
+    if (!closest || r.residualN / ctx.W + r.residualNm / (ctx.W * ctx.Lref) < closest.residualN / ctx.W + closest.residualNm / (ctx.W * ctx.Lref)) closest = r;
+  }
+  return closest;
+}
+
+/**
+ * Candidate VTOL (hover/transition, mode 'all') trims at V for each vtolType.
+ *   tiltrotor: χ ∈ {0, ⅙, …, 1} (tilts ±20° around the schedule overlap; the overlap matters because the
+ *              slipstream-on-wing interaction is non-smooth and one start can stall), θ free in −6…10°
+ *   tiltwing:  χ ∈ {0, ¼, ½, ¾, 1}, θ free over −15…25° (rotors and wing tilt together; tilt not allocatable)
+ *   standard:  θ0 ∈ {−2°, 4°, 10°}, θ free ±6° (lift rotors + pusher)
+ *   tailsitter: θ0 ∈ {85°, 65°, 45°, 28°, 14°, 6°}, θ free ±12° (body pitch is the transition variable)
+ */
+export function vtolCandidates(ctx, V, opts = {}) {
+  const model = ctx.model, type = model.vtolType;
+  const out = [];
+  const warm = opts.warm || {};
+  const run = (key, o) => {
+    let r = trimAt(ctx, { V, mode: 'all', warm: warm[key], iterations: opts.iterations ?? 14, ...o });
+    if (!r.feasible && warm[key]) {   // a warm start from the neighbouring speed can sit at a bound: retry cold
+      const c = trimAt(ctx, { V, mode: 'all', iterations: opts.iterations ?? 14, ...o });
+      if (c.feasible || c.residualN < r.residualN) r = c;
+    }
+    r.key = key;
+    out.push(r);
+  };
+  if (V < 0.5) {
+    run('hover', { chi: 0, theta: type === 'tailsitter' ? 90 * DEG : 0 });
+    return out;
+  }
+  if (type === 'tailsitter') {
+    for (const td of opts.thetas || [85, 65, 45, 28, 14, 6]) run(`ts${td}`, { chi: 0, theta: td * DEG, thetaRange: [Math.max(-10, td - 12) * DEG, Math.min(100, td + 12) * DEG] });
+  } else if (type === 'standard') {
+    for (const td of [-2, 4, 10]) run(`sd${td}`, { chi: 0, theta: td * DEG, thetaRange: [(td - 6) * DEG, (td + 6) * DEG] });
+  } else {
+    const chis = opts.chis || (type === 'tiltwing' ? [0, 0.25, 0.5, 0.75, 1] : [0, 1 / 6, 1 / 3, 1 / 2, 2 / 3, 5 / 6, 1]);
+    for (const chi of chis) {
+      if (ctx.transTilts.length === 0 && chi > 0) break;   // no transition tilt: χ is meaningless
+      // tilt-wing: wing tilt is scheduled (not allocatable), so body pitch is the only free incidence →
+      // full pitch range; tilt-rotor: allocatable tilts (±20°) do that job, pitch window ±8° around 2°
+      run(`c${chi.toFixed(2)}`, { chi, theta: 2 * DEG, thetaRange: type === 'tiltwing' ? undefined : [-6 * DEG, 10 * DEG] });
+    }
+  }
+  return out;
+}
+
+/**
+ * Best (minimum-power) feasible trim at airspeed V over the fixed-wing configuration and the VTOL
+ * (hover/transition) candidates. VTOL candidates are skipped once the fixed-wing trim is feasible,
+ * V > 1.35 V_stall,est and the caller does not report that a VTOL configuration still won at the previous
+ * (lower) speed (opts.vtolWinning — powerCurve passes it; they cost most of the time), unless opts.allVtol.
+ * (Without the vtolWinning guard the "minimum-power" curve was wrong where partial conversion beats
+ * airplane mode: Osprey at 17 m/s, nacelles 16° from vertical 246 W vs airplane mode 292 W.)
+ * Returns { best, fw, vtol, candidates }; best.modeLabel ∈ 'hover' | 'transition' | 'fw'.
  */
 export function bestTrimAt(ctx, V, opts = {}) {
-  const model = ctx.model;
-  const type = model.vtolType;
+  const vsEst = ctx.model.derived?.vStall ?? 12;
   const cands = [];
-  const thetas = opts.thetas || [-4, -1, 2, 5, 8, 11].map((d) => d * DEG);
-  if (type === 'tailsitter') {
-    const tg = V < 3 ? [90] : [90, 75, 60, 45, 30, 20, 14, 10, 7, 4, 2, 0];
-    for (const td of tg) {
-      const isFw = td <= 20 && V > 8;
-      cands.push(trimAt(ctx, { V, chi: 0, theta: td * DEG, mode: isFw ? 'fw' : 'all' }));
+  let fw = null;
+  if (V >= 0.55 * vsEst && opts.vtolOnly !== true) {
+    fw = fwTrim(ctx, V, { warm: opts.warm?.fw });
+    if (fw) { fw.key = 'fw'; cands.push(fw); }
+  }
+  let vtol = null;
+  const needVtol = opts.fwOnly !== true && (opts.allVtol || V < 0.5 || !(fw && fw.feasible) || V <= 1.35 * vsEst || !!opts.vtolWinning);
+  if (needVtol) {
+    for (const c of vtolCandidates(ctx, V, opts)) {
+      cands.push(c);
+      if (c.feasible && (!vtol || c.Pbus < vtol.Pbus)) vtol = c;
     }
-  } else if (type === 'standard') {
-    for (const th of thetas) cands.push(trimAt(ctx, { V, chi: 0, theta: th, mode: 'all' }));
-    if (V > 8) for (const th of thetas) cands.push(trimAt(ctx, { V, chi: 1, theta: th, mode: 'fw' }));
-  } else {
-    const chis = V < 1 ? [0] : opts.chis || [0, 0.25, 0.5, 0.75, 0.9, 1];
-    for (const chi of chis) for (const th of thetas) cands.push(trimAt(ctx, { V, chi, theta: th, mode: 'all' }));
-    if (V > 8) for (const th of thetas) cands.push(trimAt(ctx, { V, chi: 1, theta: th, mode: 'fw' }));
   }
-  const feas = cands.filter((c) => c.feasible);
+  const fwOk = fw && fw.feasible ? fw : null;
   let best = null;
-  for (const c of feas) if (!best || c.Pbus < best.Pbus) best = c;
-  if (best) {
-    best.modeLabel = best.mode === 'fw' ? 'fw' : V < 1 ? 'hover' : 'transition';
-  }
-  return { best, candidates: cands };
+  if (fwOk && (!vtol || fwOk.Pbus <= 1.01 * vtol.Pbus)) best = fwOk;
+  else best = vtol || null;
+  if (best) best.modeLabel = best === fwOk ? 'fw' : V < 0.5 ? 'hover' : 'transition';
+  if (vtol) vtol.modeLabel = V < 0.5 ? 'hover' : 'transition';
+  if (fwOk) fwOk.modeLabel = 'fw';
+  return { best, fw: fwOk, vtol, candidates: cands };
 }

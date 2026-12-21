@@ -1,0 +1,5399 @@
+{
+ "generated": "2026-12-21T19:05:45.223Z",
+ "sensors": "realistic",
+ "limits": {
+  "touchdownVz": 1.5,
+  "touchdownTiltDeg": 15,
+  "frontAltLoss": 3,
+  "backAltLoss": 3,
+  "loadG": 2.5,
+  "gustFailM": 4,
+  "gustTargetM": 2,
+  "powerStdFrac": 0.05,
+  "rpmRipple": 0.03,
+  "servoRippleDeg": 1
+ },
+ "cases": {
+  "calm": {
+   "label": "calm 15 °C",
+   "mission": "transition-test",
+   "env": {
+    "tempC": 15,
+    "wind": {
+     "meanSpeed": 0,
+     "turbulence": "none",
+     "gusts": []
+    }
+   },
+   "steady": true
+  },
+  "wind0": {
+   "label": "6.5 m/s head (from 0°)",
+   "mission": "transition-test",
+   "env": {
+    "tempC": 15,
+    "wind": {
+     "meanSpeed": 6.5,
+     "meanDirDeg": 0,
+     "turbulence": "auto",
+     "gusts": [],
+     "seed": 11
+    }
+   }
+  },
+  "wind90": {
+   "label": "6.5 m/s cross (from 90°)",
+   "mission": "transition-test",
+   "env": {
+    "tempC": 15,
+    "wind": {
+     "meanSpeed": 6.5,
+     "meanDirDeg": 90,
+     "turbulence": "auto",
+     "gusts": [],
+     "seed": 12
+    }
+   }
+  },
+  "wind180": {
+   "label": "6.5 m/s tail (from 180°)",
+   "mission": "transition-test",
+   "env": {
+    "tempC": 15,
+    "wind": {
+     "meanSpeed": 6.5,
+     "meanDirDeg": 180,
+     "turbulence": "auto",
+     "gusts": [],
+     "seed": 13
+    }
+   }
+  },
+  "cold": {
+   "label": "−10 °C calm",
+   "mission": "transition-test",
+   "env": {
+    "tempC": -10,
+    "wind": {
+     "meanSpeed": 0,
+     "turbulence": "none",
+     "gusts": []
+    }
+   }
+  },
+  "hot": {
+   "label": "+40 °C calm",
+   "mission": "transition-test",
+   "env": {
+    "tempC": 40,
+    "wind": {
+     "meanSpeed": 0,
+     "turbulence": "none",
+     "gusts": []
+    }
+   }
+  },
+  "gust": {
+   "label": "hover 6.5 m/s + 3.5 m/s gust from 90°",
+   "mission": "hover-gust",
+   "missionOpts": {
+    "hoverTime": 40
+   },
+   "maxTime": 150,
+   "env": {
+    "tempC": 15,
+    "wind": {
+     "meanSpeed": 6.5,
+     "meanDirDeg": 90,
+     "turbulence": "auto",
+     "gusts": [
+      {
+       "tStart": 25,
+       "duration": 3,
+       "amplitude": 3.5,
+       "dirDeg": 90
+      }
+     ],
+     "seed": 3
+    }
+   }
+  },
+  "gust0": {
+   "label": "hover 6.5 m/s + 3.5 m/s gust from 0°",
+   "mission": "hover-gust",
+   "missionOpts": {
+    "hoverTime": 40
+   },
+   "maxTime": 150,
+   "env": {
+    "tempC": 15,
+    "wind": {
+     "meanSpeed": 6.5,
+     "meanDirDeg": 0,
+     "turbulence": "auto",
+     "gusts": [
+      {
+       "tStart": 25,
+       "duration": 3,
+       "amplitude": 3.5,
+       "dirDeg": 0
+      }
+     ],
+     "seed": 4
+    }
+   }
+  }
+ },
+ "results": [
+  {
+   "preset": "tilt-2p2",
+   "case": "calm",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 9.054,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1095.3858618706147,
+   "cruiseW": 215.5044710603813,
+   "frontWh": 2.1060037805315064,
+   "backWh": 0.7813486419222399,
+   "frontAltLoss": 0.03768131113587003,
+   "frontAltGain": 0.029735388911795724,
+   "frontDur": 7.683999999995741,
+   "backAltLoss": 0.08293984236019725,
+   "backAltGain": 3.219073705487009,
+   "touchdownVz": 0.56915220070121,
+   "tdWorstVz": 0.56915220070121,
+   "tdWorstSpeed": 0.5691817582294098,
+   "tdWorstVh": 0.0058005463614991416,
+   "tdWorstTiltDeg": 0.26233595639407553,
+   "tdContacts": 1,
+   "maxNz": 1.3951942051618558,
+   "minNz": 0.6011816954339816,
+   "maxLoadG": 1.3951942244861801,
+   "peakPowerW": 2706.4611147299956,
+   "totalWh": 22.366477342574672,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1095.4690108638401,
+    "powerStdW": 28.77442949063204,
+    "powerStdFrac": 0.026266767206807387,
+    "powerHfFrac": 0.009021134845371762,
+    "rpmRipple": 0.0013435739700298419,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.12740539097131903,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 218.45027699666042,
+    "powerStdW": 8.635844301555904,
+    "powerStdFrac": 0.039532311060827476,
+    "powerHfFrac": 0.02764704748651105,
+    "rpmRipple": 0.0009392540529228315,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.05173262764730965,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.57 |v| 0.57 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.26233595639407553
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.60..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.03768131113587003
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.08293984236019725
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    },
+    {
+     "name": "hover-power-std",
+     "ok": true,
+     "value": 0.026266767206807387
+    },
+    {
+     "name": "hover-rpm-ripple",
+     "ok": true,
+     "value": 0.0013435739700298419
+    },
+    {
+     "name": "hover-servo-ripple",
+     "ok": true,
+     "value": "0.13° tilt-tilt-L"
+    },
+    {
+     "name": "cruise-power-std",
+     "ok": true,
+     "value": 0.039532311060827476
+    },
+    {
+     "name": "cruise-rpm-ripple",
+     "ok": true,
+     "value": 0.0009392540529228315
+    },
+    {
+     "name": "cruise-servo-ripple",
+     "ok": true,
+     "value": "0.05° rudder"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-2p2",
+   "case": "wind0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 8.383,
+   "simTime": 94.99999999996,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 716.5174407750944,
+   "cruiseW": 204.07173934934983,
+   "frontWh": 1.0312503146230625,
+   "backWh": 0.06148541430272922,
+   "frontAltLoss": 0.04586869107161462,
+   "frontAltGain": 0.0511138933723565,
+   "frontDur": 3.523999999998047,
+   "backAltLoss": 0.09425089431600853,
+   "backAltGain": 2.1607932068855575,
+   "touchdownVz": 0.5998020982103719,
+   "tdWorstVz": 0.5998020982103719,
+   "tdWorstSpeed": 0.6076286879991154,
+   "tdWorstVh": 0.09721144717553465,
+   "tdWorstTiltDeg": 1.9500908977198752,
+   "tdContacts": 1,
+   "maxNz": 1.5036617946071222,
+   "minNz": 0.4896247743282003,
+   "maxLoadG": 1.5171956920413416,
+   "peakPowerW": 2642.074188969655,
+   "totalWh": 16.122714085800187,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 715.9465520283208,
+    "powerStdW": 159.41586754358144,
+    "powerStdFrac": 0.22266448115707305,
+    "powerHfFrac": 0.024163658833972656,
+    "rpmRipple": 0.003019269782164424,
+    "rpmRippleRotor": "lift-R",
+    "servoRippleDeg": 0.1911333361335333,
+    "servoRippleName": "rudder"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 197.4489331466937,
+    "powerStdW": 32.77946051643309,
+    "powerStdFrac": 0.16601487784226088,
+    "powerHfFrac": 0.038483841207965684,
+    "rpmRipple": 0.0016535187155216912,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.1381420214155567,
+    "servoRippleName": "elevator"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.61 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.9500908977198752
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.49..1.50 g (|f| 1.52 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.04586869107161462
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.09425089431600853
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-2p2",
+   "case": "wind90",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 9.098,
+   "simTime": 104.49999999993786,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1386.8511232230962,
+   "cruiseW": 174.46864989691036,
+   "frontWh": 1.9782887799439817,
+   "backWh": 0.6746404164419659,
+   "frontAltLoss": 0.10322082234751306,
+   "frontAltGain": 0.14178120864692545,
+   "frontDur": 7.355999999995923,
+   "backAltLoss": 0,
+   "backAltGain": 4.538621263808913,
+   "touchdownVz": 0.554866888863276,
+   "tdWorstVz": 0.554866888863276,
+   "tdWorstSpeed": 0.5561591669803018,
+   "tdWorstVh": 0.03789135335946959,
+   "tdWorstTiltDeg": 2.098618278284862,
+   "tdContacts": 1,
+   "maxNz": 1.5674902044424837,
+   "minNz": 0.5464136460862901,
+   "maxLoadG": 1.5875964989686193,
+   "peakPowerW": 2562.206505518081,
+   "totalWh": 20.78808978525636,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1386.811660314724,
+    "powerStdW": 46.039955652228464,
+    "powerStdFrac": 0.03319841977805416,
+    "powerHfFrac": 0.009777954511795441,
+    "rpmRipple": 0.003343931481149638,
+    "rpmRippleRotor": "lift-L",
+    "servoRippleDeg": 0.13771283404884244,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 73.35347623685604,
+    "powerStdW": 15.379439957629256,
+    "powerStdFrac": 0.2096620466625131,
+    "powerHfFrac": 0.044226814606283776,
+    "rpmRipple": 0.0008044222955283442,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.1275832137782541,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.55 |v| 0.56 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.098618278284862
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.55..1.57 g (|f| 1.59 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.10322082234751306
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-2p2",
+   "case": "wind180",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 9.683,
+   "simTime": 110.99999999992271,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1099.2239381155223,
+   "cruiseW": 205.03825566744533,
+   "frontWh": 3.792964892991221,
+   "backWh": 2.1380012367582317,
+   "frontAltLoss": 0.03596913820427261,
+   "frontAltGain": 0.07629542858245486,
+   "frontDur": 10.627999999994152,
+   "backAltLoss": 0.01809783030143919,
+   "backAltGain": 5.497249733198654,
+   "touchdownVz": 0.5007863078563896,
+   "tdWorstVz": 0.5007863078563896,
+   "tdWorstSpeed": 0.5166467149130756,
+   "tdWorstVh": 0.12703110600966283,
+   "tdWorstTiltDeg": 2.0116096880691847,
+   "tdContacts": 1,
+   "maxNz": 1.8001812002818778,
+   "minNz": 0.5263278478839605,
+   "maxLoadG": 1.8188483555233963,
+   "peakPowerW": 2978.5216686634017,
+   "totalWh": 24.098626165450614,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1100.006076623061,
+    "powerStdW": 91.6133062690394,
+    "powerStdFrac": 0.08328436380123064,
+    "powerHfFrac": 0.011444886384260581,
+    "rpmRipple": 0.0013833843978631663,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.12197164037492436,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 211.63431128756122,
+    "powerStdW": 27.583353363994195,
+    "powerStdFrac": 0.13033497827540313,
+    "powerHfFrac": 0.03370067467296735,
+    "rpmRipple": 0.001740209002279417,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.113920961458701,
+    "servoRippleName": "elevator"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.50 |v| 0.52 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.0116096880691847
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.53..1.80 g (|f| 1.82 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.03596913820427261
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.01809783030143919
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-2p2",
+   "case": "cold",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.305,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1050.7419689881579,
+   "cruiseW": 220.94419566953826,
+   "frontWh": 2.005409444262065,
+   "backWh": 0.698039255616382,
+   "frontAltLoss": 0.038590705613920306,
+   "frontAltGain": 0.05257927038150001,
+   "frontDur": 7.683999999995741,
+   "backAltLoss": 0.07106938844561839,
+   "backAltGain": 3.4876151723422204,
+   "touchdownVz": 0.5992063492589693,
+   "tdWorstVz": 0.5992063492589693,
+   "tdWorstSpeed": 0.5993849415350944,
+   "tdWorstVh": 0.014630760293522942,
+   "tdWorstTiltDeg": 0.18635246752222945,
+   "tdContacts": 1,
+   "maxNz": 1.3945677750275773,
+   "minNz": 0.615179030145215,
+   "maxLoadG": 1.3945677923352964,
+   "peakPowerW": 2511.779458526338,
+   "totalWh": 21.531966139871297,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1050.8088532749464,
+    "powerStdW": 24.337659176616786,
+    "powerStdFrac": 0.02316088135417411,
+    "powerHfFrac": 0.007894130555041946,
+    "rpmRipple": 0.0012287427796296398,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.11669920958678064,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 222.9622422837647,
+    "powerStdW": 7.579872170756683,
+    "powerStdFrac": 0.03399621430569288,
+    "powerHfFrac": 0.024754159997465466,
+    "rpmRipple": 0.000805571732090415,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.053516521412169386,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.60 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.18635246752222945
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.62..1.39 g (|f| 1.39 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.038590705613920306
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.07106938844561839
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-2p2",
+   "case": "hot",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.285,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1138.246770133093,
+   "cruiseW": 212.93356575875168,
+   "frontWh": 2.200285543709319,
+   "backWh": 0.8687646298222939,
+   "frontAltLoss": 0.03488260564318679,
+   "frontAltGain": 0.023630908952537055,
+   "frontDur": 7.671999999995748,
+   "backAltLoss": 0.081698346449258,
+   "backAltGain": 2.9730122394358,
+   "touchdownVz": 0.606093014021115,
+   "tdWorstVz": 0.606093014021115,
+   "tdWorstSpeed": 0.6062286190454278,
+   "tdWorstVh": 0.01282173562849136,
+   "tdWorstTiltDeg": 0.37732163845695615,
+   "tdContacts": 1,
+   "maxNz": 1.4520591825768865,
+   "minNz": 0.6017234864667493,
+   "maxLoadG": 1.4658629729071464,
+   "peakPowerW": 2816.445020690089,
+   "totalWh": 23.18690454531931,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1138.3494425918345,
+    "powerStdW": 33.59338097572927,
+    "powerStdFrac": 0.02951060519627669,
+    "powerHfFrac": 0.010199868216168688,
+    "rpmRipple": 0.0014595268831182273,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.13808060494519991,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 212.2592030879879,
+    "powerStdW": 8.50519580057847,
+    "powerStdFrac": 0.04006985646249132,
+    "powerHfFrac": 0.03261760888356082,
+    "rpmRipple": 0.0010263668687270522,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.052722753760093964,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.61 |v| 0.61 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.37732163845695615
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.60..1.45 g (|f| 1.47 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.03488260564318679
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.081698346449258
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-2p2",
+   "case": "gust",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.853,
+   "simTime": 75.50000000000544,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1421.3696830600888,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.4970439306400048,
+   "tdWorstVz": 0.4970439306400048,
+   "tdWorstSpeed": 0.49862904337263964,
+   "tdWorstVh": 0.03972724390953661,
+   "tdWorstTiltDeg": 2.3297604585163953,
+   "tdContacts": 1,
+   "maxNz": 1.4045582997337402,
+   "minNz": 0.7151476805457121,
+   "maxLoadG": 1.4077926249422408,
+   "peakPowerW": 2631.93443329322,
+   "totalWh": 25.087962922157722,
+   "gustMaxM": 0.4446619637734014,
+   "gustRmsM": 0.15221247255231476,
+   "gustAltMaxM": 0.18488294037281605,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1192.7825238685678,
+    "powerStdW": 63.985267272853726,
+    "powerStdFrac": 0.05364369949463163,
+    "powerHfFrac": 0.012240716116436788,
+    "rpmRipple": 0.004057027703511964,
+    "rpmRippleRotor": "lift-L",
+    "servoRippleDeg": 0.19396174393341176,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.50 |v| 0.50 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.3297604585163953
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.72..1.40 g (|f| 1.41 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.4446619637734014
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-2p2",
+   "case": "gust0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.398,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 851.2633970928865,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5541968758697052,
+   "tdWorstVz": 0.5541968758697052,
+   "tdWorstSpeed": 0.566689575054663,
+   "tdWorstVh": 0.1183338381524617,
+   "tdWorstTiltDeg": 1.6475954748661026,
+   "tdContacts": 1,
+   "maxNz": 1.393335946395017,
+   "minNz": 0.6598442823910937,
+   "maxLoadG": 1.3934888269141874,
+   "peakPowerW": 2702.1540569185627,
+   "totalWh": 18.90180703717739,
+   "gustMaxM": 0.16884490779468025,
+   "gustRmsM": 0.06169927068188856,
+   "gustAltMaxM": 0.1968830645719919,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 983.3540142827833,
+    "powerStdW": 246.53271336458866,
+    "powerStdFrac": 0.250705961214181,
+    "powerHfFrac": 0.024776971130960595,
+    "rpmRipple": 0.0021849296079243913,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.290246958402947,
+    "servoRippleName": "rudder"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.55 |v| 0.57 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.6475954748661026
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.66..1.39 g (|f| 1.39 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.16884490779468025
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "calm",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.084,
+   "simTime": 107.9999999999297,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1372.6930209127822,
+   "cruiseW": 291.12881609302315,
+   "frontWh": 2.9341171971541433,
+   "backWh": 0.944436545874683,
+   "frontAltLoss": 0.019157948123858404,
+   "frontAltGain": 0.057148410403947025,
+   "frontDur": 10.499999999994479,
+   "backAltLoss": 0.29674250284570647,
+   "backAltGain": 0.8378398367234006,
+   "touchdownVz": 0.5940019258449667,
+   "tdWorstVz": 0.5940019258449667,
+   "tdWorstSpeed": 0.5941284690171598,
+   "tdWorstVh": 0.012261720480619308,
+   "tdWorstTiltDeg": 3.955769128297359,
+   "tdContacts": 1,
+   "maxNz": 1.341585958804665,
+   "minNz": 0.7263000325758759,
+   "maxLoadG": 1.3471118543233809,
+   "peakPowerW": 2510.8806077082327,
+   "totalWh": 28.446583644055167,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1372.6712342730218,
+    "powerStdW": 29.055711229637357,
+    "powerStdFrac": 0.021167276259726902,
+    "powerHfFrac": 0.005077609299269434,
+    "rpmRipple": 0.0002949599277162814,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.07305537858361147,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 293.17161737532945,
+    "powerStdW": 6.523704310172718,
+    "powerStdFrac": 0.02225216877601362,
+    "powerHfFrac": 0.011405247665403613,
+    "rpmRipple": 0.0003088599775603999,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.036878727868089725,
+    "servoRippleName": "aileron-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.59 |v| 0.59 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 3.955769128297359
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.73..1.34 g (|f| 1.35 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.019157948123858404
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.29674250284570647
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    },
+    {
+     "name": "hover-power-std",
+     "ok": true,
+     "value": 0.021167276259726902
+    },
+    {
+     "name": "hover-rpm-ripple",
+     "ok": true,
+     "value": 0.0002949599277162814
+    },
+    {
+     "name": "hover-servo-ripple",
+     "ok": true,
+     "value": "0.07° tilt-tilt-L"
+    },
+    {
+     "name": "cruise-power-std",
+     "ok": true,
+     "value": 0.02225216877601362
+    },
+    {
+     "name": "cruise-rpm-ripple",
+     "ok": true,
+     "value": 0.0003088599775603999
+    },
+    {
+     "name": "cruise-servo-ripple",
+     "ok": true,
+     "value": "0.04° aileron-R"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "wind0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.208,
+   "simTime": 96.99999999995534,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 632.4721018456546,
+   "cruiseW": 289.21802998712917,
+   "frontWh": 1.0155364956511261,
+   "backWh": 0.09930690779241963,
+   "frontAltLoss": 0.0509653525034679,
+   "frontAltGain": 0.09824127805081773,
+   "frontDur": 4.83599999999732,
+   "backAltLoss": 0,
+   "backAltGain": 1.2370534440329628,
+   "touchdownVz": 0.49671305526620907,
+   "tdWorstVz": 0.49671305526620907,
+   "tdWorstSpeed": 0.4984275929431617,
+   "tdWorstVh": 0.041306248137806166,
+   "tdWorstTiltDeg": 4.510063793885857,
+   "tdContacts": 1,
+   "maxNz": 1.534083593180934,
+   "minNz": 0.5028995749311461,
+   "maxLoadG": 1.5382809900043233,
+   "peakPowerW": 2316.9154177827463,
+   "totalWh": 15.314974669712468,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 632.2108603315393,
+    "powerStdW": 184.9796427026672,
+    "powerStdFrac": 0.29259168785183726,
+    "powerHfFrac": 0.02368637524470648,
+    "rpmRipple": 0.00146855484232099,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.1911017508188593,
+    "servoRippleName": "elevator"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 315.51422680848196,
+    "powerStdW": 75.25577740556265,
+    "powerStdFrac": 0.2385178575520879,
+    "powerHfFrac": 0.02061361930414265,
+    "rpmRipple": 0.00037433552981330667,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.12867846409039785,
+    "servoRippleName": "elevator"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.50 |v| 0.50 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 4.510063793885857
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.50..1.53 g (|f| 1.54 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.0509653525034679
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "wind90",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.761,
+   "simTime": 107.49999999993086,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1310.461062545419,
+   "cruiseW": 262.44782316121484,
+   "frontWh": 1.986452892161434,
+   "backWh": 0.5808942482644408,
+   "frontAltLoss": 0.06604020282563638,
+   "frontAltGain": 0.1905982129253374,
+   "frontDur": 10.215999999994338,
+   "backAltLoss": 0.35050271143429157,
+   "backAltGain": 0.2641663092907969,
+   "touchdownVz": 0.584088894680536,
+   "tdWorstVz": 0.584088894680536,
+   "tdWorstSpeed": 0.6290246602913352,
+   "tdWorstVh": 0.23347844946696744,
+   "tdWorstTiltDeg": 2.565333491392791,
+   "tdContacts": 1,
+   "maxNz": 1.4463155018240739,
+   "minNz": 0.5215145405156435,
+   "maxLoadG": 1.4472536854508042,
+   "peakPowerW": 2235.1174188268888,
+   "totalWh": 18.888492812578345,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1310.723539075278,
+    "powerStdW": 98.90858437625945,
+    "powerStdFrac": 0.07546105752097804,
+    "powerHfFrac": 0.006112384514841687,
+    "rpmRipple": 0.00039089326468622716,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.08987559674207438,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 329.61065541055336,
+    "powerStdW": 34.392072391985856,
+    "powerStdFrac": 0.10434150664561526,
+    "powerHfFrac": 0.016580059691146527,
+    "rpmRipple": 0.00004165475189735745,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.28716888436745597,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.63 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.565333491392791
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.52..1.45 g (|f| 1.45 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.06604020282563638
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.35050271143429157
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "wind180",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.595,
+   "simTime": 120.49999999990057,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1072.6225509140013,
+   "cruiseW": 304.851075416357,
+   "frontWh": 4.570776607981299,
+   "backWh": 4.293139333205814,
+   "frontAltLoss": 0.05469453539525304,
+   "frontAltGain": 0.10019696131202593,
+   "frontDur": 14.207999999997497,
+   "backAltLoss": 0.2904524994323019,
+   "backAltGain": 0.8845648377082114,
+   "touchdownVz": 0.5383986080642486,
+   "tdWorstVz": 0.5383986080642486,
+   "tdWorstSpeed": 0.5567185921418005,
+   "tdWorstVh": 0.14164225948080655,
+   "tdWorstTiltDeg": 3.1025221095943243,
+   "tdContacts": 1,
+   "maxNz": 1.4978920260291742,
+   "minNz": 0.5082531525257603,
+   "maxLoadG": 1.4979480363832804,
+   "peakPowerW": 2236.0899157263884,
+   "totalWh": 27.27943516322915,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1071.8646859501173,
+    "powerStdW": 90.34233682129978,
+    "powerStdFrac": 0.08428520689737898,
+    "powerHfFrac": 0.00774199784152653,
+    "rpmRipple": 0.00044094117063296504,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.22042050965975324,
+    "servoRippleName": "elevator"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 177.85226756121028,
+    "powerStdW": 11.605801421826651,
+    "powerStdFrac": 0.06525529070261843,
+    "powerHfFrac": 0.024421073355115282,
+    "rpmRipple": 0.000034639517187183906,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.12689964662403616,
+    "servoRippleName": "elevator"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.54 |v| 0.56 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 3.1025221095943243
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.51..1.50 g (|f| 1.50 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.05469453539525304
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.2904524994323019
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "cold",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.638,
+   "simTime": 107.9999999999297,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1318.3282971225394,
+   "cruiseW": 304.26919512504105,
+   "frontWh": 2.7913857202108487,
+   "backWh": 0.7792985273492883,
+   "frontAltLoss": 0.02048593173649138,
+   "frontAltGain": 0.05847407364796453,
+   "frontDur": 10.499999999994465,
+   "backAltLoss": 0.2835072885907586,
+   "backAltGain": 1.3860270385580193,
+   "touchdownVz": 0.5954067211261398,
+   "tdWorstVz": 0.5954067211261398,
+   "tdWorstSpeed": 0.5954444621004478,
+   "tdWorstVh": 0.0067040199813845685,
+   "tdWorstTiltDeg": 3.9786847401684176,
+   "tdContacts": 1,
+   "maxNz": 1.3357752591584289,
+   "minNz": 0.6677327202671317,
+   "maxLoadG": 1.341770460088002,
+   "peakPowerW": 2400.0223695462664,
+   "totalWh": 27.351606594006363,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1318.2944242019332,
+    "powerStdW": 24.6840092880081,
+    "powerStdFrac": 0.018724200629879218,
+    "powerHfFrac": 0.004454088965716855,
+    "rpmRipple": 0.0002714043539977894,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.06682496682839703,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 306.36030742621887,
+    "powerStdW": 6.093054168107048,
+    "powerStdFrac": 0.019888523481699553,
+    "powerHfFrac": 0.010092185569681408,
+    "rpmRipple": 0.0002873416461061743,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.03354070444559927,
+    "servoRippleName": "aileron-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.60 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 3.9786847401684176
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.67..1.34 g (|f| 1.34 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.02048593173649138
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.2835072885907586
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "hot",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.587,
+   "simTime": 107.9999999999297,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1424.7748653296485,
+   "cruiseW": 281.0128060794115,
+   "frontWh": 3.082149159844436,
+   "backWh": 0.8968485170163472,
+   "frontAltLoss": 0.0166276028285246,
+   "frontAltGain": 0.05459675933500918,
+   "frontDur": 10.495999999994488,
+   "backAltLoss": 0.22981051312426004,
+   "backAltGain": 0.4591512404560554,
+   "touchdownVz": 0.5961600360181225,
+   "tdWorstVz": 0.5961600360181225,
+   "tdWorstSpeed": 0.5963471198286362,
+   "tdWorstVh": 0.01493649164899897,
+   "tdWorstTiltDeg": 3.9346080324370893,
+   "tdContacts": 1,
+   "maxNz": 1.33935015709833,
+   "minNz": 0.7454663341373663,
+   "maxLoadG": 1.3448480933377298,
+   "peakPowerW": 2603.8267786175065,
+   "totalWh": 29.243356325978514,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1424.7935262683377,
+    "powerStdW": 33.81572106762325,
+    "powerStdFrac": 0.02373376945092505,
+    "powerHfFrac": 0.005728886402181275,
+    "rpmRipple": 0.00031878327088158246,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.07924551155633956,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 283.03354069736247,
+    "powerStdW": 6.9714524338218755,
+    "powerStdFrac": 0.0246311882918364,
+    "powerHfFrac": 0.012732888243544228,
+    "rpmRipple": 0.0003300991788192198,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.04031064365982841,
+    "servoRippleName": "aileron-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.60 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 3.9346080324370893
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.75..1.34 g (|f| 1.34 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.0166276028285246
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.22981051312426004
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "gust",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.489,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1214.2161224421147,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5175115827530995,
+   "tdWorstVz": 0.5175115827530995,
+   "tdWorstSpeed": 0.5838306244668987,
+   "tdWorstVh": 0.27025906049897896,
+   "tdWorstTiltDeg": 1.7976896545058745,
+   "tdContacts": 1,
+   "maxNz": 1.3124440726881539,
+   "minNz": 0.7277746339400033,
+   "maxLoadG": 1.3180848527774212,
+   "peakPowerW": 2263.8508060063523,
+   "totalWh": 22.82804835820272,
+   "gustMaxM": 0.520461411841217,
+   "gustRmsM": 0.25334073638918087,
+   "gustAltMaxM": 0.18492843817083582,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 988.9134856042621,
+    "powerStdW": 59.27408283057328,
+    "powerStdFrac": 0.05993859290365998,
+    "powerHfFrac": 0.006612184976654089,
+    "rpmRipple": 0.000608814195702832,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.08531946058174215,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.52 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.7976896545058745
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.73..1.31 g (|f| 1.32 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.520461411841217
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "osprey",
+   "case": "gust0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.582,
+   "simTime": 76.50000000000311,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 730.740134167388,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5227966798122684,
+   "tdWorstVz": 0.5227966798122684,
+   "tdWorstSpeed": 0.5513602046973775,
+   "tdWorstVh": 0.1751619447859681,
+   "tdWorstTiltDeg": 1.9771595055880036,
+   "tdContacts": 1,
+   "maxNz": 1.4003599349016653,
+   "minNz": 0.6569645336591591,
+   "maxLoadG": 1.4208643725183259,
+   "peakPowerW": 2359.376066652337,
+   "totalWh": 16.04754043073265,
+   "gustMaxM": 0.5494068852900079,
+   "gustRmsM": 0.17021464019601246,
+   "gustAltMaxM": 0.20197791879349225,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 968.2494533073392,
+    "powerStdW": 188.65763719386166,
+    "powerStdFrac": 0.1948440420487162,
+    "powerHfFrac": 0.015461588289560096,
+    "rpmRipple": 0.0009175976089889996,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.18948112962544583,
+    "servoRippleName": "elevator"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.52 |v| 0.55 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.9771595055880036
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.66..1.40 g (|f| 1.42 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.5494068852900079
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "calm",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.722,
+   "simTime": 100.99999999994601,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1044.7494428909094,
+   "cruiseW": 221.014490681026,
+   "frontWh": 2.185727232757972,
+   "backWh": 0.5152511620427827,
+   "frontAltLoss": 0.02346793067079389,
+   "frontAltGain": 0.03556529188076141,
+   "frontDur": 6.035999999996655,
+   "backAltLoss": 0.16114282826746162,
+   "backAltGain": 2.412296469954345,
+   "touchdownVz": 0.5815551208412885,
+   "tdWorstVz": 0.5815551208412885,
+   "tdWorstSpeed": 0.5816306632723726,
+   "tdWorstVh": 0.009373893637883763,
+   "tdWorstTiltDeg": 0.268573446364525,
+   "tdContacts": 1,
+   "maxNz": 1.403547607852159,
+   "minNz": 0.6292216336129378,
+   "maxLoadG": 1.4035476091691916,
+   "peakPowerW": 2899.6518858648683,
+   "totalWh": 21.499649620644302,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1044.636015256397,
+    "powerStdW": 22.509597967221097,
+    "powerStdFrac": 0.021547790463357044,
+    "powerHfFrac": 0.008627815311178448,
+    "rpmRipple": 0.00534055889242769,
+    "rpmRippleRotor": "liftFront-R",
+    "servoRippleDeg": 0.000004345573377260949,
+    "servoRippleName": "aileron-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 224.5024363340701,
+    "powerStdW": 7.045526790268715,
+    "powerStdFrac": 0.03138285225459488,
+    "powerHfFrac": 0.021564141443218447,
+    "rpmRipple": 0.00048728765759366007,
+    "rpmRippleRotor": "cruise-C",
+    "servoRippleDeg": 0.018526509990343967,
+    "servoRippleName": "ruddervator-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.268573446364525
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.63..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.02346793067079389
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.16114282826746162
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    },
+    {
+     "name": "hover-power-std",
+     "ok": true,
+     "value": 0.021547790463357044
+    },
+    {
+     "name": "hover-rpm-ripple",
+     "ok": true,
+     "value": 0.00534055889242769
+    },
+    {
+     "name": "hover-servo-ripple",
+     "ok": true,
+     "value": "0.00° aileron-L"
+    },
+    {
+     "name": "cruise-power-std",
+     "ok": true,
+     "value": 0.03138285225459488
+    },
+    {
+     "name": "cruise-rpm-ripple",
+     "ok": true,
+     "value": 0.00048728765759366007
+    },
+    {
+     "name": "cruise-servo-ripple",
+     "ok": true,
+     "value": "0.02° ruddervator-L"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "wind0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.271,
+   "simTime": 94.99999999996,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 650.0821034784907,
+   "cruiseW": 207.2292287234795,
+   "frontWh": 1.1003854546490108,
+   "backWh": 0.06468654555491513,
+   "frontAltLoss": 0.029396115749015905,
+   "frontAltGain": 0.07091058369526948,
+   "frontDur": 2.9999999999983373,
+   "backAltLoss": 0,
+   "backAltGain": 1.1444493257273507,
+   "touchdownVz": 0.6390614688096221,
+   "tdWorstVz": 0.6390614688096221,
+   "tdWorstSpeed": 0.6420637205431147,
+   "tdWorstVh": 0.07666279320365105,
+   "tdWorstTiltDeg": 1.8724522050685402,
+   "tdContacts": 2,
+   "maxNz": 1.4310964158637876,
+   "minNz": 0.46758066486987376,
+   "maxLoadG": 1.431473617069244,
+   "peakPowerW": 2706.2279683557354,
+   "totalWh": 15.559187118023027,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 649.5139352318027,
+    "powerStdW": 154.55734308001263,
+    "powerStdFrac": 0.23795847124489053,
+    "powerHfFrac": 0.029852582783015325,
+    "rpmRipple": 0.0033027908072115184,
+    "rpmRippleRotor": "liftRear-R",
+    "servoRippleDeg": 0.18531032228055674,
+    "servoRippleName": "ruddervator-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 199.46608684148987,
+    "powerStdW": 31.9781096347254,
+    "powerStdFrac": 0.16031852903464994,
+    "powerHfFrac": 0.027301040497755103,
+    "rpmRipple": 0.0008171989466778932,
+    "rpmRippleRotor": "cruise-C",
+    "servoRippleDeg": 0.16428210833376292,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.64 |v| 0.64 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.8724522050685402
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.47..1.43 g (|f| 1.43 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.029396115749015905
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "wind90",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.73,
+   "simTime": 101.49999999994485,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1136.3886018143478,
+   "cruiseW": 185.31225436201788,
+   "frontWh": 1.9340753401883255,
+   "backWh": 0.18275782263044676,
+   "frontAltLoss": 0.005253050482828314,
+   "frontAltGain": 0.17230593040767062,
+   "frontDur": 6.091999999996624,
+   "backAltLoss": 0,
+   "backAltGain": 5.373847010043921,
+   "touchdownVz": 0.6932993333261231,
+   "tdWorstVz": 0.6932993333261231,
+   "tdWorstSpeed": 0.7064694899126895,
+   "tdWorstVh": 0.1357761930054342,
+   "tdWorstTiltDeg": 6.027165863473733,
+   "tdContacts": 1,
+   "maxNz": 1.755935793874134,
+   "minNz": 0.47004899863659283,
+   "maxLoadG": 1.7583231905098422,
+   "peakPowerW": 2539.3108184275925,
+   "totalWh": 18.429117723586277,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1135.9630019061944,
+    "powerStdW": 70.56788868784307,
+    "powerStdFrac": 0.06212164354774507,
+    "powerHfFrac": 0.02817111283286289,
+    "rpmRipple": 0.01332549572693662,
+    "rpmRippleRotor": "liftFront-R",
+    "servoRippleDeg": 0.031037499516072646,
+    "servoRippleName": "ruddervator-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 80.52338226181085,
+    "powerStdW": 26.728700502009115,
+    "powerStdFrac": 0.33193713119382356,
+    "powerHfFrac": 0.06579567281446654,
+    "rpmRipple": 0.0011371110851346147,
+    "rpmRippleRotor": "cruise-C",
+    "servoRippleDeg": 0.11996081768057958,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.69 |v| 0.71 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 6.027165863473733
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.47..1.76 g (|f| 1.76 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.005253050482828314
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "wind180",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.473,
+   "simTime": 107.9999999999297,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1135.5395112596377,
+   "cruiseW": 208.5079902443343,
+   "frontWh": 3.852586159960281,
+   "backWh": 1.6796245368877458,
+   "frontAltLoss": 0.04895453262858851,
+   "frontAltGain": 0.09749499798622807,
+   "frontDur": 8.503999999995287,
+   "backAltLoss": 0.26178147064114654,
+   "backAltGain": 1.6868752786035905,
+   "touchdownVz": 0.6035715852264896,
+   "tdWorstVz": 0.6035715852264896,
+   "tdWorstSpeed": 0.60912900101833,
+   "tdWorstVh": 0.08209434443840301,
+   "tdWorstTiltDeg": 1.2614981093401598,
+   "tdContacts": 1,
+   "maxNz": 1.4749480500966408,
+   "minNz": 0.5211465782245245,
+   "maxLoadG": 1.4920872543964963,
+   "peakPowerW": 3302.9544466510565,
+   "totalWh": 23.997472139502175,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1135.7730112665809,
+    "powerStdW": 100.33587447301682,
+    "powerStdFrac": 0.08834148503064462,
+    "powerHfFrac": 0.011421459077587787,
+    "rpmRipple": 0.004652478690086259,
+    "rpmRippleRotor": "liftFront-R",
+    "servoRippleDeg": 0.22348312724229952,
+    "servoRippleName": "ruddervator-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 259.4397965175144,
+    "powerStdW": 63.664759062464476,
+    "powerStdFrac": 0.24539318916003913,
+    "powerHfFrac": 0.021902266956966277,
+    "rpmRipple": 0.0007924131939390584,
+    "rpmRippleRotor": "cruise-C",
+    "servoRippleDeg": 0.12899168952365153,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.61 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.2614981093401598
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.52..1.47 g (|f| 1.49 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.04895453262858851
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.26178147064114654
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "cold",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.976,
+   "simTime": 100.99999999994601,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1000.9925154058134,
+   "cruiseW": 225.96691374526262,
+   "frontWh": 2.0882320760709403,
+   "backWh": 0.4546168364881911,
+   "frontAltLoss": 0.016256862902920943,
+   "frontAltGain": 0.03854284291534782,
+   "frontDur": 6.059999999996641,
+   "backAltLoss": 0.1945707211519654,
+   "backAltGain": 2.630973466243379,
+   "touchdownVz": 0.582488635342682,
+   "tdWorstVz": 0.582488635342682,
+   "tdWorstSpeed": 0.5825856463110857,
+   "tdWorstVh": 0.010631320911601854,
+   "tdWorstTiltDeg": 0.17680916071594938,
+   "tdContacts": 1,
+   "maxNz": 1.3975472602862022,
+   "minNz": 0.6177682614908852,
+   "maxLoadG": 1.3975472670786984,
+   "peakPowerW": 2721.2874472023723,
+   "totalWh": 20.669929146053015,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1001.0436381639765,
+    "powerStdW": 26.09046129687855,
+    "powerStdFrac": 0.026063260683351738,
+    "powerHfFrac": 0.0065667321946936575,
+    "rpmRipple": 0.005485159917563453,
+    "rpmRippleRotor": "liftFront-R",
+    "servoRippleDeg": 0.000002666303276629349,
+    "servoRippleName": "aileron-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 229.78634380890085,
+    "powerStdW": 7.208705147069056,
+    "powerStdFrac": 0.03137133838146662,
+    "powerHfFrac": 0.020984822280680476,
+    "rpmRipple": 0.0004726558709240569,
+    "rpmRippleRotor": "cruise-C",
+    "servoRippleDeg": 0.018501465798143425,
+    "servoRippleName": "ruddervator-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.17680916071594938
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.62..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.016256862902920943
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.1945707211519654
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "hot",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.944,
+   "simTime": 100.99999999994601,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1084.4731745875124,
+   "cruiseW": 217.37029478726473,
+   "frontWh": 2.292231561873352,
+   "backWh": 0.5580703007742643,
+   "frontAltLoss": 0.01796437423665509,
+   "frontAltGain": 0.028973646169742295,
+   "frontDur": 6.051999999996646,
+   "backAltLoss": 0.17565358779654616,
+   "backAltGain": 1.9586266908352314,
+   "touchdownVz": 0.5786947285344292,
+   "tdWorstVz": 0.5786947285344292,
+   "tdWorstSpeed": 0.5787650325334257,
+   "tdWorstVh": 0.009020756613533503,
+   "tdWorstTiltDeg": 0.3251144491909162,
+   "tdContacts": 1,
+   "maxNz": 1.4945336337048678,
+   "minNz": 0.6410111684092327,
+   "maxLoadG": 1.4951586943730928,
+   "peakPowerW": 3002.1315719951385,
+   "totalWh": 22.289664259672833,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1084.3378320079892,
+    "powerStdW": 25.557524311579225,
+    "powerStdFrac": 0.023569706374858758,
+    "powerHfFrac": 0.00971604447705753,
+    "rpmRipple": 0.006563954315768523,
+    "rpmRippleRotor": "liftFront-R",
+    "servoRippleDeg": 0.000005178615848264932,
+    "servoRippleName": "aileron-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 219.4417196918879,
+    "powerStdW": 7.9107864672429455,
+    "powerStdFrac": 0.036049601134872,
+    "powerHfFrac": 0.022559897119500967,
+    "rpmRipple": 0.0005249653326550386,
+    "rpmRippleRotor": "cruise-C",
+    "servoRippleDeg": 0.021207472368768722,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.3251144491909162
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.64..1.49 g (|f| 1.50 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.01796437423665509
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.17565358779654616
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "gust",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.646,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1243.1270243977413,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.4862933746959792,
+   "tdWorstVz": 0.4862933746959792,
+   "tdWorstSpeed": 0.4898259890043424,
+   "tdWorstVh": 0.058721829253507406,
+   "tdWorstTiltDeg": 2.2563012373812463,
+   "tdContacts": 1,
+   "maxNz": 1.438981428336592,
+   "minNz": 0.7153259690949039,
+   "maxLoadG": 1.441129035836795,
+   "peakPowerW": 2524.5681369661006,
+   "totalWh": 21.73474815987214,
+   "gustMaxM": 0.33105395271168075,
+   "gustRmsM": 0.09666490101647374,
+   "gustAltMaxM": 0.19154783784498264,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1005.1980812489542,
+    "powerStdW": 86.55385777643778,
+    "powerStdFrac": 0.08610627038692215,
+    "powerHfFrac": 0.0656613640886433,
+    "rpmRipple": 0.020900910900356746,
+    "rpmRippleRotor": "liftFront-R",
+    "servoRippleDeg": 0.053746046119304954,
+    "servoRippleName": "ruddervator-R"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.49 |v| 0.49 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.2563012373812463
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.72..1.44 g (|f| 1.44 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.33105395271168075
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "quadplane",
+   "case": "gust0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.608,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 788.196838078884,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5418162102786088,
+   "tdWorstVz": 0.5418162102786088,
+   "tdWorstSpeed": 0.551464580629637,
+   "tdWorstVh": 0.10270529669081184,
+   "tdWorstTiltDeg": 2.3852490454992483,
+   "tdContacts": 1,
+   "maxNz": 1.397734915704384,
+   "minNz": 0.6570175687685833,
+   "maxLoadG": 1.397814493950733,
+   "peakPowerW": 2791.4662593611774,
+   "totalWh": 17.478692232561034,
+   "gustMaxM": 0.17616451030049715,
+   "gustRmsM": 0.06410836531687028,
+   "gustAltMaxM": 0.21470343109325185,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 914.0204658972705,
+    "powerStdW": 246.80663235289938,
+    "powerStdFrac": 0.27002309200004143,
+    "powerHfFrac": 0.025523748835365984,
+    "rpmRipple": 0.0023700882503346512,
+    "rpmRippleRotor": "liftRear-L",
+    "servoRippleDeg": 0.257526397078027,
+    "servoRippleName": "ruddervator-L"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.54 |v| 0.55 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.3852490454992483
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.66..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.17616451030049715
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "calm",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.179,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1167.0577962946534,
+   "cruiseW": 257.989989240799,
+   "frontWh": 2.2879533158235295,
+   "backWh": 0.7565889030228148,
+   "frontAltLoss": 0.02694805040509962,
+   "frontAltGain": 0.040495100261850325,
+   "frontDur": 7.623999999995775,
+   "backAltLoss": 0.07177263534907397,
+   "backAltGain": 3.1848629104319386,
+   "touchdownVz": 0.5751730550288268,
+   "tdWorstVz": 0.5751730550288268,
+   "tdWorstSpeed": 0.5754867270848039,
+   "tdWorstVh": 0.018998153057222744,
+   "tdWorstTiltDeg": 0.13997370475070206,
+   "tdContacts": 1,
+   "maxNz": 1.383151538713931,
+   "minNz": 0.6186637346873274,
+   "maxLoadG": 1.3831979394197107,
+   "peakPowerW": 2758.414411326479,
+   "totalWh": 24.07319803121178,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1166.9394966943962,
+    "powerStdW": 23.56509393422056,
+    "powerStdFrac": 0.020193929506177218,
+    "powerHfFrac": 0.006987893182061884,
+    "rpmRipple": 0.0006287751573171717,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.06864693420890447,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 258.80703836463715,
+    "powerStdW": 5.98250187475269,
+    "powerStdFrac": 0.023115684614124953,
+    "powerHfFrac": 0.014511175783114026,
+    "rpmRipple": 0.00033981018013484775,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.0395893267079641,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.13997370475070206
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.62..1.38 g (|f| 1.38 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.02694805040509962
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.07177263534907397
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    },
+    {
+     "name": "hover-power-std",
+     "ok": true,
+     "value": 0.020193929506177218
+    },
+    {
+     "name": "hover-rpm-ripple",
+     "ok": true,
+     "value": 0.0006287751573171717
+    },
+    {
+     "name": "hover-servo-ripple",
+     "ok": true,
+     "value": "0.07° tilt-tilt-L"
+    },
+    {
+     "name": "cruise-power-std",
+     "ok": true,
+     "value": 0.023115684614124953
+    },
+    {
+     "name": "cruise-rpm-ripple",
+     "ok": true,
+     "value": 0.00033981018013484775
+    },
+    {
+     "name": "cruise-servo-ripple",
+     "ok": true,
+     "value": "0.04° ruddervator-R"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "wind0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.532,
+   "simTime": 94.99999999996,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 752.5397699055131,
+   "cruiseW": 240.82577566101406,
+   "frontWh": 1.2519172308195035,
+   "backWh": 0.06784646138297426,
+   "frontAltLoss": 0.05166796221081782,
+   "frontAltGain": 0.0280787112748051,
+   "frontDur": 3.5159999999980514,
+   "backAltLoss": 0.0960998469844121,
+   "backAltGain": 2.2111503846931306,
+   "touchdownVz": 0.5203649135739489,
+   "tdWorstVz": 0.5203649135739489,
+   "tdWorstSpeed": 0.5305222156431885,
+   "tdWorstVh": 0.1033159136441939,
+   "tdWorstTiltDeg": 2.210289598736104,
+   "tdContacts": 1,
+   "maxNz": 1.7821271883798515,
+   "minNz": 0.4719943628576142,
+   "maxLoadG": 1.805538401227376,
+   "peakPowerW": 2563.6875937413934,
+   "totalWh": 17.404703267118148,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 751.9795877763884,
+    "powerStdW": 170.71760656098277,
+    "powerStdFrac": 0.22702425615806482,
+    "powerHfFrac": 0.020379825370414793,
+    "rpmRipple": 0.002166453818637578,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.09330345727553667,
+    "servoRippleName": "ruddervator-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 234.08739125670525,
+    "powerStdW": 35.21964487982931,
+    "powerStdFrac": 0.1504551128992962,
+    "powerHfFrac": 0.02377192091120955,
+    "rpmRipple": 0.0009015573802937475,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.1367309852860994,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.52 |v| 0.53 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.210289598736104
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.47..1.78 g (|f| 1.81 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.05166796221081782
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.0960998469844121
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "wind90",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.166,
+   "simTime": 104.49999999993786,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1159.798959194399,
+   "cruiseW": 220.90774122872193,
+   "frontWh": 1.908574303522069,
+   "backWh": 0.6093180025325495,
+   "frontAltLoss": 0.014680352161420274,
+   "frontAltGain": 0.10870823005170394,
+   "frontDur": 7.407999999995894,
+   "backAltLoss": 0,
+   "backAltGain": 4.3302964991887265,
+   "touchdownVz": 0.5403818050060099,
+   "tdWorstVz": 0.5403818050060099,
+   "tdWorstSpeed": 0.5445835509680966,
+   "tdWorstVh": 0.06751850711818377,
+   "tdWorstTiltDeg": 2.0592345306483324,
+   "tdContacts": 1,
+   "maxNz": 1.4972366224113125,
+   "minNz": 0.5435818135706919,
+   "maxLoadG": 1.5165925236350672,
+   "peakPowerW": 2602.500662551839,
+   "totalWh": 20.096374114649418,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1159.5758027818094,
+    "powerStdW": 38.68683230847081,
+    "powerStdFrac": 0.03336291790123727,
+    "powerHfFrac": 0.007843213613952807,
+    "rpmRipple": 0.0007923179553592245,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.06829707578339436,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 108.7856646942617,
+    "powerStdW": 23.103055022600945,
+    "powerStdFrac": 0.2123722375326866,
+    "powerHfFrac": 0.03173963995818968,
+    "rpmRipple": 0.00032823477114797724,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.1361588321695642,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.54 |v| 0.54 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.0592345306483324
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.54..1.50 g (|f| 1.52 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.014680352161420274
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "wind180",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.797,
+   "simTime": 110.99999999992271,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1176.80691271018,
+   "cruiseW": 239.82207888573905,
+   "frontWh": 3.9879715299310545,
+   "backWh": 2.2279003898880263,
+   "frontAltLoss": 0.06822908652262782,
+   "frontAltGain": 0.05563254767201187,
+   "frontDur": 10.6439999999943,
+   "backAltLoss": 0.036448113236328794,
+   "backAltGain": 4.78243270305553,
+   "touchdownVz": 0.5066285474802147,
+   "tdWorstVz": 0.5066285474802147,
+   "tdWorstSpeed": 0.5157511485822946,
+   "tdWorstVh": 0.09657516317378931,
+   "tdWorstTiltDeg": 1.5702702737268923,
+   "tdContacts": 1,
+   "maxNz": 2.211273138264107,
+   "minNz": 0.2828699801084955,
+   "maxLoadG": 2.2454701166029185,
+   "peakPowerW": 2775.9040181889823,
+   "totalWh": 25.226156619287362,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1177.379944207028,
+    "powerStdW": 87.32998647055823,
+    "powerStdFrac": 0.07417315616784645,
+    "powerHfFrac": 0.009022798534554562,
+    "rpmRipple": 0.0010555099901235696,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.06594850262202787,
+    "servoRippleName": "tilt-tilt-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 227.2732799232304,
+    "powerStdW": 32.15162336225877,
+    "powerStdFrac": 0.14146679879446944,
+    "powerHfFrac": 0.02274154827390803,
+    "rpmRipple": 0.0008927943449409106,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.11979197341042436,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.51 |v| 0.52 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.5702702737268923
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.28..2.21 g (|f| 2.25 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.06822908652262782
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.036448113236328794
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "cold",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.679,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1120.9229133979607,
+   "cruiseW": 267.8208078269657,
+   "frontWh": 2.1846937699181286,
+   "backWh": 0.6871364901459108,
+   "frontAltLoss": 0.026372834714901927,
+   "frontAltGain": 0.051987592506709035,
+   "frontDur": 7.63199999999577,
+   "backAltLoss": 0.06207866134496953,
+   "backAltGain": 3.3631049770795727,
+   "touchdownVz": 0.579443752851528,
+   "tdWorstVz": 0.579443752851528,
+   "tdWorstSpeed": 0.5794442340422865,
+   "tdWorstVh": 0.0007467571153948343,
+   "tdWorstTiltDeg": 0.19774944864043845,
+   "tdContacts": 1,
+   "maxNz": 1.3460528863996641,
+   "minNz": 0.7009034897727233,
+   "maxLoadG": 1.3471309690441473,
+   "peakPowerW": 2617.9682633994285,
+   "totalWh": 23.262975569955596,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1120.8560900898533,
+    "powerStdW": 19.968057103006505,
+    "powerStdFrac": 0.017815005226412044,
+    "powerHfFrac": 0.0062627957459001375,
+    "rpmRipple": 0.0005760733516405193,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.0630597055725505,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 269.7901651554249,
+    "powerStdW": 6.525951512047567,
+    "powerStdFrac": 0.024188989647891707,
+    "powerHfFrac": 0.014305397110535896,
+    "rpmRipple": 0.00034011266490828414,
+    "rpmRippleRotor": "tilt-R",
+    "servoRippleDeg": 0.03868479989539956,
+    "servoRippleName": "ruddervator-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.19774944864043845
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.70..1.35 g (|f| 1.35 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.026372834714901927
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.06207866134496953
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "hot",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.745,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1211.2919371523546,
+   "cruiseW": 250.72740816137352,
+   "frontWh": 2.4042164053284725,
+   "backWh": 0.832167877823158,
+   "frontAltLoss": 0.025246100753939515,
+   "frontAltGain": 0.021090837334359236,
+   "frontDur": 7.623999999995775,
+   "backAltLoss": 0.07799882664155788,
+   "backAltGain": 3.039130992659672,
+   "touchdownVz": 0.5791345237718155,
+   "tdWorstVz": 0.5791345237718155,
+   "tdWorstSpeed": 0.5791923121521342,
+   "tdWorstVh": 0.008181554358902022,
+   "tdWorstTiltDeg": 0.18227267328448768,
+   "tdContacts": 1,
+   "maxNz": 1.4154237647887817,
+   "minNz": 0.5924060251823626,
+   "maxLoadG": 1.433643313882761,
+   "peakPowerW": 2862.893078517906,
+   "totalWh": 24.92812854683895,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1211.1586946390667,
+    "powerStdW": 27.540753804677703,
+    "powerStdFrac": 0.02273917854578506,
+    "powerHfFrac": 0.007901867536452174,
+    "rpmRipple": 0.0006811743370958519,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.07427733707241334,
+    "servoRippleName": "tilt-tilt-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 253.26137988238068,
+    "powerStdW": 7.466561062826022,
+    "powerStdFrac": 0.029481640928804988,
+    "powerHfFrac": 0.017599008615577425,
+    "rpmRipple": 0.0004653853425850569,
+    "rpmRippleRotor": "tilt-L",
+    "servoRippleDeg": 0.037901305885080255,
+    "servoRippleName": "ruddervator-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.18227267328448768
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.59..1.42 g (|f| 1.43 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.025246100753939515
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.07799882664155788
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "gust",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.24,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1181.2342210024872,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5099787398717004,
+   "tdWorstVz": 0.5099787398717004,
+   "tdWorstSpeed": 0.5153186356441731,
+   "tdWorstVh": 0.07399311536247538,
+   "tdWorstTiltDeg": 1.6033825290938677,
+   "tdContacts": 1,
+   "maxNz": 1.4197605533329472,
+   "minNz": 0.7274175423689793,
+   "maxLoadG": 1.4212230549934324,
+   "peakPowerW": 2584.157418084055,
+   "totalWh": 22.008577359286843,
+   "gustMaxM": 0.30812260848729855,
+   "gustRmsM": 0.09456051790465717,
+   "gustAltMaxM": 0.17914303441657253,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 957.7357146369119,
+    "powerStdW": 64.02872823176197,
+    "powerStdFrac": 0.06685427644936053,
+    "powerHfFrac": 0.010002304926569974,
+    "rpmRipple": 0.0012404073265236632,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.07980960014876456,
+    "servoRippleName": "tilt-tilt-L"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.51 |v| 0.52 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.6033825290938677
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.73..1.42 g (|f| 1.42 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.30812260848729855
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-tri",
+   "case": "gust0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.276,
+   "simTime": 76.50000000000311,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 893.9508494677282,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5449170221332518,
+   "tdWorstVz": 0.5449170221332518,
+   "tdWorstSpeed": 0.549256391707657,
+   "tdWorstVh": 0.06890589830445851,
+   "tdWorstTiltDeg": 0.7515164139471321,
+   "tdContacts": 1,
+   "maxNz": 1.4003682931543349,
+   "minNz": 0.6340189263335814,
+   "maxLoadG": 1.4006118962671859,
+   "peakPowerW": 2819.3359204702165,
+   "totalWh": 19.685577854148658,
+   "gustMaxM": 0.15268470211075505,
+   "gustRmsM": 0.05649576174878084,
+   "gustAltMaxM": 0.1295661342439658,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1087.781508801742,
+    "powerStdW": 210.41033788980633,
+    "powerStdFrac": 0.19343069926017242,
+    "powerHfFrac": 0.014986066650182395,
+    "rpmRipple": 0.0012223652919529147,
+    "rpmRippleRotor": "lift-C",
+    "servoRippleDeg": 0.12123494810871001,
+    "servoRippleName": "ruddervator-L"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.54 |v| 0.55 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.7515164139471321
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.63..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.15268470211075505
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "calm",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.5,
+   "simTime": 98.99999999995067,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 963.5779113187908,
+   "cruiseW": 241.27569619334594,
+   "frontWh": 1.6918502959664259,
+   "backWh": 0.5770974563692268,
+   "frontAltLoss": 0.03632773643506226,
+   "frontAltGain": 0.2861245801098029,
+   "frontDur": 5.751999999996812,
+   "backAltLoss": 0.024452389039669953,
+   "backAltGain": 0.6564794346851386,
+   "touchdownVz": 0.594968724076301,
+   "tdWorstVz": 0.594968724076301,
+   "tdWorstSpeed": 0.5951376920525469,
+   "tdWorstVh": 0.014180616088539773,
+   "tdWorstTiltDeg": 0.4908826421339417,
+   "tdContacts": 2,
+   "maxNz": 1.6073674617164293,
+   "minNz": -0.06187312981082783,
+   "maxLoadG": 1.6541172667179032,
+   "peakPowerW": 2434.372141098328,
+   "totalWh": 19.808129583895354,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 963.7974451579191,
+    "powerStdW": 29.143409131788168,
+    "powerStdFrac": 0.03023810581590927,
+    "powerHfFrac": 0.011689465396291341,
+    "rpmRipple": 0.005473967762479363,
+    "rpmRippleRotor": "lower-R",
+    "servoRippleDeg": 0.000026765091722765127,
+    "servoRippleName": "elevon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 245.97961519796567,
+    "powerStdW": 5.06772913055265,
+    "powerStdFrac": 0.02060223212591871,
+    "powerHfFrac": 0.011951722099567323,
+    "rpmRipple": 0.0004696697160304549,
+    "rpmRippleRotor": "lower-L",
+    "servoRippleDeg": 0.02237097235221284,
+    "servoRippleName": "elevon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.59 |v| 0.60 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.4908826421339417
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.06..1.61 g (|f| 1.65 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.03632773643506226
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.024452389039669953
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    },
+    {
+     "name": "hover-power-std",
+     "ok": true,
+     "value": 0.03023810581590927
+    },
+    {
+     "name": "hover-rpm-ripple",
+     "ok": true,
+     "value": 0.005473967762479363
+    },
+    {
+     "name": "hover-servo-ripple",
+     "ok": true,
+     "value": "0.00° elevon-R"
+    },
+    {
+     "name": "cruise-power-std",
+     "ok": true,
+     "value": 0.02060223212591871
+    },
+    {
+     "name": "cruise-rpm-ripple",
+     "ok": true,
+     "value": 0.0004696697160304549
+    },
+    {
+     "name": "cruise-servo-ripple",
+     "ok": true,
+     "value": "0.02° elevon-L"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "wind0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.111,
+   "simTime": 94.49999999996116,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 865.9043402411573,
+   "cruiseW": 224.9617883481778,
+   "frontWh": 0.9662825239322602,
+   "backWh": 0.414772423584323,
+   "frontAltLoss": 0.012202972550838354,
+   "frontAltGain": 0.3663407330119419,
+   "frontDur": 3.1079999999982775,
+   "backAltLoss": 0.9302403572472926,
+   "backAltGain": 0.901694384310634,
+   "touchdownVz": 0.575729699384302,
+   "tdWorstVz": 0.575729699384302,
+   "tdWorstSpeed": 0.5776937907287244,
+   "tdWorstVh": 0.04759652396325233,
+   "tdWorstTiltDeg": 4.705888960717526,
+   "tdContacts": 1,
+   "maxNz": 1.809737393032019,
+   "minNz": -0.0716199794612605,
+   "maxLoadG": 1.864664995880597,
+   "peakPowerW": 2385.0304364354083,
+   "totalWh": 17.51909716636386,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 865.6105817097508,
+    "powerStdW": 53.845099063347334,
+    "powerStdFrac": 0.06220476066384574,
+    "powerHfFrac": 0.01172122111896674,
+    "rpmRipple": 0.005635466425460918,
+    "rpmRippleRotor": "upper-L",
+    "servoRippleDeg": 0.4262865829069353,
+    "servoRippleName": "elevon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 224.23870504337097,
+    "powerStdW": 23.71368152251083,
+    "powerStdFrac": 0.10575195534564055,
+    "powerHfFrac": 0.029313442946362817,
+    "rpmRipple": 0.0011155868290990993,
+    "rpmRippleRotor": "lower-R",
+    "servoRippleDeg": 0.11732659242256663,
+    "servoRippleName": "elevon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 4.705888960717526
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.07..1.81 g (|f| 1.86 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.012202972550838354
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.9302403572472926
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "wind90",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.819,
+   "simTime": 104.49999999993786,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 902.5141436354094,
+   "cruiseW": 224.1798436625101,
+   "frontWh": 1.745482805628532,
+   "backWh": 2.0651591482331284,
+   "frontAltLoss": 0,
+   "frontAltGain": 0.2581913312898543,
+   "frontDur": 5.819999999996774,
+   "backAltLoss": 0.42577213471150444,
+   "backAltGain": 1.660859295038236,
+   "touchdownVz": 0.5777786906131711,
+   "tdWorstVz": 0.5777786906131711,
+   "tdWorstSpeed": 0.5780096480181789,
+   "tdWorstVh": 0.016338233546762646,
+   "tdWorstTiltDeg": 2.8076675238002133,
+   "tdContacts": 1,
+   "maxNz": 2.1020368975924266,
+   "minNz": -0.14714475635465377,
+   "maxLoadG": 2.1797139833312866,
+   "peakPowerW": 2432.367694974718,
+   "totalWh": 20.328753708027207,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 902.5053589334783,
+    "powerStdW": 33.456239870290766,
+    "powerStdFrac": 0.0370704057755703,
+    "powerHfFrac": 0.015118548396640405,
+    "rpmRipple": 0.005668333271643838,
+    "rpmRippleRotor": "lower-L",
+    "servoRippleDeg": 0.02682040440482507,
+    "servoRippleName": "elevon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 159.89819809995194,
+    "powerStdW": 38.38622917578474,
+    "powerStdFrac": 0.24006667762315628,
+    "powerHfFrac": 0.03009425984360665,
+    "rpmRipple": 0.0008818914091067024,
+    "rpmRippleRotor": "lower-L",
+    "servoRippleDeg": 0.08861468032618747,
+    "servoRippleName": "elevon-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.8076675238002133
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.15..2.10 g (|f| 2.18 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.42577213471150444
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "wind180",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.842,
+   "simTime": 100.99999999994601,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 894.7201858398927,
+   "cruiseW": 231.6392680925637,
+   "frontWh": 2.4398361511673254,
+   "backWh": 0.5877951716236809,
+   "frontAltLoss": 0.3878261438997761,
+   "frontAltGain": 0.22350956639521868,
+   "frontDur": 7.81199999999567,
+   "backAltLoss": 0.1994126315642184,
+   "backAltGain": 1.1319160502605676,
+   "touchdownVz": 0.5547748878670504,
+   "tdWorstVz": 0.5547748878670504,
+   "tdWorstSpeed": 0.5605808815335808,
+   "tdWorstVh": 0.08047203572091459,
+   "tdWorstTiltDeg": 3.640632279870052,
+   "tdContacts": 1,
+   "maxNz": 1.8760911389994144,
+   "minNz": -0.5137692188320414,
+   "maxLoadG": 1.9395950107834348,
+   "peakPowerW": 2163.949742609946,
+   "totalWh": 19.64098224650198,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 894.3778463734365,
+    "powerStdW": 51.564266812696864,
+    "powerStdFrac": 0.05765378360139618,
+    "powerHfFrac": 0.020235552993764155,
+    "rpmRipple": 0.0062548738792623905,
+    "rpmRippleRotor": "lower-L",
+    "servoRippleDeg": 0.3919346048527137,
+    "servoRippleName": "elevon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 327.4003378017065,
+    "powerStdW": 43.515156788826374,
+    "powerStdFrac": 0.13291115421872837,
+    "powerHfFrac": 0.019056887642011064,
+    "rpmRipple": 0.0008201547099634793,
+    "rpmRippleRotor": "lower-R",
+    "servoRippleDeg": 0.09543411084332544,
+    "servoRippleName": "elevon-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.55 |v| 0.56 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 3.640632279870052
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.51..1.88 g (|f| 1.94 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.3878261438997761
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.1994126315642184
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "cold",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.209,
+   "simTime": 100.49999999994718,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 923.3778123377166,
+   "cruiseW": 248.87856876845623,
+   "frontWh": 1.6163110349991086,
+   "backWh": 0.6018955036281113,
+   "frontAltLoss": 0.06214053982300882,
+   "frontAltGain": 0.2918802031436911,
+   "frontDur": 5.751999999996812,
+   "backAltLoss": 0.18451568381852468,
+   "backAltGain": 0.841892487523932,
+   "touchdownVz": 0.587552121935912,
+   "tdWorstVz": 0.587552121935912,
+   "tdWorstSpeed": 0.5879406668828714,
+   "tdWorstVh": 0.021371284081280778,
+   "tdWorstTiltDeg": 0.28066868694835323,
+   "tdContacts": 2,
+   "maxNz": 1.6113823590951997,
+   "minNz": -0.06800337673618474,
+   "maxLoadG": 1.6360749879181693,
+   "peakPowerW": 2331.7947859668566,
+   "totalWh": 19.206505740601987,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 923.569635270451,
+    "powerStdW": 23.77621482830723,
+    "powerStdFrac": 0.025743824742944028,
+    "powerHfFrac": 0.008446503954582164,
+    "rpmRipple": 0.005119735988503775,
+    "rpmRippleRotor": "lower-R",
+    "servoRippleDeg": 0.00002640432014981948,
+    "servoRippleName": "elevon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 253.83271154183782,
+    "powerStdW": 4.735439635220547,
+    "powerStdFrac": 0.018655750105872507,
+    "powerHfFrac": 0.01087904394879117,
+    "rpmRipple": 0.00044026333047771023,
+    "rpmRippleRotor": "lower-L",
+    "servoRippleDeg": 0.020595583156254944,
+    "servoRippleName": "elevon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.59 |v| 0.59 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.28066868694835323
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.07..1.61 g (|f| 1.64 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.06214053982300882
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.18451568381852468
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "hot",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.843,
+   "simTime": 98.99999999995067,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1002.9770530567878,
+   "cruiseW": 235.87840720273772,
+   "frontWh": 1.7698871530716618,
+   "backWh": 0.6290036724997582,
+   "frontAltLoss": 0.018809250474756567,
+   "frontAltGain": 0.28104267977975184,
+   "frontDur": 5.75599999999681,
+   "backAltLoss": 0.12560787243763372,
+   "backAltGain": 0.5157696066173898,
+   "touchdownVz": 0.5869910433544563,
+   "tdWorstVz": 0.5869910433544563,
+   "tdWorstSpeed": 0.5872471855019709,
+   "tdWorstVh": 0.017342776641387368,
+   "tdWorstTiltDeg": 0.4954677421759145,
+   "tdContacts": 1,
+   "maxNz": 1.6153904163437123,
+   "minNz": -0.05740841258256936,
+   "maxLoadG": 1.662722186382708,
+   "peakPowerW": 2543.7094618251467,
+   "totalWh": 20.50149652261333,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1003.2436740613176,
+    "powerStdW": 35.86641946502125,
+    "powerStdFrac": 0.03575045663615031,
+    "powerHfFrac": 0.016692059846142963,
+    "rpmRipple": 0.005824493134135658,
+    "rpmRippleRotor": "lower-R",
+    "servoRippleDeg": 0.00002735004347648855,
+    "servoRippleName": "elevon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 240.3640398282436,
+    "powerStdW": 5.40651653914297,
+    "powerStdFrac": 0.022493034078667894,
+    "powerHfFrac": 0.01297017645868234,
+    "rpmRipple": 0.0004989233602628471,
+    "rpmRippleRotor": "lower-L",
+    "servoRippleDeg": 0.02417316091312988,
+    "servoRippleName": "elevon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.59 |v| 0.59 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.4954677421759145
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.06..1.62 g (|f| 1.66 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.018809250474756567
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.12560787243763372
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "gust",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.721,
+   "simTime": 75.50000000000544,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 891.3696315381886,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5822981044864498,
+   "tdWorstVz": 0.5822981044864498,
+   "tdWorstSpeed": 0.5833122876674073,
+   "tdWorstVh": 0.034382298574580854,
+   "tdWorstTiltDeg": 4.758522477491628,
+   "tdContacts": 1,
+   "maxNz": 1,
+   "minNz": -0.09088890680524948,
+   "maxLoadG": 1.3821177115268826,
+   "peakPowerW": 2386.919917831609,
+   "totalWh": 18.29946528601012,
+   "gustMaxM": 0.4425785116279509,
+   "gustRmsM": 0.12325881560925568,
+   "gustAltMaxM": 0.1873049100569375,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 803.6264683441044,
+    "powerStdW": 29.554991277062207,
+    "powerStdFrac": 0.03677702569697726,
+    "powerHfFrac": 0.015865976530343395,
+    "rpmRipple": 0.0061865251265141126,
+    "rpmRippleRotor": "upper-R",
+    "servoRippleDeg": 0.03232423532440037,
+    "servoRippleName": "elevon-L"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 4.758522477491628
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.09..1.00 g (|f| 1.38 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.4425785116279509
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tailsitter-quad",
+   "case": "gust0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 4.735,
+   "simTime": 74.00000000000894,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 885.1688844793443,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5959630129755491,
+   "tdWorstVz": 0.5959630129755491,
+   "tdWorstSpeed": 0.6003705545395904,
+   "tdWorstVh": 0.07261466741148677,
+   "tdWorstTiltDeg": 6.180755408292979,
+   "tdContacts": 1,
+   "maxNz": 1,
+   "minNz": -0.03308816324165119,
+   "maxLoadG": 1.4020793663218143,
+   "peakPowerW": 2338.6628769068766,
+   "totalWh": 17.98162159105153,
+   "gustMaxM": 0.5459863659583658,
+   "gustRmsM": 0.2496996380590247,
+   "gustAltMaxM": 0.31338251707160936,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 882.0486835259311,
+    "powerStdW": 59.35183122967482,
+    "powerStdFrac": 0.06728861154513582,
+    "powerHfFrac": 0.011170858903587953,
+    "rpmRipple": 0.005542155653235524,
+    "rpmRippleRotor": "upper-L",
+    "servoRippleDeg": 0.5048140237553457,
+    "servoRippleName": "elevon-R"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.60 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 6.180755408292979
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "-0.03..1.00 g (|f| 1.40 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.5459863659583658
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "calm",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 9.595,
+   "simTime": 107.49999999993086,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1125.841396312381,
+   "cruiseW": 308.4105449757169,
+   "frontWh": 2.715839616119173,
+   "backWh": 2.478812793604492,
+   "frontAltLoss": 0.2606859975875686,
+   "frontAltGain": 0.04218857607151705,
+   "frontDur": 8.795999999995125,
+   "backAltLoss": 0.24327725298464742,
+   "backAltGain": 0.5035245376934974,
+   "touchdownVz": 0.563855416422379,
+   "tdWorstVz": 0.563855416422379,
+   "tdWorstSpeed": 0.5695955935285871,
+   "tdWorstVh": 0.08066107821204044,
+   "tdWorstTiltDeg": 5.88116248491177,
+   "tdContacts": 1,
+   "maxNz": 1.396039623038968,
+   "minNz": 0.604284975735876,
+   "maxLoadG": 1.3994415823157669,
+   "peakPowerW": 3341.6982072187957,
+   "totalWh": 26.569911485966433,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1125.8756019092573,
+    "powerStdW": 27.765299017032465,
+    "powerStdFrac": 0.024661071764898478,
+    "powerHfFrac": 0.008020920588511503,
+    "rpmRipple": 0.0007152123893145589,
+    "rpmRippleRotor": "rear-R",
+    "servoRippleDeg": 0.10861402281347904,
+    "servoRippleName": "rear-flaperon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 310.57981859698515,
+    "powerStdW": 4.499702378596702,
+    "powerStdFrac": 0.014488070728238815,
+    "powerHfFrac": 0.011358128267192718,
+    "rpmRipple": 0.0004545156217424976,
+    "rpmRippleRotor": "front-L",
+    "servoRippleDeg": 0.014550660901600426,
+    "servoRippleName": "rear-flaperon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.56 |v| 0.57 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 5.88116248491177
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.60..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.2606859975875686
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.24327725298464742
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    },
+    {
+     "name": "hover-power-std",
+     "ok": true,
+     "value": 0.024661071764898478
+    },
+    {
+     "name": "hover-rpm-ripple",
+     "ok": true,
+     "value": 0.0007152123893145589
+    },
+    {
+     "name": "hover-servo-ripple",
+     "ok": true,
+     "value": "0.11° rear-flaperon-R"
+    },
+    {
+     "name": "cruise-power-std",
+     "ok": true,
+     "value": 0.014488070728238815
+    },
+    {
+     "name": "cruise-rpm-ripple",
+     "ok": true,
+     "value": 0.0004545156217424976
+    },
+    {
+     "name": "cruise-servo-ripple",
+     "ok": true,
+     "value": "0.01° rear-flaperon-L"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "wind0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 10.511,
+   "simTime": 113.99999999991572,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1074.9471175220276,
+   "cruiseW": 297.0193415050414,
+   "frontWh": 2.0313656161365077,
+   "backWh": 6.589364540772357,
+   "frontAltLoss": 0.04285756334191149,
+   "frontAltGain": 0.24871252410116185,
+   "frontDur": 5.6159999999968875,
+   "backAltLoss": 0.2558290671818888,
+   "backAltGain": 0.6813085392147258,
+   "touchdownVz": 0.5913379732813953,
+   "tdWorstVz": 0.5913379732813953,
+   "tdWorstSpeed": 0.6884004929882201,
+   "tdWorstVh": 0.352440973925956,
+   "tdWorstTiltDeg": 16.002874584928236,
+   "tdContacts": 1,
+   "maxNz": 1.494486650839626,
+   "minNz": 0.5001675052675151,
+   "maxLoadG": 1.5030478770994975,
+   "peakPowerW": 3086.7885672556868,
+   "totalWh": 30.84463071010404,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1074.602286004156,
+    "powerStdW": 53.950878045508304,
+    "powerStdFrac": 0.05020543762857736,
+    "powerHfFrac": 0.009699703683143688,
+    "rpmRipple": 0.005788325545917779,
+    "rpmRippleRotor": "rear-R",
+    "servoRippleDeg": 0.5190296978102853,
+    "servoRippleName": "rear-flaperon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 335.8732866390361,
+    "powerStdW": 79.20584116065987,
+    "powerStdFrac": 0.2358206035176075,
+    "powerHfFrac": 0.01425941074968015,
+    "rpmRipple": 0.0005266041970404168,
+    "rpmRippleRotor": "front-L",
+    "servoRippleDeg": 0.034670754624884594,
+    "servoRippleName": "rear-flaperon-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.59 |v| 0.69 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": false,
+     "value": 16.002874584928236
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.50..1.49 g (|f| 1.50 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.04285756334191149
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.2558290671818888
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": false
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "wind90",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 11.263,
+   "simTime": 118.49999999990523,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1444.177446233154,
+   "cruiseW": 251.39319027838286,
+   "frontWh": 2.749356226931843,
+   "backWh": 7.29474946986212,
+   "frontAltLoss": 0.28784796175415295,
+   "frontAltGain": 0.13874747854958258,
+   "frontDur": 8.863999999995087,
+   "backAltLoss": 0.22881976773075863,
+   "backAltGain": 0.12985195470108124,
+   "touchdownVz": 0.5813391275809687,
+   "tdWorstVz": 0.5813391275809687,
+   "tdWorstSpeed": 0.6015951855657926,
+   "tdWorstVh": 0.1547953036733949,
+   "tdWorstTiltDeg": 4.9200878780700865,
+   "tdContacts": 1,
+   "maxNz": 1.4765420977524069,
+   "minNz": 0.3456346203131933,
+   "maxLoadG": 1.4939590629795636,
+   "peakPowerW": 3145.9610306189306,
+   "totalWh": 34.149130588173065,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1444.0887711990185,
+    "powerStdW": 29.769142169169495,
+    "powerStdFrac": 0.02061448213079889,
+    "powerHfFrac": 0.006091007199746511,
+    "rpmRipple": 0.012205926251442872,
+    "rpmRippleRotor": "rear-R",
+    "servoRippleDeg": 0.20618624649013478,
+    "servoRippleName": "flaperon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 164.98430222882575,
+    "powerStdW": 65.43026639535879,
+    "powerStdFrac": 0.39658479935024343,
+    "powerHfFrac": 0.03134641781341265,
+    "rpmRipple": 0.0005741863586751153,
+    "rpmRippleRotor": "front-L",
+    "servoRippleDeg": 0.2984614623890081,
+    "servoRippleName": "flaperon-R"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.60 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 4.9200878780700865
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.35..1.48 g (|f| 1.49 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.28784796175415295
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.22881976773075863
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "wind180",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 10.524,
+   "simTime": 115.99999999991105,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1116.544457469026,
+   "cruiseW": 291.6778797698615,
+   "frontWh": 4.130812767028823,
+   "backWh": 4.713584547770186,
+   "frontAltLoss": 0.20774618115455823,
+   "frontAltGain": 0.08195587948713268,
+   "frontDur": 12.095999999995584,
+   "backAltLoss": 0.2247578523435969,
+   "backAltGain": 0.41828526386401776,
+   "touchdownVz": 0.6001320325183573,
+   "tdWorstVz": 0.6001320325183573,
+   "tdWorstSpeed": 0.6687609461358054,
+   "tdWorstVh": 0.29509785939895067,
+   "tdWorstTiltDeg": 3.666899664783345,
+   "tdContacts": 1,
+   "maxNz": 1.4421344612135967,
+   "minNz": 0.5689939246134535,
+   "maxLoadG": 1.4457488347537908,
+   "peakPowerW": 2243.17725885854,
+   "totalWh": 31.745111955355185,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1116.5972074912754,
+    "powerStdW": 40.72772357040306,
+    "powerStdFrac": 0.03647485709005885,
+    "powerHfFrac": 0.012265841904486418,
+    "rpmRipple": 0.007412818421469473,
+    "rpmRippleRotor": "rear-R",
+    "servoRippleDeg": 0.48668214547016364,
+    "servoRippleName": "flaperon-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 265.0953160698285,
+    "powerStdW": 48.05218523759398,
+    "powerStdFrac": 0.18126380333682168,
+    "powerHfFrac": 0.019605525431426452,
+    "rpmRipple": 0.0006167764228120427,
+    "rpmRippleRotor": "front-R",
+    "servoRippleDeg": 0.041650672544645016,
+    "servoRippleName": "rear-flaperon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.67 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 3.666899664783345
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.57..1.44 g (|f| 1.45 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.20774618115455823
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.2247578523435969
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "cold",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 10.411,
+   "simTime": 107.9999999999297,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1081.0337293786993,
+   "cruiseW": 314.6314281441021,
+   "frontWh": 2.6563800086951392,
+   "backWh": 2.3762160026609087,
+   "frontAltLoss": 0.21423776099119607,
+   "frontAltGain": 0.036516785700452914,
+   "frontDur": 9.087999999994963,
+   "backAltLoss": 0.23366020928352427,
+   "backAltGain": 0.9786418353455559,
+   "touchdownVz": 0.5712924033257966,
+   "tdWorstVz": 0.5712924033257966,
+   "tdWorstSpeed": 0.5782868223500652,
+   "tdWorstVh": 0.08966960915478181,
+   "tdWorstTiltDeg": 5.941578110597732,
+   "tdContacts": 1,
+   "maxNz": 1.3920370023091324,
+   "minNz": 0.6505362431283782,
+   "maxLoadG": 1.3952098018508485,
+   "peakPowerW": 3106.979025760768,
+   "totalWh": 25.798840167657723,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1081.0727790090143,
+    "powerStdW": 23.548263630927487,
+    "powerStdFrac": 0.02178231113405098,
+    "powerHfFrac": 0.007016623406625921,
+    "rpmRipple": 0.0006580148908883461,
+    "rpmRippleRotor": "rear-R",
+    "servoRippleDeg": 0.09751015312038329,
+    "servoRippleName": "rear-flaperon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 317.1429113080324,
+    "powerStdW": 4.411165109377255,
+    "powerStdFrac": 0.013909076798165635,
+    "powerHfFrac": 0.010231455426346282,
+    "rpmRipple": 0.000405754036933807,
+    "rpmRippleRotor": "front-L",
+    "servoRippleDeg": 0.014169835065001316,
+    "servoRippleName": "rear-flaperon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.57 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 5.941578110597732
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.65..1.39 g (|f| 1.40 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.21423776099119607
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.23366020928352427
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "hot",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 10.101,
+   "simTime": 106.99999999993203,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1168.95364637296,
+   "cruiseW": 304.1907709437006,
+   "frontWh": 2.7997681804595502,
+   "backWh": 2.5821568282011302,
+   "frontAltLoss": 0.3163756526934307,
+   "frontAltGain": 0.0603760996767555,
+   "frontDur": 8.399999999995345,
+   "backAltLoss": 0.2973750367050414,
+   "backAltGain": 0.2713188109736677,
+   "touchdownVz": 0.564035935323294,
+   "tdWorstVz": 0.564035935323294,
+   "tdWorstSpeed": 0.5693280093133244,
+   "tdWorstVh": 0.07744576071451384,
+   "tdWorstTiltDeg": 5.7042691894653546,
+   "tdContacts": 1,
+   "maxNz": 1.396736139521525,
+   "minNz": 0.5690821409271676,
+   "maxLoadG": 1.4002456706110766,
+   "peakPowerW": 3482.641269510381,
+   "totalWh": 27.33000457050296,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1168.9963943594494,
+    "powerStdW": 32.36715813733161,
+    "powerStdFrac": 0.027687987998514886,
+    "powerHfFrac": 0.009065162363277606,
+    "rpmRipple": 0.0007684289004177073,
+    "rpmRippleRotor": "rear-R",
+    "servoRippleDeg": 0.11749199155905841,
+    "servoRippleName": "rear-flaperon-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 306.8987041215328,
+    "powerStdW": 4.957088718184291,
+    "powerStdFrac": 0.016152198271326912,
+    "powerHfFrac": 0.012866324662548763,
+    "rpmRipple": 0.0005182470135833733,
+    "rpmRippleRotor": "front-L",
+    "servoRippleDeg": 0.014980946589472181,
+    "servoRippleName": "rear-flaperon-L"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.56 |v| 0.57 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 5.7042691894653546
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.57..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.3163756526934307
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.2973750367050414
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "gust",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.413,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1396.5662618379124,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5570462758858022,
+   "tdWorstVz": 0.5570462758858022,
+   "tdWorstSpeed": 0.5596955898262616,
+   "tdWorstVh": 0.054393012352006255,
+   "tdWorstTiltDeg": 4.3491286560471085,
+   "tdContacts": 1,
+   "maxNz": 1.4102746262027177,
+   "minNz": 0.7333867529113226,
+   "maxLoadG": 1.415377631049502,
+   "peakPowerW": 3124.476483423222,
+   "totalWh": 27.6418355948724,
+   "gustMaxM": 0.31158602872748586,
+   "gustRmsM": 0.15759169096156023,
+   "gustAltMaxM": 0.18346778867496383,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1297.133002629257,
+    "powerStdW": 43.41001771028222,
+    "powerStdFrac": 0.033466126929382854,
+    "powerHfFrac": 0.008194671350224895,
+    "rpmRipple": 0.011323921259982633,
+    "rpmRippleRotor": "front-L",
+    "servoRippleDeg": 0.34059080332070324,
+    "servoRippleName": "flaperon-R"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.56 |v| 0.56 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 4.3491286560471085
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.73..1.41 g (|f| 1.42 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.31158602872748586
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tiltwing-tandem",
+   "case": "gust0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.321,
+   "simTime": 72.50000000001243,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1108.4231917482628,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5691600727242621,
+   "tdWorstVz": 0.5691600727242621,
+   "tdWorstSpeed": 0.5789906412067869,
+   "tdWorstVh": 0.10624017235282955,
+   "tdWorstTiltDeg": 5.668021272978117,
+   "tdContacts": 1,
+   "maxNz": 1.4075945083996677,
+   "minNz": 0.4768267302586334,
+   "maxLoadG": 1.4689974197751587,
+   "peakPowerW": 3195.812479309171,
+   "totalWh": 23.43095513603736,
+   "gustMaxM": 35.88571776635345,
+   "gustRmsM": 21.84887896617165,
+   "gustAltMaxM": 0.29590459693896776,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1080.60699847681,
+    "powerStdW": 65.82529763511577,
+    "powerStdFrac": 0.060915113198323774,
+    "powerHfFrac": 0.011568409473879805,
+    "rpmRipple": 0.007113863236398753,
+    "rpmRippleRotor": "rear-L",
+    "servoRippleDeg": 0.6844382257404481,
+    "servoRippleName": "rear-flaperon-R"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.57 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 5.668021272978117
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.48..1.41 g (|f| 1.47 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": false,
+     "value": 35.88571776635345
+    }
+   ],
+   "pass": false
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "calm",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.786,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1264.0522873065938,
+   "cruiseW": 250.25518932164582,
+   "frontWh": 2.847078697635283,
+   "backWh": 1.158089411634719,
+   "frontAltLoss": 0.013671329405422483,
+   "frontAltGain": 0.052405151351901935,
+   "frontDur": 7.879999999995633,
+   "backAltLoss": 0.059022396525652,
+   "backAltGain": 3.486266462451283,
+   "touchdownVz": 0.5798190089326345,
+   "tdWorstVz": 0.5798190089326345,
+   "tdWorstSpeed": 0.580728434717344,
+   "tdWorstVh": 0.03248740940170422,
+   "tdWorstTiltDeg": 0.37399038213764746,
+   "tdContacts": 1,
+   "maxNz": 1.401970925882465,
+   "minNz": 0.6346776864553387,
+   "maxLoadG": 1.401970934373551,
+   "peakPowerW": 3646.1441992810683,
+   "totalWh": 26.732742078572635,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1264.125833776312,
+    "powerStdW": 35.19678076951861,
+    "powerStdFrac": 0.027842782600507085,
+    "powerHfFrac": 0.008630587396357432,
+    "rpmRipple": 0.0009351422869221776,
+    "rpmRippleRotor": "tiltRear-L",
+    "servoRippleDeg": 0.06898405228338612,
+    "servoRippleName": "tilt-tiltFront-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 253.75739150677464,
+    "powerStdW": 5.605757232647084,
+    "powerStdFrac": 0.022091010627753184,
+    "powerHfFrac": 0.01856822654916996,
+    "rpmRipple": 0.0007620081218427804,
+    "rpmRippleRotor": "tiltFront-R",
+    "servoRippleDeg": 0.04238798836843816,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.37399038213764746
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.63..1.40 g (|f| 1.40 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.013671329405422483
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.059022396525652
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    },
+    {
+     "name": "hover-power-std",
+     "ok": true,
+     "value": 0.027842782600507085
+    },
+    {
+     "name": "hover-rpm-ripple",
+     "ok": true,
+     "value": 0.0009351422869221776
+    },
+    {
+     "name": "hover-servo-ripple",
+     "ok": true,
+     "value": "0.07° tilt-tiltFront-L"
+    },
+    {
+     "name": "cruise-power-std",
+     "ok": true,
+     "value": 0.022091010627753184
+    },
+    {
+     "name": "cruise-rpm-ripple",
+     "ok": true,
+     "value": 0.0007620081218427804
+    },
+    {
+     "name": "cruise-servo-ripple",
+     "ok": true,
+     "value": "0.04° rudder"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "wind0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.212,
+   "simTime": 95.49999999995883,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 888.6143414052374,
+   "cruiseW": 235.54121470904394,
+   "frontWh": 1.3440384339538922,
+   "backWh": 0.12714883259230797,
+   "frontAltLoss": 0.03719979220024783,
+   "frontAltGain": 0.03406681321477123,
+   "frontDur": 3.647999999997978,
+   "backAltLoss": 0.11487738666516023,
+   "backAltGain": 2.4873463514465115,
+   "touchdownVz": 0.6035267298872972,
+   "tdWorstVz": 0.6035267298872972,
+   "tdWorstSpeed": 0.6046459913888774,
+   "tdWorstVh": 0.03677310449477855,
+   "tdWorstTiltDeg": 1.9257921924257597,
+   "tdContacts": 1,
+   "maxNz": 1.5801977320280036,
+   "minNz": 0.5144565414017047,
+   "maxLoadG": 1.602509292663801,
+   "peakPowerW": 3415.603872298204,
+   "totalWh": 19.399881742849082,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 887.9703944358685,
+    "powerStdW": 164.54863891383465,
+    "powerStdFrac": 0.18530869941713893,
+    "powerHfFrac": 0.01875795143603879,
+    "rpmRipple": 0.0026634973070918406,
+    "rpmRippleRotor": "tiltRear-R",
+    "servoRippleDeg": 0.08798539600874665,
+    "servoRippleName": "rudder"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 235.8460613071591,
+    "powerStdW": 41.8770907721351,
+    "powerStdFrac": 0.17756111991031126,
+    "powerHfFrac": 0.024488804373724048,
+    "rpmRipple": 0.0014855543388023152,
+    "rpmRippleRotor": "tiltFront-L",
+    "servoRippleDeg": 0.15159988964412915,
+    "servoRippleName": "elevator"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.60 |v| 0.60 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.9257921924257597
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.51..1.58 g (|f| 1.60 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.03719979220024783
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.11487738666516023
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "wind90",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 6.876,
+   "simTime": 104.49999999993786,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1699.6107453772954,
+   "cruiseW": 203.58612560903643,
+   "frontWh": 2.5271842131336375,
+   "backWh": 0.8001510170359749,
+   "frontAltLoss": 0.02422759046435985,
+   "frontAltGain": 0.13496202613066188,
+   "frontDur": 7.599999999995788,
+   "backAltLoss": 0,
+   "backAltGain": 3.9581112355687367,
+   "touchdownVz": 0.5558824769270891,
+   "tdWorstVz": 0.5558824769270891,
+   "tdWorstSpeed": 0.5590942098450841,
+   "tdWorstVh": 0.05984151842745163,
+   "tdWorstTiltDeg": 2.200327300381997,
+   "tdContacts": 1,
+   "maxNz": 1.5347686788678976,
+   "minNz": 0.5544102596143141,
+   "maxLoadG": 1.562671520243526,
+   "peakPowerW": 3536.3657559627122,
+   "totalWh": 24.715449223368623,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1699.373694207782,
+    "powerStdW": 48.37179954058908,
+    "powerStdFrac": 0.028464486478437082,
+    "powerHfFrac": 0.0066693347732563165,
+    "rpmRipple": 0.021096519808497877,
+    "rpmRippleRotor": "tiltRear-L",
+    "servoRippleDeg": 0.07033117510408832,
+    "servoRippleName": "tilt-tiltFront-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 90.34922000694576,
+    "powerStdW": 20.16886133664294,
+    "powerStdFrac": 0.22323226846997046,
+    "powerHfFrac": 0.03606740417436344,
+    "rpmRipple": 0.000565771781810502,
+    "rpmRippleRotor": "tiltFront-L",
+    "servoRippleDeg": 0.1379359609979005,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.56 |v| 0.56 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.200327300381997
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.55..1.53 g (|f| 1.56 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.02422759046435985
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "wind180",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.508,
+   "simTime": 110.99999999992271,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1284.6461007959824,
+   "cruiseW": 231.73278515709347,
+   "frontWh": 5.183531953367252,
+   "backWh": 3.1879228561930844,
+   "frontAltLoss": 0.08859126930789785,
+   "frontAltGain": 0.07742916788884457,
+   "frontDur": 10.803999999994382,
+   "backAltLoss": 0,
+   "backAltGain": 5.99221120341754,
+   "touchdownVz": 0.6101743252090769,
+   "tdWorstVz": 0.6101743252090769,
+   "tdWorstSpeed": 0.6131014112606092,
+   "tdWorstVh": 0.05983839357300925,
+   "tdWorstTiltDeg": 1.6396211678584058,
+   "tdContacts": 1,
+   "maxNz": 2.0202550562545927,
+   "minNz": 0.31579768030325617,
+   "maxLoadG": 2.042531004116581,
+   "peakPowerW": 3596.4118155940278,
+   "totalWh": 29.74125498755162,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1285.3952718283442,
+    "powerStdW": 88.33904720558655,
+    "powerStdFrac": 0.0687252000545585,
+    "powerHfFrac": 0.010428692571099765,
+    "rpmRipple": 0.0012391244480682198,
+    "rpmRippleRotor": "tiltRear-L",
+    "servoRippleDeg": 0.06516609164924148,
+    "servoRippleName": "tilt-tiltFront-R"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 235.91253282055013,
+    "powerStdW": 29.40635936932623,
+    "powerStdFrac": 0.12464941568701884,
+    "powerHfFrac": 0.025499538022053347,
+    "rpmRipple": 0.0013842023199086737,
+    "rpmRippleRotor": "tiltFront-R",
+    "servoRippleDeg": 0.1320022678276697,
+    "servoRippleName": "elevator"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.61 |v| 0.61 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.6396211678584058
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.32..2.02 g (|f| 2.04 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.08859126930789785
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "cold",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.784,
+   "simTime": 107.49999999993086,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1213.617308077762,
+   "cruiseW": 258.0668834877311,
+   "frontWh": 2.6931769274020514,
+   "backWh": 1.0396086853625133,
+   "frontAltLoss": 0.010309762126361477,
+   "frontAltGain": 0.05258342238619562,
+   "frontDur": 7.883999999997293,
+   "backAltLoss": 0.05419133453400704,
+   "backAltGain": 3.7867734320685074,
+   "touchdownVz": 0.5760573138611271,
+   "tdWorstVz": 0.5760573138611271,
+   "tdWorstSpeed": 0.57621192860613,
+   "tdWorstVh": 0.01334757712466002,
+   "tdWorstTiltDeg": 0.06063217943657249,
+   "tdContacts": 1,
+   "maxNz": 1.3749053611369348,
+   "minNz": 0.6389214068250597,
+   "maxLoadG": 1.3830362892313914,
+   "peakPowerW": 3434.0724409679156,
+   "totalWh": 27.267203616566363,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1213.6466337988402,
+    "powerStdW": 23.24101724581562,
+    "powerStdFrac": 0.019149739799523703,
+    "powerHfFrac": 0.007636166477900642,
+    "rpmRipple": 0.0009030067391341308,
+    "rpmRippleRotor": "tiltRear-R",
+    "servoRippleDeg": 0.06732249660166852,
+    "servoRippleName": "tilt-tiltFront-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 258.5547009071908,
+    "powerStdW": 7.075932025822986,
+    "powerStdFrac": 0.027367253432235675,
+    "powerHfFrac": 0.01742104281567216,
+    "rpmRipple": 0.0007113244352590529,
+    "rpmRippleRotor": "tiltFront-R",
+    "servoRippleDeg": 0.04851640620286581,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.58 |v| 0.58 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.06063217943657249
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.64..1.37 g (|f| 1.38 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.010309762126361477
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.05419133453400704
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "hot",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 7.603,
+   "simTime": 103.49999999994019,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1312.9386177707956,
+   "cruiseW": 244.80654102138155,
+   "frontWh": 2.999991617044533,
+   "backWh": 1.2622643313379538,
+   "frontAltLoss": 0.012816518921070497,
+   "frontAltGain": 0.050433572735787635,
+   "frontDur": 7.8839999999956305,
+   "backAltLoss": 0.06696162196011102,
+   "backAltGain": 3.1811620756373493,
+   "touchdownVz": 0.6081106810051126,
+   "tdWorstVz": 0.6081106810051126,
+   "tdWorstSpeed": 0.6087186093900466,
+   "tdWorstVh": 0.02719825481993831,
+   "tdWorstTiltDeg": 0.2581658891076368,
+   "tdContacts": 1,
+   "maxNz": 1.4353999336818568,
+   "minNz": 0.6167507111400338,
+   "maxLoadG": 1.4577100544807922,
+   "peakPowerW": 3801.0058630615013,
+   "totalWh": 27.706525570915293,
+   "gustMaxM": null,
+   "gustRmsM": null,
+   "gustAltMaxM": null,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1313.029192105087,
+    "powerStdW": 41.00918202412189,
+    "powerStdFrac": 0.03123249831054766,
+    "powerHfFrac": 0.009748080570248098,
+    "rpmRipple": 0.0010137273999338866,
+    "rpmRippleRotor": "tiltRear-L",
+    "servoRippleDeg": 0.07481087027909626,
+    "servoRippleName": "tilt-tiltFront-L"
+   },
+   "cruiseSteady": {
+    "window": 2,
+    "powerMeanW": 248.75207938578492,
+    "powerStdW": 5.997064859109924,
+    "powerStdFrac": 0.02410860192171173,
+    "powerHfFrac": 0.020183163283737673,
+    "rpmRipple": 0.0008561995012128451,
+    "rpmRippleRotor": "tiltFront-R",
+    "servoRippleDeg": 0.04207572877390978,
+    "servoRippleName": "rudder"
+   },
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.61 |v| 0.61 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 0.2581658891076368
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.62..1.44 g (|f| 1.46 g)"
+    },
+    {
+     "name": "front-alt-loss",
+     "ok": true,
+     "value": 0.012816518921070497
+    },
+    {
+     "name": "back-alt-loss",
+     "ok": true,
+     "value": 0.06696162196011102
+    },
+    {
+     "name": "transitions",
+     "ok": true,
+     "value": "ok"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "gust",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.761,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1729.6821631511125,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5583612743227255,
+   "tdWorstVz": 0.5583612743227255,
+   "tdWorstSpeed": 0.5615112054751912,
+   "tdWorstVh": 0.05939293906605741,
+   "tdWorstTiltDeg": 2.2172803797481513,
+   "tdContacts": 1,
+   "maxNz": 1.4079566770247545,
+   "minNz": 0.7286864938146551,
+   "maxLoadG": 1.4103538279150676,
+   "peakPowerW": 3470.0916345274927,
+   "totalWh": 29.984571174273807,
+   "gustMaxM": 0.3349815088068492,
+   "gustRmsM": 0.08917021428623886,
+   "gustAltMaxM": 0.17726856519961487,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1495.5414365061504,
+    "powerStdW": 57.008528936630576,
+    "powerStdFrac": 0.038118989915660643,
+    "powerHfFrac": 0.009518972522119504,
+    "rpmRipple": 0.015165585927927702,
+    "rpmRippleRotor": "tiltFront-R",
+    "servoRippleDeg": 0.10245767624118232,
+    "servoRippleName": "tilt-tiltFront-L"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.56 |v| 0.56 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 2.2172803797481513
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.73..1.41 g (|f| 1.41 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.3349815088068492
+    }
+   ],
+   "pass": true
+  },
+  {
+   "preset": "tilt-quad",
+   "case": "gust0",
+   "sensors": "realistic",
+   "seed": 0,
+   "wallS": 5.645,
+   "simTime": 76.00000000000428,
+   "finished": true,
+   "crashed": false,
+   "crashReason": null,
+   "hoverW": 1013.2892909518391,
+   "cruiseW": null,
+   "frontWh": null,
+   "backWh": null,
+   "frontAltLoss": null,
+   "frontAltGain": null,
+   "frontDur": null,
+   "backAltLoss": null,
+   "backAltGain": null,
+   "touchdownVz": 0.5634421236882016,
+   "tdWorstVz": 0.5634421236882016,
+   "tdWorstSpeed": 0.5708222075285415,
+   "tdWorstVh": 0.09149298258056031,
+   "tdWorstTiltDeg": 1.7424688583392824,
+   "tdContacts": 1,
+   "maxNz": 1.3837662128459807,
+   "minNz": 0.66922170822442,
+   "maxLoadG": 1.383875664126637,
+   "peakPowerW": 3629.4032617211033,
+   "totalWh": 22.28693074102607,
+   "gustMaxM": 0.15534453474134113,
+   "gustRmsM": 0.053348202734096614,
+   "gustAltMaxM": 0.19133456133068805,
+   "hoverSteady": {
+    "window": 2,
+    "powerMeanW": 1152.713930323345,
+    "powerStdW": 245.19001307287854,
+    "powerStdFrac": 0.21270673201988707,
+    "powerHfFrac": 0.01994873087007434,
+    "rpmRipple": 0.002101488508833754,
+    "rpmRippleRotor": "tiltRear-R",
+    "servoRippleDeg": 0.13382037136253505,
+    "servoRippleName": "rudder"
+   },
+   "cruiseSteady": null,
+   "aborts": [],
+   "checks": [
+    {
+     "name": "finished",
+     "ok": true,
+     "value": "yes"
+    },
+    {
+     "name": "touchdown",
+     "ok": true,
+     "value": "vz 0.56 |v| 0.57 m/s"
+    },
+    {
+     "name": "touchdown-tilt",
+     "ok": true,
+     "value": 1.7424688583392824
+    },
+    {
+     "name": "load",
+     "ok": true,
+     "value": "0.67..1.38 g (|f| 1.38 g)"
+    },
+    {
+     "name": "gust-hold",
+     "ok": true,
+     "value": 0.15534453474134113
+    }
+   ],
+   "pass": true
+  }
+ ]
+}

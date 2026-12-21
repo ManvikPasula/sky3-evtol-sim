@@ -35,11 +35,15 @@ const CF20 = prop(20, 6, 'carbon');
 // ---------------------------------------------------------------------------------------------------------
 test('table: grid coverage, structure, caching and build time < 300 ms per rotor type', () => {
   clearRotorTableCache();
-  const times = [];
+  // Budget is on process CPU time (all threads, incl. background JIT), not wall time: the suite runs test files
+  // in parallel next to other jobs, and scheduler waits are not table-build cost.
+  const times = [], walls = [];
   for (const r of [prop(16, 10), prop(26, 12, 'carbon'), prop(14, 8.5), prop(22, 6.6, 'carbon')]) {
-    const t0 = performance.now();
+    const t0 = performance.now(), c0 = process.cpuUsage();
     const tb = buildRotorTable(r);
-    times.push(performance.now() - t0);
+    const c = process.cpuUsage(c0);
+    times.push((c.user + c.system) / 1000);
+    walls.push(performance.now() - t0);
     assert.ok(tb.lam[0] <= -0.25 && tb.lam[tb.lam.length - 1] >= 0.6, 'λc grid covers [−0.25, 0.6]');
     assert.equal(tb.mu[0], 0);
     assert.ok(tb.mu[tb.mu.length - 1] >= 0.6, 'μ grid covers [0, 0.6]');
@@ -55,8 +59,8 @@ test('table: grid coverage, structure, caching and build time < 300 ms per rotor
     assert.equal(buildRotorTable({ ...r }), tb);
     assert.ok(performance.now() - t1 < 5);
   }
-  console.log(`  table build times (ms): ${times.map((t) => t.toFixed(0)).join(', ')}`);
-  assert.ok(Math.max(...times) < 300, `max build time ${Math.max(...times).toFixed(0)} ms`);
+  console.log(`  table build CPU times (ms): ${times.map((t) => t.toFixed(0)).join(', ')} (wall ${walls.map((t) => t.toFixed(0)).join(', ')})`);
+  assert.ok(Math.max(...times) < 300, `max build CPU time ${Math.max(...times).toFixed(0)} ms`);
   // a different pitch is a different table
   assert.notEqual(buildRotorTable(prop(16, 10)), buildRotorTable(prop(16, 9)));
 });
@@ -484,4 +488,102 @@ test('inertia estimate matches research values (prop + bell)', () => {
   assert.ok(J18 > 4.5e-4 && J18 < 9e-4, `J18 ${J18}`);
   assert.ok(J20 > 7e-4 && J20 < 1.3e-3, `J20 ${J20}`);
   assert.ok(J14 > 2.5e-4 && J14 < 5e-4, `J14 ${J14}`);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Regression tests added by the propulsion physics review (defects found and fixed in rotor.js).
+
+test('folding prop: stopped loads continuous through edgewise flow (Vax = 0), fold only with forward axial flow', () => {
+  // Defect: the fold factor switched on with `Vax > 0`, so a stopped folding rotor in edgewise flow had a 10×
+  // load jump when the axial component changed sign (e.g. a tilt rotor near 90° incidence in a gust).
+  const base = prop(18, 8, 'carbon');
+  const fold = { ...base, fold: true };
+  const rho = 1.225, V = 17;
+  for (const Om of [0, 10, 30]) {
+    let prev = null;
+    for (let deg = 80; deg <= 100; deg += 0.05) {
+      const th = (deg * Math.PI) / 180; // incidence between the hub velocity and +axis (90° = edgewise)
+      const a = rotorAero(fold, Om, [V * Math.sin(th), 0, -V * Math.cos(th)], fold.axis, rho);
+      if (prev) {
+        const dF = Math.hypot(a.F[0] - prev.F[0], a.F[1] - prev.F[1], a.F[2] - prev.F[2]);
+        assert.ok(dF < 0.01, `Ω=${Om}: |ΔF| ${dF.toFixed(4)} N for a 0.05° step at ${deg.toFixed(2)}°`);
+      }
+      prev = a;
+    }
+    // edgewise and reverse axial flow: blades are not folded (same loads as the non-folding prop)
+    for (const v of [[V, 0, 0], [0.7 * V, 0, 0.7 * V], [0, 0, V]]) {
+      const af = rotorAero(fold, Om, v, fold.axis, rho), ab = rotorAero(base, Om, v, base.axis, rho);
+      assert.ok(Math.abs(af.T - ab.T) < 1e-12 && Math.abs(af.H - ab.H) < 1e-12, `no fold for v=${v}`);
+    }
+  }
+  // stopped prop facing the flow (axial, from the front): folded ⇒ 10 % of the fixed-blade drag
+  const ax = [0, 0, -V];
+  const Df = -rotorAero(fold, 0, ax, fold.axis, rho).T, Db = -rotorAero(base, 0, ax, base.axis, rho).T;
+  assert.ok(Db > 0 && Math.abs(Df / Db - 0.1) < 1e-9, `folded drag ratio ${Df / Db}`);
+  // centrifugal unfolding is smooth in Ω and complete at FOLD_OMEGA; negative Ω is treated as 0 (was: negative drag)
+  let prev = Df;
+  for (let Om = 1; Om <= 40; Om += 1) {
+    const D = -rotorAero(fold, Om, ax, fold.axis, rho).T;
+    assert.ok(D >= prev - 1e-12, 'drag rises monotonically as the blades unfold');
+    prev = D;
+  }
+  assert.ok(Math.abs(-rotorAero(fold, -40, ax, fold.axis, rho).T - Df) < 1e-12, 'Ω < 0 ≡ Ω = 0');
+});
+
+test('wake is a skewed cylinder: points are traced back along wakeDir to the disk footprint', () => {
+  // Defect: the wake radius was measured perpendicular to wakeDir (circular tube around the skewed axis), which
+  // in transition put tail surfaces level with a lift rotor into the wake core although the skewed wake passes
+  // below them. Geometry of the uncontracted skewed cylinder for axis a = −z and wakeDir w = (−sinβ, 0, cosβ):
+  // a point (x, 0, z) below the disk (z > 0) lies in the wake iff |x + z·tanβ| < R.
+  const R = 0.25, a = [0, 0, -1];
+  for (const betaDeg of [0, 30, 60, 80]) {
+    const b = (betaDeg * Math.PI) / 180;
+    const w = [-Math.sin(b), 0, Math.cos(b)];
+    // huge axial freestream ⇒ no contraction, Rw = R (pure geometry)
+    const st = [{ hub: [0, 0, 0], axis: a, R, vi: 3, wakeDir: w, Vax: 1e9 }];
+    for (const z of [0.05, 0.2]) {
+      const xc = -z * Math.tan(b); // footprint centre at depth z
+      if (Math.abs(xc) + R > 1.5) continue;
+      const inside = rotorWashVelocity(st, [xc + 0.9 * R, 0, z]);
+      const outside = rotorWashVelocity(st, [xc + 1.05 * R, 0, z]);
+      const lateral = rotorWashVelocity(st, [xc, 0.9 * R, z]);
+      assert.ok(inside[2] > 0 && lateral[2] > 0, `β=${betaDeg}° z=${z}: footprint edge inside`);
+      assert.deepEqual(outside, [0, 0, 0], `β=${betaDeg}° z=${z}: outside the skewed tube`);
+      assert.ok(Math.abs(inside[0]) < 1e-12, 'induced velocity along −a');
+    }
+  }
+  // tilt-2p2-like case: rear lift rotor at 15 m/s, H-tail 0.46 m behind and 0.04 m below the rotor plane is
+  // outside the wake (the skewed wake descends only ≈10°); a point on the wake centreline is inside.
+  const r = { ...prop(20, 6.5, 'carbon'), hub: [0, 0, 0] };
+  const h = rotorAero(r, omegaForThrust(r, 20, [15, 0, 0], r.axis, 1.225, 900), [15, 0, 0], r.axis, 1.225);
+  const s = [{ hub: r.hub, axis: r.axis, R: r.R, vi: h.vi, wakeDir: h.wakeDir, Vax: h.Vax }];
+  assert.ok(h.wakeDir[2] > 0.1 && h.wakeDir[2] < 0.25, `wake descent ${h.wakeDir}`);
+  assert.deepEqual(rotorWashVelocity(s, [-0.46, 0, 0.04]), [0, 0, 0]);
+  const c = rotorWashVelocity(s, [0.46 * h.wakeDir[0] / Math.hypot(h.wakeDir[0], h.wakeDir[2]), 0, 0.46 * h.wakeDir[2] / Math.hypot(h.wakeDir[0], h.wakeDir[2])]);
+  assert.ok(c[2] > 1.5 * h.vi, `centreline downwash ${c[2]} vs vi ${h.vi}`);
+  // hover: identical to the straight actuator-disk tube (vi at the disk, ~2vi far downstream)
+  const hv = [{ hub: [0, 0, 0], axis: a, R, vi: 7, wakeDir: [0, 0, 1] }];
+  assert.ok(Math.abs(rotorWashVelocity(hv, [0, 0, 1e-9])[2] - 7) < 1e-6);
+  assert.ok(rotorWashVelocity(hv, [0, 0, 4.5 * R])[2] > 1.95 * 7);
+});
+
+test('wake contraction uses mass conservation with the axial freestream (rotorState.Vax)', () => {
+  // (Vn + vi)·R² = (Vn + v(d))·Rw²: a cruise propeller (Vn ≫ vi) barely contracts; Vax absent ⇒ hover formula.
+  const R = 0.2, vi = 1.5, a = [1, 0, 0], w = [-1, 0, 0];
+  const d = 3 * R, k = d / Math.sqrt(R * R + d * d), v = vi * (1 + k);
+  const edge = (Vax) => {
+    const st = [{ hub: [0, 0, 0], axis: a, R, vi, wakeDir: w, Vax }];
+    let lo = 0, hi = 2 * R; // bisection on the tube boundary (radial fade is zero at Rw)
+    for (let i = 0; i < 60; i++) { const m = 0.5 * (lo + hi); if (rotorWashVelocity(st, [-d, m, 0])[0] !== 0) lo = m; else hi = m; }
+    return 0.5 * (lo + hi);
+  };
+  const Rh = edge(undefined), Rc = edge(17), Rn = edge(-5);
+  assert.ok(Math.abs(Rh - R / Math.sqrt(1 + k)) < 1e-6, `hover-formula radius ${Rh}`);
+  assert.ok(Math.abs(Rc - R * Math.sqrt((17 + vi) / (17 + v))) < 1e-6, `cruise radius ${Rc}`);
+  assert.ok(Rc > 0.95 * R && Rc > Rh + 0.05 * R, 'cruise slipstream barely contracts');
+  assert.ok(Math.abs(Rn - Rh) < 1e-9, 'descent (Vax < 0) uses the hover contraction');
+  // rotorAero reports Vax = vRelHub·a
+  const r = prop(16, 10, 'carbon');
+  const o = rotorAero({ ...r, axis: [1, 0, 0] }, 400, [17, 1, -2], [1, 0, 0], 1.225);
+  assert.equal(o.Vax, 17);
 });

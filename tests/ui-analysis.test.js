@@ -197,9 +197,16 @@ test('handleRequest(design) mock path: consistent power-curve / endurance / T/W'
   // endurance arithmetic: cruise minutes = cruise energy / cruise power
   const e = r.endurance;
   if (e && e.budget && e.cruisePowerW > 0) close(e.cruiseMinutes, (60 * e.budget.cruiseWh) / e.cruisePowerW, 0.05, 'cruise minutes');
-  // density scaling of T/W: hot < ISA < cold
-  assert.ok(r.tw.twHot < r.tw.tw && r.tw.tw < r.tw.twCold);
-  if (r.backend === 'mock') close(r.tw.twHot / r.tw.tw, 288.15 / 313.15, 0.01, 'ρ(40 °C)/ρ(15 °C) at equal pressure');
+  if (r.backend === 'mock') {
+    // mock: density scaling only, hot < ISA < cold
+    assert.ok(r.tw.twHot < r.tw.tw && r.tw.tw < r.tw.twCold);
+    close(r.tw.twHot / r.tw.tw, 288.15 / 313.15, 0.01, 'ρ(40 °C)/ρ(15 °C) at equal pressure');
+  } else {
+    // real backend: pack sag with R(T) dominates the density gain, so a cold-soaked
+    // pack gives the lowest T/W (battery.js: R ×2.44 at −10 °C, ×0.72 at 40 °C)
+    for (const k of ['tw', 'twHot', 'twCold']) assert.ok(Number.isFinite(r.tw[k]) && r.tw[k] > 1, `${k} ${r.tw[k]}`);
+    assert.ok(r.tw.twCold < r.tw.tw, `cold-soaked pack lowers T/W (${r.tw.twCold} vs ${r.tw.tw})`);
+  }
 });
 
 test('estimateTransitionWh: ½·P_hover·(t_front + t_back) with constant-acceleration ramps', () => {

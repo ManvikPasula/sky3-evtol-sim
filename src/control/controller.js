@@ -9,15 +9,31 @@
 // control effectiveness B, which is computed from geometry/airspeed like PX4's ActuatorEffectiveness.
 // On the ground (spin-up, lift-off, after touchdown) an absolute allocation of a collective thrust is used
 // instead (INDI would wind up against the ground reaction).
+//
+// SENSING (see src/sim/simulator.js SensorModel): the controller only uses measured quantities —
+//   * ω̇_f is obtained by differentiating the gyro after the SAME 2nd-order Butterworth filter that is
+//     applied to the specific force and to the actuator states (filter synchronisation, Smeur 2016);
+//   * rotor thrust/torque/inflow are ESTIMATED from ESC RPM telemetry through the rotor model at the
+//     measured air data (no load cells), so the INDI actuator state u_f is the filtered RPM-derived thrust;
+//   * the kinematic acceleration used by the back-transition decel loop is R·f_meas + g.
+//
+// TAILSITTER transitions (research 03 §1.6, §6.4; Smeur thesis "outer-loop INDI with a lift model"): the
+// pitch attitude is not ramped open-loop. Each step the desired in-plane force (track-following
+// acceleration + altitude hold) is inverted for the pitch θ and thrust T that satisfy
+//     T·x_b(θ) + L(α)·l̂ + D(α)·d̂ = m(a_des − g),   α = θ − γ_air
+// with the wing's own polar (attached + flat-plate post-stall branches) as the lift model. The root with the
+// least thrust that the rotors can deliver is chosen; θ is then rate-limited. The pitch-over therefore only
+// proceeds as fast as the wing picks up lift, and the back transition pitches up as drag/lift allow.
 
 import {
   G0, DEG, clamp, vSub, vAdd, vScale, vNorm, vDot, qRotate, qRotateInv, qFromEuler, qToEuler, qMul,
   qFromAxisAngle, m3MulV, wrapPi, slew, vAccum,
 } from '../core/math.js';
-import { LowPass2Vec } from '../core/filters.js';
+import { LowPass2Vec, LowPass1 } from '../core/filters.js';
 import { rotorAero, omegaForThrust, rotorAxisAndHub } from '../physics/rotor.js';
 import { kvToKt } from '../physics/motor.js';
 import { fullThrottleOmega } from '../physics/propulsion.js';
+import { liftingSurfaceCoeffs } from '../physics/aero.js';
 import { wlsAlloc } from './allocator.js';
 import { AttitudeController, attitudeFromThrustAndYaw } from './attitude.js';
 import { McPositionController } from './mc.js';
@@ -26,6 +42,7 @@ import { buildEffectivenessPlan, computeEffectiveness } from './effectiveness.js
 import { DEFAULT_TRANSITION, DEFAULT_CONTROL, defaultTiltSchedule, scheduleFraction } from './vtol.js';
 
 const GNED = [0, 0, G0];
+const Q_TS = qFromAxisAngle([0, 1, 0], 90 * DEG); // tailsitter: hover body frame = MC frame ⊗ qy(90°)
 
 export class FlightController {
   constructor(model, physics, opts = {}) {
@@ -49,13 +66,18 @@ export class FlightController {
     this.TmaxNom = model.rotors.map((r, i) => Math.max(1, rotorAero(r, this.OmegaMaxNom[i], [0, 0, 0], r.axis, 1.225).T));
     const span = model.ref?.b || 2;
     this.Lref = Math.max(0.3, 0.25 * span);
+    // in-flight idle thrust per rotor (≈ PX4 MPC_THR_MIN / motor idle): 1 % of the nominal static maximum
+    this.Tidle = 0.01 * Math.min(...this.TmaxNom);
+    this.wingPolar = this.tailsitter ? makeWingPolar(model) : null;
     this._buildLoops();
     this.reset();
   }
 
   _buildLoops() {
     const c = this.c;
-    this.attMc = new AttitudeController({ kAtt: c.mcAttBW, kRate: c.mcRateBW, rateMax: c.rateMaxDeg.map((d) => d * DEG), yawWeight: c.yawWeight });
+    // tailsitter hover: the thrust axis is body +x, so the reduced-attitude (tilt-priority) logic and the
+    // yaw de-weighting act about body x (the multicopter "yaw" axis of a nose-up tailsitter)
+    this.attMc = new AttitudeController({ kAtt: c.mcAttBW, kRate: c.mcRateBW, rateMax: c.rateMaxDeg.map((d) => d * DEG), yawWeight: c.yawWeight, thrustAxis: this.tailsitter ? [1, 0, 0] : [0, 0, -1] });
     this.attFw = new AttitudeController({ kAtt: c.fwAttBW, kRate: c.fwRateBW, rateMax: c.rateMaxDeg.map((d) => d * DEG), yawWeight: 1 });
     this.pos = new McPositionController({
       kPos: c.posKp, kVel: c.velKp, kVelI: c.velKi,
@@ -65,15 +87,31 @@ export class FlightController {
     this.tecs = new Tecs({ mass: this.model.mass, pitchMin: c.pitchMinDeg * DEG, pitchMax: c.pitchMaxDeg * DEG, ...(c.tecs || {}) });
     this.lat = new LateralGuidance({ rollMax: c.rollMaxDeg * DEG, ...(c.lateral || {}) });
     const fc = c.indiCutoffHz;
-    this.fWd = new LowPass2Vec(3, fc, this.hz);
-    this.fSf = new LowPass2Vec(3, fc, this.hz);
-    this.fT = new LowPass2Vec(this.nR, fc, this.hz);
-    this.fS = new LowPass2Vec(this.nS, fc, this.hz);
-    // rotor-speed filter (same dynamics as the other INDI feedback) for the rotor spin-up torque
-    // compensation ("G2" term, Smeur et al. 2016, JGCD 39(3)): differential-RPM yaw control produces a
-    // reaction torque J·dΩ/dt that, at high frequency, is ~10–100× the aerodynamic torque increment.
+    // INDI feedback filters — all the same 2nd-order Butterworth so that ω̇_f, f_f and u_f are synchronised
+    this.fGyro = new LowPass2Vec(3, fc, this.hz);   // gyro → differentiated for ω̇_f
+    this.fSf = new LowPass2Vec(3, fc, this.hz);     // accelerometer
+    this.fT = new LowPass2Vec(this.nR, fc, this.hz); // RPM-derived rotor thrust
+    this.fS = new LowPass2Vec(this.nS, fc, this.hz); // servo positions
+    // rotor-speed filter for the rotor spin-up torque compensation ("G2" term, Smeur et al. 2016, JGCD 39(3)):
+    // differential-RPM yaw control produces a reaction torque J·dΩ/dt that, at high frequency, is ~10–100× the
+    // aerodynamic torque increment.
     this.fW = new LowPass2Vec(this.nR, fc, this.hz);
+    // Force channels: the external (aero/gear) force is estimated as m·f_f − Σ T_f·a on a SLOWER, equally
+    // synchronised filter pair (accelerometer vibration would otherwise go straight into the collective);
+    // the increments are still taken about the (faster) INDI actuator state. Moment channels are unaffected.
+    const fcF = c.indiForceCutoffHz ?? 3;
+    this.fSfL = new LowPass2Vec(3, fcF, this.hz);
+    this.fTL = new LowPass2Vec(this.nR, fcF, this.hz);
+    // air-data filter (pitot noise): first order, τ = airTau
+    this.fAir = [0, 1, 2, 3].map(() => new LowPass1(c.airTau ?? 0.1)); // air-velocity xyz + pitot airspeed
+    // TECS airspeed-rate estimate: first-order low-pass on the along-track acceleration (PX4 filters the
+    // specific-total-energy rate with FW_T_STE_R_TC = 0.4 s). The TECS loops run at ~0.2 Hz (5 s time
+    // constants), so accelerometer vibration above ~1 Hz must not reach the throttle.
+    this.fVdot = new LowPass1(c.tecsVdotTau ?? 0.4);
+    this.fWind = [new LowPass1(c.windFFTau ?? 0.3), new LowPass1(c.windFFTau ?? 0.3)];
+    this.airInit = false;
     this.WFprev = null;
+    this.wGprev = null;
   }
 
   reset(state) {
@@ -86,16 +124,35 @@ export class FlightController {
     this.collective = 0;          // absolute collective thrust (ground phases)
     this.decelI = 0;
     this.tsPitch = 90 * DEG;      // tailsitter attitude pitch setpoint during transitions
+    this.tsBranch = 'thrust';     // tailsitter transition solution branch: 'thrust' | 'wing'
     this.posSp = state ? [state.pos[0], state.pos[1], state.pos[2]] : [0, 0, 0];
-    this.yawSp = state ? qToEuler(state.q)[2] : 0;
+    this.yawSp = state ? this._heading(state.q) : 0;
     this.track = null;
     this.indiReady = false;
     this.events = [];
     this.request = null;
-    this.lastCmd = { rotorOmegaCmd: new Float64Array(this.nR), servoCmd: Float64Array.from(this.model.servos.map((s) => s.init ?? 0)) };
+    this.lastCmd = { rotorOmegaCmd: new Float64Array(this.nR), servoCmd: Float64Array.from(this.model.servos.map((s) => s.init ?? 0)), sat: [], satFrac: 0 };
     this.status = {};
     this.touchdown = null;
     this.hHold = state ? -state.pos[2] : 0;
+    this.est = null;
+    this.Tmax = null;
+    this._omMax = null;
+    this.FextB = null;
+    this.windAccNE = null;
+    this.weathervane = false;
+    this.landHoldT = 0;
+    this.airInit = false; // re-seed the air-data filters from the next sample (UI resets reuse the controller)
+    if (this.fWind) this.fWind.forEach((f) => f.reset(0));
+  }
+
+  /** Heading of the vehicle: ZYX yaw, or for a tailsitter the yaw of its multicopter frame (belly direction). */
+  _heading(q) {
+    if (!this.tailsitter) return qToEuler(q)[2];
+    const zb = qRotate(q, [0, 0, 1]), xb = qRotate(q, [1, 0, 0]);
+    // belly direction when nose-up, nose direction when level: whichever is more horizontal
+    const v = Math.hypot(zb[0], zb[1]) > Math.hypot(xb[0], xb[1]) ? zb : xb;
+    return Math.atan2(v[1], v[0]);
   }
 
   _setMode(mode, t, sub = '') {
@@ -121,26 +178,58 @@ export class FlightController {
     return (s.hoverAngle ?? 0) !== (s.cruiseAngle ?? s.hoverAngle ?? 0);
   }
 
-  _rotorLimits(sensors) {
-    const n = this.nR, Tmax = new Float64Array(n);
-    const Vbus = sensors.Vbatt || (this.model.battery ? this.model.battery.S * 3.7 : 22);
-    const airVel = sensors.airVelBody;
+  /**
+   * Rotor states estimated from ESC RPM telemetry: thrust, torque, force vector and slipstream (vi, wake
+   * direction) from the rotor model at the measured RPM and air data. Also the hub inflow (used for limits
+   * and for the Ω command inversion).
+   */
+  _rotorEstimates(s) {
+    const n = this.nR;
+    if (!this.est) {
+      this.est = { T: new Float64Array(n), Q: new Float64Array(n), F: new Array(n), axis: new Array(n), hub: new Array(n), vHub: new Array(n), states: new Array(n) };
+    }
+    const e = this.est, w = s.omega, av = s.airVelBody;
     for (let i = 0; i < n; i++) {
       const r = this.model.rotors[i];
-      const { axis, hub } = rotorAxisAndHub(r, sensors.servo);
-      const vHub = vAdd(airVel, [
-        sensors.omega[1] * hub[2] - sensors.omega[2] * hub[1],
-        sensors.omega[2] * hub[0] - sensors.omega[0] * hub[2],
-        sensors.omega[0] * hub[1] - sensors.omega[1] * hub[0],
-      ]);
-      // full-throttle speed (motor/prop equilibrium), refreshed at 10 Hz
-      if (!this._omMax) this._omMax = { t: -1, v: new Float64Array(n) };
-      if (sensors.t - this._omMax.t > 0.1 || this._omMax.t < 0) {
-        if (i === n - 1) this._omMax.t = sensors.t;
-        this._omMax.v[i] = fullThrottleOmega(r, Vbus, sensors.rho, vHub, axis);
-      }
+      const { axis, hub } = rotorAxisAndHub(r, s.servo);
+      const vHub = [av[0] + w[1] * hub[2] - w[2] * hub[1], av[1] + w[2] * hub[0] - w[0] * hub[2], av[2] + w[0] * hub[1] - w[1] * hub[0]];
+      const a = rotorAero(r, s.rotorW[i], vHub, axis, s.rho);
+      e.T[i] = Number.isFinite(a.T) ? a.T : 0;
+      e.Q[i] = Number.isFinite(a.Q) ? a.Q : 0;
+      e.F[i] = a.F; e.axis[i] = axis; e.hub[i] = hub; e.vHub[i] = vHub;
+      e.states[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir };
+    }
+    return e;
+  }
+
+  /**
+   * Air data. `airspeed` (TECS, tilt schedule, transition triggers) is the pitot reading (body-x flow, no reverse-
+   * flow reading), smoothed with τ = airTau. `airVelBody` (rotor inflow, surface effectiveness, crab, tailsitter
+   * flight-path angle) is the nav filter's air-relative velocity v − ŵ, also smoothed; the wind estimate is kept
+   * consistent with it. With the 'ideal' sensor profile both are the true values.
+   */
+  _airData(dt, s) {
+    const a = s.airVelBody;
+    if (!this.airInit) { this.fAir.forEach((f, k) => f.reset(a[k])); this.fAir[3].reset(s.airspeed); this.airInit = true; }
+    const av = [this.fAir[0].update(a[0], dt), this.fAir[1].update(a[1], dt), this.fAir[2].update(a[2], dt)];
+    const V = this.fAir[3].update(s.airspeed, dt);
+    const aw = qRotate(s.q, av);
+    return { ...s, airVelBody: av, airspeed: V, windNED: [s.vel[0] - aw[0], s.vel[1] - aw[1], s.vel[2] - aw[2]] };
+  }
+
+  _rotorLimits(s) {
+    const n = this.nR, Tmax = new Float64Array(n);
+    const Vbus = s.Vbatt || (this.model.battery ? this.model.battery.S * 3.7 : 22);
+    const e = this.est;
+    // full-throttle speed (motor/prop equilibrium), refreshed at 10 Hz
+    if (!this._omMax) this._omMax = { t: -1, v: new Float64Array(n) };
+    const refresh = s.t - this._omMax.t > 0.1 || this._omMax.t < 0;
+    if (refresh) this._omMax.t = s.t;
+    for (let i = 0; i < n; i++) {
+      const r = this.model.rotors[i];
+      if (refresh) this._omMax.v[i] = fullThrottleOmega(r, Vbus, s.rho, e.vHub[i], e.axis[i]);
       const Om = this._omMax.v[i];
-      let T = rotorAero(r, Om, vHub, axis, sensors.rho).T;
+      let T = rotorAero(r, Om, e.vHub[i], e.axis[i], s.rho).T;
       if (!(T > 0)) T = 0;
       let scale = 1;
       if (r.fwMode === 'off') scale = this.liftScale;
@@ -151,10 +240,10 @@ export class FlightController {
   }
 
   // -------------------------------------------------------------------------------------------- main update
-  update(dt, sensors, request) {
+  update(dt, sensorsIn, request) {
     if (request) this.request = request;
     this.tMode += dt;
-    const m = this.model.mass;
+    const sensors = this._airData(dt, sensorsIn);
     const R = (v) => qRotate(sensors.q, v);
     const Rt = (v) => qRotateInv(sensors.q, v);
     const euler = qToEuler(sensors.q);
@@ -164,78 +253,102 @@ export class FlightController {
     const alt = -sensors.pos[2];
     const t = sensors.t;
 
-    // ---- filtered INDI feedback
-    const Tmeas = sensors.rotors.map((r) => Math.max(0, r.T));
-    const wdF = this.fWd.update(sensors.omegaDot);
-    const sfF = this.fSf.update(sensors.specificForce);
+    // ---- sensor processing + filtered INDI feedback
+    const est = this._rotorEstimates(sensors);
+    const Tmeas = Float64Array.from(est.T, (x) => Math.max(0, x));
+    const wG = Float64Array.from(this.fGyro.update(sensors.omega));
+    const sfF = Float64Array.from(this.fSf.update(sensors.specificForce));
     const TF = this.fT.update(Tmeas);
     const SF = this.fS.update(sensors.servo);
     const WF = Float64Array.from(this.fW.update(sensors.rotorW));
+    const sfFL = Float64Array.from(this.fSfL.update(sensors.specificForce));
+    const TFL = this.fTL.update(Tmeas);
     if (!this.indiReady) {
-      this.fWd.reset(sensors.omegaDot); this.fSf.reset(sensors.specificForce);
-      this.fT.reset(Tmeas); this.fS.reset(sensors.servo);
+      this.fGyro.reset(sensors.omega); wG.set(sensors.omega);
+      this.fSf.reset(sensors.specificForce); sfF.set(sensors.specificForce);
+      this.fSfL.reset(sensors.specificForce); sfFL.set(sensors.specificForce);
+      this.fT.reset(Tmeas); this.fTL.reset(Tmeas); this.fS.reset(sensors.servo);
       this.fW.reset(sensors.rotorW); WF.set(sensors.rotorW);
-      this.WFprev = null;
+      this.WFprev = null; this.wGprev = null;
     }
+    // external force estimate on the slow filter pair, and actuator force at the INDI-filtered state (body frame)
+    const Fext = [0, 0, 0], Fact = [0, 0, 0];
+    for (let k = 0; k < 3; k++) Fext[k] = this.model.mass * sfFL[k];
+    for (let i = 0; i < this.nR; i++) { vAccum(Fext, est.axis[i], -TFL[i]); vAccum(Fact, est.axis[i], TF[i]); }
+    // ω̇_f: backward difference of the filtered gyro (= LP2 applied to ω̇, with the same phase lag as f_f, u_f)
+    const wdF = [0, 0, 0];
+    if (this.wGprev) for (let k = 0; k < 3; k++) wdF[k] = (wG[k] - this.wGprev[k]) / dt;
+    this.wGprev = wG;
     // filtered rotor spin-up reaction torque  M_acc = Σ −s_i J_i dΩ_i/dt a_i  (body frame)
     const Macc = [0, 0, 0];
     if (this.WFprev) {
       for (let i = 0; i < this.nR; i++) {
         const r = this.model.rotors[i];
-        const ax = sensors.rotors[i].axis;
         const OmDot = (WF[i] - this.WFprev[i]) / dt;
-        vAccum(Macc, ax, -r.spin * r.J * OmDot);
+        vAccum(Macc, est.axis[i], -r.spin * r.J * OmDot);
       }
     }
     this.WFprev = WF;
+    this.sfF = sfF;
+    this.sfFL = sfFL;
+    // kinematic acceleration from the (filtered) accelerometer: a = R f + g
+    const aF = R(sfF);
+    this.accNED = [aF[0], aF[1], aF[2] + G0];
+    this.Tmax = this._rotorLimits(sensors);
+    this.FextB = Fext;
 
     const req = this.request;
     this.request = null;
     const out = this._modeLogic(dt, sensors, req, { euler, gs, V, alt, t, R, Rt });
 
     // ---- allocation
-    const cmd = this._allocate(dt, sensors, out, { wdF, sfF, TF, SF, Tmeas, Macc });
+    const cmd = this._allocate(dt, sensors, out, { wdF, sfF, TF, SF, Tmeas, Macc, Fext, Fact });
     this.lastCmd = cmd;
     this.status = {
       mode: this.mode, sub: this.sub, chi: this.chi, liftScale: this.liftScale, cruiseScale: this.cruiseScale,
       tiltDeg: this.tiltServos.map((j) => sensors.servo[j] / DEG),
       sat: cmd.sat, satFrac: cmd.satFrac, qSp: out.qSp, eulerSp: out.qSp ? qToEuler(out.qSp) : null,
       accSp: out.accSp || null, velSp: out.velSp || null, FxAbs: out.FxAbs ?? null, collective: this.collective,
+      tsPitchDeg: this.tailsitter ? this.tsPitch / DEG : null, tsBranch: this.tailsitter ? this.tsBranch : null,
     };
     return cmd;
   }
 
   // -------------------------------------------------------------------------------------------- mode manager
   _modeLogic(dt, s, req, k) {
-    const tr = this.tr, c = this.c;
-    const { euler, gs, V, alt, t } = k;
+    const c = this.c;
+    const { alt, t } = k;
     const touching = s.gear && s.gear.touching;
+    const heading = this._heading(s.q);
 
     // generic requests
     if (req) {
       if (req.name === 'takeoff' && (this.mode === 'ground' || this.mode === 'landed')) {
         this.takeoffAlt = req.alt ?? 30;
         this.posSp = [s.pos[0], s.pos[1], -this.takeoffAlt];
-        this.yawSp = euler[2];
+        this.yawSp = heading;
+        this.weathervane = false;
         this._setMode('spinup', t);
         this.collective = 0;
       } else if (req.name === 'hover') {
-        if (['fw', 'front'].includes(this.mode)) this._startBack(s, t, euler);
+        if (['fw', 'front'].includes(this.mode)) this._startBack(s, t, k.euler);
         else if (this.mode !== 'back') {
           this.posSp = req.pos ? [req.pos[0], req.pos[1], req.alt != null ? -req.alt : s.pos[2]] : [s.pos[0], s.pos[1], this.posSp?.[2] ?? s.pos[2]];
           if (req.yaw != null) this.yawSp = req.yaw;
           if (this.mode !== 'hover') this._setMode('hover', t);
         }
       } else if (req.name === 'front' && ['hover', 'takeoff'].includes(this.mode)) {
-        this._startFront(s, t, req.heading ?? euler[2]);
+        this._startFront(s, t, req.heading ?? heading);
       } else if (req.name === 'back' && ['fw', 'front'].includes(this.mode)) {
-        this._startBack(s, t, euler);
+        this._startBack(s, t, k.euler);
       } else if (req.name === 'fw') {
         this.fwSp = { ...this.fwSp, ...req };
       } else if (req.name === 'land' && ['hover', 'takeoff'].includes(this.mode)) {
         this.posSp = [s.pos[0], s.pos[1], s.pos[2]];
         this._setMode('land', t);
         this.touchdown = null;
+        this.landHoldT = 0;
+        this.weathervane = true; // land at the minimum-drag heading (into the wind / edge-on, see _weathervane)
       } else if (req.name === 'goto' && this.mode === 'hover') {
         this.posSp = [req.pos[0], req.pos[1], this.posSp[2]];
       } else if (req.name === 'manual') {
@@ -276,13 +389,29 @@ export class FlightController {
         return this._mcOut(dt, s, k);
       case 'land': {
         const below = alt < 4;
-        const rate = below ? c.landFinalDescent : c.landDescent;
+        let rate = below ? c.landFinalDescent : c.landDescent;
+        // Land where you are (leash): the horizontal setpoint is dragged along so it is never more than landLeash
+        // from the vehicle. Otherwise a vehicle that was blown downwind at altitude flies back toward the land
+        // point at full lean as the wind weakens near the ground, and touches down while doing so (tilt-wing in a
+        // 6.5 m/s head wind: 4 m/s and 30° nose-down at touchdown).
+        const ex = s.pos[0] - this.posSp[0], ey = s.pos[1] - this.posSp[1], eh = Math.hypot(ex, ey);
+        const leash = c.landLeash ?? 2;
+        if (eh > leash) { const f = 1 - leash / eh; this.posSp = [this.posSp[0] + ex * f, this.posSp[1] + ey * f, this.posSp[2]]; }
+        // Final-descent gate: below 4 m the descent is held while the vehicle still slides over the ground
+        // (|v_h| > landVhMax), for at most landHoldMax seconds (then it lands anyway rather than hover until the
+        // battery is empty; a bad touchdown is then reported by the touchdown checks).
+        if (below && !this.touchdown && Math.hypot(s.vel[0], s.vel[1]) > (c.landVhMax ?? 0.8) && (this.landHoldT || 0) < (c.landHoldMax ?? 10)) {
+          rate = 0;
+          this.landHoldT = (this.landHoldT || 0) + dt;
+        }
         if (touching && !this.touchdown) {
           this.touchdown = { t, vz: s.vel[2] };
           this.events.push({ t, type: 'touchdown', vz: s.vel[2] });
         }
         if (this.touchdown && (t - this.touchdown.t > 0.4 || Math.abs(s.vel[2]) < 0.15)) {
-          this.collective = Math.max(0, s.rotors.reduce((acc, r) => acc + (Number.isFinite(r.T) ? r.T : 0), 0));
+          let sum = 0;
+          for (let i = 0; i < this.nR; i++) sum += Math.max(0, this.est.T[i]);
+          this.collective = sum;
           this._setMode('landed', t);
           this.itemDone = true;
           return { absolute: true, collective: this.collective };
@@ -325,29 +454,87 @@ export class FlightController {
     const pc = this.pos.update(dt, { pos: s.pos, vel: s.vel }, { posSp, velFF, velMaxUp: opts.velUp });
     const acc = pc.accSpNED;
     const fDesNed = vSub(acc, GNED);
-    const fdir = vScale(fDesNed, 1 / Math.max(vNorm(fDesNed), 1e-6));
+    const fThr = this._windFF(s, fDesNed);
+    this._weathervane(dt, s);
+    const fdir = vScale(fThr, 1 / Math.max(vNorm(fThr), 1e-6));
     let qSp;
     if (this.tailsitter) {
       const qMc = attitudeFromThrustAndYaw(fdir, this.yawSp, [0, 0, -1]);
-      qSp = qMul(qMc, qFromAxisAngle([0, 1, 0], 90 * DEG));
+      qSp = qMul(qMc, Q_TS);
     } else {
       qSp = attitudeFromThrustAndYaw(fdir, this.yawSp, [0, 0, -1]);
     }
     const fDesBody = qRotateInv(s.q, fDesNed);
     return {
       qSp, yawRateFF: 0, att: 'mc', fDesBody, accSp: acc, velSp: pc.velSpNED,
-      Wv: this.tailsitter ? [10, 0, 0, 100, 100, 5] : [0, 0, 10, 100, 100, 5],
+      Wv: this.tailsitter ? this._tsWv(s.q, 10, 0) : [0, 0, 10, 100, 100, 5],
       allocTilts: true,
     };
   }
 
+  /**
+   * INDI outer loop (Smeur, de Croon & Chu 2018, "Cascaded incremental nonlinear dynamic inversion for MAV
+   * disturbance rejection", CEP 73): the thrust DIRECTION also cancels the measured horizontal external
+   * (aerodynamic) force F_ext = m f_f − Σ T_f a (3 Hz pair), so steady wind drag is compensated directly instead
+   * of only through the velocity integrator, whose output is capped at accMaxH (3.5 m/s² ≈ 20° of lean — less
+   * than a broadside tailsitter wing needs in 10 m/s of wind). The thrust MAGNITUDE already includes F_ext via
+   * the INDI force channel. Not used in ground contact (F_ext then contains the gear reaction).
+   */
+  _windFF(s, fDesNed) {
+    const off = !this.FextB || (s.gear && s.gear.touching) || this.c.windFF === false || (this.mode === 'takeoff' && -s.pos[2] < 1);
+    const Fe = off ? [0, 0, 0] : qRotate(s.q, this.FextB);
+    const m = this.model.mass;
+    // a further first-order low-pass (τ = windFFTau) on the NED horizontal force: the feed-forward is for wind on
+    // the position-loop time scale; faster content is accelerometer vibration (attitude/servo jitter otherwise)
+    const dt = 1 / this.hz;
+    const aN = this.fWind[0].update(Fe[0] / m, dt), aE = this.fWind[1].update(Fe[1] / m, dt);
+    this.windAccNE = [aN, aE];
+    if (off) return fDesNed;
+    const f = [fDesNed[0] - aN, fDesNed[1] - aE, fDesNed[2]];
+    // lean limit for the compensated thrust vector: the vehicle's MC tilt limit unless a wider wind envelope is set
+    const lim = Math.tan((this.c.tiltMaxWindDeg ?? this.c.tiltMaxDeg) * DEG);
+    const h = Math.hypot(f[0], f[1]), up = -f[2];
+    if (up > 0 && h > up * lim) { const k = (up * lim) / h; f[0] *= k; f[1] *= k; }
+    return f;
+  }
+
+  /**
+   * Weathervane (PX4 WV_EN for fixed-wing VTOLs in hover): after a back transition and for the landing, yaw to the
+   * minimum-drag heading. A horizontal wing hovering tail- or side-on to the wind loads the pitch/roll axes
+   * with reversed-flow wing/tail moments that can exceed the hover authority (Osprey: nose-down departure in a
+   * 9 m/s tailwind), so those types turn the nose into the wind. A wing that is BROADSIDE to the heading in hover
+   * — tailsitter belly, tilt-wing with the wing near vertical — is at its MAXIMUM drag nose-/belly-into-wind
+   * (C_D·A ≈ 0.8–0.9 m² vs ≈ 0.15 m² edge-on): those turn edge-on (wind along the span, nearest of ±90°). Nose-into-
+   * wind on the tilt-wing needed the full 30° lean in the 6.5 m/s cases and touched down at 15–30° of lean.
+   * The wind direction comes from the measured drag (−F_ext,h, as PX4 infers it from the attitude setpoint), not
+   * from the air-data vector.
+   */
+  _weathervane(dt, s) {
+    if (!this.weathervane || this.c.weathervane === false || !this.windAccNE) return;
+    if (-s.pos[2] < 1.5 || (s.gear && s.gear.touching)) return;
+    const [aN, aE] = this.windAccNE;
+    if (Math.hypot(aN, aE) < (this.c.wvMinAcc ?? 0.5)) return; // ≈ 3° of lean
+    const upwind = Math.atan2(-aE, -aN);
+    let target = upwind;
+    if (this.tailsitter || (this.type === 'tiltwing' && this.chi < 0.3)) {
+      const a = wrapPi(upwind + Math.PI / 2), b = wrapPi(upwind - Math.PI / 2);
+      target = Math.abs(wrapPi(a - this.yawSp)) <= Math.abs(wrapPi(b - this.yawSp)) ? a : b;
+    }
+    const step = (this.c.wvRateDeg ?? 20) * DEG * dt;
+    this.yawSp = wrapPi(this.yawSp + clamp(wrapPi(target - this.yawSp), -step, step));
+  }
+
   _startFront(s, t, heading) {
     this._setMode('front', t, 'P1');
+    this.weathervane = false;
+    this.crabSp = null;
     this.track = { start: [s.pos[0], s.pos[1]], dir: [Math.cos(heading), Math.sin(heading)], heading };
     this.hHold = -s.pos[2];
     this.vAlongSp = Math.max(0, s.vel[0] * Math.cos(heading) + s.vel[1] * Math.sin(heading));
     this.frontAlt0 = -s.pos[2];
-    this.tsPitch = qToEuler(s.q)[1];
+    // fuselage pitch setpoint starts at the hover attitude and is slewed to pitchFront (see _frontOut)
+    this.frontPitch = clamp(qToEuler(s.q)[1], (this.c.pitchMinDeg ?? -15) * DEG, (this.c.pitchMaxDeg ?? 20) * DEG);
+    if (this.tailsitter) { this.tsPitch = this._trackPitch(s.q, this.track.dir); this.tsBranch = 'thrust'; }
     this.pos.reset?.();
     this.events.push({ t, type: 'front-transition-start' });
   }
@@ -356,48 +543,153 @@ export class FlightController {
     const heading = Math.atan2(s.vel[1], s.vel[0]);
     this._setMode('back', t, 'tilt');
     this.track = { start: [s.pos[0], s.pos[1]], dir: [Math.cos(heading), Math.sin(heading)], heading };
-    this.yawSp = euler[2];
+    this.yawSp = this.tailsitter ? heading : euler[2];
     this.hHold = -s.pos[2];
     this.vAlongSp = Math.hypot(s.vel[0], s.vel[1]);
     this.decelI = Math.max(0, euler[1]);
-    this.tsPitch = euler[1];
+    if (this.tailsitter) this.tsPitch = this._trackPitch(s.q, this.track.dir);
     this.pos.reset?.();
     this.events.push({ t, type: 'back-transition-start', V: this.vAlongSp });
   }
 
+  /**
+   * Tailsitter allocation weights. Yaw (about the world vertical) is the low-priority moment, and the world
+   * vertical is body x when nose-up but body z when level, so the body-x (L) and body-z (N) weights are blended
+   * with the elevation θ of body x: nose-up [.., 5, 100, 100], level [.., 100, 100, 5].
+   */
+  _tsWv(q, wFx, wFz) {
+    const s2 = Math.sin(this._trackPitch(q)) ** 2;
+    return [wFx, 0, wFz, 100 - 95 * s2, 100, 5 + 95 * s2];
+  }
+
+  /** Elevation of the body x axis above the horizon (tailsitter "pitch", quaternion-based, no Euler singularity). */
+  _trackPitch(q) {
+    const xb = qRotate(q, [1, 0, 0]);
+    return Math.atan2(-xb[2], Math.hypot(xb[0], xb[1]));
+  }
+
   /** Track-following MC loop used during transitions: along-track velocity setpoint + hold line/alt. */
-  _trackLoop(dt, s, vAlong, accLimH) {
+  _trackLoop(dt, s, vAlong, accLimH, extra = {}) {
     const d = this.track.dir;
     const rel = [s.pos[0] - this.track.start[0], s.pos[1] - this.track.start[1]];
     const along = rel[0] * d[0] + rel[1] * d[1];
     const posSp = [this.track.start[0] + d[0] * along, this.track.start[1] + d[1] * along, -this.hHold];
     const velFF = [d[0] * vAlong, d[1] * vAlong, 0];
-    const pc = this.pos.update(dt, { pos: s.pos, vel: s.vel }, { posSp, velFF, velMaxH: 40, accMaxH: accLimH });
+    const pc = this.pos.update(dt, { pos: s.pos, vel: s.vel }, { posSp, velFF, velMaxH: 40, accMaxH: accLimH, ...extra });
     return pc;
+  }
+
+  /** Tailsitter attitude setpoint: pitch θ in the vertical plane of the track, coordinated bank φ about it. */
+  _tsAttitude(theta, bank, heading, d) {
+    const qPlane = qFromEuler(0, theta, heading);
+    if (!bank) return qPlane;
+    return qMul(qFromAxisAngle([d[0], d[1], 0], bank), qPlane);
+  }
+
+  /**
+   * Tailsitter transition inversion: pitch θ (body-x elevation) and thrust T such that thrust + wing aero
+   * produce the desired in-plane force (see header). Returns { theta, T, alpha, branch, feasible, Fup, Flat }.
+   */
+  _tsSolve(s, accNED, d) {
+    const m = this.model.mass;
+    const Fh = m * (accNED[0] * d[0] + accNED[1] * d[1]);
+    const Fup = m * (G0 - accNED[2]);
+    const Flat = m * (-accNED[0] * d[1] + accNED[1] * d[0]);
+    const va = qRotate(s.q, s.airVelBody);
+    const vh = va[0] * d[0] + va[1] * d[1], vup = -va[2];
+    const Vp = Math.hypot(vh, vup);
+    const gam = Vp > 1 ? Math.atan2(vup, vh) : 0;
+    const qS = 0.5 * s.rho * Vp * Vp * this.wingPolar.S;
+    const sg = Math.sin(gam), cg = Math.cos(gam);
+    let Tcap = 0;
+    for (let i = 0; i < this.nR; i++) Tcap += this.Tmax[i];
+    const Tlim = 0.85 * Tcap;
+    const roots = [];
+    let prev = null;
+    let bestT0 = null; // fallback: vertical balance with idle thrust
+    for (let th = 95 * DEG; th >= -12 * DEG - 1e-9; th -= 2.5 * DEG) {
+      const a = this.wingPolar.coeffs(th - gam);
+      const L = qS * a.CL, D = qS * a.CD;
+      const Ah = -L * sg - D * cg, Aup = L * cg - D * sg;
+      const Rh = Fh - Ah, Rup = Fup - Aup;
+      const st = Math.sin(th), ct = Math.cos(th);
+      const r = Rh * st - Rup * ct;
+      const T = Rh * ct + Rup * st;
+      const cur = { th, r, T, alpha: th - gam, Rup, sigma: a.sigma };
+      if (prev && prev.r > 0 && r <= 0) {
+        const f = prev.r / (prev.r - r);
+        roots.push({ theta: prev.th + f * (th - prev.th), T: prev.T + f * (T - prev.T), alpha: prev.alpha + f * (cur.alpha - prev.alpha), sigma: prev.sigma + f * (cur.sigma - prev.sigma) });
+      }
+      // idle-thrust vertical balance: lowest θ (attached flow) where the aero vertical force alone suffices
+      if (prev && prev.Rup <= 0 && Rup > 0 && a.sigma < 0.5) {
+        const f = prev.Rup / (prev.Rup - Rup);
+        bestT0 = { theta: prev.th + f * (th - prev.th), T: 0, alpha: prev.alpha + f * (cur.alpha - prev.alpha), sigma: a.sigma };
+      }
+      prev = cur;
+    }
+    let best = null;
+    for (const r of roots) if (r.T >= 0 && r.T <= Tlim && (!best || r.T < best.T)) best = r;
+    let feasible = !!best;
+    if (!best) {
+      if (bestT0 && !roots.some((r) => r.T >= 0)) best = bestT0;           // decelerating: glide, aero only
+      else if (roots.length) best = roots.reduce((a, b) => (Math.abs(b.T - Tlim) < Math.abs(a.T - Tlim) ? b : a));
+      else best = { theta: Math.atan2(Fup, Math.max(Fh, 0)), T: Math.hypot(Fh, Fup), alpha: 0, sigma: 1 };
+    }
+    return { ...best, branch: best.sigma < 0.5 ? 'wing' : 'thrust', feasible, Fup, Flat, Fh, Vp };
   }
 
   _frontOut(dt, s, k) {
     const tr = this.tr;
     const V = k.V;
-    const heading = this.track.heading;
+    // Wings-level crab into a crosswind (non-tailsitters): hold the nose along the AIR-relative velocity of the
+    // track, ψ = χ − asin(w⊥/V), instead of along the ground track. Holding ψ = χ in a 6.5 m/s crosswind means
+    // ~25° of sideslip at 15 m/s; the fins/tilted wings then weathervane the aircraft and the yaw demand eats the
+    // differential thrust and flaperons needed for roll (tilt-wing: lost 7.5 m). Slewed at 20°/s.
+    let heading = this.track.heading;
+    if (!this.tailsitter && s.windNED) {
+      const d = this.track.dir;
+      const wc = -s.windNED[0] * d[1] + s.windNED[1] * d[0];   // wind component toward the right of track
+      const Va = Math.max(V, 5, Math.abs(wc) / 0.6);
+      const crab = -Math.asin(clamp(wc / Va, -0.6, 0.6));
+      this.crabSp = this.crabSp == null ? 0 : this.crabSp;
+      this.crabSp += clamp(crab - this.crabSp, -20 * DEG * dt, 20 * DEG * dt);
+      heading = wrapPi(heading + this.crabSp);
+    }
     this.yawSp = heading;
     // abort conditions (quad-chute)
     if (this.tMode > tr.frontTimeout || k.alt < Math.min(tr.minAltitude, this.frontAlt0 - 1) || this.frontAlt0 - k.alt > tr.altLossAbort) {
       this.events.push({ t: k.t, type: 'front-transition-abort', reason: this.tMode > tr.frontTimeout ? 'timeout' : 'altitude' });
-      this.posSp = [s.pos[0], s.pos[1], -Math.max(k.alt, tr.minAltitude)];
       this._startBack(s, k.t, k.euler);
+      // recover to at least the minimum safe altitude (the back transition and the following hover hold hHold;
+      // a posSp set here would be overwritten at the hover hand-over)
+      this.hHold = Math.max(this.hHold, tr.minAltitude);
       return this._backOut(dt, s, k);
     }
-    // accelerate along track
-    const vTarget = tr.vTrans + 4;
-    this.vAlongSp = Math.min(vTarget, this.vAlongSp + tr.accelFront * dt);
-    const pc = this._trackLoop(dt, s, this.vAlongSp, tr.accelFront * 1.5 + 1);
+    // accelerate along track. The target is an AIRSPEED (vTrans + 4 m/s) expressed as a ground-speed setpoint
+    // with the estimated along-track wind: in a 6.5 m/s tailwind a ground-speed cap of vTrans + 4 would leave
+    // the airspeed 2.5 m/s short of vTrans for ever (timeout abort).
+    const d0 = this.track.dir;
+    const wAlong = s.windNED ? s.windNED[0] * d0[0] + s.windNED[1] * d0[1] : 0;
+    const vTarget = Math.max(2, tr.vTrans + 4 + wAlong);
+    this.vAlongSp = this.vAlongSp < vTarget ? Math.min(vTarget, this.vAlongSp + tr.accelFront * dt) : slew(this.vAlongSp, vTarget, tr.accelFront * dt);
+    // never brake during a front transition: if the vehicle runs ahead of the ramp (tilt-wing tilt lead, gusts),
+    // the setpoint follows the actual along-track speed instead of commanding a deceleration (which cuts the
+    // forward-tilted rotors below the wing-borne speed and costs altitude)
+    const vAl = s.vel[0] * d0[0] + s.vel[1] * d0[1];
+    if (vAl > this.vAlongSp && vAl < vTarget) this.vAlongSp = vAl;
+    const pc = this._trackLoop(dt, s, this.vAlongSp, tr.accelFront * 1.5 + 1, this.tailsitter ? { tiltMax: 80 * DEG } : {});
     const acc = pc.accSpNED;
     const fDesNed = vSub(acc, GNED);
     let qSp, Wv;
     const d = this.track.dir;
     const aLat = -acc[0] * d[1] + acc[1] * d[0];
     const roll = clamp(Math.atan2(aLat, G0), -20 * DEG, 20 * DEG);
+    // Fuselage pitch: slewed (frontPitchRateDeg, 6°/s) from the hover attitude at transition start to
+    // pitchFront — attitude-setpoint continuity, as PX4 keeps the MC attitude through the hand-over — instead of
+    // a step. In a tailwind the hover lean is ~20° nose-up with the body-axis flow REVERSED (tail upstream, pitch
+    // statically unstable); the step commanded ~50°/s nose-down, overshot level and departed with nacelles and
+    // elevator saturated (Osprey wind180: 4/16 turbulence seeds failed with the step, 1/16 at 6°/s; 15°/s: 3/16).
+    this.frontPitch = slew(this.frontPitch ?? tr.pitchFront, tr.pitchFront, (tr.frontPitchRateDeg ?? 6) * DEG * dt);
 
     if (this.type === 'tiltrotor' || this.type === 'tiltwing') {
       const sched = scheduleFraction(tr.tiltSchedule, V);
@@ -411,8 +703,14 @@ export class FlightController {
           const lead = tr.tiltLeadV ?? 3;
           const schedLead = scheduleFraction(tr.tiltSchedule, V + lead);
           const rotSat = this.lastCmd ? this.lastCmd.sat.filter((n) => n.startsWith('rotor')).length : 0;
-          const margin = rotSat === 0 && s.vel[2] < 1.0;
-          target = Math.max(tr.tiltP1, margin ? schedLead : Math.min(schedLead, this.chi));
+          // Sinking (> 0.3 m/s, or > 0.8 m below the entry altitude) means the tilted rotors + wing no longer
+          // carry the weight — typically the lead has put the wing fully down below the wing-borne speed
+          // (CL ≈ CLmax at 13 m/s). Then tilt back toward the plain airspeed schedule: the rotors regain a
+          // vertical thrust component and the wing incidence rises.
+          const sinking = s.vel[2] > 0.3 || this.frontAlt0 - k.alt > 0.8;
+          const margin = rotSat === 0 && !sinking;
+          const sched0 = scheduleFraction(tr.tiltSchedule, V);
+          target = Math.max(tr.tiltP1, margin ? schedLead : sinking ? Math.min(this.chi, Math.max(sched0, this.chi - 0.1)) : Math.min(schedLead, this.chi));
         }
         this.chi = slew(this.chi, target, tr.tiltRate * dt);
         if (V >= tr.vTrans && this.tMode >= tr.minTime) { this.sub = 'P2'; this.tP2 = 0; }
@@ -424,18 +722,24 @@ export class FlightController {
           this._enterFw(s, k);
         }
       }
-      qSp = qFromEuler(roll, tr.pitchFront, heading);
+      qSp = qFromEuler(roll, this.frontPitch, heading);
       Wv = [6, 0, 10, 100, 100, 5];
     } else if (this.type === 'standard') {
       this.cruiseScale = slew(this.cruiseScale, 1, 2 * dt);
-      qSp = qFromEuler(roll, tr.pitchFront, heading);
+      qSp = qFromEuler(roll, this.frontPitch, heading);
       Wv = [6, 0, 10, 100, 100, 5];
       if (V >= tr.vTrans && this.tMode >= tr.minTime) this._enterFw(s, k);
-    } else { // tailsitter
-      this.tsPitch = slew(this.tsPitch, tr.tailsitterFwPitch, tr.tailsitterPitchRate * dt);
-      qSp = qFromEuler(0, this.tsPitch, heading);
-      Wv = [10, 0, 1, 100, 100, 5];
-      if (this.tsPitch <= tr.tailsitterFwPitch + 25 * DEG && V >= tr.vTrans) this._enterFw(s, k);
+    } else { // tailsitter: lift-model inversion for pitch, INDI on body-x force for thrust
+      const sol = this._tsSolve(s, acc, d);
+      if (sol.branch === 'wing') this.tsBranch = 'wing';
+      const rate = tr.tailsitterPitchRate;
+      this.tsPitch = slew(this.tsPitch, clamp(sol.theta, tr.tailsitterFwPitch - 4 * DEG, 90 * DEG), rate * dt);
+      const bank = clamp(Math.atan2(sol.Flat, Math.max(sol.Fup, 1)), -25 * DEG, 25 * DEG);
+      qSp = this._tsAttitude(this.tsPitch, bank, heading, d);
+      Wv = this._tsWv(s.q, 10, 1);
+      this.sub = this.tsBranch === 'wing' ? 'P2' : 'P1';
+      const pitchNow = this._trackPitch(s.q);
+      if (this.tsBranch === 'wing' && V >= tr.vTrans && this.tMode >= tr.minTime && Math.abs(pitchNow - sol.theta) < 8 * DEG) this._enterFw(s, k);
     }
     const fDesBody = qRotateInv(s.q, fDesNed);
     return { qSp, yawRateFF: 0, att: 'mc', fDesBody, accSp: acc, velSp: pc.velSpNED, Wv, allocTilts: true };
@@ -445,9 +749,12 @@ export class FlightController {
     this._setMode('fw', k.t);
     this.events.push({ t: k.t, type: 'fw-mode', V: k.V, altLoss: this.frontAlt0 - k.alt });
     this.chi = this.type === 'standard' || this.tailsitter ? this.chi : 1;
-    // initialise TECS with current thrust along body x and pitch
-    const Fx = s.rotors.reduce((a, r) => a + (r.F ? r.F[0] : 0), 0);
-    this.tecs.reset?.({ thrust: Math.max(Fx, 0), pitch: k.euler[1], h: k.alt, V: k.V });
+    // initialise TECS with the current (RPM-estimated) thrust along body x and pitch
+    let Fx = 0;
+    for (let i = 0; i < this.nR; i++) Fx += this.est.F[i] ? this.est.F[i][0] : 0;
+    const pitch = this.tailsitter ? this._trackPitch(s.q) : k.euler[1];
+    this.tecs.reset?.({ thrust: Math.max(Fx, 0), pitch, h: k.alt, V: k.V });
+    this.fVdot.reset(this.sfFL[0] - G0 * Math.sin(pitch));
     if (!this.fwSp) this.fwSp = {};
     this.fwSp.hSp = this.fwSp.hSp ?? this.hHold ?? k.alt;
     if (this.track) this.fwSp.line = this.fwSp.line ?? { start: [this.track.start[0], this.track.start[1]], dir: this.track.dir };
@@ -462,12 +769,30 @@ export class FlightController {
     const sp = this.fwSp || {};
     const Vsp = sp.speed ?? c.cruiseSpeed;
     let hSp = sp.hSp ?? k.alt;
+    // FW quad-chute (PX4 VT_QC_ALT_LOSS / VT_FW_MIN_ALT): an uncommanded descent > fwQcAltErr below the altitude
+    // setpoint, or sinking below minAltitude, hands back to the rotors (back transition → hover) instead of
+    // flying a stalled/untrimmable wing into the ground. Reported as an 'fw-abort' event (a failed segment).
+    const hErr = hSp - k.alt;
+    if (!(this.manual && this.manualMode) && this.tMode > 2 &&
+        (hErr > (tr.fwQcAltErr ?? 12) || (k.alt < tr.minAltitude && hSp > tr.minAltitude && s.vel[2] > 1))) {
+      this.events.push({ t: k.t, type: 'fw-abort', reason: hErr > (tr.fwQcAltErr ?? 12) ? 'altitude-error' : 'min-altitude', hErr });
+      this._startBack(s, k.t, k.euler);
+      this.hHold = Math.max(this.hHold, tr.minAltitude);
+      return this._backOut(dt, s, k);
+    }
     if (this.manual && this.manualMode) {
       hSp = (this.fwSp.hSp = (this.fwSp.hSp ?? k.alt) + (this.manual.throttle || 0) * 3 * dt);
     }
     const hDot = -s.vel[2];
-    const Vdot = vDot(s.specificForce, [1, 0, 0]) - G0 * Math.sin(k.euler[1]); // approx along body x
-    const te = this.tecs.update(dt, { h: k.alt, hDot, V: k.V, Vdot }, { hSp, Vsp });
+    // airspeed rate ≈ specific force along body x − g sinθ (filtered accelerometer, see fVdot)
+    const Vdot = this.fVdot.update(this.sfFL[0] - G0 * Math.sin(k.euler[1]), dt);
+    // TECS thrust limit = the forward thrust the running rotors can actually deliver at the current inflow (full-
+    // throttle thrust from _rotorLimits, availability-scaled, along body x). With the default m·g (≈ 80 N vs
+    // ≈ 25–40 N available at cruise speed) TECS never saw its thrust saturate: its energy integrator wound up
+    // while the allocator clipped the rotors, and the underspeed blend requested thrust that does not exist.
+    let FxMax = 0;
+    for (let i = 0; i < this.nR; i++) { const ax = this.est.axis[i][0]; if (ax > 0) FxMax += this.Tmax[i] * ax; }
+    const te = this.tecs.update(dt, { h: k.alt, hDot, V: k.V, Vdot }, { hSp, Vsp, thrustMax: Math.max(FxMax, 1) });
     let rollSp;
     if (this.manual && this.manualMode) {
       rollSp = (this.manual.roll || 0) * c.rollMaxDeg * DEG;
@@ -498,36 +823,51 @@ export class FlightController {
       const target = Math.min(1, scheduleFraction(tr.tiltSchedule, V));
       this.chi = slew(this.chi, Math.min(this.chi, target), tr.tiltRate * dt);
     }
+    const d = this.track.dir;
     // decelerate along track
     this.vAlongSp = Math.max(0, this.vAlongSp - tr.decelBack * dt);
-    const pc = this._trackLoop(dt, s, this.vAlongSp, tr.decelBack * 1.5 + 1);
+    if (this.tailsitter) {
+      // the wing can only shed speed as fast as drag allows at the start: keep the velocity setpoint within
+      // 3 m/s of the actual along-track speed so the track loop does not wind up
+      const vAl = s.vel[0] * d[0] + s.vel[1] * d[1];
+      this.vAlongSp = Math.max(this.vAlongSp, Math.max(0, vAl - 3));
+    }
+    const pc = this._trackLoop(dt, s, this.vAlongSp, tr.decelBack * 1.5 + 1, this.tailsitter ? { tiltMax: 80 * DEG } : {});
     const acc = pc.accSpNED;
     const fDesNed = vSub(acc, GNED);
-    const d = this.track.dir;
     const aLat = -acc[0] * d[1] + acc[1] * d[0];
     const roll = clamp(Math.atan2(aLat, G0), -20 * DEG, 20 * DEG);
     let qSp, Wv;
     if (this.tailsitter) {
-      this.tsPitch = slew(this.tsPitch, 90 * DEG, tr.tailsitterBackRate * dt);
-      qSp = qFromEuler(0, this.tsPitch, this.yawSp);
-      Wv = [10, 0, 1, 100, 100, 5];
+      const sol = this._tsSolve(s, acc, d);
+      this.tsBranch = sol.branch;
+      this.tsPitch = slew(this.tsPitch, clamp(sol.theta, 0, 90 * DEG), tr.tailsitterBackRate * dt);
+      const bank = clamp(Math.atan2(sol.Flat, Math.max(sol.Fup, 1)), -25 * DEG, 25 * DEG);
+      qSp = this._tsAttitude(this.tsPitch, bank, this.yawSp, d);
+      Wv = this._tsWv(s.q, 10, 1);
     } else {
       // PX4 decel→pitch integrator: pitch up to shed speed when rotors cannot provide the decel
-      const aAlong = vDot([k.R([1, 0, 0])[0], k.R([1, 0, 0])[1], 0], [d[0], d[1], 0]);
-      const aKin = (s.vDotNED ? s.vDotNED[0] * d[0] + s.vDotNED[1] * d[1] : 0);
+      const aKin = this.accNED[0] * d[0] + this.accNED[1] * d[1];
       const e = tr.decelBack * 1.2 + aKin;
       this.decelI = clamp(this.decelI + tr.decelI * e * dt, 0, tr.pitchBackMax);
-      void aAlong;
       qSp = qFromEuler(roll, this.decelI, this.yawSp);
       Wv = [6, 0, 10, 100, 100, 5];
     }
     const fDesBody = qRotateInv(s.q, fDesNed);
-    const settled = this.tailsitter ? this.tsPitch >= 80 * DEG && k.gs < tr.vHover + 2 : (this.chi <= 0.02 && k.gs < tr.vHover);
+    // tailsitter: hand over to the hover loop once slow over the ground and within its lean envelope (in a
+    // headwind the equilibrium is leaned into the wind, so a fixed nose-up threshold would never be met)
+    const tsSettlePitch = 90 * DEG - ((this.c.tiltMaxWindDeg ?? this.c.tiltMaxDeg) - 5) * DEG;
+    // In a tailwind the vehicle reaches zero AIRSPEED while still drifting at the wind speed, and slowing over the
+    // ground means flying backwards through the air (leaning back past 90°): the hover loop does that, so a
+    // rotor-borne tailsitter (airspeed < vHover) hands over as well.
+    const tsSlow = k.gs < tr.vHover || (k.V < tr.vHover && this.tMode > 2);
+    const settled = this.tailsitter ? this._trackPitch(s.q) >= tsSettlePitch && tsSlow : (this.chi <= 0.02 && k.gs < tr.vHover);
     if (settled || this.tMode > tr.backTimeout) {
       const v = s.vel;
       const a = this.c.accMaxH;
       this.posSp = [s.pos[0] + v[0] * Math.abs(v[0]) / (2 * a), s.pos[1] + v[1] * Math.abs(v[1]) / (2 * a), -this.hHold];
       this.events.push({ t: k.t, type: 'hover-mode', gs: k.gs });
+      this.weathervane = true; // after a back transition: turn into the wind for the hover and landing
       this._setMode('hover', k.t);
       this.pos.reset?.();
       this.itemDone = true;
@@ -546,8 +886,10 @@ export class FlightController {
     for (const j of this.surfServos) servoCmd[j] = 0;
     if (out.off) return { rotorOmegaCmd, servoCmd, sat: [], satFrac: 0 };
 
-    const Tmax = this._rotorLimits(s);
-    const kQ = s.rotors.map((r, i) => (r.T > 0.5 ? r.Q / r.T : this._kQ0(i)));
+    const est = this.est;
+    const Tmax = this.Tmax;
+    const kQ = new Array(nR);
+    for (let i = 0; i < nR; i++) kQ[i] = est.T[i] > 0.5 ? est.Q[i] / est.T[i] : this._kQ0(i);
     const W = m * G0;
     const sr = [1 / W, 1 / W, 1 / W, 1 / (W * this.Lref), 1 / (W * this.Lref), 1 / (W * this.Lref)];
 
@@ -557,8 +899,7 @@ export class FlightController {
     if (out.allocTilts) for (const j of this.tiltServos) if (model.servos[j].allocate) servoCols.push(j);
 
     const servoState = out.absolute ? Float64Array.from(servoCmd) : f.SF;
-    const Tstate = out.absolute ? new Float64Array(nR) : f.TF;
-    const { B } = computeEffectiveness(model, this.phys, this.plan, s, { rho: s.rho, windNED: s.windNED }, servoState, f.Tmeas, kQ, s.rotorStates, servoCols);
+    const { B } = computeEffectiveness(model, this.phys, this.plan, s, { rho: s.rho, windNED: s.windNED }, servoState, f.Tmeas, kQ, est.states, servoCols);
     const mCols = nR + servoCols.length;
     const sc = new Array(mCols);
     for (let i = 0; i < nR; i++) sc[i] = this.TmaxNom[i];
@@ -581,8 +922,9 @@ export class FlightController {
       // ΔM_G1 = I(α_des − ω̇_f) + M_acc,f : remove the transient rotor-acceleration torque from the
       // measured angular acceleration so only the quasi-steady (thrust/drag-torque) effectiveness is inverted.
       const dM = vAdd(m3MulV(model.inertia, vSub(alphaDes, f.wdF)), f.Macc || [0, 0, 0]);
+      // ΔF = m f_des − F_ext,f − F_act(u_f)   (≡ m(f_des − f_f) when both filters are the same)
       let dF = [0, 0, 0];
-      if (out.fDesBody) dF = vScale(vSub(out.fDesBody, f.sfF), m);
+      if (out.fDesBody) dF = vSub(vSub(vScale(out.fDesBody, m), f.Fext), f.Fact);
       if (out.FxAbs != null) {
         let FxAct = 0;
         for (let i = 0; i < nR; i++) FxAct += B[0][i] * f.TF[i];
@@ -591,13 +933,22 @@ export class FlightController {
       v = [dF[0], dF[1], dF[2], dM[0], dM[1], dM[2]];
       Wv = out.Wv;
       for (let i = 0; i < nR; i++) { umin[i] = -f.TF[i]; umax[i] = Math.max(Tmax[i] - f.TF[i], umin[i]); ud[i] = 0; }
+      const tiltBand = (this.c.tiltAuthDeg ?? 35) * DEG;
       servoCols.forEach((j, n) => {
         const sv = model.servos[j];
         const cur = f.SF[j];
         const horizon = (sv.rate ?? 5) * 0.15;
-        umin[nR + n] = Math.max(sv.min - cur, -horizon);
-        umax[nR + n] = Math.min(sv.max - cur, horizon);
-        if (umin[nR + n] > umax[nR + n]) umin[nR + n] = umax[nR + n] = 0;
+        let lo = sv.min, hi = sv.max;
+        // transition tilts are scheduled actuators: their control use (collective-tilt pitch, differential-tilt
+        // yaw) is confined to a band around the schedule, so the allocator cannot drive them against it
+        if (sv.kind === 'tilt' && this._isTransitionTilt(j)) { lo = Math.max(lo, servoCmd[j] - tiltBand); hi = Math.min(hi, servoCmd[j] + tiltBand); }
+        umin[nR + n] = Math.max(lo - cur, -horizon);
+        umax[nR + n] = Math.min(hi - cur, horizon);
+        if (umin[nR + n] > umax[nR + n]) {
+          // outside the band (schedule moved faster than the servo): head back toward it at the rate limit
+          const back = cur > hi ? Math.max(hi - cur, -horizon) : Math.min(lo - cur, horizon);
+          umin[nR + n] = umax[nR + n] = back;
+        }
         const pref = sv.kind === 'tilt' ? servoCmd[j] : 0;
         ud[nR + n] = clamp(pref - cur, umin[nR + n], umax[nR + n]);
         Wu[nR + n] = sv.kind === 'tilt' ? 2 : 0.5;
@@ -613,11 +964,16 @@ export class FlightController {
     for (let i = 0; i < nR; i++) {
       const T = out.absolute ? u[i] : f.TF[i] + u[i];
       const r = model.rotors[i];
-      const { axis, hub } = rotorAxisAndHub(r, s.servo);
-      const w = s.omega;
-      const vHub = vAdd(s.airVelBody, [w[1] * hub[2] - w[2] * hub[1], w[2] * hub[0] - w[0] * hub[2], w[0] * hub[1] - w[1] * hub[0]]);
       const OmMax = 1.0 * (s.Vbatt || 22) / kvToKt(r.motor.Kv);
-      rotorOmegaCmd[i] = T <= 0.01 ? 0 : omegaForThrust(r, T, vHub, axis, s.rho, OmMax);
+      // An AVAILABLE rotor is never commanded to a stop in flight: a thrust request ≤ 0 maps to an idle thrust,
+      // i.e. just above the zero-thrust speed at the current inflow. Otherwise, in axial inflow, a request
+      // hovering around 0 N flips the command between 0 (brake → windmill → negative thrust) and the
+      // zero-thrust speed (several hundred rad/s): an RPM bang-bang limit cycle. Retired rotors (availability
+      // scale 0: folded lift rotors in FW, pusher in hover) and the ground phases still stop.
+      const avail = r.fwMode === 'off' ? this.liftScale : r.role === 'cruise' ? this.cruiseScale : 1;
+      const idle = !out.absolute && avail > 0.02 ? this.Tidle * avail : 0;
+      const Tc = Math.max(T, idle);
+      rotorOmegaCmd[i] = Tc <= 0.01 ? 0 : omegaForThrust(r, Tc, est.vHub[i], est.axis[i], s.rho, OmMax);
       if (Tmax[i] > 0 && T >= Tmax[i] * 0.995) sat.push(`rotor${i}`);
     }
     servoCols.forEach((j, n) => {
@@ -636,3 +992,24 @@ export class FlightController {
 }
 
 function m(ctrl) { return ctrl.model.mass; }
+
+/**
+ * Whole-wing polar used by the tailsitter outer loop: the main wing's section/3-D coefficient model
+ * (attached branch + flat-plate post-stall branch, no slipstream) on the reference area, plus the
+ * airframe parasitic drag area not already in the wing profile drag. α includes the wing incidence.
+ */
+function makeWingPolar(model) {
+  const wing = model.surfaces.find((s) => s.group === 'wing');
+  if (!wing || !model.ref?.S) return null;
+  const S = model.ref.S;
+  const cdPar = Math.max(0, ((model.derived?.CdA0 ?? 0) - S * (wing.airfoil.cd0 || 0)) / S);
+  const inc = wing.incidence || 0;
+  const o = {};
+  return {
+    S,
+    coeffs(alpha) {
+      liftingSurfaceCoeffs(alpha + inc, 0, wing, 0, o);
+      return { CL: o.CL, CD: o.CD + cdPar, sigma: o.sigma };
+    },
+  };
+}

@@ -245,9 +245,11 @@ export function createHud(container, opts = {}) {
     drawAdi(phi, theta);
     const hdg = isNum(psi) ? ((psi * RAD) % 360 + 360) % 360 : NaN;
     const hdgTxt = isNum(hdg) ? String(Math.round(hdg) % 360).padStart(3, '0') : DASH;
-    set('hdgBig', hdgTxt);
+    // ZYX roll / heading are degenerate at pitch ~±90° (tailsitter hover): show dashes instead of noise
+    const gimbal = isNum(theta) && Math.abs(theta * RAD) > 85;
+    set('hdgBig', gimbal ? DASH : hdgTxt);
     set('pitch', fs(theta * RAD, 1));
-    set('roll', fs(phi * RAD, 1));
+    set('roll', gimbal ? DASH : fs(phi * RAD, 1));
     // speeds / heights
     const v = f.vel;
     set('ias', fx(f.airspeed, 1));
@@ -260,7 +262,8 @@ export function createHud(container, opts = {}) {
     set('vs', fs(vs, 1));
     // aero / config
     const a = isNum(f.alphaWing) ? f.alphaWing : f.alpha;
-    set('aoa', fs(isNum(a) ? a * angleScale * RAD : NaN, 1));
+    // α is undefined at low airspeed (atan2 of tiny velocity components): masked below 4 m/s like the readouts
+    set('aoa', fs(isNum(a) && !(f.airspeed < 4) ? a * angleScale * RAD : NaN, 1));
     const tilt = Array.isArray(f.tiltDeg) ? f.tiltDeg.filter(isNum) : [];
     set('tilt', tilt.length ? (tilt.every((x) => Math.abs(x - tilt[0]) < 0.5) ? fx(tilt[0], 0) : tilt.map((x) => fx(x, 0)).join('/')) : DASH);
     set('nz', fx(f.nz, 2));

@@ -278,6 +278,7 @@ function setupCanvas(canvas) {
  */
 export function createStripChart(canvas, opts = {}) {
   const series = (opts.series || []).map((s, i) => ({ axis: 'y', width: 1.4, ...s, index: i }));
+  if (canvas.setAttribute && opts.title) { canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', `${opts.title} strip chart: ${series.map((x) => x.label || x.key).join(', ')}`); }
   let windowS = opts.window ?? 60;
   const cap = opts.capacity ?? Math.ceil(windowS * 50 * 1.3) + 16;
   const buf = new RingBuffer(cap, series.length);

@@ -3,11 +3,16 @@
 //   - Rotor thrust columns (per newton):  [a ; r×a − s·kQ·a]   (kQ = Q/T at the operating point)
 //   - Servo columns (control surfaces, allocatable tilt mechanisms): central finite differences of the
 //     aerodynamic + rotor wrench w.r.t. the servo angle, holding rotor thrust constant.
+//     For pure control-surface servos the force component along the free stream (the deflection drag) is
+//     removed: it is quadratic in δ, so its local slope ∝ δ flips sign as the surface crosses neutral and,
+//     whenever a force-x demand cannot be met (e.g. decelerating with the pusher retired), a linearised
+//     allocator drives the surfaces bang-bang between ±δmax as "air brakes" (seen as a 10 Hz servo/rotor
+//     limit cycle). Surface drag stays in the plant and is rejected by the force feedback like any other drag.
 // This mirrors PX4's ActuatorEffectiveness (geometry + airspeed-scaled surfaces) but is computed from the
 // same physical model the plant uses, so it automatically captures slipstream-washed surfaces, tilt
 // geometry and hub height (e.g. Osprey pitch via collective nacelle tilt).
 
-import { vCross, vAdd, vSub, vScale } from '../core/math.js';
+import { vCross, vAdd, vSub, vScale, qRotateInv } from '../core/math.js';
 import { rotorAxisAndHub } from '../physics/rotor.js';
 
 export function buildEffectivenessPlan(model) {
@@ -54,6 +59,14 @@ export function computeEffectiveness(model, physics, plan, state, env, servo, T,
     for (let k = 0; k < 6; k++) B[k].push(col[k]);
     cols.push({ kind: 'rotor', index: i });
   }
+  // free-stream direction in body axes (for removing surface deflection drag from the servo columns)
+  let uAir = null;
+  if (state.vel && state.q) {
+    const w = env.windNED || [0, 0, 0];
+    const vb = qRotateInv(state.q, [state.vel[0] - w[0], state.vel[1] - w[1], state.vel[2] - w[2]]);
+    const V = Math.hypot(vb[0], vb[1], vb[2]);
+    if (V > 1) uAir = [vb[0] / V, vb[1] / V, vb[2] / V];
+  }
   for (const j of servoCols) {
     const p = plan[j];
     const sp = Float64Array.from(servo), sm = Float64Array.from(servo);
@@ -67,6 +80,10 @@ export function computeEffectiveness(model, physics, plan, state, env, servo, T,
       const a = physics.surfacesWrench(state, env, sp, rotorStates, p.surfaces);
       const b = physics.surfacesWrench(state, env, sm, rotorStates, p.surfaces);
       F = vAdd(F, vSub(a.F, b.F)); M = vAdd(M, vSub(a.M, b.M));
+    }
+    if (uAir && !p.rotors.length && model.servos[j].kind !== 'tilt') {
+      const d = F[0] * uAir[0] + F[1] * uAir[1] + F[2] * uAir[2];
+      F = [F[0] - d * uAir[0], F[1] - d * uAir[1], F[2] - d * uAir[2]];
     }
     const s = 1 / (2 * eps);
     const col = [F[0] * s, F[1] * s, F[2] * s, M[0] * s, M[1] * s, M[2] * s];

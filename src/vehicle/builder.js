@@ -25,8 +25,8 @@
 //   stall blend α0      stallAngleForCLmax(surface, C_Lmax) so that the B&M-blended peak equals C_Lmax
 //   C_D90               cd90FromAR(A) (Hoerner)
 //   flap effectiveness  τ = flapTau(c_f/c) (thin-airfoil × Nelson's viscous factor, aero.js)
-//   downwash at aft surfaces (wing far-field, Etkin & Reid §2.5 / Raymer eq. 16.21):
-//                       ε = ε0 + dε/dα·α_w,  dε/dα = 2 C_Lα,w /(π A_w),  ε0 = 2 C_L0,w /(π A_w)
+//   downwash at aft surfaces: ε = ε0 + dε/dα·α_w with the DATCOM near-field gradient (research 02 §4, see 4b),
+//                       capped at the elliptic far-field 2 C_Lα,w /(π A_w);  ε0 = dε/dα · C_L0,w / C_Lα,w
 //   Tail efficiency η: 0.95 twin-boom/V tails out of the fuselage wake, 0.90 on a tail boom (research 02 §5).
 //
 // NEUTRAL POINT & STATIC MARGIN (stick-fixed, research 02 §5 / Etkin & Reid ch. 2):
@@ -70,7 +70,10 @@
 // (Carver's rectangle-in-rectangle condition, so long parts may lie diagonally) with height ≤ 515 mm. All parts
 // are then packed flat by first-fit-decreasing into layers (shelf packing per layer); the stack must be ≤ 515 mm.
 //
-// LIMITATIONS: wing washout/twist not modelled (one incidence per surface); fuselage lift and side force not
+// WASHOUT: wing.washout (rad, tip incidence relative to the root; < 0 = washout) twists the panel linearly from the
+// centre-section edge to the tip; a twisted half is split into one sub-surface per twisted strip (see wing loop).
+//
+// LIMITATIONS: twist is piecewise constant per strip; fuselage lift and side force not
 // modelled (only its pitch-stability term in the NP estimate); boom/nacelle destabilising terms ignored; tail
 // vertical position not used in the downwash; inertia of tilting masses frozen at δ = 0.
 
@@ -381,17 +384,46 @@ export function buildVehicle(params) {
         servo: f.servo, strips: strips.map((sp, i) => ({ i, m: (sp.s0 + sp.s1) / (2 * L) })).filter((o) => o.m > f.a && o.m < f.b).map((o) => o.i),
         tau: flapTau(f.E), gain: 1, chordRatio: f.E, label: f.label,
       }));
-      const surf = {
-        name: `${W.group === 'wing' ? 'wing' : 'rearwing'}-${side > 0 ? 'R' : 'L'}`, group: W.group,
-        xAxis: h.xAxis, zAxis: h.zAxis, yAxis: h.yAxis,
-        strips: strips.map((sp) => ({ pos: sp.pos, area: sp.area, chord: sp.chord, span: sp.span })),
-        AR: aero.AR, e: aero.e, CLalpha: aero.CLalpha, airfoil: { ...aero.airfoil },
-        eta: num(w.eta, 1), incidence: num(w.incidence, 0), flaps,
-        tiltServo: W.tiltIdx ?? -1, pivot: pivot ? [...pivot] : null, hinge: pivot ? [0, 1, 0] : null,
-        downwash, washFrom: 'all',
-      };
-      const si = surfaces.push(surf) - 1;
-      info.surfaceIdx.push(si);
+      // Washout (linear twist outboard of the constant-chord centre section, tip incidence = incidence + washout).
+      // aero.js has one incidence per surface, so a twisted half is split into sub-surfaces: the untwisted
+      // centre-section strips stay together and the twisted span is binned into wing.twistBands (default 3)
+      // equal-span bands, each at the area-weighted mean twist of its strips (piecewise-constant twist; every
+      // extra surface costs ≈ 1–1.5 % of a physics step). Sub-surfaces keep the whole-wing AR, e and C_Lα.
+      const twistTip = num(w.washout, 0);
+      const baseName = W.group === 'wing' ? 'wing' : 'rearwing';
+      const sideTag = side > 0 ? 'R' : 'L';
+      const bands = [];
+      if (Math.abs(twistTip) < 1e-9) bands.push({ idx: strips.map((_, i) => i), twist: 0 });
+      else {
+        const yTw0 = h.yc, span = Math.max(1e-6, h.bh - h.yc);
+        const nb = Math.max(1, Math.round(num(w.twistBands, 3)));
+        const bins = new Map();
+        strips.forEach((sp, i) => {
+          const yMid = 0.5 * (sp.s0 + sp.s1) * h.cG;
+          const k = yMid <= yTw0 + 1e-9 ? -1 : Math.min(nb - 1, Math.floor((nb * (yMid - yTw0)) / span));
+          if (!bins.has(k)) bins.set(k, { idx: [], a: 0, at: 0 });
+          const b = bins.get(k);
+          b.idx.push(i); b.a += sp.area; b.at += sp.area * (k < 0 ? 0 : (twistTip * (yMid - yTw0)) / span);
+        });
+        for (const k of [...bins.keys()].sort((a, b) => a - b)) { const b = bins.get(k); bands.push({ idx: b.idx, twist: b.a > 0 ? b.at / b.a : 0 }); }
+      }
+      let surf = null, si = -1;
+      bands.forEach((band, k) => {
+        const sub = {
+          name: `${baseName}${k ? k + 1 : ''}-${sideTag}`, group: W.group,
+          xAxis: h.xAxis, zAxis: h.zAxis, yAxis: h.yAxis,
+          strips: band.idx.map((i) => { const sp = strips[i]; return { pos: sp.pos, area: sp.area, chord: sp.chord, span: sp.span }; }),
+          AR: aero.AR, e: aero.e, CLalpha: aero.CLalpha, airfoil: { ...aero.airfoil },
+          eta: num(w.eta, 1), incidence: num(w.incidence, 0) + band.twist,
+          flaps: flaps.map((f) => ({ ...f, strips: band.idx.map((i, j) => (f.strips.includes(i) ? j : -1)).filter((j) => j >= 0) })).filter((f) => f.strips.length),
+          tiltServo: W.tiltIdx ?? -1, pivot: pivot ? [...pivot] : null, hinge: pivot ? [0, 1, 0] : null,
+          downwash: downwash ? { ...downwash } : null, washFrom: 'all',
+        };
+        if (twistTip) { sub.twist = band.twist; sub.panel = `${baseName}-${sideTag}`; }  // panel: the untwisted half it came from
+        const s = surfaces.push(sub) - 1;
+        info.surfaceIdx.push(s);
+        if (k === 0) { surf = sub; si = s; }
+      });
       const segs = segmentsOf(L, h.kinks, h.chordAt, h.c4At);
       panels.push({ surface: si, name: surf.name, group: W.group, segs, axes: { x: h.xAxis, y: vScale(h.yAxis, 1), z: h.zAxis }, spanDir: side > 0 ? h.yAxis : vScale(h.yAxis, -1), tc: num(w.airfoil?.tc, 0.12), flapDefs, L, strips, tilt: W.tiltIdx ?? -1, pivot, incidence: surf.incidence, half: h });
       info.halves.push({ side, h, strips, surf });
@@ -539,6 +571,39 @@ export function buildVehicle(params) {
         tailInfo.xV = leX - cr / 4;
       }
       Object.assign(tailInfo, { SV, finChord: cbar, finHeight: hF });
+    }
+  }
+
+  // ---- 4b. downwash at aft surfaces: DATCOM near-field gradient (research 02 §4) instead of the elliptic far-field
+  // value 2 C_Lα/(πA), which over-predicts the downwash at short tail arms / small heights and, for a tandem, makes
+  // the rear wing carry the full mutual induced drag of a zero-gap biplane (σ = 1; Prandtl σ ≈ 0.76 at gap/span 0.06).
+  //   dε/dα = 4.44 [K_A K_λ K_H √cos Λ_c/4]^1.19,  K_A = 1/A − 1/(1 + A^1.7),  K_λ = (10 − 3λ)/7,
+  //   K_H = (1 − |h/b|)/(2 l/b)^(1/3),  ε0 = dε/dα · C_L0/C_Lα   (l, h: area-centroid offsets from the wing's, b: wing span)
+  // capped at the far-field value. One spec per receiving surface group.
+  if (mainWing) {
+    const ws = mainWing.stats, aero = mainWing.aero, far = mainWing.downwashSpec;
+    const b = p.wing.span, A = ws.AR, lam = ws.lam;
+    let Aw = 0, xw = 0, zw = 0;
+    for (const hh of mainWing.halves) for (const sp of hh.strips) { Aw += sp.area; xw += sp.area * sp.pos[0]; zw += sp.area * sp.pos[2]; }
+    xw /= Aw; zw /= Aw;
+    const grp = new Map();
+    surfaces.forEach((s) => {
+      if (!s.downwash || s.group === 'wing') return;
+      if (!grp.has(s.group)) grp.set(s.group, { list: [], a: 0, x: 0, z: 0 });
+      const g = grp.get(s.group);
+      g.list.push(s);
+      for (const sp of s.strips) { g.a += sp.area; g.x += sp.area * sp.pos[0]; g.z += sp.area * sp.pos[2]; }
+    });
+    for (const g of grp.values()) {
+      const l = xw - g.x / g.a, h = zw - g.z / g.a;
+      let dEdA = far.dEpsDAlpha;
+      if (l > 0.05 * b) {
+        const KA = 1 / A - 1 / (1 + Math.pow(A, 1.7)), KL = (10 - 3 * lam) / 7, KH = (1 - Math.min(0.9, Math.abs(h / b))) / Math.cbrt((2 * l) / b);
+        const d = 4.44 * Math.pow(Math.max(0, KA * KL * KH * Math.sqrt(Math.cos(ws.sweepC4))), 1.19);
+        if (Number.isFinite(d)) dEdA = clamp(d, 0, far.dEpsDAlpha);
+      }
+      const spec = { fromGroup: 'wing', dEpsDAlpha: dEdA, eps0: (dEdA * aero.airfoil.cl0) / aero.CLalpha };
+      for (const s of g.list) s.downwash = { ...spec };
     }
   }
 
@@ -730,12 +795,18 @@ export function buildVehicle(params) {
     } else {
       // surface servo at the mean mid-span point of the flaps it drives (one rudder servo for twin fins sits
       // on the centreline, linked to both)
+      // (a twisted wing half is split into bands: its flap strips are re-joined in spanwise order first)
       let pos = [fusCenter[0], 0, fusZ], nMid = 0;
-      const acc = [0, 0, 0];
+      const acc = [0, 0, 0], runs = new Map();
       for (const sf of surfaces) for (const f of sf.flaps) {
         if (f.servo !== j || !f.strips.length) continue;
-        const mid = sf.strips[f.strips[Math.floor(f.strips.length / 2)]];
-        if (!mid) continue;
+        const key = sf.panel || sf.name;
+        if (!runs.has(key)) runs.set(key, []);
+        for (const k of f.strips) if (sf.strips[k]) runs.get(key).push(sf.strips[k]);
+      }
+      for (const run of runs.values()) {
+        if (!run.length) continue;
+        const mid = run[Math.floor(run.length / 2)];
         acc[0] += mid.pos[0]; acc[1] += mid.pos[1]; acc[2] += mid.pos[2]; nMid++;
       }
       if (nMid) pos = vScale(acc, 1 / nMid);
@@ -819,7 +890,18 @@ export function buildVehicle(params) {
       if (r.fwMode === 'off' && !own) bodies.push({ name: `hub ${r.name}`, pos: B(r.hub), CdA: [0.0012, 0.0012, 0.0015] });
       else bodies.push({ name: `nacelle ${r.name}`, pos: B(r.hub), CdA: [0.35 * area + 0.0003, 0.002 + 0.4 * area, 0.002 + 0.4 * area] });
     });
-    if (gearMass > 0) bodies.push({ name: 'gear', pos: B([0.5 * (num(gp.xFront, 0) + num(gp.xRear, 0)), 0, num(gp.z, 0.25) - 0.05]), CdA: [0.0025, 0.002, 0.001] });
+    if (gearMass > 0) {
+      // gear.CdA (m², axial; or [x, y, z]): default = four legs/skids under booms or fuselage. Integrated gear
+      // (e.g. tailsitter fin-tip pads) is much cleaner and sets its own value.
+      const gc = gp.CdA;
+      const CdA = Array.isArray(gc) && gc.length === 3 ? gc.map((v) => num(v, 0)) : Number.isFinite(gc) ? [gc, 0.8 * gc, 0.4 * gc] : [0.0025, 0.002, 0.001];
+      let gpos = [0.5 * (num(gp.xFront, 0) + num(gp.xRear, 0)), 0, num(gp.z, 0.25) - 0.05];
+      if (Array.isArray(gp.points) && gp.points.length) {
+        const mp = cpts.slice(0, nMain).reduce((a, q) => vAdd(a, q), [0, 0, 0]);
+        gpos = [mp[0] / nMain, 0, mp[2] / nMain];
+      }
+      bodies.push({ name: 'gear', pos: B(gpos), CdA });
+    }
     bodies.push({ name: 'misc (antennas, payload window, cooling)', pos: B(fusCenter), CdA: [0.0015, 0.001, 0.001] });
   }
 
@@ -893,7 +975,7 @@ export function buildVehicle(params) {
     cRef = (f.area * f.mac + r.area * r.mac) / S;
     // equivalent single wing: its aerodynamic centre is the wings-only neutral point (lift slopes, η, downwash)
     const wf = f.aero.CLalpha * f.area * (f.halves[0].surf.eta ?? 1) * f.halves[0].h.cG ** 2;
-    const wr = r.aero.CLalpha * r.area * (r.halves[0].surf.eta ?? 1) * (1 - f.downwashSpec.dEpsDAlpha) * r.halves[0].h.cG ** 2;
+    const wr = r.aero.CLalpha * r.area * (r.halves[0].surf.eta ?? 1) * (1 - (r.halves[0].surf.downwash?.dEpsDAlpha ?? f.downwashSpec.dEpsDAlpha)) * r.halves[0].h.cG ** 2;
     xacRef = (wf * f.xac + wr * r.xac) / (wf + wr);
     xMacLE = xacRef + cRef / 4;
     ref.S = S; ref.b = Math.max(p.wing.span, p.rearWing.span); ref.c = cRef; ref.AR = ref.b * ref.b / S;

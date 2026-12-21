@@ -60,6 +60,11 @@ export const MOTORS = {
 const prop = (name, Din, Pin, extra) => ({ name, D: Din * 0.0254, pitch: Pin * 0.0254, blades: 2, style: 'carbon', ...extra });
 export const PROPS = {
   '16x10 folding': prop('16×10 carbon folding (cruise-biased tilt)', 16, 10, { chordRatio75: 0.11, taper: 0.43, mass: 0.040, J: 6.0e-4, fold: true }),
+  // Cruise-biased folding blades (P/D 0.50–0.61, narrow glider-type blades like the 16×10; Aeronaut CAM Carbon /
+  // Mejzlik class [M], verify SKU). Used on rotors that also provide cruise thrust: the hover-type 18×8 / 20×8
+  // (P/D 0.40–0.44) run at J ≈ 0.5 in cruise, close to their zero-thrust advance ratio (η_p 0.45–0.58 in the BEMT).
+  '18x11 folding': prop('18×11 carbon folding (cruise-biased)', 18, 11, { chordRatio75: 0.11, taper: 0.43, mass: 0.045, J: 8.3e-4, fold: true }),
+  '20x10 folding': prop('20×10 carbon folding (cruise-biased)', 20, 10, { chordRatio75: 0.11, taper: 0.43, mass: 0.055, J: 1.2e-3, fold: true }),
   '18x6.1 lift': prop('18×6.1 carbon (lift, stops aligned)', 18, 6.1, { chordRatio75: 0.1175, taper: 0.43, mass: 0.030, J: 5.7e-4, fold: false }),
   '18x8 folding': prop('18×8 carbon folding (tilt)', 18, 8, { chordRatio75: 0.1175, taper: 0.43, mass: 0.045, J: 8.3e-4, fold: true }),
   '20x6.5 lift': prop('20×6.5 carbon (lift)', 20, 6.5, { chordRatio75: 0.1175, taper: 0.43, mass: 0.040, J: 9.1e-4, fold: false }),
@@ -88,7 +93,7 @@ const propOf = (k) => ({ ...PROPS[k] });
 const control = (o = {}) => ({
   mcRateBW: [12, 12, 6], mcAttBW: [5, 5, 2.5], fwRateBW: [9, 9, 5], fwAttBW: [4, 4, 0],
   rateMaxDeg: [200, 200, 90], posKp: [0.9, 1.2], velKp: [1.8, 3.0], velKi: [0.4, 0.8],
-  velMaxH: 6, velUp: 2.5, velDown: 1.5, accMaxH: 3.5, accMaxV: 4, tiltMaxDeg: 30, indiCutoffHz: 25,
+  velMaxH: 6, velUp: 2.5, velDown: 1.5, accMaxH: 3.5, accMaxV: 4, tiltMaxDeg: 30, indiCutoffHz: 10, indiForceCutoffHz: 3,
   cruiseSpeed: 17, rollMaxDeg: 30, pitchMinDeg: -15, pitchMaxDeg: 20, landDescent: 1.0, landFinalDescent: 0.6,
   takeoffClimb: 2.0, yawWeight: 0.4, ...o,
 });
@@ -126,13 +131,15 @@ export const PRESETS = [
     id: 'tilt-2p2', name: '2+2 tilt-rotor (MAIN)', config: 'tilt-2p2', vtolType: 'tiltrotor', recommended: true,
     summary: 'Two front rotors on tilting pods at the boom tips (16×10 cruise-biased props) vector forward for cruise; ' +
       'two larger rear lift rotors (20×6.5) stop and index fore-aft. 2.5 m 3-piece wing, twin booms, H-tail. ' +
-      'Recommended for study: best balance of endurance, hover authority and transition robustness.',
+      'Recommended for study: lowest cruise power of the set (≈ 218 W at 17 m/s incl. 30 W avionics, sim trim; narrowly ' +
+      'ahead of the quadplane and tailsitter) with good hover authority and a robust vectored-thrust transition.',
     pros: [
       'Wide CG range: the CG sits between the two rotor rows (payload swap tolerant, SKY3-007/017)',
       'Only 2 tilt servos; front tilt vectors thrust to hold position in hover gusts without pitching',
       'Hover yaw from differential front tilt (vectored yaw), not just weak rotor torque',
       'Robust vectored-thrust transition with no pusher; ArduPilot/PX4 tilt-rotor support (Q_TILT_MASK=3)',
-      'Cruise-biased front props + larger rear lift props: ≈ +6 min over a symmetric 2+2 (research 05 §7)',
+      'Cruise-biased 16×10 front props (P/D 0.63, J ≈ 0.65, η_p ≈ 0.75 in cruise) + larger rear lift props: ' +
+        '≈ +6 min over a symmetric 2+2 (research 05 §7)',
     ],
     cons: [
       'Two stopped rear rotors add cruise drag (≈ +0.004 m² CdA) and dead mass',
@@ -158,7 +165,9 @@ export const PRESETS = [
       },
       lift: {
         label: 'Rear lift rotors', role: 'lift', layout: 'pair', mount: 'boom', axis: 'up', x: -0.54, z: -0.06,
-        spinRight: -1, fwMode: 'off', escEff: 0.95, prop: propOf('20x6.5 lift'), motor: motor('MN501-S KV300'), tilt: null,
+        // KV360 (same 170 g MN501-S frame): with KV300 the rear pair saturates first, moment-balanced static T/W
+        // with pack sag 1.65 (BEMT); KV360 → 1.90, front and rear then saturate together (research 05 intent ≈ 1.9)
+        spinRight: -1, fwMode: 'off', escEff: 0.95, prop: propOf('20x6.5 lift'), motor: motor('MN501-S KV360'), tilt: null,
       },
     },
     battery: { ...P45B, S: 6, P: 4, x: -0.185, z: 0.08 },
@@ -166,7 +175,7 @@ export const PRESETS = [
     avionics: { x: 0.36, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.40, y: null, yRear: null, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
     transition: transition({ vBlend: 11, vTrans: 14.5, tiltP1: 0.45, tiltRate: 0.3, p2Dur: 1.0, btTiltDur: 1.8 }),
-    control: control({ mcRateBW: [12, 12, 6], mcAttBW: [5, 5, 2.5], cruiseSpeed: 17 }),
+    control: control({ mcRateBW: [12, 12, 6], mcAttBW: [5, 5, 2.5], cruiseSpeed: 17, indiCutoffHz: 10, indiForceCutoffHz: 3 }),
   },
 
   // ======================================================================================== 2 Osprey
@@ -176,15 +185,18 @@ export const PRESETS = [
       'differential tilt, pitch from collective nacelle tilt with the tilt pivot 0.15 m above the CG (no cyclic). ' +
       '2.4 m 3-piece wing (×1.4 structure for tip loads), conventional tail on a tail boom, 8S3P pack.',
     pros: [
-      'Lowest disk loading of all presets (≈ 120 N/m²): lowest ideal hover power per newton',
-      'Clean cruise: no stopped rotors, fewest motors (2)',
-      'Both rotors produce cruise thrust; large props are efficient at light cruise load',
+      'Low disk loading (≈ 116 N/m²) on just two large rotors',
+      'Cleanest airframe in cruise: no stopped rotors, fewest motors (2), highest airframe L/D (≈ 13.6 at 17 m/s)',
+      'Both rotors produce cruise thrust (no dead mass in cruise)',
     ],
     cons: [
       'Weak hover pitch authority: only nacelle-tilt × pivot height (≈ 3–4 N·m), no cyclic — SKY3-009 gust risk',
       'Very narrow CG range: the CG must sit on the nacelle axis',
       'Wingtip thrust loads: heavier spar/torsion box, whirl-flutter and large gyroscopic moments',
-      'Rotor download on the outer wing (≈ 12 %) and large rotors complicate transport',
+      'Rotor download on the outer wing: ≈ 17 % of hover thrust in the sim (flaperons not drooped; 12 % assumed with ' +
+        '60–70° droop) → highest hover power of the set (≈ 1.37 kW); large rotors complicate transport',
+      'Hover-sized 26×12 props (P/D 0.46) run near zero thrust in cruise (J ≈ 0.57, η_p ≈ 0.46): ≈ 292 W at 17 m/s. ' +
+        'Higher pitch helps cruise but the current-limited U8 II then drops static T/W below 1.8',
       'No native PX4 support (ArduPilot bicopter tilt only, lightly tested)',
     ],
     examples: ['Bell V-22 Osprey (cyclic + cross-shaft)', 'Bell Eagle Eye TR918', 'KARI TR-60', 'E-flite V-22 VTOL (RC, needs a tail fan)', 'V-Coptr Falcon (wingless bicopter)'],
@@ -216,7 +228,7 @@ export const PRESETS = [
     avionics: { x: 0.36, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.35, y: 0.30, yRear: null, z: 0.25, points: null, extra: [[-0.02, 1.20, 0.12]], deflection: 0.015, zeta: 0.6, mu: 0.5 },
     transition: transition({ vBlend: 11, vTrans: 15, tiltP1: 0.40, tiltRate: 0.2, p2Dur: 1.5, btTiltDur: 2.5, accelFront: 1.5, decelBack: 1.5 }),
-    control: control({ mcRateBW: [9, 6, 3.5], mcAttBW: [3.5, 2.5, 1.5], rateMaxDeg: [150, 90, 60], tiltMaxDeg: 20, cruiseSpeed: 17 }),
+    control: control({ mcRateBW: [9, 6, 3.5], mcAttBW: [3.5, 2.5, 1.5], rateMaxDeg: [150, 90, 60], tiltMaxDeg: 20, cruiseSpeed: 17, indiCutoffHz: 10, indiForceCutoffHz: 3 }),
   },
 
   // ======================================================================================== 3 Quadplane
@@ -226,12 +238,12 @@ export const PRESETS = [
       'pusher. Lift rotors stop and align in cruise. Inverted-V tail between the boom ends. The PX4 "Standard VTOL".',
     pros: [
       'Simplest and most robust to build, tune and repair: no tilt mechanisms',
-      'Best cruise propulsive efficiency: dedicated, right-sized pusher prop',
+      'Dedicated pusher sized for cruise (η_p ≈ 0.73); lift and cruise propulsion are optimised independently',
       'Wide CG range between the rotor rows; mature PX4/ArduPilot support',
       'Transition is aerodynamically simple: pusher accelerates at constant attitude',
     ],
     cons: [
-      'Four stopped rotors and long booms: highest cruise drag (C_D0 ≈ 0.040) and ≈ 10–12 % dead mass',
+      'Four stopped rotors and long booms: highest parasite drag of the set (C_D0 ≈ 0.038) and ≈ 10–12 % dead mass',
       'Weak hover yaw (rotor torque only, 1.2 rad/s²) unless lift motors are canted',
       'Hover gusts handled by attitude only (or pusher assist); highest motor count (5)',
     ],
@@ -267,16 +279,16 @@ export const PRESETS = [
     avionics: { x: 0.37, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.30, y: null, yRear: null, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
     transition: transition({ vBlend: 11, vTrans: 14.5, accelFront: 2.5, pitchFront: 2 * DEG, liftRampDown: 1.5, tiltP1: 0, tiltRate: 0.5 }),
-    control: control({ mcRateBW: [12, 12, 4], mcAttBW: [5, 5, 2], cruiseSpeed: 17 }),
+    control: control({ mcRateBW: [12, 12, 4], mcAttBW: [5, 5, 2], cruiseSpeed: 17, indiCutoffHz: 10, indiForceCutoffHz: 3 }),
   },
 
   // ======================================================================================== 4 Tri
   {
     id: 'tilt-tri', name: 'Tri tilt-rotor (2 tilt + 1 yaw-tilt lift)', config: 'tilt-tri', vtolType: 'tiltrotor',
-    summary: 'Two front 20×8 rotors on tilting pods (short front booms) plus one rear 20×6.5 lift rotor on the tail ' +
+    summary: 'Two front 20×10 folding rotors on tilting pods (short front booms) plus one rear 20×6.5 lift rotor on the tail ' +
       'boom with a ±25° yaw-tilt servo about the body x-axis. Rear rotor stops in cruise. V-tail on a single tail boom.',
     pros: [
-      'Lowest part count among tilt-rotors (3 motors); proven 2.4 m-class endurance (Trinity F90+: 90 min)',
+      'Low part count (3 motors, 3 servos for tilt); proven 2.4 m-class endurance (Trinity F90+: 90 min)',
       'Strong hover yaw from the rear yaw-tilt servo (≈ 14 N·m) plus differential front tilt',
       'Compact transport (Trinity case 1002 × 830 × 270 mm)',
       'Smooth vectored-thrust transition, PX4/ArduPilot tri-tilt support',
@@ -284,7 +296,8 @@ export const PRESETS = [
     cons: [
       'No motor-out tolerance in hover (any propulsion failure is fatal)',
       'CG range narrower: hover moment balance over three rotors',
-      'Front motors sized by hover run lightly loaded in cruise (lower η_m)',
+      'Front MN505-S/20″ sized by hover run lightly loaded in cruise (η_p ≈ 0.60, η_m+ESC ≈ 0.75): ≈ 260 W at 17 m/s',
+      'Single rear rotor saturates first: moment-balanced static T/W ≈ 2.0 at OCV but only ≈ 1.55 with pack sag',
       'Odd rotor count: rear rotor torque must be trimmed with ≈ 2° of yaw tilt',
     ],
     examples: ['Quantum Systems Trinity F90+ / Trinity Pro', 'Foxtech Nimbus VTOL V2', 'HEEWING T1 Ranger VTOL / T2 Cruza', 'E-flite Convergence', 'NUDT tri tilt-rotor (Chen et al. 2017)'],
@@ -302,7 +315,7 @@ export const PRESETS = [
     rotors: {
       tilt: {
         label: 'Front tilt rotors', role: 'tilt', layout: 'pair', mount: 'boom', axis: 'up', x: 0.42, z: -0.06,
-        spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('20x8 folding'), motor: motor('MN505-S KV320'),
+        spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('20x10 folding'), motor: motor('MN505-S KV320'),
         tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -20 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },
       },
       lift: {
@@ -316,25 +329,27 @@ export const PRESETS = [
     avionics: { x: 0.37, z: 0.04, powerW: 30 },
     gear: { xFront: 0.20, xRear: -0.55, y: 0.45, yRear: 0.25, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
     transition: transition({ vBlend: 11, vTrans: 14.5, tiltP1: 0.45, tiltRate: 0.3, p2Dur: 1.0 }),
-    control: control({ mcRateBW: [12, 12, 7], mcAttBW: [5, 5, 3], cruiseSpeed: 17 }),
+    control: control({ mcRateBW: [12, 12, 7], mcAttBW: [5, 5, 3], cruiseSpeed: 17, indiCutoffHz: 10, indiForceCutoffHz: 3 }),
   },
 
   // ======================================================================================== 5 Tailsitter
   {
     id: 'tailsitter-quad', name: 'Quad tailsitter flying wing', config: 'tailsitter-quad', vtolType: 'tailsitter',
-    summary: '2.1 m swept (18°) reflexed flying wing with two elevons and four 18×8 rotors on pylon-fins ' +
+    summary: '2.1 m swept (18°) reflexed flying wing (−3° washout) with two elevons and four 18″ rotors on pylon-fins ' +
       '(thrust along body x). Takes off and lands nose-up on the four fin tips; the whole aircraft pitches 90°. ' +
-      'Lower rotor pair stops/folds in cruise.',
+      'Upper pair (18×8) folds in cruise; lower pair (18×11, below the CG so its thrust helps trim) keeps running.',
     pros: [
-      'Lightest design (no tilt mechanisms, no stopped dead rotors): fewest actuators (4 motors + 2 servos)',
-      'Clean flying-wing cruise (C_D0 ≈ 0.027) with no transition hardware',
-      'Fast transition (3–5 s); compact transport',
+      'Lightest design (≈ 7.3 kg; no tilt mechanisms or booms): fewest actuators (4 motors + 2 servos)',
+      'Lowest hover power of the set (≈ 0.96 kW): lightest, lowest disk loading, negligible download',
+      'No transition hardware; cruise ≈ 226 W at 17 m/s, close to the MAIN; fast transition (3–5 s); compact transport',
     ],
     cons: [
       'Broadside wing in hover: C_D·A ≈ 0.8 m², a 10 m/s gust needs ≈ 35° of lean (SKY3-009 risk)',
       'Tall nose-up landing on fin tips is wind-sensitive (SKY3-020); 8–12 m/s ground-wind limits on real products',
       'Payload rotates 90° between hover and cruise; level 300 × 200 mm bay is hard to accommodate',
-      'Narrow CG range (flying-wing static margin 3–10 %)',
+      'Narrow CG range (flying-wing static margin 3–10 %); small pylon fins give little yaw stability (V_V ≈ 0.007)',
+      'Low-AR reflexed wing: C_Lmax ≈ 0.9, stall ≈ 13.8 m/s at MTOW, cruise at α ≈ 7° (L/D ≈ 10.6); two folded ' +
+        'props drag ≈ 0.6 N',
     ],
     examples: ['WingtraOne Gen II', 'WingtraRAY', 'ATMOS Marlyn Cobalt', 'AeroVironment Quantix', 'Bell APT 70', 'TU Delft DelftaCopter'],
     massBudget: { payload: 1.5, battery: 1.848, avionics: 0.554, servos: 0.072, tilt: 0, propulsion: 1.20, wing: 0.945, tail: 0.048, fuselage: 0.339, booms: 0.20, gear: 0.12, wiringMisc: 0.435 },
@@ -342,7 +357,8 @@ export const PRESETS = [
     structure: { ...STRUCTURE, fuselageAreal: 0.75 },
     servo: { ...SERVO },
     wing: {
-      span: 2.10, rootChord: 0.42, tipChord: 0.21, centerSpan: 0.24, sweepC4: 18 * DEG, dihedral: 0, incidence: 0,
+      // washout −3° at the tip (research 05 §5.2): with the 18° sweep it gives the wing a nose-up C_m0 ≈ +0.02
+      span: 2.10, rootChord: 0.42, tipChord: 0.21, centerSpan: 0.24, sweepC4: 18 * DEG, dihedral: 0, incidence: 0, washout: -3 * DEG,
       x: 0, z: 0, panels: 3, strips: 10, airfoil: { ...AIRFOILS.MH45 }, clmaxFactor: 0.90, e: 0.78, eta: 1,
       aileron: { label: 'elevon', start: 0.40, end: 0.97, chord: 0.25, max: 25 * DEG }, flap: null, tilt: null,
     },
@@ -354,22 +370,27 @@ export const PRESETS = [
     fuselage: { length: 0.76, width: 0.24, height: 0.16, xNose: 0.20, z: 0.0, noseFraction: 0.35 },
     booms: null,
     tailBoom: null,
+    // Which pair runs in cruise matters for trim: the pylons put the rotors 0.30 m above / below the CG. Running the
+    // upper pair (thrust line above the CG, ≈ −2.9 N·m at 17 m/s) needed ≈ −25° of elevon reflex (saturated, L/D 7);
+    // the lower pair's nose-up thrust moment complements the reflex/washout C_m0 so the elevons trim near 0°.
     rotors: {
       upper: {
-        label: 'Upper rotors (run in cruise)', role: 'lift', layout: 'pair', mount: 'pylon', axis: 'forward', x: 0.05, y: 0.48, z: -0.30,
-        spinRight: -1, fwMode: 'thrust', escEff: 0.95, prop: propOf('18x8 folding'), motor: motor('MN501-S KV300'), tilt: null,
+        label: 'Upper rotors (fold in cruise)', role: 'lift', layout: 'pair', mount: 'pylon', axis: 'forward', x: 0.05, y: 0.48, z: -0.30,
+        spinRight: -1, fwMode: 'off', escEff: 0.95, prop: propOf('18x8 folding'), motor: motor('MN501-S KV300'), tilt: null,
       },
       lower: {
-        label: 'Lower rotors (fold in cruise)', role: 'lift', layout: 'pair', mount: 'pylon', axis: 'forward', x: 0.05, y: 0.48, z: 0.30,
-        spinRight: 1, fwMode: 'off', escEff: 0.95, prop: propOf('18x8 folding'), motor: motor('MN501-S KV300'), tilt: null,
+        label: 'Lower rotors (run in cruise)', role: 'lift', layout: 'pair', mount: 'pylon', axis: 'forward', x: 0.05, y: 0.48, z: 0.30,
+        spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('18x11 folding'), motor: motor('MN501-S KV300'), tilt: null,
       },
     },
     battery: { ...P45B, S: 6, P: 4, x: -0.065, z: 0.0 },
     payload: { x: -0.29, z: 0.0, bay: [0.30, 0.20, 0.10] },
     avionics: { x: 0.11, z: 0.0, powerW: 30 },
-    gear: { xFront: null, xRear: null, y: null, yRear: null, z: null, points: [[-0.42, 0.48, -0.30], [-0.42, 0.48, 0.30]], extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
+    // fin-tip pads instead of gear legs: drag ≈ 0.0005 m² (legged gear default 0.0025; research 05 §2.2 gives the
+    // tailsitter 0.0030 vs 0.0040 m² for gear + antennas + payload window + cooling)
+    gear: { xFront: null, xRear: null, y: null, yRear: null, z: null, points: [[-0.42, 0.48, -0.30], [-0.42, 0.48, 0.30]], extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5, CdA: 0.0005 },
     transition: transition({ vBlend: 12.5, vTrans: 16.5, tiltP1: 0, accelFront: 3.0, tailsitterPitchRate: 40 * DEG, tailsitterFwPitch: 6 * DEG, tailsitterBackRate: 30 * DEG, liftRampDown: 1.0 }),
-    control: control({ mcRateBW: [10, 12, 8], mcAttBW: [4, 5, 3], fwRateBW: [9, 9, 4], cruiseSpeed: 18, yawWeight: 0.4 }),
+    control: control({ mcRateBW: [10, 12, 8], mcAttBW: [4, 5, 3], fwRateBW: [9, 9, 4], cruiseSpeed: 18, yawWeight: 0.4, indiCutoffHz: 10, indiForceCutoffHz: 3, tiltMaxWindDeg: 50 }),
   },
 
   // ======================================================================================== 6 Tilt-wing
@@ -377,16 +398,17 @@ export const PRESETS = [
     id: 'tiltwing-tandem', name: 'Tandem tilt-wing (Vahana-style)', config: 'tiltwing-tandem', vtolType: 'tiltwing',
     summary: 'Front (1.70 m) and rear (1.90 m) wings each pivot as a unit at 30 % chord (δ = 0 cruise, δ = 90° hover) ' +
       'with two rotors on each wing’s leading edge; flaperons on both wings sit in the slipstream for hover ' +
-      'yaw/roll. Rear rotors fold in cruise. Wing tilt is scheduled with airspeed (not allocated).',
+      'yaw/roll. Front 20×10 rotors drive cruise; rear 18×8 rotors fold. Wing tilt is scheduled with airspeed (not allocated).',
     pros: [
       'No rotor download: wing edge-on to the slipstream in hover',
       'Slipstream keeps the wing unstalled through transition; flaperons in the wash give hover yaw',
       'Both wings lift in cruise; no separate tail needed (rear wing = stabiliser)',
     ],
     cons: [
-      'Heaviest mechanisms: two high-torque wing pivots (4 servos, ≈ 0.6 kg)',
+      'Heavy mechanisms: two high-torque wing pivots (4 servos, ≈ 0.6 kg)',
       'Broadside wings in hover (C_D·A ≈ 0.9 m²) and a dangerous mid-transition gust window (wing at 20–60°)',
-      'Worst cruise efficiency of the set (tandem interference, short spans); low measured L/D on GL-10 (7.2)',
+      'Worst cruise efficiency of the set (tandem interference, short spans, two folded props): ≈ 309 W at 17 m/s, ' +
+        'sim L/D ≈ 10; low measured L/D on GL-10 (7.2)',
       'Needs a custom tilt schedule / controller (no PX4 native support)',
     ],
     examples: ['Airbus A³ Vahana Alpha One', 'NASA GL-10 Greased Lightning', 'NASA LA-8 (tandem tilt-wing)', 'Dufour Aero2', 'JAXA quad tilt-wing / DLR AVIGLE'],
@@ -415,14 +437,15 @@ export const PRESETS = [
     rotors: {
       front: {
         label: 'Front-wing rotors', role: 'tilt', layout: 'pair', mount: 'wing', axis: 'forward', x: 0.17, y: 0.50, z: -0.06,
-        spinRight: -1, fwMode: 'thrust', escEff: 0.95, prop: propOf('20x8 folding'), motor: motor('MN505-S KV320'), tilt: null,
+        spinRight: -1, fwMode: 'thrust', escEff: 0.95, prop: propOf('20x10 folding'), motor: motor('MN505-S KV320'), tilt: null,
       },
       rear: {
         label: 'Rear-wing rotors', role: 'tilt', layout: 'pair', mount: 'rearwing', axis: 'forward', x: -0.63, y: 0.72, z: -0.16,
         spinRight: 1, fwMode: 'off', escEff: 0.95, prop: propOf('18x8 folding'), motor: motor('MN505-S KV320'), tilt: null,
       },
     },
-    battery: { ...P45B, S: 6, P: 4, x: -0.45, z: 0.08 },
+    // x −0.55: CG at x ≈ −0.337 (research 05 §5.2: −0.335), SM ≈ 10 % with the DATCOM rear-wing downwash (builder 4b)
+    battery: { ...P45B, S: 6, P: 4, x: -0.55, z: 0.08 },
     payload: { x: -0.18, z: 0.075, bay: [0.32, 0.20, 0.12] },
     avionics: { x: 0.08, z: 0.04, powerW: 30 },
     gear: { xFront: 0.10, xRear: -0.70, y: 0.25, yRear: 0.30, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
@@ -431,24 +454,25 @@ export const PRESETS = [
       tiltSchedule: [[0, 0], [4, 0.111], [7, 0.278], [10, 0.5], [12.5, 0.722], [14, 0.867], [15.5, 1.0]],
       accelFront: 1.5, decelBack: 1.5, btTiltDur: 3.0,
     }),
-    control: control({ mcRateBW: [10, 9, 5], mcAttBW: [4, 3.5, 2], cruiseSpeed: 17 }),
+    control: control({ mcRateBW: [10, 9, 5], mcAttBW: [4, 3.5, 2], cruiseSpeed: 17, indiCutoffHz: 10, indiForceCutoffHz: 3 }),
   },
 
   // ======================================================================================== 7 Quad tilt
   {
     id: 'tilt-quad', name: 'Quad tilt-rotor, all tilt (Wingcopter-style)', config: 'tilt-quad', vtolType: 'tiltrotor',
-    summary: 'All four 18×8 rotors tilt on their own servos. Front pair are tractors at the boom tips; rear pair are ' +
-      'pushers at the aft boom ends (prop below the motor in hover, behind it in cruise) and stop/fold once tilted. ' +
-      'Conventional tail on a central tail boom so the spinning rear props never sweep through structure.',
+    summary: 'All four 18″ rotors tilt on their own servos. Front pair (18×11, cruise-biased) are tractors at the boom ' +
+      'tips; rear pair (18×8) are pushers at the aft boom ends (prop below the motor in hover, behind it in cruise) and ' +
+      'stop/fold once tilted. Conventional tail on a central tail boom so the spinning rear props never sweep through structure.',
     pros: [
       'Best hover wind tolerance and level-attitude station keeping: all four thrust vectors tilt',
       'Strong hover yaw from 4-rotor differential tilt (≈ 9 N·m)',
-      'Partial motor-out potential through re-allocation; no permanently dead lift rotors',
+      'Partial motor-out potential through re-allocation of four tilting rotors',
     ],
     cons: [
-      'Four tilt mechanisms: heaviest propulsion group and most actuators (4 motors + 4 tilt + 4 surfaces)',
-      'Props sized for hover run lightly loaded in cruise (η_p ≈ 0.60–0.68)',
-      'Lowest T/W margin of the set with MN505-S KV320 on 6S (use KV380 or a 5P pack for margin)',
+      'Four tilt mechanisms: heaviest design (≈ 8.6 kg) and most actuators (4 motors + 4 tilt + 4 surfaces)',
+      'Highest wing loading (≈ 121 N/m², stall ≈ 12.6 m/s) and second-highest hover power (≈ 1.26 kW)',
+      'Moment-balanced static T/W ≈ 1.8 with pack sag (≈ 2.4 at OCV): the 6S4P pack’s IR drop sets the margin ' +
+        '(use a 5P pack for margin)',
     ],
     examples: ['Wingcopter 178 Heavy Lift', 'Wingcopter 198 (8 rotors, 4 tilting)', 'ArduPilot Q_TILT_MASK=15 tilt-quads'],
     massBudget: { payload: 1.5, battery: 1.848, avionics: 0.554, servos: 0.144, tilt: 0.604, propulsion: 1.30, wing: 0.995, tail: 0.135, fuselage: 0.455, booms: 0.432, gear: 0.18, wiringMisc: 0.520 },
@@ -466,7 +490,7 @@ export const PRESETS = [
     rotors: {
       tiltFront: {
         label: 'Front tilt rotors', role: 'tilt', layout: 'pair', mount: 'boom', axis: 'up', x: 0.47, z: -0.06,
-        spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('18x8 folding'), motor: motor('MN505-S KV320'),
+        spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('18x11 folding'), motor: motor('MN505-S KV320'),
         tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -20 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },
       },
       tiltRear: {
@@ -480,7 +504,7 @@ export const PRESETS = [
     avionics: { x: 0.37, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.25, y: null, yRear: null, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
     transition: transition({ vBlend: 11, vTrans: 15, tiltP1: 0.45, tiltRate: 0.3, p2Dur: 1.0, liftRampDown: 1.0 }),
-    control: control({ mcRateBW: [12, 12, 7], mcAttBW: [5, 5, 3], cruiseSpeed: 17 }),
+    control: control({ mcRateBW: [12, 12, 7], mcAttBW: [5, 5, 3], cruiseSpeed: 17, indiCutoffHz: 10, indiForceCutoffHz: 3 }),
   },
 ];
 

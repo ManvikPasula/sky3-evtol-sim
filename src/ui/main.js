@@ -34,7 +34,7 @@ import { phaseColor } from './plots.js';
 const $ = (sel) => document.querySelector(sel);
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 const CAMERAS = [['chase', 'Chase'], ['orbit', 'Orbit'], ['side', 'Side']];
-const TOGGLES = [['forces', 'Forces'], ['trail', 'Trail'], ['xray', 'X-ray'], ['wind', 'Wind']];
+const TOGGLES = [['hud', 'HUD'], ['forces', 'Forces'], ['trail', 'Trail'], ['xray', 'X-ray'], ['wind', 'Wind']];
 
 const app = {
   mods: {}, status: {},
@@ -43,7 +43,7 @@ const app = {
   sim: null, simKind: 'mock', simError: null,
   env: P.store.get('env', P.DEFAULT_UI_ENV), mission: P.store.get('mission', P.DEFAULT_UI_MISSION),
   running: false, speed: P.store.get('speed', 1), uiMode: 'auto',
-  toggles: P.store.get('toggles', { forces: false, trail: true, xray: false, wind: true }), camera: P.store.get('camera', 'chase'),
+  toggles: { hud: true, forces: false, trail: true, xray: false, wind: true, ...P.store.get('toggles', {}) }, camera: P.store.get('camera', 'chase'),
   phaseAcc: createPhaseAccumulator(), logIndex: 0, eventIndex: 0, finishHandled: false, summary: null,
   missions: {}, view: 'sim', pendingStep: 0, rtFactor: 0,
   sticks: { roll: 0, pitch: 0, yaw: 0, throttle: 0 }, keys: new Set(),
@@ -84,6 +84,7 @@ async function loadModules() {
     app.getPreset = mock.mockGetPreset;
     app.presetSource = 'mock';
   }
+  app.schemaFor = schema && typeof schema.schemaFor === 'function' && app.presetSource === 'real' ? schema.schemaFor : null;
   if (schema && Array.isArray(schema.PARAM_SCHEMA) && app.presetSource === 'real') app.schema = schema.PARAM_SCHEMA;
   else if (app.presetSource === 'real') { app.schema = mock.fallbackSchemaFor(app.presets); app.schemaSource = 'fallback'; }
   else app.schema = mock.MOCK_SCHEMA;
@@ -167,6 +168,7 @@ function loadPreset(id, { keepParams = null } = {}) {
   app.presetParams = p;
   app.params = keepParams ? JSON.parse(JSON.stringify(keepParams)) : JSON.parse(JSON.stringify(p));
   ui.presetSelect.value = p.id;
+  if (app.schemaFor) { try { ui.editor.setSchema(app.schemaFor(app.params)); } catch (e) { console.warn('schemaFor failed, using the full schema', e); } }
   ui.editor.setParams(app.params, app.presetParams);
   let { model, kind } = buildModel(app.params);
   if (!model) { ({ model, kind } = { model: mock.mockBuildVehicle(app.params), kind: 'mock' }); }
@@ -226,6 +228,7 @@ function buildTopbar() {
       b.setAttribute('aria-pressed', app.toggles[id] ? 'true' : 'false');
       P.store.set('toggles', app.toggles);
       app.scene?.setToggles?.({ ...app.toggles });
+      if (id === 'hud') app.hud?.setVisible?.(app.toggles.hud);
     } }, label);
     return b;
   }));
@@ -339,6 +342,7 @@ async function setupScene() {
     try { app.hud = hm.createHud(hudEl); } catch (e) { console.error('createHud failed', e); app.status.hud = { ok: false, reason: String(e.message || e) }; }
   }
   if (!app.hud) app.hud = createFallbackHud(hudEl);
+  app.hud.setVisible?.(app.toggles.hud !== false);
 }
 
 /** 2-D top-down placeholder implementing the scene API (used until src/ui/scene.js exists). */
@@ -503,7 +507,18 @@ function updateButtons() {
   $('#btn-step').disabled = !!done;
 }
 
+function updateBanner() {
+  const failed = Object.entries(app.status).filter(([, v]) => !v.ok).map(([k, v]) => `${k} (${v.reason})`);
+  if (app.simError) failed.push(`simulator (${app.simError})`);
+  if (app.presetSource === 'mock') failed.push('vehicle presets');
+  let b = $('#mock-banner');
+  if (!failed.length) { b?.remove(); return; }
+  if (!b) { b = P.h('div', { id: 'mock-banner', class: 'mock-banner', role: 'alert' }); document.body.prepend(b); }
+  b.textContent = `Warning: running with MOCK fallback because real modules failed to load: ${failed.join('; ')}. Results are not physical.`;
+}
+
 function updateStatusChips() {
+  updateBanner();
   const chip = $('#chip-physics');
   const real = app.simKind === 'real' && app.modelKind === 'real';
   chip.className = `chip ${real ? 'chip-ok' : 'chip-warn'}`;
@@ -549,12 +564,30 @@ function onKeyDown(e) {
   }
   switch (e.code) {
     case 'Space': e.preventDefault(); if (app.running) { app.running = false; updateButtons(); } else if (app.uiMode === 'manual') { app.running = true; updateButtons(); } else runMission(); break;
-    case 'KeyT': app.sim?.command('transition'); ui.events.note('Transition toggle', 'phase', app.sim?.state?.t ?? 0); break;
-    case 'KeyL': app.sim?.command('land'); ui.events.note('Land commanded', 'phase', app.sim?.state?.t ?? 0); break;
+    case 'KeyT': toggleTransition(); break;
+    case 'KeyL':
+      // the manual sticks override the controller's descent setpoint, so hand control back to the autopilot to land
+      if (app.uiMode === 'manual') setUiMode('auto', { quiet: true });
+      app.sim?.command('land'); ui.events.note('Land commanded (autopilot)', 'phase', app.sim?.state?.t ?? 0);
+      if (app.sim && !app.running && !(app.sim.finished || app.sim.crashed)) { app.running = true; updateButtons(); }
+      break;
     case 'Digit1': case 'Digit2': case 'Digit3': setCamera(CAMERAS[Number(e.code.slice(5)) - 1][0]); break;
     case 'KeyH': $('#help').hidden = !$('#help').hidden; break;
     default: break;
   }
+}
+
+/** T key: hover <-> fixed-wing. Simulator.command('transition') only knows mode 'hover', but in manual flight the
+ *  controller stays in its 'takeoff' (climb) mode, so request the front transition explicitly from there. */
+function toggleTransition() {
+  const sim = app.sim;
+  if (!sim) return;
+  const mode = sim.ctrl?.mode ?? sim.snapshot?.()?.mode;
+  const alt = -(sim.state?.pos?.[2] ?? 0);
+  if (mode === 'takeoff' && alt > 3 && sim.ctrl?._heading) sim.command('front', { heading: sim.ctrl._heading(sim.state.q) });
+  else if (mode === 'ground' || mode === 'landed' || mode === 'spinup' || mode === 'land') { ui.events.note('Transition needs the aircraft airborne in hover', 'warn', sim.state?.t ?? 0); return; }
+  else sim.command('transition');
+  ui.events.note('Transition toggle', 'phase', sim.state?.t ?? 0);
 }
 
 function onKeyUp(e) { app.keys.delete(e.code); }
@@ -570,7 +603,13 @@ function updateSticks(dt) {
     const nv = cur + Math.max(-rate * dt, Math.min(rate * dt, tgt - cur));
     if (nv !== cur) { app.sticks[ax] = Math.abs(nv) < 1e-3 ? 0 : nv; changed = true; }
   }
-  if (app.uiMode === 'manual' && app.sim) app.sim.setManual({ ...app.sticks });
+  if (app.uiMode === 'manual' && app.sim) {
+    // Ground interlock (as on RC flight controllers): while the aircraft is still within 1 m of the pad the
+    // roll / pitch / yaw sticks are not passed on, otherwise a forward-velocity command makes it skid along the
+    // ground and "crash" at take-off. Throttle (climb) always passes through.
+    const grounded = (-(app.sim.state?.pos?.[2] ?? -99)) < 1.0;
+    app.sim.setManual(grounded ? { ...app.sticks, roll: 0, pitch: 0, yaw: 0 } : { ...app.sticks });
+  }
   if (changed) renderSticks();
 }
 

@@ -488,10 +488,10 @@ function fieldRow(label, input, unit, title) {
   return h('label', { class: 'field', title: title || '' }, h('span', { class: 'field-label' }, label), input, unit != null ? h('span', { class: 'field-unit' }, unit) : null);
 }
 
-function numSlider(value, min, max, step, onInput, dec = null) {
+function numSlider(value, min, max, step, onInput, dec = null, label = '') {
   const d = dec ?? decimalsForStep(step);
-  const num = h('input', { type: 'number', class: 'param-num', min, max, step, value: Number(value).toFixed(d) });
-  const rng = h('input', { type: 'range', class: 'param-range', min, max, step, value });
+  const num = h('input', { type: 'number', class: 'param-num', min, max, step, value: Number(value).toFixed(d), 'aria-label': label || null });
+  const rng = h('input', { type: 'range', class: 'param-range', min, max, step, value, 'aria-label': label ? `${label} (slider)` : null });
   rng.addEventListener('input', () => { num.value = Number(rng.value).toFixed(d); onInput(Number(rng.value)); });
   num.addEventListener('change', () => {
     let v = Number(num.value);
@@ -509,11 +509,11 @@ export function createEnvironmentPanel(el, { env, onChange } = {}) {
   const info = h('div', { class: 'env-info' });
   const ctl = {};
   const block = (label, key, min, max, step, unit, getset, title) => {
-    const c = numSlider(getset.get(), min, max, step, (v) => { getset.set(v); emit(); });
+    const c = numSlider(getset.get(), min, max, step, (v) => { getset.set(v); emit(); }, null, label);
     ctl[key] = c;
     return h('div', { class: 'param-row has-slider', title: title || '' }, h('div', { class: 'param-line' }, h('span', { class: 'param-label' }, label), c.num, h('span', { class: 'param-unit' }, unit)), c.rng);
   };
-  const turb = h('select', { class: 'param-select' }, ['none', 'light', 'moderate', 'severe', 'auto'].map((v) => h('option', { value: v }, v === 'auto' ? 'auto (from wind)' : v)));
+  const turb = h('select', { class: 'param-select', 'aria-label': 'Turbulence' }, ['none', 'light', 'moderate', 'severe', 'auto'].map((v) => h('option', { value: v }, v === 'auto' ? 'auto (from wind)' : v)));
   turb.value = st.wind.turbulence ?? 'none';
   turb.addEventListener('change', () => { st.wind.turbulence = turb.value; emit(); });
   const vert = h('input', { type: 'checkbox' });
@@ -619,7 +619,7 @@ export function createMissionPanel(el, { mission, types, onChange } = {}) {
   const radios = h('div', { class: 'mission-types', role: 'radiogroup' });
   const ctl = {};
   const block = (label, key, min, max, step, unit, title) => {
-    const c = numSlider(st[key], min, max, step, (v) => { st[key] = v; emit(); updateExtra(); });
+    const c = numSlider(st[key], min, max, step, (v) => { st[key] = v; emit(); updateExtra(); }, null, label);
     ctl[key] = c;
     return h('div', { class: 'param-row has-slider', title: title || '', dataset: { mkey: key } }, h('div', { class: 'param-line' }, h('span', { class: 'param-label' }, label), c.num, h('span', { class: 'param-unit' }, unit)), c.rng);
   };
@@ -717,10 +717,12 @@ export function createReadouts(el) {
       set('vz', fmtSigned(f.vz, 2));
       set('tas', fmt(f.airspeed, 1));
       set('gs', fmt(f.groundspeed, 1));
-      set('hdg', f.euler ? fmtHeading(f.euler[2] * Math.PI / 180) : DASH);
+      // ZYX Euler roll / heading are degenerate near pitch ±90° (tailsitter hover): show dashes rather than noise
+      const gimbal = !!f.euler && Math.abs(f.euler[1]) > GIMBAL_PITCH_DEG;
+      set('hdg', f.euler && !gimbal ? fmtHeading(f.euler[2] * Math.PI / 180) : DASH);
       set('nz', fmt(f.nz, 2));
       set('pitch', f.euler ? fmtSigned(f.euler[1], 1) : DASH);
-      set('roll', f.euler ? fmtSigned(f.euler[0], 1) : DASH);
+      set('roll', f.euler && !gimbal ? fmtSigned(f.euler[0], 1) : DASH);
       const aero = f.airspeed >= V_ALPHA_MIN;
       set('alpha', aero ? fmtSigned(f.alphaWing ?? f.alpha, 1) : DASH);
       set('beta', aero ? fmtSigned(f.beta, 1) : DASH);
@@ -759,7 +761,7 @@ export function createPhaseTable(el) {
     h('thead', {}, h('tr', {}, [['Phase', ''], ['Time', 's'], ['Energy', 'Wh'], ['Avg P', 'W'], ['Peak P', 'W']].map(([c, u], i) =>
       h('th', { class: i ? 'num' : '' }, c, u ? h('span', { class: 'th-unit' }, u) : null)))),
     tbody, tfoot));
-  let lastSig = '';
+  let lastSig = null;
   return {
     update(rows) {
       const sig = rows.map((r) => `${r.name}${fmt(r.duration, 1)}${fmt(r.energyWh, 2)}`).join('|');
@@ -782,7 +784,7 @@ export function createPhaseTable(el) {
       tfoot.replaceChildren(h('tr', { title: `total distance ${fmt(D, 0)} m` }, h('td', {}, 'Total'), h('td', { class: 'num' }, fmt(Tt, 1)), h('td', { class: 'num' }, fmt(E, 2)),
         h('td', { class: 'num' }, Tt > 0 ? fmt((E * 3600) / Tt, 0) : DASH), h('td', { class: 'num' }, fmt(Pk, 0))));
     },
-    clear() { lastSig = ''; this.update([]); },
+    clear() { lastSig = null; this.update([]); }, // null: the signature of [] is '' and would be skipped as unchanged
   };
 }
 
@@ -823,6 +825,8 @@ const PALETTE = ['#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#f87171
 /** Chart definitions for a model. `get(frame, out)` fills `out` (array in series order). */
 /** Airspeed below which α / β are not shown (m/s): q = ½ρV² < 10 Pa, so the angles are noise. */
 export const V_ALPHA_MIN = 4;
+/** |pitch| above which ZYX Euler roll/yaw are ill-conditioned (gimbal lock) and are not displayed. */
+export const GIMBAL_PITCH_DEG = 85;
 
 export function chartSpecs(model) {
   const rotors = model?.rotors || [];
@@ -841,7 +845,7 @@ export function chartSpecs(model) {
       minSpan: 2, get: (f, o) => { o[0] = f.airspeed; o[1] = f.groundspeed; o[2] = f.wind ? Math.hypot(f.wind[0], f.wind[1]) : NaN; } },
     { id: 'att', title: 'Attitude & AoA', series: [{ key: 'th', label: 'θ', unit: '°', color: PALETTE[0] }, { key: 'ph', label: 'φ', unit: '°', color: PALETTE[1] }, { key: 'al', label: 'α', unit: '°', color: PALETTE[3] }],
       // α is undefined at low dynamic pressure (atan2 of tiny velocity components): masked below V_ALPHA_MIN
-      minSpan: 4, get: (f, o) => { o[0] = f.euler ? f.euler[1] : NaN; o[1] = f.euler ? f.euler[0] : NaN; o[2] = f.airspeed >= V_ALPHA_MIN ? (f.alphaWing ?? f.alpha) : NaN; } },
+      minSpan: 4, get: (f, o) => { o[0] = f.euler ? f.euler[1] : NaN; o[1] = f.euler && Math.abs(f.euler[1]) <= GIMBAL_PITCH_DEG ? f.euler[0] : NaN; o[2] = f.airspeed >= V_ALPHA_MIN ? (f.alphaWing ?? f.alpha) : NaN; } },
     tiltServos.length
       ? { id: 'tilt', title: 'Tilt angles', series: [...tiltServos.map(({ s }, k) => ({ key: `t${k}`, label: shortServo(s.name, k), unit: '°', color: PALETTE[k % 8] })), { key: 'chi', label: 'χ', unit: '%', color: '#94a3b8', axis: 'y2', dash: [4, 3], width: 1 }],
         minSpan: 10, y2Range: [0, 100], get: (f, o) => { const sv = f.servos || []; tiltServos.forEach(({ i }, k) => { o[k] = sv[i]; }); o[tiltServos.length] = (f.transition ?? NaN) * 100; } }

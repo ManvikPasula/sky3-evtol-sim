@@ -3,8 +3,9 @@
 // MODEL
 // -----
 // Quasi-steady annular blade-element / momentum theory (BEMT) precomputed into non-dimensional tables over
-// the axial inflow ratio λc = Vax/(ΩR) (Vax = −v_hub·a, positive for flow entering from the front, i.e. climb /
-// forward flight of a pusher) and advance ratio μ = |Vip|/(ΩR), looked up at run time by bilinear
+// the axial inflow ratio λc = Vax/(ΩR) (Vax = v_hub·a with v_hub the hub velocity relative to the air, positive
+// for flow entering from the front, i.e. climb / forward flight of a pusher) and advance ratio
+// μ = |Vip|/(ΩR), looked up at run time by bilinear
 // interpolation and dimensionalised with the instantaneous Ω and ρ:
 //     T = CT ρA(ΩR)²,   Q = CQ ρA(ΩR)²R,   H = CH ρA(ΩR)²,   M_hub = CM ρA(ΩR)²R,   A = πR²   (rotor conv.)
 // Prop convention (APC/UIUC) used for validation: CTp = T/(ρn²D⁴) = (π³/4)CT, CPp = P/(ρn³D⁵) = (π⁴/4)CQ,
@@ -58,6 +59,14 @@
 //     T_s = −½ρ Vax|Vax| kAx A + ½ρ Vip² kTip A,   H_s = ½ρ |V| Vip kIp A,   Q_s = ½ρ Vax|Vax| kQ A R
 // (kIp averaged over a random parking azimuth, ⟨|sinψ|³⟩ = 4/(3π); kQ gives the windmill starting torque).
 // Result: continuous, bounded and NaN-free for any Ω ≥ 0 and any velocity (tests: dense Ω/V/direction sweeps).
+// Folding blades (rotor.fold): the stopped-blade loads are scaled by 1 − FOLD_REDUCTION·e_ax·e_Ω, where
+// e_ax = smoothstep(0, 0.5, Vax/|V|) (the blades are only pushed back about their hinges by a forward axial
+// flow component; fully folded for incidence ≤ 60°, not at all in edgewise or reverse flow) and
+// e_Ω = 1 − smoothstep(0, FOLD_OMEGA, Ω) (centrifugal unfolding). Both factors are smooth, so the loads stay
+// continuous through Vax = 0 (a folding tilt/lift rotor passing through edgewise flow).
+// Known limitation: the stopped-blade model ignores rotation, so in the blend bands (μ 0.7–0.9, λc −0.30…−0.25
+// and 0.60–0.70) a slowly turning rotor's loads fall from the BEMT value toward the Ω = 0 value (e.g. 20×6.5 at
+// μ = 0.9: CT 0.027 → 0.006). Only reached in brief spin-up/stop transients (|ΔT| < 2 N, |ΔQ| < 0.05 N m).
 //
 // Grids: λc ∈ [−0.30, 0.70] (62 points: 0.02 steps below −0.21, 0.01 in [−0.21, 0.09], 0.02 to 0.38, 0.025
 // to 0.575, then 0.60/0.65/0.70); μ ∈ [0, 0.90] (21 points, 0.015 steps near hover). Table points are solved by
@@ -66,11 +75,20 @@
 // λc < −0.1, μ < 0.15 (≤ 3.5 %). Tables are cached in a module Map keyed by the resolved geometry. Build time
 // ≈ 100–140 ms per rotor type (Node 22, first build incl. JIT).
 //
-// Wake (rotorWashVelocity): actuator-disk stream tube along wakeDir (= normalised −v_hub − vi·a), velocity
-// along −a:  v(d) = vi(1 + d/√(R² + d²)),  Rw(d) = R/√(1 + d/√(R² + d²))  (mass flux v·Rw² = vi·R²), smooth
-// radial edge over the outer 20 % of Rw, faded out between 5R and 8R downstream; also applied for
-// −1.5R < d < 0 (inflow acceleration ahead of the disk, same formula with Rw = R) so the velocity is continuous
-// through the disk plane (SPEC only requires 0 < d < 8R).
+// Wake (rotorWashVelocity): actuator-disk stream tube swept from the disk along wakeDir (= normalised
+// −v_hub − vi·a), i.e. a SKEWED (oblique) cylinder: a point p is traced back along wakeDir to the disk plane,
+//     d = ((p − hub)·a)/(wakeDir·a)   (wake age: distance along wakeDir from the disk plane),
+//     footprint offset e = (p − hub) − d·wakeDir   (lies in the disk plane),  p is in the wake if |e| < Rw(d).
+// Induced velocity along −a:  v(d) = vi(1 + d/√(R² + d²)); contracted footprint radius from mass conservation
+// through the disk, Rw(d) = R·√((Vn + vi)/(Vn + v(d))) with Vn = max(0, Vax) the axial freestream component
+// (rotorState.Vax, optional; 0 ⇒ the hover formula R/√(1 + d/√(R² + d²)) of SPEC). Smooth radial edge over the
+// outer 20 % of Rw, faded out between 5R and 8R downstream; also applied for −1.5R < d < 0 (inflow acceleration
+// ahead of the disk) so the velocity is continuous through the disk plane (SPEC only requires 0 < d < 8R).
+// For an axial wake (hover, cruise propeller) this is identical to SPEC's straight tube (d = (p−hub)·wakeDir,
+// radius ⊥ wakeDir). SPEC deviation, on purpose: SPEC measures the radius perpendicular to wakeDir, i.e. a
+// circular cylinder of radius R around the skewed wake axis, which for a lift rotor in transition is several
+// times too thick in the a-direction (the true cross-section is the disk projected along wakeDir, an ellipse
+// with semi-axes R and R·|wakeDir·a|) and put tail surfaces into the wake core that geometrically lie outside it.
 //
 // Validation (tests/rotor.test.js, research 01 §3): APC 10×5E static CT0 0.095 / CP0 0.040 / FM 0.59 vs UIUC
 // 0.10 / 0.040–0.045 / 0.6; at J = 0.346 CT 0.0553, CP 0.0316, η 0.60 vs 0.0543, 0.0323, 0.58; APC-E 15–20″
@@ -78,7 +96,8 @@
 // (0.94–0.96 × the aerodynamic pitch); η_max 0.61–0.74; edgewise thrust rise +6.5/+20/+32 % at μ = 0.05/0.1/0.15.
 //
 // SPEC deviations / extensions: annular (not uniform-inflow) BEMT; rotorAero additionally returns H, Mhub
-// (hub roll moment, not used by model.js), lamC, mu; table also stores CM, LI; extra exports bemtPoint,
+// (hub roll moment, not used by model.js), lamC, mu, Vax (m/s; pass it in the rotorStates given to
+// rotorWashVelocity for the freestream-aware wake contraction); table also stores CM, LI; extra exports bemtPoint,
 // propellerPoint, axialInducedRatio, inducedInflow, estimateRotorInertia, chordShape, clearRotorTableCache.
 // Blade fields are taken from rotor.blade, else rotor.prop, else the rotor itself, else the style defaults.
 
@@ -89,11 +108,11 @@ const TWO_PI = 2 * Math.PI;
 const SQRT_HALF_PI = Math.sqrt(Math.PI / 2);
 
 // ----------------------------------------------------------------------------------------- blade geometry
-/** Blade planform/airfoil presets (c/R at 0.75R, tip chord/c75, airfoil). */
 /** Folding-prop model: fraction of stopped-blade load removed when folded, and unfold speed (rad/s). */
 export const FOLD_REDUCTION = 0.9;
 export const FOLD_OMEGA = 40;
 
+/** Blade planform/airfoil presets (c/R at 0.75R, tip chord/c75, airfoil). */
 export const BLADE_STYLES = {
   // APC Thin Electric (E): wide root, chord peak ≈0.2R at 0.4R, pointed tip (research 01 §2.1 table).
   apcE: { chordRatio75: 0.1285, taper: 0.16 },
@@ -694,14 +713,20 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho) {
   }
   if (wt < 1) {
     const st = tb.stopped;
+    const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
     // Folding blades (rotor.fold): a stopped folding prop facing the airflow (Vax > 0) has its blades
     // swept back flat against the spinner/nacelle by the dynamic pressure; its loads drop to ~10 % of the
-    // fixed stopped-blade value (two thin blades streamwise, CdA ≈ 1–2·10⁻³ m² for 16–20" props). The
-    // blades swing out again centrifugally as the motor spins up; blended linearly over 0…FOLD_OMEGA.
+    // fixed stopped-blade value (two thin blades streamwise, CdA ≈ 1–2·10⁻³ m² for 16–20" props). Only the
+    // axial (normal-to-disk) flow component folds the blades, so the engagement ramps smoothly with
+    // Vax/|V| (none in edgewise or reverse flow, full for incidence ≤ 60°): no load jump at Vax = 0. The
+    // blades swing out again centrifugally as the motor spins up (smooth over 0…FOLD_OMEGA).
     let foldK = 1;
-    if (rotor.fold && Vax > 0) foldK = 1 - FOLD_REDUCTION * Math.max(0, 1 - Omega / FOLD_OMEGA);
+    if (rotor.fold && Vax > 0) {
+      const eAx = smoothstep(0, 0.5, Vax / Vmag);
+      const eOm = 1 - smoothstep(0, FOLD_OMEGA, Om);
+      foldK = 1 - FOLD_REDUCTION * eAx * eOm;
+    }
     const half = 0.5 * rho * A * (1 - wt) * foldK;
-    const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
     const qax = Vax * Math.abs(Vax);
     T += -half * qax * (Vax >= 0 ? st.kAxPos : st.kAxNeg) + half * Vip * Vip * st.kTip;
     Q += half * qax * (Vax >= 0 ? st.kQPos : -st.kQNeg) * R;
@@ -719,10 +744,11 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho) {
  * @param vRelHub hub velocity relative to the air, body frame (m/s)
  * @param axis    unit thrust axis (body)
  * @param rho     air density (kg/m³)
- * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H }
+ * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H, Vax }
  *   T thrust along axis (N), Q aerodynamic torque absorbed (N m, ≥0 when absorbing power),
  *   Hvec in-plane force (opposes Vip), F = T·a + Hvec, vi induced velocity (m/s, along −a),
- *   wakeDir unit wake convection direction, Mhub hub roll moment (body, N m; not used by SPEC model.js).
+ *   wakeDir unit wake convection direction, Mhub hub roll moment (body, N m; not used by SPEC model.js),
+ *   Vax axial hub velocity relative to the air (m/s, = vRelHub·a; for the wake contraction in rotorWashVelocity).
  */
 export function rotorAero(rotor, Omega, vRelHub, axis, rho) {
   const tb = ensureTable(rotor);
@@ -752,6 +778,7 @@ export function rotorAero(rotor, Omega, vRelHub, axis, rho) {
     Pmech: Q * Om,
     wakeDir: [wx, wy, wz],
     Mhub: [mx, my, mz],
+    Vax,
   };
 }
 
@@ -799,9 +826,11 @@ export function omegaForThrust(rotor, T, vRelHub, axis, rho, OmegaMax) {
   return x1;
 }
 
+/** Smallest |wakeDir·axis| used to trace a point back to the disk plane (wake within ~1° of the disk plane). */
+const WAKE_WA_MIN = 0.02;
 /**
- * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model.
- * rotorStates: [{ hub, axis, R, vi, wakeDir }]
+ * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model
+ * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax? }]
  */
 export function rotorWashVelocity(rotorStates, pBody) {
   let ox = 0, oy = 0, oz = 0;
@@ -812,13 +841,21 @@ export function rotorWashVelocity(rotorStates, pBody) {
     if (!(Math.abs(vi) > 1e-6)) continue;
     const R = s.R, w = s.wakeDir, h = s.hub, a = s.axis;
     const dx = pBody[0] - h[0], dy = pBody[1] - h[1], dz = pBody[2] - h[2];
-    const d = dx * w[0] + dy * w[1] + dz * w[2];
+    // trace p back along the wake direction to the disk plane: wake age d and footprint offset e (in-plane)
+    let wa = w[0] * a[0] + w[1] * a[1] + w[2] * a[2];
+    if (wa > -WAKE_WA_MIN && wa < WAKE_WA_MIN) wa = wa < 0 ? -WAKE_WA_MIN : WAKE_WA_MIN;
+    const d = (dx * a[0] + dy * a[1] + dz * a[2]) / wa;
     if (d <= -1.5 * R || d >= 8 * R) continue;
     const ex = dx - d * w[0], ey = dy - d * w[1], ez = dz - d * w[2];
     const rp = Math.sqrt(ex * ex + ey * ey + ez * ez);
     const k = d / Math.sqrt(R * R + d * d);
     const vfac = 1 + k;
-    const Rw = vi > 0 ? R / Math.sqrt(Math.max(vfac, 0.4)) : R;
+    let Rw = R;
+    if (vi > 0) {
+      // mass conservation through the disk with the axial freestream Vn: (Vn + vi)R² = (Vn + v(d))Rw²
+      const Vn = s.Vax > 0 ? s.Vax : 0;
+      Rw = R * Math.sqrt((Vn + vi) / (Vn + vi * Math.max(vfac, 0.4)));
+    }
     if (rp >= Rw) continue;
     const fr = 1 - smoothstep(0.8 * Rw, Rw, rp);
     const fa = d > 5 * R ? 1 - smoothstep(5 * R, 8 * R, d) : d < -0.75 * R ? smoothstep(-1.5 * R, -0.75 * R, d) : 1;

@@ -98,9 +98,9 @@ export function escGovernor(rotor, OmegaCmd, Omega, Vbus, Qload) {
   return { duty, Vapplied: duty * Vbus, braking: false };
 }
 
-/** Battery-side electrical power drawn by one motor+ESC (W). No regeneration. */
+/** Battery-side electrical power drawn by one motor+ESC (W). No regeneration. η_ESC is clamped to (0, 1]. */
 export function motorElectricalPower(I, Vapplied, escEff = 0.95) {
-  return I > 0 && Vapplied > 0 ? (Vapplied * I) / (escEff > 0 ? escEff : 1) : 0;
+  return I > 0 && Vapplied > 0 ? (Vapplied * I) / (escEff > 0 && escEff < 1 ? escEff : 1) : 0;
 }
 
 /** Rotor angular acceleration (rad/s²). */

@@ -1,4 +1,8 @@
-// Headless mission runner:  node scripts/run-mission.js [presetId|all] [missionType] [--wind 6.5] [--temp 15] [--cruise 18] [--csv out.csv] [--trace]
+// Headless mission runner:  node scripts/run-mission.js [presetId|all] [missionType] [--wind 6.5] [--winddir 90] [--temp 15]
+//   [--cruise 18] [--sensors realistic|ideal] [--gust 3.5] [--csv out.csv] [--trace]
+// --winddir = direction the wind comes FROM (deg, 0 = north = head wind on the default northbound mission track);
+// --gust = discrete 1-cos gust amplitude (m/s, 3 s at t = 25 s, from --winddir; default 3.5 for hover-gust in wind).
+// For the full robustness matrix use scripts/validate.js.
 import fs from 'node:fs';
 import { PRESETS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
@@ -14,17 +18,25 @@ const temp = Number(flag('temp', 15));
 const cruise = flag('cruise', null);
 const csv = flag('csv', null);
 const trace = !!flag('trace', false);
+const windDir = Number(flag('winddir', 90));
+const sensors = flag('sensors', undefined);
+const gustAmp = flag('gust', null);
 
 const ids = id === 'all' ? PRESETS.map((p) => p.id) : [id];
 for (const pid of ids) {
   const params = getPreset(pid);
   const model = buildVehicle(params);
   const t0 = Date.now();
-  const env = { tempC: temp, wind: { meanSpeed: wind, meanDirDeg: 90, turbulence: wind > 0 ? 'auto' : 'none', gusts: wind > 0 && missionType === 'hover-gust' ? [{ tStart: 25, duration: 3, amplitude: 3.5, dirDeg: 90 }] : [] } };
-  const { summary, log } = runMission(model, { env, missionType, missionOpts: { cruiseSpeed: cruise ? Number(cruise) : model.control?.cruiseSpeed, cruiseTime: Number(flag('cruiseTime', 30)) }, maxTime: Number(flag('maxTime', 300)) });
+  const amp = gustAmp != null ? Number(gustAmp) : wind > 0 && missionType === 'hover-gust' ? 3.5 : 0;
+  const env = { tempC: temp, wind: { meanSpeed: wind, meanDirDeg: windDir, turbulence: wind > 0 ? 'auto' : 'none', gusts: amp > 0 ? [{ tStart: 25, duration: 3, amplitude: amp, dirDeg: windDir }] : [] } };
+  const { summary, log } = runMission(model, { env, missionType, sensors: typeof sensors === 'string' ? sensors : undefined, missionOpts: { cruiseSpeed: cruise ? Number(cruise) : model.control?.cruiseSpeed, cruiseTime: Number(flag('cruiseTime', 30)) }, maxTime: Number(flag('maxTime', 300)) });
   const wall = (Date.now() - t0) / 1000;
   console.log(`\n=== ${pid} (${model.name}) mass ${model.mass.toFixed(2)} kg — ${missionType} — sim ${summary.simTime.toFixed(1)} s in ${wall.toFixed(1)} s wall`);
-  console.log(`finished=${summary.finished} crashed=${summary.crashed} ${summary.crashReason || ''} total ${summary.totalWh.toFixed(2)} Wh, touchdown vz ${summary.touchdownVz?.toFixed(2)} m/s, nz ${summary.minNz.toFixed(2)}..${summary.maxNz.toFixed(2)}`);
+  console.log(`finished=${summary.finished} crashed=${summary.crashed} ${summary.crashReason || ''} total ${summary.totalWh.toFixed(2)} Wh, touchdown vz ${summary.touchdownVz?.toFixed(2)} m/s, nz ${summary.minNz.toFixed(2)}..${summary.maxNz.toFixed(2)} (airborne ${summary.minNzAir.toFixed(2)}..${summary.maxNzAir.toFixed(2)}), sensors ${summary.sensors}`);
+  if (summary.hoverSteadyPowerW != null || summary.cruiseSteadyPowerW != null) {
+    const st = (x) => (x ? ` (σP ${(100 * x.powerStdFrac).toFixed(1)} %, RPM ripple ${(100 * x.rpmRipple).toFixed(2)} %, servo ripple ${x.servoRippleDeg.toFixed(2)}°)` : '');
+    console.log(`  steady hover ${summary.hoverSteadyPowerW?.toFixed(0) ?? '—'} W${st(summary.hoverSteady)}, steady cruise ${summary.cruiseSteadyPowerW?.toFixed(0) ?? '—'} W${st(summary.cruiseSteady)}`);
+  }
   for (const p of summary.phases) {
     console.log(`  ${p.name.padEnd(8)} t ${p.t0.toFixed(1).padStart(6)}–${p.t1.toFixed(1).padStart(6)}  E ${p.energyWh.toFixed(2).padStart(6)} Wh  Pavg ${p.avgPowerW.toFixed(0).padStart(5)} W  Ppk ${p.peakPowerW.toFixed(0).padStart(5)} W  dist ${p.distance.toFixed(0).padStart(4)} m  alt ${p.altStart.toFixed(1)}→${p.altEnd.toFixed(1)} (min ${p.altMin.toFixed(1)} max ${p.altMax.toFixed(1)})  pitch≤${p.maxPitchDeg.toFixed(0)}° roll≤${p.maxRollDeg.toFixed(0)}° Vmax ${p.vMax.toFixed(1)}`);
   }

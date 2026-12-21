@@ -378,14 +378,14 @@ export function createAnalysisView(root, ctx) {
   const recomputeBtn = el('button', { class: 'btn', onclick: () => { designState.key = null; runDesign(true); } }, '↻ Recompute design');
   const status = el('span', { class: 'muted small an-status' });
 
-  const pcCanvas = el('canvas', { class: 'xy' });
+  const pcCanvas = el('canvas', { class: 'xy', role: 'img', 'aria-label': 'Electrical power required versus true airspeed' });
   const pcStats = el('div', { class: 'an-stats' });
   const budget = el('div', { class: 'budget' });
   const pcCard = el('section', { class: 'card an-card' },
     el('header', { class: 'card-head' }, el('h3', {}, 'Power required vs airspeed'), el('span', { class: 'muted small' }, 'minimum-power steady level trim at each speed (electrical, incl. avionics)')),
     el('div', { class: 'chart-wrap tall' }, pcCanvas), pcStats, budget);
 
-  const corCanvas = el('canvas', { class: 'xy' });
+  const corCanvas = el('canvas', { class: 'xy', role: 'img', 'aria-label': 'Transition corridor: feasible trim over airspeed and tilt angle' });
   const corNote = el('div', { class: 'muted small an-note' });
   const corCard = el('section', { class: 'card an-card' },
     el('header', { class: 'card-head' }, el('h3', {}, 'Transition corridor'), el('span', { class: 'muted small' }, 'feasible steady trim over airspeed × tilt; colour = bus power')),
@@ -654,7 +654,10 @@ export function createAnalysisView(root, ctx) {
     function updateVals() {
       const results = trade.data?.results || [];
       const eff = effectiveWeights(weights, results, criteria);
+      const allZero = rows.every(({ r }) => !(Number(r.value) > 0));
       for (const { k, val, row } of rows) {
+        // all sliders at 0: the scorer falls back to equal weights; say so instead of showing 0 % next to a ranking
+        if (allZero) { val.textContent = 'equal'; row.title = 'All weights are 0: the criteria are weighted equally.'; row.classList.remove('missing'); continue; }
         // before any study has run, show the user's normalised weights rather than "no data" everywhere
         const miss = results.length > 0 && eff.missing.includes(k);
         if (!results.length) { val.textContent = `${fmt(normalizeWeights({ ...weights })[k] * 100, 0)} %`; row.classList.remove('missing'); row.title = ''; continue; }
@@ -765,6 +768,8 @@ export function createAnalysisView(root, ctx) {
       visible = true;
       runDesign(false);
       drawPower(); drawCorridor(); renderTrade(); refreshRequirements();
+      // first visit (or design/environment changed since the cached study): run the quick static study in the worker
+      if (!trade.running && !(trade.data && (trade.data.key === tradeKey(false) || trade.data.key === tradeKey(true)))) runTrade(false);
       requestAnimationFrame(() => { pcChart.resize(); corChart.resize(); });
     },
     hide() { visible = false; },

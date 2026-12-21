@@ -22,13 +22,21 @@ export const DEFAULT_TRANSITION = {
   decelBack: 2.0, decelI: 0.15, pitchBackMax: 17 * DEG, vHover: 4.0, backTimeout: 20, btTiltDur: 1.8,
   liftRampDown: 1.5, tailsitterPitchRate: 25 * DEG, tailsitterFwPitch: 6 * DEG, tailsitterBackRate: 30 * DEG,
   altLossAbort: 15, minAltitude: 8,
+  frontPitchRateDeg: 6, // fuselage pitch setpoint slew from the hover attitude to pitchFront at front-transition start
+  fwQcAltErr: 12, // FW quad-chute: altitude more than this below the FW altitude setpoint → back transition
 };
 
 export const DEFAULT_CONTROL = {
   mcRateBW: [12, 12, 6], mcAttBW: [5, 5, 2.5], fwRateBW: [9, 9, 5], fwAttBW: [4, 4, 0],
   rateMaxDeg: [200, 200, 90],
   posKp: [0.9, 1.2], velKp: [1.8, 3.0], velKi: [0.4, 0.8], velMaxH: 6, velUp: 2.5, velDown: 1.5,
-  accMaxH: 3.5, accMaxV: 4, tiltMaxDeg: 30, indiCutoffHz: 25,
+  // INDI feedback filter (gyro → ω̇, RPM-thrust, servo state): 10 Hz is ≥ 4× the ~2 Hz bandwidth of the
+  // 18–20″ rotors, so the synchronised-filter delay costs little, while the derivative of gyro vibration
+  // noise (∝ f_c^1.5) is 3.7× lower than at 25 Hz. Force channels (external-force estimate) use a slower
+  // 3 Hz pair — still above the ~1 Hz position/velocity loops. Transition tilts may move ±tiltAuthDeg
+  // about their schedule for control.
+  accMaxH: 3.5, accMaxV: 4, tiltMaxDeg: 30, indiCutoffHz: 10, indiForceCutoffHz: 3, tiltAuthDeg: 35,
+  airTau: 0.1, tecsVdotTau: 0.4,
   cruiseSpeed: 18, rollMaxDeg: 30, pitchMinDeg: -15, pitchMaxDeg: 20, landDescent: 1.0, landFinalDescent: 0.6,
   takeoffClimb: 2.0, yawWeight: 0.4,
 };

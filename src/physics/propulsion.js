@@ -22,12 +22,18 @@ export function fullThrottleOmega(rotor, Vbus, rho, vRelHub = [0, 0, 0], axis = 
   return 0.5 * (lo + hi);
 }
 
-/** Steady-state electrical operating point for a rotor spinning at Omega. */
+/**
+ * Steady-state electrical operating point for a rotor held at Omega (torque balance Kt·(I − I0) = Q_aero).
+ * A windmilling rotor (Q_aero < −Kt·I0) needs generator current I < 0; like the simulator (motor.js) no
+ * energy is regenerated, so Pel = 0 then. V and I are the motor-side (phase, DC-equivalent) values;
+ * Pel is battery-side (÷ η_ESC). Bus-voltage and current limits are not applied (see fullThrottleOmega).
+ */
 export function operatingPoint(rotor, Omega, rho, vRelHub = [0, 0, 0], axis = rotor.axis) {
   const Kt = kvToKt(rotor.motor.Kv);
   const a = rotorAero(rotor, Omega, vRelHub, axis, rho);
-  const I = Math.max(0, a.Q) / Kt + (Omega > 0 ? rotor.motor.I0 ?? 0 : 0);
+  const I = a.Q / Kt + (Omega > 0 ? rotor.motor.I0 ?? 0 : 0);
   const V = Omega * Kt + I * rotor.motor.Rm;
-  const Pel = (V * I) / (rotor.escEff ?? 0.95);
-  return { T: a.T, Q: a.Q, I, V, Pel, Pmech: a.Pmech, eta: Pel > 0 ? a.Pmech / Pel : 0 };
+  const eEsc = Math.min(rotor.escEff > 0 ? rotor.escEff : 0.95, 1);
+  const Pel = I > 0 && V > 0 ? (V * I) / eEsc : 0;
+  return { T: a.T, Q: a.Q, I, V, Pel, Pmech: a.Pmech, eta: Pel > 0 && a.Pmech > 0 ? a.Pmech / Pel : 0 };
 }
