@@ -60,12 +60,43 @@ const store = {
 export { store };
 
 export function downloadText(filename, text, mime = 'text/plain') {
+  // hosted builds (bundle.js --artifact) run in a sandbox that blocks downloads: show the text to copy instead
+  if (globalThis.__SKY3_EXPORT_PANEL__) return showExportPanel(filename, text);
   const blob = new Blob([text], { type: `${mime};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: filename });
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+}
+
+/** Export fallback for sandboxed pages: an overlay with the text, a Copy button and Close (Esc). */
+export function showExportPanel(filename, text) {
+  document.querySelector('.export-overlay')?.remove();
+  const status = h('span', { class: 'export-status', role: 'status' }, '');
+  const area = h('textarea', { class: 'export-text', readonly: true, spellcheck: 'false', 'aria-label': `Contents of ${filename}` });
+  area.value = text;
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); status.textContent = 'Copied to the clipboard.'; }
+    catch { area.focus(); area.select(); status.textContent = 'Copy blocked here: the text is selected, press Ctrl+C (Cmd+C on a Mac).'; }
+  };
+  const lines = text.split('\n').length;
+  const overlay = h('div', { class: 'export-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+    h('div', { class: 'export-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Export ${filename}` },
+      h('div', { class: 'export-head' },
+        h('strong', {}, filename),
+        h('span', { class: 'muted' }, ` ${lines.toLocaleString()} lines, ${(text.length / 1024).toFixed(0)} KB`)),
+      h('p', { class: 'muted' }, 'Downloads are blocked on this hosted page. Copy the text and paste it into a file with this name, or open dist/sky3-evtol-sim.html from the repository to download directly.'),
+      area,
+      h('div', { class: 'export-actions' },
+        h('button', { class: 'btn primary', onclick: copy }, 'Copy'),
+        h('button', { class: 'btn', onclick: close }, 'Close'),
+        status)));
+  document.body.appendChild(overlay);
+  document.addEventListener('keydown', onKey, true);
+  overlay.querySelector('.btn.primary').focus();
 }
 
 export function pickTextFile(accept = '.json,application/json') {

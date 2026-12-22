@@ -546,6 +546,24 @@ canvas.xy { display: block; width: 100%; height: 100%; border-radius: 6px; }
 }
 @media (max-width: 1100px) { .sky3-hud { transform: scale(0.6); transform-origin: top left; } }
 
+/* export fallback panel (hosted build: downloads blocked) */
+.export-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.export-panel { background: var(--panel, #161b22); color: inherit; border: 1px solid var(--border, #30363d); border-radius: 10px; width: min(860px, 100%); max-height: calc(100% - 32px); display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.export-panel p { margin: 0; font-size: 13px; }
+.export-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.export-text { width: 100%; min-height: 240px; flex: 1 1 auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg, #0d1117); color: inherit; border: 1px solid var(--border, #30363d); border-radius: 6px; padding: 8px; resize: vertical; }
+.export-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.export-status { font-size: 13px; }
+
+/* phone widths (≤ 600 px): wrap the chart tab row and the analysis headers so nothing widens the page */
+@media (max-width: 600px) {
+  .dock-tabs { flex-wrap: wrap; row-gap: 4px; padding-bottom: 4px; }
+  .dock-tabs .grow { flex-basis: 100%; height: 0; }
+  .an-header { flex-wrap: wrap; }
+  .an-grid { grid-template-columns: minmax(0, 1fr); }
+  .an-card, .an-card > * { min-width: 0; }
+}
+
 </style>
 </head>
 <body data-view="sim">
@@ -19143,7 +19161,7 @@ const { atmosphereFromSurfaceTemp } = __req("src/core/atmosphere.js");
 const { G0 } = __req("src/core/math.js");
 const { fmt, fmtSigned, fmtPower, fmtMass, fmtTime, fmtLoading, fmtHeading, fmtPercent, DASH, escapeHtml, unitConversion, decimalsForStep, roundToStep, getPath, setPath, humanizeKey, describeEvent, modeName } = __req("src/ui/format.js");
 const { createStripChart, phaseColor, PHASE_COLORS } = __req("src/ui/plots.js");
-__exp(__exports, { "store": () => store, "PHASE_COLORS": () => PHASE_COLORS, "fmtPower": () => fmtPower, "fmtPercent": () => fmtPercent, "escapeHtml": () => escapeHtml, "h": () => h, "downloadText": () => downloadText, "pickTextFile": () => pickTextFile, "toast": () => toast, "presetCard": () => presetCard, "createPresetGallery": () => createPresetGallery, "createParamEditor": () => createParamEditor, "nominalPackWh": () => nominalPackWh, "createDerivedPanel": () => createDerivedPanel, "DEFAULT_UI_ENV": () => DEFAULT_UI_ENV, "envForSim": () => envForSim, "createEnvironmentPanel": () => createEnvironmentPanel, "DEFAULT_UI_MISSION": () => DEFAULT_UI_MISSION, "missionForSim": () => missionForSim, "createMissionPanel": () => createMissionPanel, "tiltText": () => tiltText, "createReadouts": () => createReadouts, "createPhaseTable": () => createPhaseTable, "createEventLog": () => createEventLog, "V_ALPHA_MIN": () => V_ALPHA_MIN, "GIMBAL_PITCH_DEG": () => GIMBAL_PITCH_DEG, "chartSpecs": () => chartSpecs, "createChartDock": () => createChartDock });
+__exp(__exports, { "store": () => store, "PHASE_COLORS": () => PHASE_COLORS, "fmtPower": () => fmtPower, "fmtPercent": () => fmtPercent, "escapeHtml": () => escapeHtml, "h": () => h, "downloadText": () => downloadText, "showExportPanel": () => showExportPanel, "pickTextFile": () => pickTextFile, "toast": () => toast, "presetCard": () => presetCard, "createPresetGallery": () => createPresetGallery, "createParamEditor": () => createParamEditor, "nominalPackWh": () => nominalPackWh, "createDerivedPanel": () => createDerivedPanel, "DEFAULT_UI_ENV": () => DEFAULT_UI_ENV, "envForSim": () => envForSim, "createEnvironmentPanel": () => createEnvironmentPanel, "DEFAULT_UI_MISSION": () => DEFAULT_UI_MISSION, "missionForSim": () => missionForSim, "createMissionPanel": () => createMissionPanel, "tiltText": () => tiltText, "createReadouts": () => createReadouts, "createPhaseTable": () => createPhaseTable, "createEventLog": () => createEventLog, "V_ALPHA_MIN": () => V_ALPHA_MIN, "GIMBAL_PITCH_DEG": () => GIMBAL_PITCH_DEG, "chartSpecs": () => chartSpecs, "createChartDock": () => createChartDock });
 // DOM panels of the Sky 3-1 simulator UI (browser only).
 //
 //   h(tag, attrs, ...children)                          tiny element factory
@@ -19203,12 +19221,43 @@ const store = {
 
 
 function downloadText(filename, text, mime = 'text/plain') {
+  // hosted builds (bundle.js --artifact) run in a sandbox that blocks downloads: show the text to copy instead
+  if (globalThis.__SKY3_EXPORT_PANEL__) return showExportPanel(filename, text);
   const blob = new Blob([text], { type: `${mime};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: filename });
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+}
+
+/** Export fallback for sandboxed pages: an overlay with the text, a Copy button and Close (Esc). */
+function showExportPanel(filename, text) {
+  document.querySelector('.export-overlay')?.remove();
+  const status = h('span', { class: 'export-status', role: 'status' }, '');
+  const area = h('textarea', { class: 'export-text', readonly: true, spellcheck: 'false', 'aria-label': `Contents of ${filename}` });
+  area.value = text;
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); status.textContent = 'Copied to the clipboard.'; }
+    catch { area.focus(); area.select(); status.textContent = 'Copy blocked here: the text is selected, press Ctrl+C (Cmd+C on a Mac).'; }
+  };
+  const lines = text.split('\n').length;
+  const overlay = h('div', { class: 'export-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+    h('div', { class: 'export-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Export ${filename}` },
+      h('div', { class: 'export-head' },
+        h('strong', {}, filename),
+        h('span', { class: 'muted' }, ` ${lines.toLocaleString()} lines, ${(text.length / 1024).toFixed(0)} KB`)),
+      h('p', { class: 'muted' }, 'Downloads are blocked on this hosted page. Copy the text and paste it into a file with this name, or open dist/sky3-evtol-sim.html from the repository to download directly.'),
+      area,
+      h('div', { class: 'export-actions' },
+        h('button', { class: 'btn primary', onclick: copy }, 'Copy'),
+        h('button', { class: 'btn', onclick: close }, 'Close'),
+        status)));
+  document.body.appendChild(overlay);
+  document.addEventListener('keydown', onKey, true);
+  overlay.querySelector('.btn.primary').focus();
 }
 
 function pickTextFile(accept = '.json,application/json') {
