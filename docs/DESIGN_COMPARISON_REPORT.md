@@ -10,7 +10,7 @@
 
 ## 1. Scope and caveat
 
-**Scope.** 1,613 simulated runs (1,475 closed-loop flights and 138 trim evaluations, about 47 simulated flight hours) in 13 scenario groups, scored on 144 pre-registered decision rows, plus one unscored tailsitter tuning probe (section 3.7). Simulator commit `abd93c6` plus the campaign changes, code version tag `campaign-2-f0467c611aab` (a hash of every source file under `src/core`, `physics`, `vehicle`, `control`, `sim` and `analysis`, except the campaign module itself, and of `scripts/validate.js`). Report date 2026-12-22.
+**Scope.** 1,613 simulated runs (1,475 closed-loop flights and 138 trim evaluations, about 47 simulated flight hours) in 13 scenario groups, scored on 144 pre-registered decision rows, plus one unscored tailsitter tuning probe (section 3.7). Simulator and campaign code at commit `0e6c1bb`, code version tag `campaign-2-f0467c611aab` (a hash of every source file under `src/core`, `physics`, `vehicle`, `control`, `sim` and `analysis`, except the campaign module itself, and of `scripts/validate.js`). Report date 2026-12-22.
 
 **Caveat.** Nothing here has been validated against bench or flight data from team hardware. Every number is a simulator output, flown by this project's own controller (not PX4 or ArduPilot), and small differences can reverse once real thrust, drag and mass are measured.
 
