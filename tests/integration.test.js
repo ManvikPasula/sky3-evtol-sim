@@ -8,6 +8,8 @@ import { runMission, Simulator, SensorModel, resolveSensorConfig, perturbPlantMo
 import { qToEuler as qToEulerT } from '../src/core/math.js';
 import { buildRotorTable } from '../src/physics/rotor.js';
 import { makeTrimContext, trimHover } from '../src/analysis/trim.js';
+import { evaluateRun, runCase, LIMITS } from '../scripts/validate.js';
+import fs from 'node:fs';
 
 const CALM = { tempC: 15, elevation: 0, wind: { meanSpeed: 0, meanDirDeg: 0, turbulence: 'none', gusts: [] } };
 
@@ -57,8 +59,33 @@ for (const id of ['tilt-2p2', 'quadplane']) {
       assert.ok(st.servoRippleDeg < 1, `servo ripple ${st.servoRippleDeg.toFixed(2)}°`);
     }
     assert.ok(s.cruiseSteadyPowerW > 0 && s.cruiseSteadyPowerW < 0.5 * s.hoverSteadyPowerW, 'cruise ≪ hover power');
+    // the matrix pass/fail evaluation as a reusable function (scripts/validate.js evaluateRun): same verdict
+    const ev = evaluateRun(s, { mission: 'transition-test', steady: true });
+    assert.ok(ev.pass, `evaluateRun failures: ${JSON.stringify(ev.failures)}`);
+    assert.deepEqual(ev.failures, []);
+    assert.ok(ev.checks.some((c) => c.name === 'back-stall') && ev.checks.some((c) => c.name === 'cruise-rpm-ripple'));
+    // a crash, a hard landing and a balloon are reported as failures
+    const bad = evaluateRun({ ...s, crashed: true, crashReason: 'test', front: { ...s.front, altGain: LIMITS.frontAltGain + 1 }, touchdownWorst: { ...s.touchdownWorst, vz: 2 } }, 'calm');
+    assert.equal(bad.pass, false);
+    assert.deepEqual(bad.failures.map((f) => f.name).sort(), ['finished', 'front-balloon', 'touchdown']);
+    // another mission type: only the generic checks unless transitionChecks is asked for (then the worst front/back phase)
+    const gen = evaluateRun({ ...s, missionType: 'delivery' });
+    assert.ok(gen.pass && !gen.checks.some((c) => c.name === 'front-alt-loss'));
+    const tc = evaluateRun({ ...s, missionType: 'delivery', phases: [...s.phases, { ...s.phases.find((p) => p.name === 'back'), altLoss: 3.5 }] }, { transitionChecks: true });
+    assert.deepEqual(tc.failures.map((f) => f.name), ['back-alt-loss']);
   });
 }
+
+test("validate.js seed-0 spot check: tilt-2p2 'gust' (Dryden 'auto' + discrete gust) reproduces docs/validation/mission-matrix.json exactly", () => {
+  // The committed matrix is the seed-0 reference output of scripts/validate.js. If a change to the physics / control is
+  // intended, regenerate it (node scripts/validate.js) and this check follows.
+  const ref = JSON.parse(fs.readFileSync(new URL('../docs/validation/mission-matrix.json', import.meta.url), 'utf8')).results.find((r) => r.preset === 'tilt-2p2' && r.case === 'gust');
+  assert.ok(ref, 'reference record present');
+  if (ref.sensors !== 'realistic' || process.env.SKY3_SENSORS) return; // reference is the realistic profile
+  const rec = JSON.parse(JSON.stringify(runCase('tilt-2p2', 'gust')));
+  delete rec.wallS; const want = { ...ref }; delete want.wallS;
+  assert.deepEqual(rec, want);
+});
 
 test('tailsitter-quad: nose-up hover → pitch-over front transition to wing-borne flight, altitude change < 3 m', () => {
   const model = buildVehicle(getPreset('tailsitter-quad'));

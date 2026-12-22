@@ -98,9 +98,17 @@ export function runCase(presetId, caseName, sensors = 'realistic', seed = 0, ext
   const { summary: s, sim } = runMission(model, { env: cs.env, missionType: cs.mission, sensors, missionOpts, maxTime: cs.maxTime ?? 300, seed: 1 + seed, plant: cs.plant });
   const wing = sim.plantModel.surfaces.find((x) => x.group === 'wing');
   const alphaStallDeg = wing && wing.airfoil && wing.airfoil.alphaStall ? wing.airfoil.alphaStall * 180 / Math.PI : null;
+  const rec = { preset: presetId, case: caseName, sensors: s.sensors, seed, wallS: (Date.now() - t0) / 1000, ...summaryRecord(s, alphaStallDeg) };
+  rec.checks = checks(rec, cs);
+  rec.pass = rec.checks.every((c) => c.ok);
+  return rec;
+}
+
+/** Matrix record fields of a run summary (src/sim/simulator.js Simulator.summary); alphaStallDeg is for the tables only. */
+function summaryRecord(s, alphaStallDeg = null) {
   const peakPowerW = s.phases.length ? Math.max(...s.phases.map((p) => p.peakPowerW)) : null;
-  const rec = {
-    preset: presetId, case: caseName, sensors: s.sensors, seed, wallS: (Date.now() - t0) / 1000, simTime: s.simTime,
+  return {
+    simTime: s.simTime,
     finished: s.finished, crashed: s.crashed, crashReason: s.crashReason || null,
     hoverW: s.hoverSteadyPowerW, cruiseW: s.cruiseSteadyPowerW,
     frontWh: s.front?.energyWh ?? null, backWh: s.back?.energyWh ?? null,
@@ -120,19 +128,47 @@ export function runCase(presetId, caseName, sensors = 'realistic', seed = 0, ext
     qcPeaks: s.qcPeaks || null,
     backSigmaW: s.backTurb ? s.backTurb.sigmaW : null, backTurbMarginDeg: s.backTurb ? s.backTurb.marginDeg : null,
   };
-  rec.checks = checks(rec, cs);
-  rec.pass = rec.checks.every((c) => c.ok);
-  return rec;
+}
+
+/**
+ * Pass/fail evaluation of a run summary with the matrix criteria (same LIMITS and checks as the matrix itself).
+ *   caseInfo: a CASES key ('calm', 'gust', …) or { mission?, steady?, transitionChecks? }:
+ *     mission           mission type; default summary.missionType. 'transition-test' adds the transition checks (front/back
+ *                       altitude loss and balloon, back-transition stall, cruise speed margin, no abort); 'hover-gust' the
+ *                       gust-hold check (exactly as in the matrix).
+ *     steady            true adds the steady hover / cruise limit-cycle checks (σP, RPM and servo ripple), as for calm/mismatch.
+ *     transitionChecks  true applies the transition checks to another mission type (delivery, inspection, go-around, …), with the
+ *                       WORST front / back phase of the run (the matrix's transition-test has one of each).
+ * Returns { pass, failures: [{ name, value }], checks: [{ name, ok, value }] }.
+ */
+export function evaluateRun(summary, caseInfo = {}) {
+  const cs0 = typeof caseInfo === 'string' ? CASES[caseInfo] : caseInfo;
+  if (!cs0) throw new Error(`evaluateRun: unknown case '${caseInfo}'`);
+  const cs = { ...cs0, mission: cs0.mission ?? summary.missionType };
+  const rec = summaryRecord(summary);
+  if (cs.transitionChecks && cs.mission !== 'transition-test') {
+    const worst = (name, key) => {
+      const v = (summary.phases || []).filter((p) => p.name === name && p[key] != null && Number.isFinite(p[key])).map((p) => p[key]);
+      return v.length ? Math.max(...v) : null;
+    };
+    Object.assign(rec, {
+      frontAltLoss: worst('front', 'altLoss'), frontAltGain: worst('front', 'altGain'), backAltLoss: worst('back', 'altLoss'), backAltGain: worst('back', 'altGain'),
+      backStallLoad: worst('back', 'maxStallLoadAtVs'), frontWh: worst('front', 'energyWh'), backWh: worst('back', 'energyWh'),
+    });
+  }
+  const list = checks(rec, cs);
+  return { pass: list.every((c) => c.ok), failures: list.filter((c) => !c.ok).map((c) => ({ name: c.name, value: c.value })), checks: list };
 }
 
 function checks(r, cs) {
   const L = LIMITS, out = [];
   const add = (name, ok, value) => out.push({ name, ok: !!ok, value });
+  const transition = cs.mission === 'transition-test' || (cs.transitionChecks && cs.mission !== 'hover-gust');
   add('finished', r.finished && !r.crashed, r.crashed ? `crash: ${r.crashReason}` : r.finished ? 'yes' : 'not finished');
   add('touchdown', r.tdWorstVz != null && r.tdWorstVz <= L.touchdownVz && r.tdWorstSpeed <= L.touchdownVz, r.tdWorstVz != null ? `vz ${r.tdWorstVz.toFixed(2)} |v| ${r.tdWorstSpeed.toFixed(2)} m/s` : null);
   add('touchdown-tilt', r.tdWorstTiltDeg != null && r.tdWorstTiltDeg <= L.touchdownTiltDeg, r.tdWorstTiltDeg);
   add('load', r.maxLoadG <= L.loadG && r.minNz >= -L.loadG, `${r.minNz?.toFixed(2)}..${r.maxNz?.toFixed(2)} g (|f| ${r.maxLoadG?.toFixed(2)} g)`);
-  if (cs.mission === 'transition-test') {
+  if (transition) {
     add('front-alt-loss', r.frontAltLoss != null && r.frontAltLoss < L.frontAltLoss, r.frontAltLoss);
     add('back-alt-loss', r.backAltLoss != null && r.backAltLoss < L.backAltLoss, r.backAltLoss);
     add('front-balloon', r.frontAltGain != null && r.frontAltGain < L.frontAltGain, r.frontAltGain);

@@ -33,7 +33,25 @@ import { DEG } from './math.js';
 const FT = 0.3048;
 const KT = 0.514444;
 
+// MIL-HDBK-1797 (MIL-F-8785C) low-altitude intensities: wind speed at 20 ft W20 = 15 kt (light), 30 kt (moderate),
+// 45 kt (severe); σ_w = 0.1 W20 (light 0.77 m/s, moderate 1.54 m/s, severe 2.31 m/s) and σ_u = σ_v = σ_w/(0.177 +
+// 0.000823 h)^0.4 (h in ft; at 30 m: ×1.72). 'auto' = W20 equal to the mean wind speed (the requirement mapping above).
+// The turbulence intensity is independent of the mean wind (meanSpeed), which is set separately.
 export const TURBULENCE_W20 = { none: 0, light: 15 * KT, moderate: 30 * KT, severe: 45 * KT };
+export const TURBULENCE_LEVELS = ['none', 'light', 'moderate', 'severe', 'auto'];
+
+/**
+ * W20 (m/s) of a turbulence option: a level name (TURBULENCE_LEVELS, case-insensitive), 'auto' (= meanSpeed), a number
+ * (W20 in m/s), or null/undefined (none). An unknown name throws (a typo must not silently fly without turbulence).
+ */
+export function turbulenceW20(turbulence, meanSpeed = 0) {
+  if (turbulence == null || turbulence === false) return 0;
+  if (typeof turbulence === 'number') return turbulence > 0 ? turbulence : 0;
+  const k = String(turbulence).toLowerCase();
+  if (k === 'auto') return meanSpeed > 0 ? meanSpeed : 0;
+  if (k in TURBULENCE_W20) return TURBULENCE_W20[k];
+  throw new Error(`unknown turbulence level '${turbulence}' (expected ${TURBULENCE_LEVELS.join(' | ')} or W20 in m/s)`);
+}
 
 export function drydenParams(heightM, W20) {
   const hft = Math.min(Math.max(heightM / FT, 10), 1000);
@@ -55,11 +73,10 @@ export function createWindModel(opts = {}) {
     ...opts,
   };
   let rng, yu, xv, xw;
+  turbulenceW20(o.turbulence, o.meanSpeed); // validate the level at construction
 
   function W20() {
-    if (typeof o.turbulence === 'number') return o.turbulence;
-    if (o.turbulence === 'auto') return o.meanSpeed;
-    return TURBULENCE_W20[o.turbulence] ?? 0;
+    return turbulenceW20(o.turbulence, o.meanSpeed);
   }
 
   function reset() {

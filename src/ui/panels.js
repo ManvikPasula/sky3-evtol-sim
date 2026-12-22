@@ -636,12 +636,21 @@ const MISSION_FALLBACK_TYPES = {
   'endurance-sample': 'Takeoff → transition → long cruise (use time acceleration)',
   manual: 'Fly it yourself: R take-off/climb, WASD, Q/E yaw, T transition, L land',
 };
-const MISSION_LABELS = { 'transition-test': 'Transition test', 'hover-gust': 'Hover gust test', circuit: 'Circuit', 'endurance-sample': 'Endurance sample', manual: 'Manual flight' };
+const MISSION_LABELS = {
+  'transition-test': 'Transition test', 'hover-gust': 'Hover gust test', circuit: 'Circuit', 'endurance-sample': 'Endurance sample', manual: 'Manual flight',
+  delivery: 'Delivery (multi-stop)', inspection: 'Inspection (stations)', 'go-around': 'Go-around', survey: 'Survey loiter', 'hover-endurance': 'Hover endurance',
+};
+// mission types whose plan uses the cruise airspeed and heading / the cruise duration / the hover duration (src/sim/mission.js)
+const MISSION_USES = {
+  cruise: ['transition-test', 'circuit', 'endurance-sample', 'delivery', 'inspection', 'go-around', 'survey'],
+  cruiseTime: ['transition-test', 'circuit', 'endurance-sample', 'go-around'],
+  hoverTime: ['hover-gust', 'hover-endurance'],
+};
 
 /** UI mission state → Simulator options { missionType, missionOpts } (src/sim/mission.js buildMission). */
 export function missionForSim(m) {
   const missionOpts = { takeoffAlt: m.takeoffAlt, cruiseSpeed: m.cruiseSpeed, cruiseTime: m.cruiseTime, heading: (m.heading || 0) * Math.PI / 180 };
-  if (m.type === 'hover-gust') missionOpts.hoverTime = m.hoverTime;
+  if (MISSION_USES.hoverTime.includes(m.type)) missionOpts.hoverTime = m.hoverTime;
   // manual flight never starts the mission; the simulator still gets a valid type
   return { missionType: m.type === 'manual' ? 'transition-test' : m.type, missionOpts, manual: m.type === 'manual' };
 }
@@ -665,16 +674,16 @@ export function createMissionPanel(el, { mission, types, onChange } = {}) {
     block('Cruise airspeed', 'cruiseSpeed', 12, 28, 0.5, 'm/s', 'Commanded fixed-wing airspeed (TECS)'),
     h('div', { class: 'hint', dataset: { mkey: 'cruiseSpeed' } }, kmh),
     block('Cruise duration', 'cruiseTime', 10, 900, 5, 's', 'Straight-and-level leg before the back transition'),
-    block('Hover duration', 'hoverTime', 10, 180, 5, 's', 'Position-hold time of the gust test'),
+    block('Hover duration', 'hoverTime', 10, 600, 5, 's', 'Position-hold time of the gust test / hover-endurance mission'),
     block('Heading', 'heading', 0, 355, 5, '°', 'Departure course (0 = north)'));
   function updateExtra() {
     kmh.textContent = `= ${fmt(st.cruiseSpeed * 3.6, 0)} km/h`;
     const show = {
       takeoffAlt: st.type !== 'manual',
-      cruiseSpeed: ['transition-test', 'circuit', 'endurance-sample'].includes(st.type),
-      cruiseTime: ['transition-test', 'circuit', 'endurance-sample'].includes(st.type),
-      hoverTime: st.type === 'hover-gust',
-      heading: ['transition-test', 'circuit', 'endurance-sample'].includes(st.type),
+      cruiseSpeed: MISSION_USES.cruise.includes(st.type),
+      cruiseTime: MISSION_USES.cruiseTime.includes(st.type),
+      hoverTime: MISSION_USES.hoverTime.includes(st.type),
+      heading: MISSION_USES.cruise.includes(st.type),
     };
     for (const n of fields.querySelectorAll('[data-mkey]')) n.hidden = !show[n.dataset.mkey];
   }

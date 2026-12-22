@@ -20,8 +20,9 @@
 //   aoaVane      (optional, cfg.aoaVane) body angle of attack from a flow vane, 0.5° 1σ noise; absent by default
 // All of it is delayed by `delaySteps` controller samples (transport delay). Vibration amplitude scales
 // with rotor speed squared (rotor imbalance force ∝ Ω²), normalised to Ω_ref = 0.6·Ω_max (≈ hover).
-// Profiles: 'realistic' (default) and 'ideal' (no noise, no delay). Select with opts.sensors
-// ('ideal' | 'realistic' | { ...overrides }) or, in Node, the environment variable SKY3_SENSORS.
+// Profiles: 'realistic' (default), 'ideal' (no noise, no delay) and 'degraded' (2× IMU noise, 2× tilt error, GNSS 2.5 m /
+// 1.5 m, heading 4°, pitot scale 5 %; see below). Select with opts.sensors
+// ('ideal' | 'realistic' | 'degraded' | { profile?, ...overrides }) or, in Node, the environment variable SKY3_SENSORS.
 // Optional constant sensor errors (cfg.gyroBias rad/s, cfg.accelBias m/s², 3-vectors) and an IMU lever arm
 // (cfg.imuOffset, body m from the true CG: f_imu = f_cg + ω̇×r + ω×(ω×r)) are used by the model-mismatch cases.
 //
@@ -31,10 +32,18 @@
 // wrong by the stated amount, as on a real aircraft with an unannounced heavier payload, a worn prop, a
 // mis-loaded battery or an inertia estimate from CAD. { massFrac, thrustFrac, cgShiftX, inertiaFrac,
 // gyroBiasDeg, accelBias, navAttBiasDeg }.
+//
+// FAULTS (opts.faults, src/sim/faults.js): motor/ESC failure ('fail') or blade-area loss ('degrade', thrustFrac) of one rotor
+// at a time or phase, applied to the PLANT copy of the rotor only (the controller is not told). summary.faults lists them.
+//
+// SUMMARY METRICS added for the design-comparison campaign: touchdownPosErrM (final touchdown vs the intended landing point,
+// see mission.js 'land' landAt; landings[] has every landing), quadChutes (count of quad-chute / abort events), minAltAGL
+// (lowest true CG height above ground in hover / transitions / FW), missionTimeS, maxAttitudeDeg (largest roll or pitch
+// deviation from the mode's nominal attitude, see _attitudeDev) and energyByPhaseWh.
 
 import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate, m3Inverse, vCross, qMul, qNormalize } from '../core/math.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
-import { createWindModel } from '../core/wind.js';
+import { createWindModel, turbulenceW20 } from '../core/wind.js';
 import { createRng } from '../core/rng.js';
 import { createPhysics } from '../physics/model.js';
 import { createBattery } from '../physics/battery.js';
@@ -42,7 +51,8 @@ import { kvToKt } from '../physics/motor.js';
 import { buildRotorTable } from '../physics/rotor.js';
 import { buildVehicle } from '../vehicle/builder.js';
 import { FlightController } from '../control/controller.js';
-import { buildMission, MissionSequencer } from './mission.js';
+import { buildMission, MissionSequencer, PLAN_MISSION_TYPES, estimateMissionTime } from './mission.js';
+import { normalizeFaults, faultedRotor, rotorRoles } from './faults.js';
 
 export const DEFAULT_ENV = {
   tempC: 15, elevation: 0,
@@ -105,8 +115,29 @@ export const SENSOR_PROFILES = {
     aoaVane: false, aoaVaneNoiseDeg: 0.5,
   },
 };
+// 'degraded' (campaign profile C): a cheaper / poorly installed sensor suite, otherwise the realistic model.
+//  * IMU noise ×2: white-noise densities AND the broadband vibration terms ×2, so the total gyro / accelerometer noise the
+//    controller sees is exactly twice the realistic value at every rotor speed;
+//  * bias instability ×2: this model has no explicit in-run IMU bias process — the EKF estimates the IMU biases and the
+//    residual shows up as the navigation tilt error, which is accelerometer-bias-limited (realistic comment above) — so the
+//    tilt error is doubled (0.3° → 0.6° 1σ per axis);
+//  * GNSS: horizontal position 2.5 m 1σ per axis (realistic 0.7 m), vertical 1.5 m (realistic 0.4 m baro), same Gauss–Markov
+//    correlation times; heading 4° 1σ (realistic 1.5°); pitot calibration scale 5 % 1σ per seed (realistic 2 %).
+// Unchanged: velocity error (0.07 m/s), air-data noise, RPM telemetry, transport delay, wind-estimate lag.
+{
+  const R = SENSOR_PROFILES.realistic;
+  SENSOR_PROFILES.degraded = {
+    ...R,
+    gyroNoiseDensity: 2 * R.gyroNoiseDensity, accelNoiseDensity: 2 * R.accelNoiseDensity,
+    gyroVibration: 2 * R.gyroVibration, accelVibration: 2 * R.accelVibration,
+    navAttSigmaDeg: 2 * R.navAttSigmaDeg,
+    navYawSigmaDeg: 4,
+    navPosSigmaH: 2.5, navPosSigmaV: 1.5,
+    airspeedScaleSigma: 0.05,
+  };
+}
 
-/** Resolve a sensor option ('ideal' | 'realistic' | object | undefined → env SKY3_SENSORS → realistic). */
+/** Resolve a sensor option ('ideal' | 'realistic' | 'degraded' | object | undefined → env SKY3_SENSORS → realistic). */
 export function resolveSensorConfig(opt) {
   let name = 'realistic', over = {};
   const envName = typeof process !== 'undefined' && process.env ? process.env.SKY3_SENSORS : undefined;
@@ -345,6 +376,8 @@ export function perturbPlantModel(model, p = {}) {
   return { plant, info };
 }
 
+const Q_TS_INV = (() => { const q = qFromEuler(0, 90 * DEG, 0); return [q[0], -q[1], -q[2], -q[3]]; })(); // tailsitter MC frame = body ⊗ qy(90°)⁻¹
+const QC_EVENTS = new Set(['front-transition-abort', 'fw-abort', 'back-transition-abort']);
 const PHASE_OF_MODE = { ground: 'ground', spinup: 'takeoff', takeoff: 'takeoff', hover: 'hover', front: 'front', fw: 'cruise', back: 'back', land: 'land', landed: 'landed' };
 const STEADY_WIN = 2.0; // s, limit-cycle analysis window at the end of hover / cruise phases
 /** Minimum of arr[i0..] by a loop (Math.min(...arr) overflows the call stack beyond ~1e5 elements: a 45-min cruise). */
@@ -363,7 +396,13 @@ export class Simulator {
     // physics instance for the surface-effectiveness finite differences)
     this.plantPerturbation = opts.plant || null;
     const pert = this.plantPerturbation;
-    const { plant, info } = pert ? perturbPlantModel(model, pert) : { plant: model, info: null };
+    let { plant, info } = pert ? perturbPlantModel(model, pert) : { plant: model, info: null };
+    // faults (src/sim/faults.js): the plant gets its own rotor records (a fault replaces plant.rotors[i]; the controller's
+    // model is never touched). Before a fault fires the copy is identical to the nominal records.
+    this.faultSpecs = normalizeFaults(opts.faults, model);
+    if (this.faultSpecs.length) plant = { ...plant, rotors: plant.rotors.map((r) => ({ ...r })) };
+    this._plantRotors0 = plant.rotors.slice();
+    this.rotorRoles = rotorRoles(model);
     this.plantModel = plant;
     this.plantInfo = info;
     this.sensorCfg = this._sensorCfgWithErrors(resolveSensorConfig(opts.sensors));
@@ -414,6 +453,10 @@ export class Simulator {
   }
 
   reset() {
+    // faults: restore the nominal plant rotor records and re-arm
+    for (let i = 0; i < this._plantRotors0.length; i++) this.plantModel.rotors[i] = this._plantRotors0[i];
+    this.faults = this.faultSpecs.map((f) => ({ ...f, fired: false, tFail: null, phaseAtFail: null, modeAtFail: null, altAtFail: null, airspeedAtFail: null }));
+    this._failedRotors = [];
     this._buildEnv();
     const tail = this.model.vtolType === 'tailsitter';
     const heading = this.opts.missionOpts.heading ?? 0;
@@ -445,6 +488,13 @@ export class Simulator {
     this._airborne = false;
     this.gustStats = null;
     this._accum = 0;
+    // campaign metrics (see summary): landings with their intended point, phase-occurrence counts (fault triggers),
+    // lowest en-route height, attitude deviation from the mode's nominal attitude
+    this.landings = [];
+    this._landing = null;
+    this._phaseCount = {};
+    this.minAltAGL = Infinity;
+    this.attDev = { roll: 0, pitch: 0, mcTiltErr: 0, byPhase: {} };
   }
 
   /** Begin the loaded mission (auto mode). */
@@ -482,7 +532,7 @@ export class Simulator {
       const pos = nav.pos;
       switch (it.type) {
         case 'takeoff': c.command('takeoff', { alt: it.alt }); break;
-        case 'hover': c.command('hover'); it._hoverPos = [...this.state.pos]; it._hoverPosNav = [...pos]; break; // gust-hold metrics: TRUE position, and the controller's own hold error against its NAV estimate
+        case 'hover': c.command('hover', it.pos ? { pos: it.pos } : undefined); it._hoverPos = [...this.state.pos]; it._hoverPosNav = [...pos]; break; // gust-hold metrics: TRUE position, and the controller's own hold error against its NAV estimate
         case 'front-transition': {
           // transitionHeading 'track' (default): accelerate along the mission heading. 'into-wind': accelerate into
           // the measured wind (upwind direction of the hover drag estimate, ≥ 2 m/s of wind ≈ 0.25 m/s² of drag
@@ -505,6 +555,13 @@ export class Simulator {
             const d = Math.hypot(pos[0], pos[1]) || 1;
             line = { start: [pos[0], pos[1]], dir: [-pos[0] / d, -pos[1] / d] };
           }
+          if (it.to) {
+            // leg to a point: track the line from → to (the planned route, not the line from wherever the transition ended)
+            const f = it.from || [pos[0], pos[1]];
+            const dx = it.to[0] - f[0], dy = it.to[1] - f[1], L = Math.hypot(dx, dy);
+            line = { start: [f[0], f[1]], dir: L > 1e-6 ? [dx / L, dy / L] : [Math.cos(h), Math.sin(h)] };
+            it._line = line; it._legLen = L;
+          }
           c.command('fw', { speed: it.speed, hSp: it.alt ?? -pos[2], line, loiter: null });
           it._startPos = [...pos];
           break;
@@ -517,8 +574,34 @@ export class Simulator {
           break;
         }
         case 'back-transition': c.command('back'); break;
-        case 'goto': c.command('goto', { pos: it.pos }); break;
-        case 'land': c.command('land'); break;
+        case 'goto': {
+          c.command('goto', { pos: it.pos });
+          it._dist0 = Math.hypot(pos[0] - it.pos[0], pos[1] - it.pos[1]);
+          it._timeout = it.timeout === 'auto' ? 60 + 1.5 * it._dist0 / Math.max(1, c.c.velMaxH || 6) : (it.timeout ?? 60);
+          // after cruise-to-point → back transition: signed along-route miss of the back transition (+ = overshoot)
+          const p1 = this.mission.items[this.mission.index - 1], p2 = this.mission.items[this.mission.index - 2];
+          if (p1 && p1.type === 'back-transition' && p2 && p2.type === 'cruise' && p2._line) {
+            const L = p2._line;
+            it._overshoot = (pos[0] - it.pos[0]) * L.dir[0] + (pos[1] - it.pos[1]) * L.dir[1];
+            it._lead = p2._lead ?? null;
+          }
+          break;
+        }
+        case 'land': {
+          c.command('land');
+          // intended landing point (touchdown-position metric only): landAt, else the preceding goto's target, else the
+          // navigation position where the descent starts ("land here")
+          const prev = this.mission.items[this.mission.index - 1];
+          const viaGoto = prev && prev.type === 'goto';
+          const target = it.landAt ? [it.landAt[0], it.landAt[1]] : viaGoto ? [prev.pos[0], prev.pos[1]] : [pos[0], pos[1]];
+          this._landing = {
+            item: this.mission.index, tCmd: t, target, targetSource: it.landAt ? 'mission' : viaGoto ? 'goto' : 'land-start',
+            gotoDistM: viaGoto ? prev._dist0 ?? null : null, gotoOvershootM: viaGoto ? prev._overshoot ?? null : null, backLeadM: viaGoto ? prev._lead ?? null : null,
+            gotoTimedOut: viaGoto ? !!prev._timedOut : null, td: null, posErrM: null,
+          };
+          this.landings.push(this._landing);
+          break;
+        }
         default: break;
       }
     }
@@ -536,7 +619,14 @@ export class Simulator {
         const p = nav.pos, s = it._startPos;
         const dist = Math.hypot(p[0] - s[0], p[1] - s[1]);
         if (it.returnHome) done = Math.hypot(p[0], p[1]) < Math.max(60, 4 * (it.speed || 18));
-        else done = (it.duration != null && el >= it.duration) || (it.distance != null && dist >= it.distance);
+        else if (it.to) {
+          // remaining along-track distance to the leg end ≤ stopping lead of the back transition
+          const L = it._line, v = nav.vel;
+          const rem = it._legLen - ((p[0] - L.start[0]) * L.dir[0] + (p[1] - L.start[1]) * L.dir[1]);
+          const lead = it.stopLead == null || it.stopLead === 'auto' ? this.backTransitionLead(Math.max(0, v[0] * L.dir[0] + v[1] * L.dir[1])) : it.stopLead;
+          done = rem <= lead;
+          if (done) it._lead = lead;
+        } else done = (it.duration != null && el >= it.duration) || (it.distance != null && dist >= it.distance);
         if (c.mode !== 'fw') done = true;
         break;
       }
@@ -544,10 +634,13 @@ export class Simulator {
       case 'back-transition': done = c.mode === 'hover'; break;
       case 'goto': {
         const p = nav.pos;
-        done = (Math.hypot(p[0] - it.pos[0], p[1] - it.pos[1]) < 1.5 && vNorm(nav.vel) < 0.6) || el > 60;
+        const arrived = Math.hypot(p[0] - it.pos[0], p[1] - it.pos[1]) < 1.5 && vNorm(nav.vel) < 0.6;
+        done = arrived || el > (it._timeout ?? 60);
+        if (done && !arrived) it._timedOut = true;
         break;
       }
       case 'land': done = c.mode === 'landed' && c.collective <= 0; break;
+      case 'wait': done = el >= (it.duration ?? 0); break;
       default: done = true;
     }
     if (done) {
@@ -572,9 +665,60 @@ export class Simulator {
     g.navSumSq += en * en; g.navMax = Math.max(g.navMax, en);
   }
 
+  /**
+   * Distance (m) before a stop point at which the back transition must start, from the ground speed Vg along the leg:
+   * PX4's VT_B_DEC_MSS rule with this vehicle's own transition parameters — decelerate at decelBack to the hover hand-over
+   * speed vHover, then brake in multicopter mode at accMaxH: (Vg² − vHover²)/(2·decelBack) + min(Vg, vHover)²/(2·accMaxH).
+   * The navigator uses it for every design alike; what the back transition then actually needs is the design's own
+   * behaviour, and the residual is flown by the 'goto' item (landings[].gotoDistM reports it).
+   */
+  backTransitionLead(Vg) {
+    const tr = this.ctrl.tr, c = this.ctrl.c;
+    const vH = Math.max(0.5, tr.vHover ?? 4), aB = Math.max(0.2, tr.decelBack ?? 2), aM = Math.max(0.5, c.accMaxH ?? 3.5);
+    const v = Math.max(0, Vg);
+    return Math.max(0, v * v - vH * vH) / (2 * aB) + Math.min(v, vH) ** 2 / (2 * aM);
+  }
+
+  // ------------------------------------------------------------------------------------------ faults
+  /** Fire due faults (src/sim/faults.js) at the start of a physics step. */
+  _faultTick() {
+    const t = this.state.t;
+    for (const f of this.faults) {
+      if (f.fired) continue;
+      const a = f.at;
+      let due;
+      if (a.t != null) due = t >= a.t - 1e-9;
+      else {
+        const c = this.curPhase;
+        due = !!c && c.name === a.phase && (a.occurrence == null || this._phaseCount[a.phase] === a.occurrence) && t - c.t0 >= a.after - 1e-9;
+      }
+      if (due) this._fireFault(f, t);
+    }
+  }
+
+  _fireFault(f, t) {
+    const i = f.rotor;
+    this.plantModel.rotors[i] = faultedRotor(this.plantModel.rotors[i], f);
+    if (f.kind === 'fail' && !this._failedRotors.includes(i)) this._failedRotors.push(i);
+    const role = this.rotorRoles[i];
+    f.fired = true; f.tFail = t;
+    f.phaseAtFail = this.curPhase ? this.curPhase.name : PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode;
+    f.modeAtFail = this.ctrl.mode; f.altAtFail = -this.state.pos[2]; f.airspeedAtFail = this.lastEval ? this.lastEval.airspeed : null;
+    this.events.push({ t, type: 'fault', rotor: i, name: role.name, role: role.role, side: role.side, kind: f.kind, thrustFrac: f.thrustFrac, phase: f.phaseAtFail });
+  }
+
+  /** Command as the PLANT receives it: a failed motor's ESC gets no speed command (free-wheel, see faults.js). */
+  _plantCmd(cmd) {
+    if (!this._failedRotors.length || !cmd) return cmd;
+    const w = Float64Array.from(cmd.rotorOmegaCmd);
+    for (const i of this._failedRotors) w[i] = 0;
+    return { ...cmd, rotorOmegaCmd: w };
+  }
+
   // ------------------------------------------------------------------------------------------ stepping
   stepOnce() {
     if (this.crashed) return;
+    if (this.faults.length) this._faultTick();
     const dt = this.opts.dt;
     const s = this.state;
     // environment
@@ -584,7 +728,7 @@ export class Simulator {
     this.envNow.rho = atmosphereFromSurfaceTemp(this.env0.tempC, this.env0.elevation, Math.max(0, -s.pos[2])).rho;
 
     if (this.stepCount % this.opts.ctrlEvery === 0) {
-      const ev = this.physics.evaluate(s, this.cmd, this.envNow);
+      const ev = this.physics.evaluate(s, this._plantCmd(this.cmd), this.envNow);
       this.lastEval = ev;
       const sensors = this.sensors.measure(s, ev, this.envNow);
       this.lastSensors = sensors;
@@ -592,10 +736,11 @@ export class Simulator {
       this.cmd = this.ctrl.update(dt * this.opts.ctrlEvery, sensors);
       if (this.ctrl.events.length) { this.events.push(...this.ctrl.events); this.ctrl.events.length = 0; }
       this._trackPhase(ev);
+      this._trackFlight(ev);
       if (this.stepCount % Math.round(1 / (this.opts.logHz * dt)) === 0) this.log.push(this._frame(ev));
       this._checkCrash(ev);
     }
-    this.state = this.physics.step(s, this.cmd, this.envNow, dt);
+    this.state = this.physics.step(s, this._plantCmd(this.cmd), this.envNow, dt);
     this.stepCount++;
   }
 
@@ -630,6 +775,12 @@ export class Simulator {
           tiltDeg: Math.acos(Math.max(-1, Math.min(1, -ax[2]))) / DEG,
         };
         if (this.touchdownVz == null) { this.touchdownVz = s.vel[2]; this.touchdown = rec; }
+        // first contact of the current landing item: touchdown position against the intended landing point
+        const L = this._landing;
+        if (L && !L.td) {
+          L.td = { ...rec, pos: [s.pos[0], s.pos[1]] };
+          L.posErrM = Math.hypot(s.pos[0] - L.target[0], s.pos[1] - L.target[1]);
+        }
         const w = this.touchdownWorst || (this.touchdownWorst = { vz: -Infinity, vh: 0, speed: 0, tiltDeg: 0, n: 0 });
         w.vz = Math.max(w.vz, rec.vz); w.vh = Math.max(w.vh, rec.vh); w.speed = Math.max(w.speed, rec.speed);
         w.tiltDeg = Math.max(w.tiltDeg, rec.tiltDeg); w.n++;
@@ -657,6 +808,7 @@ export class Simulator {
     const P = ev.Pbus;
     if (!this.curPhase || this.curPhase.name !== name) {
       if (this.curPhase) this.phases.push(this._phaseRecord(this.curPhase));
+      this._phaseCount[name] = (this._phaseCount[name] || 0) + 1;
       const nR = this.model.rotors.length, nS = this.model.servos.length;
       const N = Math.round(STEADY_WIN * this.ctrlHz);
       this.curPhase = {
@@ -732,6 +884,57 @@ export class Simulator {
   }
 
   /**
+   * En-route metrics at the control rate: lowest true CG height above ground in hover / transitions / FW (minAltAGL) and
+   * the attitude deviation from the mode's nominal attitude while airborne (no gear contact) — see _attitudeDev.
+   */
+  _trackFlight(ev) {
+    const s = this.state, mode = this.ctrl.mode;
+    if (mode === 'hover' || mode === 'front' || mode === 'fw' || mode === 'back') this.minAltAGL = Math.min(this.minAltAGL, -s.pos[2]);
+    if (ev.gear && ev.gear.touching) return;
+    if (!(mode === 'takeoff' || mode === 'hover' || mode === 'front' || mode === 'fw' || mode === 'back' || mode === 'land')) return;
+    const [r, p] = this._attitudeDev(s.q, mode);
+    const a = this.attDev, ph = PHASE_OF_MODE[mode] || mode;
+    // multicopter modes: tilt-tracking error = angle between the actual and the commanded thrust axis (front / FW / back
+    // tracking-error peaks are in summary.qcPeaks)
+    const qSp = this.ctrl.status && this.ctrl.status.qSp;
+    if (qSp && (mode === 'takeoff' || mode === 'hover' || mode === 'land')) {
+      const ax = this.model.vtolType === 'tailsitter' ? [1, 0, 0] : [0, 0, -1];
+      const u = qRotate(s.q, ax), v = qRotate(qSp, ax);
+      const e = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]))) / DEG;
+      if (e > a.mcTiltErr) a.mcTiltErr = e;
+    }
+    const b = a.byPhase[ph] || (a.byPhase[ph] = { rollDeg: 0, pitchDeg: 0 });
+    const rd = Math.abs(r) / DEG, pd = Math.abs(p) / DEG;
+    if (rd > b.rollDeg) b.rollDeg = rd;
+    if (pd > b.pitchDeg) b.pitchDeg = pd;
+    if (rd > a.roll) a.roll = rd;
+    if (pd > a.pitch) a.pitch = pd;
+  }
+
+  /**
+   * [roll, pitch] deviation (rad) from the nominal attitude of the current mode. Nominal = wings level, fuselage level for
+   * every design and mode (ZYX Euler roll / pitch of the body), except the tailsitter: in take-off / hover / landing its
+   * nominal is the nose-up multicopter frame (Euler roll / pitch of q ⊗ qy(90°)⁻¹, the controller's MC frame), in FW level
+   * flight, and in the front / back transitions the controller's own pitch schedule — pitch deviation = elevation of body x
+   * in the track plane minus the transition pitch setpoint (status.tsPitchDeg), roll = bank of the span (elevation of body y).
+   * A commanded lean (hover in wind, FW turn) counts as deviation: it is an attitude excursion, not a tracking error.
+   */
+  _attitudeDev(q, mode) {
+    if (this.model.vtolType !== 'tailsitter' || mode === 'fw') { const e = qToEuler(q); return [e[0], e[1]]; }
+    if (mode === 'front' || mode === 'back') {
+      const xb = qRotate(q, [1, 0, 0]), yb = qRotate(q, [0, 1, 0]);
+      const d = this.ctrl.track && this.ctrl.track.dir;
+      const th = d ? Math.atan2(-xb[2], xb[0] * d[0] + xb[1] * d[1]) : Math.atan2(-xb[2], Math.hypot(xb[0], xb[1]));
+      const sp = this.ctrl.status && Number.isFinite(this.ctrl.status.tsPitchDeg) ? this.ctrl.status.tsPitchDeg * DEG : th;
+      let dp = th - sp;
+      dp = Math.atan2(Math.sin(dp), Math.cos(dp));
+      return [Math.asin(Math.max(-1, Math.min(1, yb[2]))), dp];
+    }
+    const e = qToEuler(qMul(q, Q_TS_INV));
+    return [e[0], e[1]];
+  }
+
+  /**
    * Stalled fraction of the lifting wing(s): Σ q·A·σ / Σ q·A over the strips of the 'wing' and 'rearwing' surfaces,
    * with the strip's LOCAL dynamic pressure q and separation blend σ (0 attached … 1 separated) from the physics, so
    * strips washed by a rotor slipstream (tilt-wing, tailsitter, blown inboard sections) count with their own, lower
@@ -803,9 +1006,7 @@ export class Simulator {
   /** True when the air mass moved uniformly over [t0, t1]: no Dryden turbulence (W20 = 0) and no discrete gust active. */
   _uniformAir(t0, t1) {
     const w = this.env0.wind || {};
-    const tb = w.turbulence;
-    const w20 = typeof tb === 'number' ? tb : tb === 'auto' ? (w.meanSpeed || 0) : tb && tb !== 'none' ? 1 : 0;
-    if (w20 > 0) return false;
+    if (turbulenceW20(w.turbulence, w.meanSpeed || 0) > 0) return false;
     return !(w.gusts || []).some((g) => g.tStart < t1 && g.tStart + (g.duration || 0) > t0);
   }
 
@@ -924,6 +1125,34 @@ export class Simulator {
       qcPeaks: Object.fromEntries(Object.entries(this.ctrl.qcPeak || {}).map(([m, p]) => [m, { pitchErrDeg: p.pitchErr / DEG, rollErrDeg: p.rollErr / DEG, rollDeg: p.roll / DEG, rateDeg: p.rate / DEG }])),
       // turbulence-aware back transition: vertical-gust intensity measured in FW (m/s) and the α margin at entry (deg)
       backTurb: (() => { const e = this.events.find((x) => x.type === 'back-transition-start'); return e && e.sigmaW != null ? { sigmaW: e.sigmaW, marginDeg: e.turbMarginDeg } : null; })(),
+      // ---- campaign metrics
+      missionType: this.opts.missionType,
+      // time at mission completion, else the time the run stopped (crash / maxTime; then finished = false)
+      missionTimeS: (() => { const e = this.events.find((x) => x.type === 'mission-complete'); return e ? e.t : this.state.t; })(),
+      // quad-chute / abort events of the controller (front-transition-abort, fw-abort, back-transition-abort); a planned
+      // go-around is a mission item, not counted
+      quadChutes: this.events.filter((e) => QC_EVENTS.has(e.type)).length,
+      quadChuteEvents: this.events.filter((e) => QC_EVENTS.has(e.type)).map((e) => ({ t: e.t, type: e.type, reason: e.reason ?? null, quadChute: e.quadChute ?? null })),
+      // lowest true CG height above ground in hover / transitions / FW (null if never there)
+      minAltAGL: Number.isFinite(this.minAltAGL) ? this.minAltAGL : null,
+      // largest roll / pitch deviation from the mode's nominal attitude while airborne (see _attitudeDev), deg
+      maxAttitudeDeg: Math.max(this.attDev.roll, this.attDev.pitch),
+      attitudeDev: { maxRollDeg: this.attDev.roll, maxPitchDeg: this.attDev.pitch, mcTiltErrDeg: this.attDev.mcTiltErr, byPhase: JSON.parse(JSON.stringify(this.attDev.byPhase)) },
+      energyByPhaseWh: ph.reduce((acc, p) => { acc[p.name] = (acc[p.name] || 0) + p.energyWh; return acc; }, {}),
+      // landings: every 'land' item with its intended point (targetSource 'mission' | 'goto' | 'land-start'), the first
+      // gear contact (td: t, pos, vz, vh, speed, tiltDeg) and the horizontal miss distance posErrM (TRUE touchdown position vs
+      // the intended point in the home frame, so it includes the navigation (GNSS) error); gotoDistM = distance the
+      // multicopter reposition before the landing had to fly and gotoOvershootM its signed along-route part after a
+      // cruise-to-point leg (+ = the back transition overshot the stop, − = it stopped short); backLeadM = the stopping lead the
+      // leg used (stopLead), so backLeadM + gotoOvershootM is the lead that would have stopped this vehicle on the point
+      landings: this.landings.map((L) => ({ ...L, target: [...L.target], td: L.td ? { ...L.td } : null })),
+      touchdownPosErrM: (() => { for (let k = this.landings.length - 1; k >= 0; k--) if (this.landings[k].td) return this.landings[k].posErrM; return null; })(),
+      touchdownPosErrMaxM: this.landings.some((L) => L.td) ? Math.max(...this.landings.filter((L) => L.td).map((L) => L.posErrM)) : null,
+      // faults requested (src/sim/faults.js); tFail / phaseAtFail null when the trigger was never reached
+      faults: this.faults.map((f) => {
+        const r = this.rotorRoles[f.rotor];
+        return { rotor: f.rotor, name: r.name, role: r.role, side: r.side, kind: f.kind, thrustFrac: f.thrustFrac, at: { ...f.at }, fired: f.fired, tFail: f.tFail, phaseAtFail: f.phaseAtFail, modeAtFail: f.modeAtFail, altAtFail: f.altAtFail, airspeedAtFail: f.airspeedAtFail };
+      }),
       events: this.events,
     };
   }
@@ -933,7 +1162,9 @@ export class Simulator {
 export function runMission(model, opts = {}) {
   const sim = new Simulator(model, opts);
   sim.start();
-  const maxTime = opts.maxTime ?? 400;
+  // default maxTime: 400 s, or for the plan mission types (delivery, inspection, …) 1.5 × the plan's time estimate + 300 s
+  const type = sim.opts.missionType;
+  const maxTime = opts.maxTime ?? (PLAN_MISSION_TYPES.includes(type) ? Math.max(400, 1.5 * estimateMissionTime(sim.mission.items, sim.opts.missionOpts) + 300) : 400);
   const chunk = 0.5;
   while (!sim.finished && !sim.crashed && sim.state.t < maxTime) sim.step(chunk);
   return { sim, log: sim.log, summary: sim.summary() };

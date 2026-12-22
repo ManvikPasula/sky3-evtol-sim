@@ -4,6 +4,8 @@ A browser-based 6-DOF physics and flight-control simulator for the Stanford Stud
 
 **Nothing here has been validated against bench or flight data from team hardware.** Use it to compare designs and to decide what to measure next.
 
+**Design comparison:** [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md) compares tilt-2p2, quadplane and tailsitter-quad over 1,613 simulated runs in 13 scenario groups.
+
 ## Quick start
 
 | Goal | How |
@@ -183,7 +185,7 @@ See [mission-matrix.md](docs/validation/mission-matrix.md) and [robustness-seeds
 **Sensors, control, environment**
 
 - The navigation filter is modelled as smooth random errors on the true state, not as an EKF: no GNSS dropouts, magnetometer spikes or sensor failures. The wind estimate is a lagged copy of the true wind.
-- No motor or servo failure cases.
+- Motor faults (one motor/ESC failed, or partial blade-area loss on one rotor) can be injected through `opts.faults` (`src/sim/faults.js`) and are flown in the design-comparison campaign (group G12). The controller is not told about them: there is no fault detection or fault-tolerant allocation. Servo failures (a stuck tilt servo, a failed control surface) are not modelled.
 - The controller is this project's own (INDI-based), not PX4 or ArduPilot firmware.
 - Turbulence results use four seeds, a small sample. The wind field is uniform over the airframe (no rotational gusts), and there is no wing ground effect.
 - Flat rigid ground with point contacts. Battery model has no relaxation, ageing or cell imbalance, and the cell current limit is not enforced.
@@ -194,6 +196,8 @@ See [mission-matrix.md](docs/validation/mission-matrix.md) and [robustness-seeds
 
 ## Documentation
 
+- [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md): three-design comparison campaign (tilt-2p2, quadplane, tailsitter-quad), results and decision guide
+- [docs/campaign/](docs/campaign/README.md): campaign method and pre-registered decision rules, generated results (`summary.md`, `tables.md`, `figures/`) and the unscored tailsitter tuning probe (`probe.md`)
 - [docs/TRADE_STUDY.md](docs/TRADE_STUDY.md): method, results and decision guide
 - [docs/SPEC.md](docs/SPEC.md): conventions and module interfaces
 - [docs/PHYSICS.md](docs/PHYSICS.md): physics models and their fidelity limits
