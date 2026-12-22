@@ -8,19 +8,27 @@
 //
 // NUMBERS (all SI; g = 9.80665 m/s²):
 //   001 endurance ≥ 45 min of fixed-wing cruise at the design cruise speed, after the VTOL segments and a
-//       20 % reserve, energy to the cutoff voltage at the landing-hover current (performance.enduranceEstimate);
-//       graded also at −10 °C and 40 °C when given (SKY3-008 envelope): nominal < 45 → fail, a temperature
-//       corner < 45 → warn.
+//       20 % reserve, energy to the cutoff voltage at the landing-hover current (performance.enduranceEstimate,
+//       field temperature, isothermal pack): nominal < 45 → fail. The reference-mission energy and battery
+//       margin (performance.missionEnergy) are reported in the note. Temperature corners are graded under 008.
+//       (A corner value below 45 min still turns 001 into 'warn', as before, so the 001 row flags it.)
 //   004 limit load 2.5 g (ultimate 3.75 g with FoS 1.5): flown peak n_z, and the 10 m/s gust (SKY3-008) load
 //       at cruise speed (Pratt–Walker: Δn = K_g ρ U V a / (2 W/S), K_g = 0.88 μ/(5.3 + μ),
 //       μ = 2 (W/S)/(ρ c̄ a g)), capped by the stall-limited n = (V/V_s)²; V_A = V_s √2.5.
 //   007 static margin 5–25 % MAC, and the CG inside the hover thrust polygon (all balanced hover shares > 0).
 //   008 −10 … +40 °C: static T/W with pack sag at both corners (SKY3-009 target 1.8; < 1.8 → warn,
 //       moment-balanced value < 1.3 → fail: < 30 % control headroom in hover), cold battery derating
-//       (capacity factor, resistance factor from battery.js), steady 10 m/s wind hover trim.
+//       (capacity factor, resistance factor from battery.js), steady 10 m/s wind hover trim, and endurance in
+//       the cold with pack self-heating (performance.coldEnduranceStudy). COLD POLICY: pre-warmed pack (+20 °C
+//       at take-off in −10 °C air) < 45 min → fail (no procedure short of a bigger pack recovers it); cold-
+//       soaked pack (−10 °C at take-off) < 45 min while pre-warmed ≥ 45 → warn, mitigation: keep packs in an
+//       insulated / heated box until take-off. 40 °C: endurance < 45 → warn; peak pack temperature in the
+//       mission > 60 °C (Li-ion discharge limit) → warn (mitigation: bay cooling air, shorter hover).
 //   009a static T/W ≥ 1.8: full throttle, motor/prop torque equilibrium, mid-charge with pack sag, field
 //       temperature (performance.staticThrustToWeight); fallback: the builder's estimate (flagged).
-//   009b hold hover in gusts: flown hover-gust max horizontal error (pass < 2 m, warn 2–4 m, fail > 4 m or
+//   009b hold hover in gusts: flown hover-gust max horizontal error, the worse of the side (90°) and head-on
+//       (0°) gust when both were flown, graded on the WORST run when several turbulence seeds were flown
+//       (gustHoldMaxM; the seed-mean gustHoldErrM is reported and scored; pass < 2 m, warn 2–4 m, fail > 4 m or
 //       crash) and the steady 10 m/s wind trim (no trim in any orientation → fail).
 //   014 transport, 012 prop clearance, 019 payload footprint ≥ 300 × 200 mm: from the builder's geometry.
 //   017 payload 1.5 kg carried (all performance numbers are computed at that MTOW).
@@ -65,9 +73,13 @@ export function checkRequirements(model, metrics = {}, mission = null) {
       const bad = corners.filter(([, v]) => v < 45);
       const status = e < 45 ? 'fail' : bad.length ? 'warn' : 'pass';
       const val = `${fmt(e, 1)} min` + (corners.length ? ` (${corners.map(([k, v]) => `${k} ${fmt(v, 1)}`).join(', ')})` : '');
+      const mission = Number.isFinite(m.missionEnergyWh)
+        ? ` Reference mission (climb 30 m, both transitions, 45 min cruise, landing): ${fmt(m.missionEnergyWh, 0)} Wh${m.missionEnergySource ? ` (${m.missionEnergySource})` : ''}${Number.isFinite(m.batteryMarginPct) ? `, battery margin ${m.batteryMarginPct >= 0 ? '+' : ''}${fmt(m.batteryMarginPct, 0)} % over the energy available above the reserve` : ''}.`
+        : '';
+      const coldTxt = Number.isFinite(m.enduranceColdWarmMin) ? ` −10 °C with a cold-soaked pack (self-heating included); pre-warmed (+20 °C) pack ${fmt(m.enduranceColdWarmMin, 1)} min — see SKY3-008.` : ' Corner values below 45 min are graded under SKY3-008.';
       add('SKY3-001', t, status, val, '≥ 45 min',
         `Cruise at ${fmt(m.cruiseV ?? cruiseV, 1)} m/s${m.cruiseV == null ? ' (assumed design speed)' : ''} after hover and both transitions, 20 % reserve; energy to the cutoff voltage at the landing-hover current (sag and temperature included).`
-        + (bad.length ? ` Below 45 min at ${bad.map(([k]) => k).join(' and ')}: cold-soaked pack (no pre-heat or self-heating in the model) cuts off early under the landing-hover current.` : ''));
+        + mission + (bad.length ? coldTxt : ''));
     } else add('SKY3-001', t, 'n/a', '—', '≥ 45 min', 'Run the analysis (power curve + endurance).');
   }
 
@@ -130,9 +142,10 @@ export function checkRequirements(model, metrics = {}, mission = null) {
       parts.push(`T/W −10 °C ${fmt(m.twCold, 2)} / 40 °C ${fmt(m.twHot, 2)}`);
       const lo = Math.min(m.twCold ?? Infinity, m.twHot ?? Infinity);
       worse(lo >= 1.8 ? 'pass' : 'warn');
-      // balanced (first rotor to saturate) value scales with the static T/W of the same rotor set
+      // balanced (first rotor to saturate) value scales with the static T/W of the same rotor set; worst of the
+      // field and both corners, as the trade study's hard-fail check (twBalancedWorst)
       if (Number.isFinite(m.twBalanced) && Number.isFinite(m.tw) && m.tw > 0) {
-        const balLo = (m.twBalanced * lo) / m.tw;
+        const balLo = Number.isFinite(m.twBalancedWorst) ? m.twBalancedWorst : (m.twBalanced * Math.min(lo, m.tw)) / m.tw;
         if (balLo < 1.3) { worse('fail'); notes.push(`moment-balanced T/W at the worst corner ≈ ${fmt(balLo, 2)} < 1.3 (less than 30 % control headroom in hover)`); }
       }
     }
@@ -140,7 +153,21 @@ export function checkRequirements(model, metrics = {}, mission = null) {
       const bc = createBattery(model.battery, -10);
       notes.push(`cold pack: capacity × ${fmt(bc.capacityFactorT, 2)}, resistance × ${fmt(bc.resistanceFactorT, 2)}`);
     }
-    if (Number.isFinite(m.enduranceColdMin)) parts.push(`endurance −10 °C ${fmt(m.enduranceColdMin, 1)} min`);
+    if (Number.isFinite(m.enduranceColdMin)) {
+      const warm = m.enduranceColdWarmMin;
+      parts.push(`endurance −10 °C ${fmt(m.enduranceColdMin, 1)} min${Number.isFinite(warm) ? ` cold-soaked / ${fmt(warm, 1)} min pre-warmed` : ''}`);
+      if (Number.isFinite(warm)) {
+        // cold policy (header): pre-warmed < 45 → fail; cold-soaked < 45 with pre-warmed ≥ 45 → warn + mitigation
+        if (warm < 45) { worse('fail'); notes.push(`45 min not reached at −10 °C even with a pack pre-warmed to +20 °C (${fmt(warm, 1)} min): needs a bigger pack or lower cruise power`); }
+        else if (m.enduranceColdMin < 45) { worse('warn'); notes.push(`cold-soaked pack gives ${fmt(m.enduranceColdMin, 1)} min < 45: keep packs in an insulated / heated box until take-off (≥ +20 °C gives ${fmt(warm, 1)} min)`); }
+        else worse('pass');
+        if (Number.isFinite(m.packTempColdLandC)) notes.push(`self-heating: cold-soaked pack at ${fmt(m.packTempColdLandC, 1)} °C when the landing starts`);
+      }
+    }
+    if (Number.isFinite(m.packTempHotMaxC)) {
+      parts.push(`peak pack temperature at 40 °C ${fmt(m.packTempHotMaxC, 1)} °C`);
+      if (m.packTempHotMaxC > 60) { worse('warn'); notes.push('pack exceeds the 60 °C Li-ion discharge limit in the 40 °C mission: bay cooling air or less hover time'); }
+    }
     if (m.windOk != null) {
       parts.push(`10 m/s wind hover ${m.windOk ? (m.windAllDirOk ? 'all orientations' : 'weathervaned only') : 'NO TRIM'}`);
       worse(m.windOk ? 'pass' : 'fail');
@@ -167,12 +194,19 @@ export function checkRequirements(model, metrics = {}, mission = null) {
   // ---- SKY3-009b hover gust hold
   {
     const t = 'Hold hover in gusts (10 m/s)';
-    const g = m.gustHoldErrM;
+    // graded figure: the worst known run (several turbulence seeds: gustHoldMaxM ≥ the seed-mean gustHoldErrM)
+    const gw = [m.gustHoldMaxM, m.gustHoldErrM].filter(Number.isFinite);
+    const g = gw.length ? Math.max(...gw) : null;
+    const multi = m.gustSeeds > 1 && Number.isFinite(m.gustHoldMaxM);
     const steady = m.windOk == null ? null : m.windOk ? (m.windAllDirOk ? 'steady 10 m/s trim in all orientations' : 'steady 10 m/s trim only when weathervaned') : 'no steady 10 m/s trim';
     if (Number.isFinite(g) || m.gustOk === false) {
       const st = m.gustOk === false ? 'fail' : g < 2 ? 'pass' : g <= 4 ? 'warn' : 'fail';
-      add('SKY3-009b', t, m.windOk === false ? 'fail' : st, `${m.gustOk === false ? 'crashed' : `${fmt(g, 2)} m max drift`}${steady ? `; ${steady}` : ''}`, '< 2 m (fail > 4 m)',
-        'Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak).');
+      const both = Number.isFinite(m.gustHoldSideM) && Number.isFinite(m.gustHoldHeadM);
+      const dirs = !both ? '' : multi
+        ? ` (worst of ${m.gustSeeds} seeds × 2 directions; seed mean side ${fmt(m.gustHoldSideM, 2)} m / head-on ${fmt(m.gustHoldHeadM, 2)} m, worst side ${fmt(m.gustHoldSideMaxM, 2)} m / head-on ${fmt(m.gustHoldHeadMaxM, 2)} m)`
+        : ` (side ${fmt(m.gustHoldSideM, 2)} m, head-on ${fmt(m.gustHoldHeadM, 2)} m)`;
+      add('SKY3-009b', t, m.windOk === false ? 'fail' : st, `${m.gustOk === false ? 'crashed' : `${fmt(g, 2)} m max drift${dirs}`}${steady ? `; ${steady}` : ''}`, '< 2 m (fail > 4 m)',
+        `Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak)${both ? ', from the side (90°) and head-on (0°); the worse direction is graded' : ''}${multi ? `, over ${m.gustSeeds} turbulence realisations (the worst run is graded)` : ''}.`);
     } else if (steady) {
       add('SKY3-009b', t, m.windOk ? 'n/a' : 'fail', steady, '< 2 m (fail > 4 m)',
         m.windOk ? `Steady wind trim is necessary, not sufficient: fly the hover-gust test.${m.windHeadMargin != null ? ` Thrust margin ${fmt(m.windHeadMargin * 100, 0)} % (head)${m.windSideMargin != null ? `, ${fmt(m.windSideMargin * 100, 0)} % (side)` : ''}.` : ''}` : 'Even a steady 10 m/s wind cannot be trimmed within the controller lean limit.');

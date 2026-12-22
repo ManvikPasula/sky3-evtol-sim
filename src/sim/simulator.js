@@ -15,14 +15,25 @@
 // with rotor speed squared (rotor imbalance force ∝ Ω²), normalised to Ω_ref = 0.6·Ω_max (≈ hover).
 // Profiles: 'realistic' (default) and 'ideal' (no noise, no delay). Select with opts.sensors
 // ('ideal' | 'realistic' | { ...overrides }) or, in Node, the environment variable SKY3_SENSORS.
+// Optional constant sensor errors (cfg.gyroBias rad/s, cfg.accelBias m/s², 3-vectors) and an IMU lever arm
+// (cfg.imuOffset, body m from the true CG: f_imu = f_cg + ω̇×r + ω×(ω×r)) are used by the model-mismatch cases.
+//
+// MODEL MISMATCH (opts.plant, see perturbPlantModel): the PLANT (physics) can be given a perturbed copy of the
+// vehicle while the CONTROLLER keeps the nominal model it was designed with — the controller's mass, inertia,
+// rotor thrust model (RPM → thrust estimate, Ω command inversion), CG/arm lengths and effectiveness are then
+// wrong by the stated amount, as on a real aircraft with an unannounced heavier payload, a worn prop, a
+// mis-loaded battery or an inertia estimate from CAD. { massFrac, thrustFrac, cgShiftX, inertiaFrac,
+// gyroBiasDeg, accelBias }.
 
-import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate } from '../core/math.js';
+import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate, m3Inverse, vCross } from '../core/math.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
 import { createWindModel } from '../core/wind.js';
 import { createRng } from '../core/rng.js';
 import { createPhysics } from '../physics/model.js';
 import { createBattery } from '../physics/battery.js';
 import { kvToKt } from '../physics/motor.js';
+import { buildRotorTable } from '../physics/rotor.js';
+import { buildVehicle } from '../vehicle/builder.js';
 import { FlightController } from '../control/controller.js';
 import { buildMission, MissionSequencer } from './mission.js';
 
@@ -97,8 +108,17 @@ export class SensorModel {
     const sg = Math.sqrt(c.gyroNoiseDensity ** 2 * bw + (c.gyroVibration * vib) ** 2);
     const sa = Math.sqrt(c.accelNoiseDensity ** 2 * bw + (c.accelVibration * vib) ** 2);
     const omega = sg > 0 ? [s.omega[0] + sg * rng.normal(), s.omega[1] + sg * rng.normal(), s.omega[2] + sg * rng.normal()] : [...s.omega];
-    const sf = ev.specificForce;
+    let sf = ev.specificForce;
+    const ro = c.imuOffset;
+    if (ro && ev.omegaDot) {
+      // IMU not at the (true) CG: f_imu = f_cg + ω̇ × r + ω × (ω × r)
+      const a1 = vCross(ev.omegaDot, ro), a2 = vCross(s.omega, vCross(s.omega, ro));
+      sf = [sf[0] + a1[0] + a2[0], sf[1] + a1[1] + a2[1], sf[2] + a1[2] + a2[2]];
+    }
     const specificForce = sa > 0 ? [sf[0] + sa * rng.normal(), sf[1] + sa * rng.normal(), sf[2] + sa * rng.normal()] : [...sf];
+    const gb = c.gyroBias, ab = c.accelBias;
+    if (gb) for (let k = 0; k < 3; k++) omega[k] += gb[k];
+    if (ab) for (let k = 0; k < 3; k++) specificForce[k] += ab[k];
     const rotorW = new Float64Array(nR);
     for (let i = 0; i < nR; i++) rotorW[i] = s.rotorW[i] > 0 ? Math.max(0, s.rotorW[i] * (1 + c.rpmNoise * (c.rpmNoise > 0 ? rng.normal() : 0))) : 0;
     const V = ev.airspeed;
@@ -137,19 +157,119 @@ export class SensorModel {
   }
 }
 
+/**
+ * Perturbed PLANT copy of a built vehicle for model-mismatch runs (the controller keeps `model`).
+ *   massFrac     +0.15 = 15 % heavier: the extra mass is added to the PAYLOAD (unannounced heavier payload), so the
+ *                CG and inertia move with it as they would; the payload increment is iterated to hit the fraction.
+ *   cgShiftX     +0.03 = true CG 3 cm FORWARD of the nominal one (−: aft): the payload is moved along x by the
+ *                amount that shifts the CG by exactly this (mis-loaded payload; mass unchanged).
+ *   inertiaFrac  +0.2 = inertia tensor ×1.2 (CAD estimate error); applied after the above.
+ *   thrustFrac   −0.08 = every rotor makes 8 % less thrust at a given speed and inflow (worn/chipped props, wrong
+ *                prop batch: C_T table ×0.92, induced-inflow ratio ×√0.92, torque unchanged ⇒ worse FM).
+ * The geometry changes are made by rebuilding from model.params with the vehicle builder (every position is then
+ * consistent with the new CG). Returns { plant, info } with the achieved Δmass, ΔCG, inertia scale and the IMU
+ * lever arm r_imu = cg_nominal − cg_true (body axes; the IMU stays where the nominal CG was).
+ */
+export function perturbPlantModel(model, p = {}) {
+  const info = { massFrac: 0, cgShiftX: 0, inertiaFrac: 0, thrustFrac: 0, imuOffset: [0, 0, 0] };
+  const massFrac = p.massFrac || 0, cgShiftX = p.cgShiftX || 0, inertiaFrac = p.inertiaFrac || 0, thrustFrac = p.thrustFrac || 0;
+  let plant = model;
+  if ((massFrac || cgShiftX) && model.params) {
+    const base = model.params;
+    const m0 = model.mass, cg0 = model.cgDatum || [0, 0, 0];
+    const pay0 = (base.mass && base.mass.payload) ?? 1.5;
+    const payX0 = (base.payload && base.payload.x) ?? 0;
+    let dPay = massFrac * m0, dX = 0;
+    const build = () => {
+      const q = JSON.parse(JSON.stringify(base));
+      q.mass = { ...(q.mass || {}), payload: pay0 + dPay };
+      q.payload = { ...(q.payload || {}), x: payX0 + dX };
+      return buildVehicle(q);
+    };
+    // CG shift by payload displacement: Δx_cg = m_pay·Δx_pay/m (one Newton step, then a correction)
+    let b = build();
+    for (let it = 0; it < 4; it++) {
+      const em = massFrac ? (b.mass - m0) / m0 - massFrac : 0;
+      const ec = cgShiftX ? (b.cgDatum[0] - cg0[0]) - cgShiftX : 0;
+      if (Math.abs(em) < 1e-4 && Math.abs(ec) < 2e-4) break;
+      if (massFrac) dPay -= em * m0;
+      if (cgShiftX) dX -= ec * b.mass / Math.max(0.05, pay0 + dPay);
+      b = build();
+    }
+    plant = b;
+    info.massFrac = (b.mass - m0) / m0;
+    info.cgShift = [b.cgDatum[0] - cg0[0], b.cgDatum[1] - cg0[1], b.cgDatum[2] - cg0[2]];
+    info.cgShiftX = info.cgShift[0];
+    info.payloadKg = pay0 + dPay; info.payloadDx = dX;
+    info.imuOffset = [-info.cgShift[0], -info.cgShift[1], -info.cgShift[2]];
+  } else if (massFrac) {
+    // no params (hand-built model): scale the rigid body only
+    plant = { ...model, mass: model.mass * (1 + massFrac), inertia: model.inertia.map((r) => r.map((x) => x * (1 + massFrac))) };
+    plant.inertiaInv = m3Inverse(plant.inertia);
+    info.massFrac = massFrac;
+  }
+  if (inertiaFrac) {
+    const I = plant.inertia.map((r) => r.map((x) => x * (1 + inertiaFrac)));
+    plant = { ...plant, inertia: I, inertiaInv: m3Inverse(I) };
+    info.inertiaFrac = inertiaFrac;
+  }
+  if (thrustFrac) {
+    const k = 1 + thrustFrac, kv = Math.sqrt(Math.max(k, 0));
+    plant = {
+      ...plant,
+      rotors: plant.rotors.map((r) => {
+        const tb = r.table || buildRotorTable(r);
+        const t2 = { ...tb, CT: Float64Array.from(tb.CT, (x) => x * k), LI: Float64Array.from(tb.LI, (x) => x * kv), CT0: tb.CT0 * k, key: `${tb.key}|ct×${k}` };
+        return { ...r, table: t2 };
+      }),
+    };
+    info.thrustFrac = thrustFrac;
+  }
+  info.massKg = plant.mass;
+  info.nominalMassKg = model.mass;
+  return { plant, info };
+}
+
 const PHASE_OF_MODE = { ground: 'ground', spinup: 'takeoff', takeoff: 'takeoff', hover: 'hover', front: 'front', fw: 'cruise', back: 'back', land: 'land', landed: 'landed' };
 const STEADY_WIN = 2.0; // s, limit-cycle analysis window at the end of hover / cruise phases
+/** Minimum of arr[i0..] by a loop (Math.min(...arr) overflows the call stack beyond ~1e5 elements: a 45-min cruise). */
+function minFrom(arr, i0 = 0) {
+  let m = Infinity;
+  for (let i = i0; i < arr.length; i++) if (arr[i] < m) m = arr[i];
+  return m;
+}
 
 export class Simulator {
   constructor(model, opts = {}) {
     this.model = model;
     this.opts = { dt: 0.002, ctrlEvery: 2, logHz: 50, seed: 1, missionType: 'transition-test', missionOpts: {}, ...opts };
     this.env0 = { ...DEFAULT_ENV, ...(opts.env || {}), wind: { ...DEFAULT_ENV.wind, ...((opts.env || {}).wind || {}) } };
-    this.sensorCfg = resolveSensorConfig(opts.sensors);
-    this.physics = createPhysics(model);
+    // model mismatch: the plant flies a perturbed copy, the controller keeps the nominal model (and its own
+    // physics instance for the surface-effectiveness finite differences)
+    this.plantPerturbation = opts.plant || null;
+    const pert = this.plantPerturbation;
+    const { plant, info } = pert ? perturbPlantModel(model, pert) : { plant: model, info: null };
+    this.plantModel = plant;
+    this.plantInfo = info;
+    this.sensorCfg = this._sensorCfgWithErrors(resolveSensorConfig(opts.sensors));
+    this.physics = createPhysics(plant);
+    this.ctrlPhysics = plant === model ? this.physics : createPhysics(model);
     this.ctrlHz = 1 / (this.opts.dt * this.opts.ctrlEvery);
-    this.ctrl = new FlightController(model, this.physics, { rateHz: this.ctrlHz });
+    this.ctrl = new FlightController(model, this.ctrlPhysics, { rateHz: this.ctrlHz });
     this.reset();
+  }
+
+  /** Add the mismatch case's constant IMU errors / lever arm to a resolved sensor config. */
+  _sensorCfgWithErrors(cfg) {
+    const p = this.plantPerturbation;
+    if (!p) return cfg;
+    const out = { ...cfg };
+    const vec = (x, scale = 1) => (Array.isArray(x) ? x.map((v) => v * scale) : [x * scale, x * scale, x * scale]);
+    if (p.gyroBiasDeg) out.gyroBias = vec(p.gyroBiasDeg, DEG);
+    if (p.accelBias) out.accelBias = vec(p.accelBias);
+    const r = this.plantInfo && this.plantInfo.imuOffset;
+    if (r && (r[0] || r[1] || r[2])) out.imuOffset = r;
+    return out;
   }
 
   setEnvironment(env) {
@@ -158,7 +278,7 @@ export class Simulator {
   }
 
   setSensors(opt) {
-    this.sensorCfg = resolveSensorConfig(opt);
+    this.sensorCfg = this._sensorCfgWithErrors(resolveSensorConfig(opt));
     this.sensors = new SensorModel(this.model, this.sensorCfg, this.ctrlHz, this.opts.seed);
   }
 
@@ -243,7 +363,21 @@ export class Simulator {
       switch (it.type) {
         case 'takeoff': c.command('takeoff', { alt: it.alt }); break;
         case 'hover': c.command('hover'); it._hoverPos = [...pos]; break;
-        case 'front-transition': c.command('front', { heading: it.heading ?? 0 }); break;
+        case 'front-transition': {
+          // transitionHeading 'track' (default): accelerate along the mission heading. 'into-wind': accelerate into
+          // the measured wind (upwind direction of the hover drag estimate, ≥ 2 m/s of wind ≈ 0.25 m/s² of drag
+          // acceleration), then the cruise item turns onto the track in FW; falls back to the track heading in calm.
+          let h = it.heading ?? 0;
+          const mode = it.transitionHeading ?? this.opts.missionOpts.transitionHeading ?? 'track';
+          if (mode === 'into-wind') {
+            const w = this.lastSensors?.windNED;
+            if (w && Math.hypot(w[0], w[1]) >= 2) h = Math.atan2(-w[1], -w[0]);
+            else if (c.windAccNE && Math.hypot(c.windAccNE[0], c.windAccNE[1]) > 0.25) h = Math.atan2(-c.windAccNE[1], -c.windAccNE[0]);
+            it._intoWindHeading = h;
+          }
+          c.command('front', { heading: h });
+          break;
+        }
         case 'cruise': {
           const h = it.heading ?? c.track?.heading ?? 0;
           let line = { start: [pos[0], pos[1]], dir: [Math.cos(h), Math.sin(h)] };
@@ -276,7 +410,8 @@ export class Simulator {
         if (it.gustTest) this._gustTick(it);
         done = c.mode === 'hover' && el >= it.duration;
         break;
-      case 'front-transition': done = c.mode === 'fw'; if (c.mode === 'hover' && el > 1) done = true; break;
+      // done in FW, or back in hover after an aborted transition (not while the stability gate still holds it)
+      case 'front-transition': done = c.mode === 'fw'; if (c.mode === 'hover' && el > 1 && !c.frontPending) done = true; break;
       case 'cruise': {
         const p = this.state.pos, s = it._startPos;
         const dist = Math.hypot(p[0] - s[0], p[1] - s[1]);
@@ -317,15 +452,9 @@ export class Simulator {
     const dt = this.opts.dt;
     const s = this.state;
     // environment
-    // Dryden's V (T = L/V) is the speed through the frozen turbulence field, i.e. relative to the MEAN wind.
-    // Using the total airspeed (which contains the turbulence itself) closes a positive feedback loop: the
-    // shaping filters' output scales with 1/T for a given state, so a turbulence peak shortens T, which
-    // raises the output, which raises V … (diverged to >100 m/s in a 10 m/s low-altitude hover).
-    const h = Math.max(0, -s.pos[2]);
-    const U = this.wind.meanAt ? this.wind.meanAt(h) : 0;
-    const dTo = ((this.env0.wind.meanDirDeg ?? 0) + 180) * DEG;
-    const vRel = Math.hypot(s.vel[0] - U * Math.cos(dTo), s.vel[1] - U * Math.sin(dTo), s.vel[2]);
-    this.envNow.windNED = this.wind.sample(s.t, s.pos, Math.max(vRel, 1), dt);
+    // Dryden: wind.js takes the vehicle velocity and uses the speed relative to the MEAN wind (frozen field);
+    // its filters are exact in normalised time, so a time-varying speed never changes the turbulence variance.
+    this.envNow.windNED = this.wind.sample(s.t, s.pos, undefined, dt, s.vel);
     this.envNow.rho = atmosphereFromSurfaceTemp(this.env0.tempC, this.env0.elevation, Math.max(0, -s.pos[2])).rho;
 
     if (this.stepCount % this.opts.ctrlEvery === 0) {
@@ -407,8 +536,12 @@ export class Simulator {
       this.curPhase = {
         name, t0: s.t, J0: s.usedJ, Ah0: s.usedAh, pos0: [...s.pos], alt0: -s.pos[2], altMin: -s.pos[2], altMax: -s.pos[2],
         peakPowerW: 0, sumP: 0, n: 0, maxPitch: 0, maxRoll: 0, maxAlpha: -1e9, vMax: 0, maxTiltDev: 0,
+        maxAlphaAtVs: -1e9, // max (free-stream, geometric) wing AoA while the airspeed is ≥ the 1-g stall speed
+        maxStallAtVs: 0,    // max stalled fraction of the lifting wing(s) while V ≥ V_s (see _wingStallFraction)
+        maxStallLoadAtVs: 0, // max (stalled fraction × wing share of the weight) while V ≥ 1.1 V_s
         // power history at the control rate (steady-state mean over the last half of the phase)
         pHist: [],
+        vfHist: [],          // airspeed low-passed with τ = 0.5 s (speed-margin metric over the last half)
         // ring buffers over the last STEADY_WIN seconds (limit-cycle metrics)
         ring: { N, k: 0, full: false, P: new Float64Array(N), W: Array.from({ length: nR }, () => new Float64Array(N)), S: Array.from({ length: nS }, () => new Float64Array(N)) },
       };
@@ -425,6 +558,27 @@ export class Simulator {
     c.maxTiltDev = Math.max(c.maxTiltDev, Math.acos(Math.max(-1, Math.min(1, -up[2]))));
     if (ev.airspeed > 5) c.maxAlpha = Math.max(c.maxAlpha, ev.alphaWing ?? ev.alpha);
     c.vMax = Math.max(c.vMax, ev.airspeed);
+    // 1-g stall speed at the current density (TAS) of the PLANT
+    const vs = this._vStall();
+    if (vs > 0 && ev.airspeed >= vs) {
+      c.maxAlphaAtVs = Math.max(c.maxAlphaAtVs, ev.alphaWing ?? ev.alpha);
+      const sf = this._wingStallFraction(ev);
+      c.maxStallAtVs = Math.max(c.maxStallAtVs, sf);
+      // share of the weight that hangs on the (partly) separated wing: σ_wing × (1 − rotor vertical force / W), counted
+      // above 1.1 V_s (stall-warning margin: there 1-g flight needs only C_L ≤ 0.83 C_L,max, so separation means the
+      // control law drove the wing past what it needs; between V_s and 1.1 V_s the wing is near C_L,max by definition
+      // and a tilt-wing/tailsitter conversion has to pass through separated flow while the rotors take the weight).
+      // A stalled wing is harmless while the rotors carry the aircraft (tailsitter/tilt-wing pitch-up, deliberate
+      // post-stall deceleration); it is a stall in the flight-mechanics sense when the wing must carry the load.
+      if (ev.airspeed >= 1.1 * vs) {
+        const W = this.plantModel.mass * G0;
+        const share = Math.max(0, Math.min(1, 1 - (ev.rotorLift || 0) / W));
+        c.maxStallLoadAtVs = Math.max(c.maxStallLoadAtVs, sf * share);
+      }
+    }
+    const kf = Math.min(1, (1 / this.ctrlHz) / 0.5);
+    this._vf = this._vf == null ? ev.airspeed : this._vf + kf * (ev.airspeed - this._vf);
+    c.vfHist.push(this._vf);
     const r = c.ring;
     r.P[r.k] = P;
     for (let i = 0; i < r.W.length; i++) r.W[i][r.k] = s.rotorW[i];
@@ -438,6 +592,35 @@ export class Simulator {
       this.maxNzAir = Math.max(this.maxNzAir, ev.nz); this.minNzAir = Math.min(this.minNzAir, ev.nz);
       this.maxLoadG = Math.max(this.maxLoadG, Math.hypot(f[0], f[1], f[2]) / G0);
     }
+  }
+
+  /**
+   * Stalled fraction of the lifting wing(s): Σ q·A·σ / Σ q·A over the strips of the 'wing' and 'rearwing' surfaces,
+   * with the strip's LOCAL dynamic pressure q and separation blend σ (0 attached … 1 separated) from the physics, so
+   * strips washed by a rotor slipstream (tilt-wing, tailsitter, blown inboard sections) count with their own, lower
+   * angle of attack and higher q. > 0.5 means most of the lift-carrying wing is separated.
+   */
+  _wingStallFraction(ev) {
+    if (!ev.surfaces) return 0;
+    let num = 0, den = 0;
+    for (const sf of ev.surfaces) {
+      if ((sf.group !== 'wing' && sf.group !== 'rearwing') || !sf.strips) continue;
+      const surf = this.plantModel.surfaces.find((x) => x.name === sf.name);
+      for (let i = 0; i < sf.strips.length; i++) {
+        const d = sf.strips[i];
+        const A = surf && surf.strips[i] ? surf.strips[i].area : 1;
+        const w = (d.q || 0) * A;
+        num += w * (d.sigma || 0); den += w;
+      }
+    }
+    return den > 0 ? num / den : 0;
+  }
+
+  /** 1-g stall speed (TAS) of the plant at the current air density, from the builder's sea-level V_s. */
+  _vStall() {
+    const vs0 = this.plantModel.derived && this.plantModel.derived.vStall;
+    if (!(vs0 > 0)) return 0;
+    return vs0 * Math.sqrt(1.225 / Math.max(0.5, this.envNow.rho || 1.225));
   }
 
   /** Limit-cycle metrics over the ring buffer (last STEADY_WIN s of a phase). */
@@ -493,6 +676,9 @@ export class Simulator {
       distance: Math.hypot(s.pos[0] - c.pos0[0], s.pos[1] - c.pos0[1]),
       altStart: c.alt0, altEnd: -s.pos[2], altMin: c.altMin, altMax: c.altMax, altLoss: c.alt0 - c.altMin, altGain: c.altMax - c.alt0,
       maxPitchDeg: c.maxPitch / DEG, maxRollDeg: c.maxRoll / DEG, maxTiltDeg: c.maxTiltDev / DEG, maxAlphaDeg: c.maxAlpha > -1e8 ? c.maxAlpha / DEG : null, vMax: c.vMax,
+      maxAlphaAtVsDeg: c.maxAlphaAtVs > -1e8 ? c.maxAlphaAtVs / DEG : null, maxStallAtVs: c.maxStallAtVs, maxStallLoadAtVs: c.maxStallLoadAtVs,
+      vMinSteady: c.vfHist.length > 10 ? minFrom(c.vfHist, Math.floor(c.vfHist.length / 2)) : null,
+      vStall: this._vStall(),
       steady: this._steadyStats(c),
     };
   }
@@ -509,6 +695,9 @@ export class Simulator {
       rotors: ev.rotors.map((r) => ({ rpm: (r.Omega * 60) / (2 * Math.PI), thrust: r.T, power: r.Pbus, current: r.I, duty: r.duty })),
       servos: Array.from(s.servo).map((x) => x / DEG), tiltDeg: st.tiltDeg || [],
       Pbus: ev.Pbus, Pavionics: this.model.avionicsPowerW || 0, Vbatt: ev.Vbatt, Ibatt: ev.Ibatt, soc: ev.soc, usedWh: s.usedJ / 3600,
+      // battery thermal state and current rating (physics/model.js; exceedance is reported, not enforced)
+      battTempC: ev.battTempC, battIcell: ev.battIcell, battCurrentRatio: ev.battCurrentRatio,
+      battOverCurrent: !!ev.battOverCurrent, battPowerLimited: !!ev.battPowerLimited,
       wingLift: ev.wingLift, rotorLift: ev.rotorLift, wind: [...this.envNow.windNED], saturation: st.satFrac || 0,
       transition: st.chi ?? 0, rho: this.envNow.rho,
     };
@@ -535,8 +724,12 @@ export class Simulator {
     return {
       model: this.model.id, crashed: this.crashed, crashReason: this.crashReason, finished: this.finished,
       simTime: this.state.t, totalWh, phases: ph, sensors: this.sensorCfg.profile,
-      front: front && { duration: front.duration, distance: front.distance, energyWh: front.energyWh, peakPowerW: front.peakPowerW, altLoss: front.altLoss, altGain: front.altGain, maxAlphaDeg: front.maxAlphaDeg },
-      back: back && { duration: back.duration, distance: back.distance, energyWh: back.energyWh, peakPowerW: back.peakPowerW, altLoss: back.altLoss, altGain: back.altGain },
+      front: front && { duration: front.duration, distance: front.distance, energyWh: front.energyWh, peakPowerW: front.peakPowerW, altLoss: front.altLoss, altGain: front.altGain, maxAlphaDeg: front.maxAlphaDeg, maxAlphaAtVsDeg: front.maxAlphaAtVsDeg, maxStallAtVs: front.maxStallAtVs, maxStallLoadAtVs: front.maxStallLoadAtVs },
+      back: back && { duration: back.duration, distance: back.distance, energyWh: back.energyWh, peakPowerW: back.peakPowerW, altLoss: back.altLoss, altGain: back.altGain, maxAlphaDeg: back.maxAlphaDeg, maxAlphaAtVsDeg: back.maxAlphaAtVsDeg, maxStallAtVs: back.maxStallAtVs, maxStallLoadAtVs: back.maxStallLoadAtVs },
+      // cruise speed margin: minimum of the 0.5 s-filtered airspeed over the steady half of the main cruise / V_s
+      cruiseVminSteady: mainCruise ? mainCruise.vMinSteady : null,
+      cruiseSpeedMargin: mainCruise && mainCruise.vMinSteady != null && mainCruise.vStall > 0 ? mainCruise.vMinSteady / mainCruise.vStall : null,
+      plant: this.plantInfo,
       cruiseAvgPowerW: wavg(cruise),
       hoverAvgPowerW: wavg(hover),
       cruiseSteadyPowerW: mainCruise ? mainCruise.steadyPowerW : null,

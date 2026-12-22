@@ -23,8 +23,26 @@
 //                (1C, i.e. P·cellAh amps) reaches the cutoff, at the battery temperature.
 //   mass       = S·P·cellMass·(1 + overhead)  (overhead 10 % for 21700 packs — research 05 uses 1.848 kg for
 //                24 P45B cells — and 6 % for LiPo).
-// Neglected: cell self-heating (research 01 §5.3 notes +8 K/min at −10 °C hover), RC relaxation, ageing,
-// cell-to-cell imbalance.
+// THERMAL (lumped pack, research 01 §5.3; model.js integrates the pack temperature as a state, state.battTempC):
+//   C_th dT/dt = I²·R_cells(T, SoC) − hA·(T − T_amb)
+//   R_cells = (S/P)·R_cell(T, SoC) (the I²R heat generated inside the cells; wiring/connector loss is mostly outside the
+//             cell block and is not counted). Entropic (reversible) heat I·T·dU/dT neglected (|dU/dT| ≲ 0.1 mV/K:
+//             < 5 % of the I²R term above 1C).
+//   C_th = n·m_cell·c_p,cell + m_overhead·c_p,oh, c_p,cell = spec.cellCp ?? 1000 J/(kg K) (Li-ion/LiPo 900–1100,
+//          research 01: 1050), overhead (nickel strip, holders, wrap, BMS, leads; 400–1400 J/(kg K)) at 600 J/(kg K).
+//   hA = spec.packHA (W/K), else h·A_pack with h = spec.packH ?? 15 W/(m² K) (weak forced convection: a pack in the
+//        fuselage with some cooling air; sealed/insulated ≈ 5, ducted ≈ 30–50) and A_pack the outer surface of the cell
+//        block (spec.packDims [m] if given — the builder passes its box — else the S×P 21700 layout, 21.5 mm pitch,
+//        75 mm high, or for LiPo a 1.6:1:0.6 slab of the cell volume at 2200 kg/m³).
+//   Defaults for 6S4P P45B: C_th ≈ 1.78 kJ/K, hA ≈ 0.93 W/K, τ_th = C_th/hA ≈ 32 min. Self-heating examples
+//   (start at ambient): 4C at −10 °C (18 A/cell, R_cell 37 mΩ) ⇒ ≈ +9.6 K/min (research 01: +8 K/min); hover at 25 °C
+//   (≈ 12 A/cell) ⇒ +1.9 K/min; cruise (≈ 2.5 A/cell) ⇒ steady rise ≈ +2.4 K.
+//   Capacity factor and resistance follow the PACK temperature (createBattery(...).socAt / terminalVoltageAt /
+//   packRAt; the plain soc/terminalVoltage/packR use the construction temperature). Exports packThermal(spec) and
+//   packTempRate(TpackC, Ipack, TambC, spec, soc) for standalone use (endurance estimates).
+// CURRENT RATING: maxCurrent = P·maxCellA (datasheet continuous rating, P45B 45 A with an 80 °C cutoff). It is NOT
+//   enforced; model.js reports the cell current and the exceedance (eval.battOverCurrent) so it can be observed.
+// Neglected: RC relaxation (R25 is the 10-s DCR), ageing, cell-to-cell imbalance and temperature gradients.
 
 import { clamp, smoothstep, interp1 } from '../core/math.js';
 
@@ -59,6 +77,59 @@ export function resistanceFactor(tempC, B = B_DEFAULT) {
 /** SoC dependence of the internal resistance (≥ 1). */
 export function socResistanceFactor(soc) {
   return 1 + 1.5 * (1 - smoothstep(0, 0.2, soc)) + 0.1 * smoothstep(0.9, 1.0, soc);
+}
+
+// ------------------------------------------------------------------------------------------ thermal
+const CP_CELL_DEFAULT = 1000;     // J/(kg K)
+const CP_OVERHEAD = 600;          // J/(kg K)
+const H_PACK_DEFAULT = 15;        // W/(m² K)
+const CELL_PITCH_21700 = 0.0215, CELL_H_21700 = 0.075;
+
+function resolveSpec(spec) {
+  const chem = CHEMISTRY[spec.chemistry] ? spec.chemistry : 'liion';
+  const C = CHEMISTRY[chem];
+  const S = spec.S ?? 6, P = spec.P ?? 1;
+  const cellAh = spec.cellAh ?? C.cellAh;
+  return {
+    chem, C, S, P, cellAh,
+    cellR25: spec.cellR0 ?? C.cellR0,
+    cellMass: spec.cellMass ?? C.cellMass ?? C.cellMassPerAh * cellAh,
+    overhead: spec.overhead ?? spec.overheadFrac ?? C.overhead,
+    B: spec.arrheniusB ?? B_DEFAULT,
+  };
+}
+
+/**
+ * Lumped thermal parameters of a pack: { heatCapJK (J/K), hAWK (W/K), areaM2 } (see header for the defaults).
+ */
+export function packThermal(spec) {
+  const r = resolveSpec(spec);
+  const n = Math.round(r.S) * Math.round(r.P);
+  const mCells = n * r.cellMass;
+  const heatCapJK = mCells * (spec.cellCp > 0 ? spec.cellCp : CP_CELL_DEFAULT) + mCells * r.overhead * CP_OVERHEAD;
+  let dims = Array.isArray(spec.packDims) && spec.packDims.length === 3 && spec.packDims.every((v) => v > 0) ? spec.packDims : null;
+  if (!dims) {
+    if (r.chem === 'lipo') {
+      const V = mCells / 2200;                       // m³ (LiPo pouch ≈ 2.2 kg/l)
+      const k = Math.cbrt(V / (1.6 * 1 * 0.6));
+      dims = [1.6 * k, k, 0.6 * k];
+    } else dims = [Math.round(r.S) * CELL_PITCH_21700 + 0.01, Math.round(r.P) * CELL_PITCH_21700 + 0.01, CELL_H_21700];
+  }
+  const areaM2 = 2 * (dims[0] * dims[1] + dims[1] * dims[2] + dims[2] * dims[0]);
+  const hAWK = spec.packHA > 0 ? spec.packHA : (spec.packH > 0 ? spec.packH : H_PACK_DEFAULT) * areaM2;
+  return { heatCapJK, hAWK, areaM2 };
+}
+
+/**
+ * Pack temperature rate dT/dt (K/s) of the lumped model C_th dT/dt = I²(S/P)R_cell(T, SoC) − hA(T − T_amb).
+ * @param TpackC pack temperature (°C)   @param Ipack pack current (A, either sign)   @param TambC ambient (°C)
+ * @param spec battery spec (SPEC §2.4 + optional cellCp, packHA, packH, packDims)   @param soc (default 0.5)
+ */
+export function packTempRate(TpackC, Ipack, TambC, spec, soc = 0.5) {
+  const th = packThermal(spec);
+  const r = resolveSpec(spec);
+  const Rcells = (r.S / r.P) * r.cellR25 * resistanceFactor(TpackC, r.B) * socResistanceFactor(soc);
+  return (Ipack * Ipack * Rcells - th.hAWK * (TpackC - TambC)) / th.heatCapJK;
 }
 
 /**
@@ -131,6 +202,15 @@ export function createBattery(spec, tempC = 25) {
   const usableWh = usableWhAt(Iref);
   const socCut = socAtCutoff(Iref);
 
+  // pack-temperature-aware versions (thermal state integrated by model.js)
+  const th = packThermal(spec);
+  const capacityAhAt = (TC) => P * cellAh * capacityFactor(TC);
+  const packRAt = (soc, TC) => (S / P) * cellR25 * resistanceFactor(TC, B) * socResistanceFactor(soc) + wiringR;
+  const socAt = (usedAh, TC) => clamp(1 - usedAh / capacityAhAt(TC), 0, 1);
+  const terminalVoltageAt = (soc, I, TC) => Math.max(0, packOCV(soc) - I * packRAt(soc, TC));
+  const tempRate = (TC, I, TambC, soc = 0.5) =>
+    (I * I * (S / P) * cellR25 * resistanceFactor(TC, B) * socResistanceFactor(soc) - th.hAWK * (TC - TambC)) / th.heatCapJK;
+
   return {
     spec: { ...spec }, chemistry: chem, tempC, S, P,
     capacityAh,
@@ -144,6 +224,10 @@ export function createBattery(spec, tempC = 25) {
     capacityFactorT: capF,
     packOCV, packR, cellOCV, cellR, terminalVoltage,
     soc: socFromUsed,
+    // thermal / pack-temperature-aware API
+    heatCapJK: th.heatCapJK, hAWK: th.hAWK, maxCellA,
+    capacityAhAt, packRAt, socAt, terminalVoltageAt, tempRate,
+    cellCurrent: (I) => I / P,
     socAtCutoff, usableWhAt, ocvEnergyWh,
     /** Remaining energy to cutoff (Wh) from state of charge soc at the 1C reference current. */
     remainingWh(soc) {

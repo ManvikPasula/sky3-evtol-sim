@@ -7,9 +7,21 @@
 // Shaping filters (T = L / V):
 //   H_u(s) ∝ 1/(1 + T s)                     (first order)
 //   H_v,w(s) ∝ (1 + √3 T s)/(1 + T s)^2      (second order)
-// Each filter is driven by unit-intensity white noise and scaled analytically so that the
-// stationary output standard deviation equals sigma (first order: var = 1/(2T); second order in the
-// controllable canonical form below: var = 1/T).
+// Implementation in NORMALISED time τ = t/T (exact discretisation, unit stationary variance):
+//   u:    y' = −y + √2 n                    ⇒ y_k+1 = a y_k + √(1 − a²) N(0,1),   a = e^(−h)
+//   v, w: x' = A x + B n, A = [[0, 1], [−1, −2]], B = [0, 1]ᵀ, y = x1 + √3 x2   ( = (1 + √3σ)/(1 + σ)² )
+//         stationary covariance P = ¼ I (var y = 1);  Φ = e^(Ah) = e^(−h) [[1 + h, h], [−h, 1 − h]],
+//         x_k+1 = Φ x_k + L N(0, I₂),  L Lᵀ = Q_d = P − Φ P Φᵀ
+//              = ¼ [[1 − e^(−2h)(1 + 2h + 2h²), 2h² e^(−2h)], [2h² e^(−2h), 1 − e^(−2h)(1 − 2h + 2h²)]]
+//   with h = dt/T = dt·V/L. Because the stationary covariance does not depend on T, a time-varying airspeed only
+//   changes the step h: the output variance stays σ² (the previous form kept the state in physical time and
+//   rescaled its output by √T, which changed the variance whenever V changed — a positive feedback when V contained
+//   the turbulence itself), and it is exact and unconditionally stable for any h (V → 0 freezes the field,
+//   h ≫ 1 gives white samples). Q₁₁ uses its series (h³/3 − h⁴/2 + 2h⁵/5 − 2h⁶/9) for h < 0.02 (cancellation).
+//   Autocorrelations (tests/core.test.js): u: e^(−τ/T); v, w: (1 − τ/2T) e^(−τ/T) (Dryden transverse form).
+// V is the speed through the frozen turbulence field (Taylor), i.e. relative to the MEAN wind: pass the vehicle's
+// NED velocity as sample()'s 5th argument (V = max(|v − U_mean|, 1 m/s)); otherwise the 3rd argument is used as
+// before, V = max(airspeed, U_mean, 1 m/s).
 //
 // Mapping of the requirements: "6.5 m/s wind" = mean wind 6.5 m/s with Dryden turbulence whose W20 is
 // the mean wind speed ('auto'), giving ~3-sigma peaks of +3–4 m/s; a discrete 1-cos gust can be
@@ -42,7 +54,7 @@ export function createWindModel(opts = {}) {
     seed: 7,
     ...opts,
   };
-  let rng, xu, xv, xw;
+  let rng, yu, xv, xw;
 
   function W20() {
     if (typeof o.turbulence === 'number') return o.turbulence;
@@ -52,33 +64,46 @@ export function createWindModel(opts = {}) {
 
   function reset() {
     rng = createRng(o.seed);
-    xu = 0;
+    yu = 0;
     xv = [0, 0];
     xw = [0, 0];
   }
   reset();
 
-  // second-order filter state update (controllable canonical form), Euler sub-stepped for stability
-  function step2(x, T, dt, n) {
-    const a0 = 1 / (T * T), a1 = 2 / T;
-    const nsub = Math.max(1, Math.ceil(dt / (0.1 * T)));
-    const h = dt / nsub;
-    for (let i = 0; i < nsub; i++) {
-      // white noise of unit intensity held over the sub-step: n / sqrt(dt) spread over sub-steps
-      const x0 = x[0], x1 = x[1];
-      x[0] = x0 + h * x1;
-      x[1] = x1 + h * (-a0 * x0 - a1 * x1) + (n * h) / Math.sqrt(dt);
-    }
-    // output y = c0 x0 + c1 x1 with c0 = 1/T^2, c1 = sqrt(3)/T  -> var(y) = 1/T
-    return x[0] / (T * T) + (Math.sqrt(3) / T) * x[1];
+  // first-order (u) exact step in normalised time, h = dt/T; unit stationary variance
+  function step1(y, h) {
+    const a = Math.exp(-h);
+    return a * y + Math.sqrt(Math.max(0, 1 - a * a)) * rng.normal();
   }
+  // second-order (v, w) exact step in normalised time (see header); returns the unit-variance output
+  function step2(x, h) {
+    const e = Math.exp(-h), e2 = e * e, h2 = h * h;
+    const q11 = h < 0.02 ? h * h2 * (1 / 3 - h / 2 + 0.4 * h2 - (2 / 9) * h * h2) : 0.25 * (1 - e2 * (1 + 2 * h + 2 * h2));
+    const q12 = 0.5 * h2 * e2;
+    const q22 = 0.25 * (1 - e2 * (1 - 2 * h + 2 * h2));
+    const l11 = Math.sqrt(Math.max(q11, 0));
+    const l21 = l11 > 0 ? q12 / l11 : 0;
+    const l22 = Math.sqrt(Math.max(q22 - l21 * l21, 0));
+    const n1 = rng.normal(), n2 = rng.normal();
+    const x0 = x[0], x1 = x[1];
+    x[0] = e * ((1 + h) * x0 + h * x1) + l11 * n1;
+    x[1] = e * (-h * x0 + (1 - h) * x1) + l21 * n1 + l22 * n2;
+    return out2(x);
+  }
+  const SQ3 = Math.sqrt(3);
+  const out2 = (x) => x[0] + SQ3 * x[1];
 
   function meanAt(h) {
     if (o.meanSpeed <= 0) return 0;
     return o.meanSpeed * Math.pow(Math.max(h, 0.5) / 6, 1 / 7);
   }
 
-  function sample(t, posNED, airspeed = 1, dt = 0) {
+  /**
+   * Wind (NED, m/s) at time t and position posNED. dt > 0 advances the turbulence filters by dt (call once per
+   * step); dt = 0 returns the current turbulence without advancing it. The Dryden speed V (T = L/V) is
+   * max(|velNED − U_mean|, 1) when velNED is given, else max(airspeed, U_mean, 1).
+   */
+  function sample(t, posNED, airspeed = 1, dt = 0, velNED = null) {
     const h = Math.max(-posNED[2], 0);
     const dirTo = (o.meanDirDeg + 180) * DEG;
     const ex = [Math.cos(dirTo), Math.sin(dirTo), 0];   // along-wind unit vector
@@ -87,17 +112,19 @@ export function createWindModel(opts = {}) {
     const wind = [U * ex[0], U * ex[1], 0];
 
     const w20 = W20();
-    if (w20 > 0 && dt > 0) {
+    if (w20 > 0) {
       const p = drydenParams(Math.max(h, 3.05), w20);
-      const V = Math.max(airspeed, U, 1);
-      const Tu = p.Lu / V, Tv = p.Lv / V, Tw = p.Lw / V;
-      // u: exact discretisation of x' = -x/T + n
-      const a = Math.exp(-dt / Tu);
-      xu = a * xu + Math.sqrt((1 - a * a) * Tu / 2) * rng.normal();
-      const yu = xu * Math.sqrt(2 / Tu);           // unit variance
-      const yv = step2(xv, Tv, dt, rng.normal()) * Math.sqrt(Tv);
-      const yw = step2(xw, Tw, dt, rng.normal()) * Math.sqrt(Tw);
-      const tu = p.su * yu, tv = p.sv * yv, tw = p.sw * yw;
+      let V;
+      if (velNED && velNED.length === 3) {
+        V = Math.max(Math.hypot(velNED[0] - U * ex[0], velNED[1] - U * ex[1], velNED[2]), 1);
+      } else V = Math.max(airspeed || 0, U, 1);
+      let gu = yu, gv, gw;
+      if (dt > 0) {
+        yu = gu = step1(yu, (dt * V) / p.Lu);
+        gv = step2(xv, (dt * V) / p.Lv);
+        gw = step2(xw, (dt * V) / p.Lw);
+      } else { gv = out2(xv); gw = out2(xw); }
+      const tu = p.su * gu, tv = p.sv * gv, tw = p.sw * gw;
       wind[0] += tu * ex[0] + tv * ey[0];
       wind[1] += tu * ex[1] + tv * ey[1];
       wind[2] += tw;

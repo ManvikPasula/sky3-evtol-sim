@@ -179,25 +179,79 @@ export function estimateTransitionWh(model, pHover) {
   return (0.5 * pHover * (tF + tB)) / 3600;
 }
 
+/** Finite number or null (metrics must survive structured cloning to the main thread). */
+const fin = (x) => (Number.isFinite(x) ? x : null);
+
 /** Design analysis of one parameter set. post(kind, data) receives partial results. */
 async function computeDesign({ params, env }, post) {
   const be = await loadBackend();
   const t0 = Date.now();
   if (be.real) {
     try {
+      // each stage yields to the event loop (and reports progress): on the main-thread fallback (no Worker, e.g.
+      // blocked by a CSP) the page stays responsive between stages; in a worker the yields cost nothing
+      post('status', { text: 'Building vehicle model…' });
+      await yieldNow();
       const model = be.buildVehicle(params);
       const ctx = be.trim.makeTrimContext(model, env);
+      post('status', { text: 'Computing trim sweep (power curve)…' });
+      await yieldNow();
       const pc = be.perf.powerCurve(model, env, { vMax: 28, step: 1, ctx });
-      const tw = be.perf.staticThrustToWeight(model, env, { ctx }).tw;
+      // SKY3-001 is defined at the DESIGN cruise speed (control.cruiseSpeed), not at V_be (which sits a few
+      // percent above the stall speed for these wing loadings): endurance, cruise power and requirements use it
+      const cruiseV = Number.isFinite(pc.cruiseV) ? pc.cruiseV : model.control?.cruiseSpeed ?? 17;
+      const pCruise = Number.isFinite(pc.pCruise) ? pc.pCruise : undefined;
+      const trEst = be.perf.transitionEnergyEstimate ? be.perf.transitionEnergyEstimate(model, pc) : null;
+      const trWh = Number.isFinite(trEst?.totalWh) ? trEst.totalWh : estimateTransitionWh(model, pc.pHover);
+      const base = { cruiseV, ctx, pHover: pc.pHover ?? undefined, transitionEnergyWh: trWh };
+      const tField = env.tempC ?? 15;
+      let study = null, endurance;
+      try {
+        study = be.perf.enduranceStudy(model, env, { ...base, temps: [tField, -10, 40], pCruise });
+        endurance = study.nominal;
+      } catch { endurance = be.perf.enduranceEstimate(model, env, { ...base, pCruise }); }
+      // maximum endurance: best-endurance speed constrained to >= 1.25 Vs (usable operating point)
+      let enduranceVbe = null;
+      if (Number.isFinite(pc.vBestEnduranceConstrained)) {
+        try { enduranceVbe = be.perf.enduranceEstimate(model, env, { ...base, cruiseV: pc.vBestEnduranceConstrained, pCruise: pc.pAtVbeConstrained ?? undefined }); } catch { /* optional */ }
+      }
+      post('status', { text: 'Static thrust-to-weight and wind checks…' });
+      await yieldNow();
+      const twF = be.perf.staticThrustToWeight(model, env, { ctx });
       let twHot = null, twCold = null;
       try {
         twHot = be.perf.staticThrustToWeight(model, { ...env, tempC: 40 }, {}).tw;
         twCold = be.perf.staticThrustToWeight(model, { ...env, tempC: -10 }, {}).tw;
       } catch { /* optional */ }
-      const endurance = be.perf.enduranceEstimate(model, env, { cruiseV: pc.vBestEndurance ?? 17, ctx, pHover: pc.pHover ?? undefined, pCruise: pc.pAtVbe ?? undefined, transitionEnergyWh: estimateTransitionWh(model, pc.pHover) });
-      post('partial', { backend: 'real', powerCurve: pc, endurance, tw: { tw, twHot, twCold }, ms: Date.now() - t0 });
+      let wind = null;
+      try { wind = be.perf.windHoverCheck(model, env, { ctx, V: 10 }); } catch { /* optional */ }
+      const cs = study ? study.cases.slice(1) : [];
+      const caseMin = (t) => { const c = cs.find((x) => x.tempC === t); return c ? (c.feasible ? c.cruiseMinutes : 0) : null; };
+      // the same metric names as tradestudy.evaluatePreset, so that requirements.checkRequirements grades
+      // every check it can (SKY3-001 corners, SKY3-008 balanced T/W, wind hover, cell current …)
+      const metrics = {
+        enduranceMin: endurance.feasible ? endurance.cruiseMinutes : 0,
+        enduranceColdMin: caseMin(-10), enduranceHotMin: caseMin(40),
+        enduranceAtVbeMin: enduranceVbe && enduranceVbe.feasible ? enduranceVbe.cruiseMinutes : null,
+        enduranceTotalMin: fin(endurance.totalMinutes), rangeKm: fin(endurance.rangeKm),
+        cruiseV, cruisePowerW: fin(pc.pCruise), hoverPowerW: fin(pc.pHover),
+        vStall: fin(pc.vStall), vBestEndurance: fin(pc.vBestEndurance), vBestEnduranceConstrained: fin(pc.vBestEnduranceConstrained),
+        tw: fin(twF.tw), twNoSag: fin(twF.twNoSag), twBalanced: fin(twF.twBalanced), twHot: fin(twHot), twCold: fin(twCold),
+        fullThrottleCurrentA: fin(twF.Ibus), fullThrottleCellA: fin(twF.cellCurrentA), maxCellA: fin(twF.maxCellA), currentLimitOk: twF.currentLimitOk,
+        transitionEnergyEstWh: fin(trWh),
+      };
+      if (wind) {
+        metrics.windOk = wind.ok; metrics.windAllDirOk = wind.allDirOk;
+        metrics.windHeadOk = !!wind.head?.feasible; metrics.windSideOk = !!wind.side?.feasible;
+        metrics.windHeadMargin = wind.head?.feasible ? wind.head.thrustMargin : null;
+        metrics.windSideMargin = wind.side?.feasible ? wind.side.thrustMargin : null;
+      }
+      const tw = { tw: twF.tw, twHot, twCold, twBalanced: twF.twBalanced ?? null };
+      post('partial', { backend: 'real', powerCurve: pc, endurance, enduranceVbe, study, tw, metrics, ms: Date.now() - t0 });
+      post('status', { text: `Power curve ready (${((Date.now() - t0) / 1000).toFixed(1)} s); computing transition corridor…` });
+      await yieldNow();
       const corridor = be.perf.transitionCorridor(model, env, { ctx });
-      return { backend: 'real', powerCurve: pc, endurance, tw: { tw, twHot, twCold }, corridor, ms: Date.now() - t0 };
+      return { backend: 'real', powerCurve: pc, endurance, enduranceVbe, study, tw, metrics, corridor, ms: Date.now() - t0 };
     } catch (e) {
       post('warning', { message: `Real analysis failed (${(e && e.message) || e}); showing mock estimates.` });
       return mockDesign(be, params, env, t0, String((e && e.message) || e));
@@ -210,13 +264,16 @@ function mockDesign(be, params, env, t0, reason) {
   const m = be.mock;
   const model = m.mockBuildVehicle(params);
   const pc = m.mockPowerCurve(model, env, { vMax: 28, step: 1 });
-  const endurance = m.mockEnduranceEstimate(model, env, { cruiseV: pc.vBestEndurance, transitionEnergyWh: estimateTransitionWh(model, pc.pHover) });
+  const cruiseV = model.control?.cruiseSpeed ?? pc.vBestEndurance;
+  const endurance = m.mockEnduranceEstimate(model, env, { cruiseV, transitionEnergyWh: estimateTransitionWh(model, pc.pHover) });
   const corridor = m.mockTransitionCorridor(model, env);
   // static thrust at fixed rpm scales with density: T/W(T) = T/W(ref) · ρ(T)/ρ(ref)
   const tw = model.derived.TW;
   const rho = (tc) => atmosphereFromSurfaceTemp(tc, env.elevation ?? 0, 0).rho;
   const r0 = rho(env.tempC ?? 15);
-  return { backend: 'mock', reason, powerCurve: pc, endurance, corridor, tw: { tw, twHot: (tw * rho(40)) / r0, twCold: (tw * rho(-10)) / r0 }, ms: Date.now() - t0 };
+  const twObj = { tw, twHot: (tw * rho(40)) / r0, twCold: (tw * rho(-10)) / r0 };
+  const metrics = { enduranceMin: endurance.cruiseMinutes, cruiseV, tw: twObj.tw, twHot: twObj.twHot, twCold: twObj.twCold };
+  return { backend: 'mock', reason, powerCurve: pc, endurance, corridor, tw: twObj, metrics, ms: Date.now() - t0 };
 }
 
 async function computeTrade({ paramsList, env, full }, post) {
@@ -266,6 +323,22 @@ if (IS_WORKER) {
   };
 }
 
+/**
+ * Worker factory. The single-file bundle (scripts/bundle.js) publishes the worker program as text in
+ * globalThis.__SKY3_WORKER_SRC__ and the worker is started from a Blob URL (classic script: file:// and
+ * sandboxed iframes cannot load module workers by URL). Served from source, the module itself is the
+ * worker entry. Any failure (construction throws, CSP blocks blob:) makes the caller run the analysis
+ * inline on the main thread (AnalysisChannel._spawn / onerror).
+ */
+function makeWorker(name) {
+  const src = typeof globalThis !== 'undefined' ? globalThis.__SKY3_WORKER_SRC__ : null;
+  if (typeof src === 'string' && src) {
+    const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    try { return new Worker(url, { name }); } finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
+  }
+  return new Worker(new URL('./analysisView.js', import.meta.url), { type: 'module', name });
+}
+
 /** Request channel to a dedicated worker with transparent main-thread fallback. */
 class AnalysisChannel {
   constructor(name) {
@@ -279,7 +352,7 @@ class AnalysisChannel {
     this.worker = null;
     if (this.inline || typeof Worker === 'undefined') { this.inline = true; return; }
     try {
-      const w = new Worker(new URL('./analysisView.js', import.meta.url), { type: 'module', name: `sky3-${this.name}` });
+      const w = makeWorker(`sky3-${this.name}`);
       w.onmessage = (ev) => this._onMessage(ev.data);
       w.onerror = (e) => {
         e.preventDefault?.();
@@ -364,7 +437,11 @@ export function createAnalysisView(root, ctx) {
   let visible = false;
   let designState = { key: null, data: null, partial: null, running: false, error: null };
   let trade = { key: null, data: lsGet('tradeCache', null), running: false, progress: null };
-  let weights = { ...FALLBACK_WEIGHTS, ...lsGet('weights', {}) };
+  let weights = { ...FALLBACK_WEIGHTS, ...lsGet('weights2', {}) };
+  let defaultWeights = FALLBACK_WEIGHTS;
+  let profiles = null;               // tradestudy.WEIGHT_PROFILES when the module provides it (feature-detected)
+  let profileKey = lsGet('profile2', 'custom');
+  const expanded = new Set();        // trade-table rows with the per-criterion breakdown open
   let criteria = FALLBACK_CRITERIA;
   let scoreFn = null;
   let reqFn = null;
@@ -423,7 +500,11 @@ export function createAnalysisView(root, ctx) {
     if (be.real) {
       criteria = be.trade.CRITERIA || FALLBACK_CRITERIA;
       scoreFn = be.trade.scoreDesigns;
-      weights = { ...(be.trade.DEFAULT_WEIGHTS || FALLBACK_WEIGHTS), ...lsGet('weights', {}) };
+      defaultWeights = be.trade.DEFAULT_WEIGHTS || FALLBACK_WEIGHTS;
+      weights = { ...defaultWeights, ...lsGet('weights2', {}) };
+      const wp = be.trade.WEIGHT_PROFILES;
+      profiles = wp && typeof wp === 'object' && Object.keys(wp).length ? wp : null;
+      if (profileKey !== 'custom' && !(profiles && profiles[profileKey])) profileKey = 'custom';
     } else {
       scoreFn = be.mock.mockScoreDesigns;
     }
@@ -455,6 +536,7 @@ export function createAnalysisView(root, ctx) {
     designCh.request('design', { params, env }, (type, data) => {
       if (designState.key !== key) return;
       if (type === 'partial') { designState.partial = data; drawPower(); refreshRequirements(); status.textContent = `Power curve ready (${(data.ms / 1000).toFixed(1)} s); computing corridor…`; }
+      if (type === 'status') status.textContent = data.text;
       if (type === 'warning') status.textContent = data.message;
     }).then((data) => {
       if (designState.key !== key) return;
@@ -516,6 +598,10 @@ export function createAnalysisView(root, ctx) {
     const pAt = (V) => pc.points.find((p) => p.V === V)?.Pbus;
     if (Number.isFinite(pc.vStall)) markers.push({ x: pc.vStall, y: pAt(pc.vStall), label: `V_s ${fmt(pc.vStall, 0)}`, color: '#94a3b8' });
     if (Number.isFinite(pc.vBestEndurance)) markers.push({ x: pc.vBestEndurance, y: pc.pAtVbe, label: `V_be ${fmt(pc.vBestEndurance, 0)} m/s · ${fmt(pc.pAtVbe, 0)} W`, color: '#22c55e' });
+    {
+      const cv = d.metrics?.cruiseV, cp = d.metrics?.cruisePowerW;
+      if (Number.isFinite(cv) && Number.isFinite(cp)) markers.push({ x: cv, y: cp, label: `cruise ${fmt(cv, 0)} m/s · ${fmt(cp, 0)} W`, color: '#38bdf8' });
+    }
     if (Number.isFinite(pc.vBestRange)) markers.push({ x: pc.vBestRange, y: pAt(pc.vBestRange), label: `V_br ${fmt(pc.vBestRange, 0)} m/s`, color: '#eab308' });
     const lines = [];
     if (Number.isFinite(pc.pHover)) lines.push({ points: [[0, pc.pHover], [pc.points[pc.points.length - 1].V, pc.pHover]], color: 'rgba(20,184,166,0.5)', dash: [6, 4] });
@@ -527,18 +613,30 @@ export function createAnalysisView(root, ctx) {
     pcChart.setData({ series, markers, lines, xRange: [0, pc.points[pc.points.length - 1].V], yRange: [0, yMax * 1.12] });
 
     const e = d.endurance || {};
+    const ev = d.enduranceVbe || null;
     const tw = d.tw || {};
+    const dm = d.metrics || {};
+    const cruiseV = Number.isFinite(dm.cruiseV) ? dm.cruiseV : pc.cruiseV;
+    const pCr = Number.isFinite(dm.cruisePowerW) ? dm.cruisePowerW : pc.pCruise;
     const stat = (k, v, title) => el('div', { class: 'stat', title: title || '' }, el('div', { class: 'stat-k' }, k), el('div', { class: 'stat-v' }, v));
-    pcStats.replaceChildren(
+    const stats = [
       stat('Hover', `${fmt(pc.pHover, 0)} W`),
       stat('V_stall (trim)', Number.isFinite(pc.vStall) ? `${fmt(pc.vStall, 0)} m/s` : DASH, 'Lowest airspeed with a feasible wing-borne trim'),
-      stat('V_be', Number.isFinite(pc.vBestEndurance) ? `${fmt(pc.vBestEndurance, 0)} m/s` : DASH, 'Best-endurance speed: minimum power'),
-      stat('P(V_be)', Number.isFinite(pc.pAtVbe) ? `${fmt(pc.pAtVbe, 0)} W` : DASH),
+      stat('Design cruise', Number.isFinite(cruiseV) ? `${fmt(cruiseV, 1)} m/s` : DASH, 'Design cruise speed (control.cruiseSpeed): SKY3-001 endurance and the cruise power below are evaluated here'),
+      stat('Cruise power', Number.isFinite(pCr) ? `${fmt(pCr, 0)} W` : DASH, 'Electrical power in steady level flight at the DESIGN cruise speed (not at V_be)'),
+      stat('Cruise energy', Number.isFinite(pCr) && cruiseV > 0 ? `${fmt(pCr / (3.6 * cruiseV), 1)} Wh/km` : DASH, 'Cruise power / speed: electrical energy per km at the design cruise speed'),
+      stat('V_be', Number.isFinite(pc.vBestEndurance) ? `${fmt(pc.vBestEndurance, 0)} m/s` : DASH, 'Unconstrained best-endurance speed (minimum power). Often close to stall, so not a usable operating point'),
+      stat('V_be (≥1.25 V_s)', Number.isFinite(pc.vBestEnduranceConstrained) ? `${fmt(pc.vBestEnduranceConstrained, 0)} m/s` : DASH, 'Best-endurance speed constrained to at least 1.25 × the stall speed'),
       stat('V_br', Number.isFinite(pc.vBestRange) ? `${fmt(pc.vBestRange, 0)} m/s` : DASH, 'Best-range speed: minimum P/V'),
-      stat('Hover/cruise', Number.isFinite(pc.pHover) && Number.isFinite(pc.pAtVbe) ? `${fmt(pc.pHover / pc.pAtVbe, 1)}×` : DASH),
-      stat('Cruise endurance', Number.isFinite(e.cruiseMinutes) ? `${fmt(e.cruiseMinutes, 0)} min` : DASH, 'At V_be after 90 s hover + transitions, 20 % reserve (SKY3-001 ≥ 45 min)'),
-      stat('Range', Number.isFinite(e.rangeKm) ? `${fmt(e.rangeKm, 0)} km` : DASH),
-      stat('T/W', Number.isFinite(tw.tw) ? fmt(tw.tw, 2) : DASH, `Static, mid-charge. Hot (40 °C) ${fmt(tw.twHot, 2)}, cold (−10 °C) ${fmt(tw.twCold, 2)}`));
+      stat('Hover/cruise', Number.isFinite(pc.pHover) && Number.isFinite(pCr) ? `${fmt(pc.pHover / pCr, 1)}×` : DASH, 'Hover power / cruise power at the design cruise speed'),
+      stat('Cruise endurance', Number.isFinite(e.cruiseMinutes) ? `${fmt(e.cruiseMinutes, 0)} min` : DASH, `At the design cruise speed (${fmt(cruiseV, 1)} m/s) after hover + transitions, 20 % reserve (SKY3-001 ≥ 45 min)`),
+      stat('Max endurance', ev && Number.isFinite(ev.cruiseMinutes) && ev.feasible ? `${fmt(ev.cruiseMinutes, 0)} min` : DASH, `At V_be constrained to ≥ 1.25 V_s (${fmt(pc.vBestEnduranceConstrained, 1)} m/s), same budget`),
+      stat('Range', Number.isFinite(e.rangeKm) ? `${fmt(e.rangeKm, 0)} km` : DASH, 'Cruise range at the design cruise speed'),
+      stat('T/W', Number.isFinite(tw.tw) ? fmt(tw.tw, 2) : DASH, `Static, mid-charge. Hot (40 °C) ${fmt(tw.twHot, 2)}, cold (−10 °C) ${fmt(tw.twCold, 2)}${Number.isFinite(tw.twBalanced) ? `, moment-balanced ${fmt(tw.twBalanced, 2)}` : ''}`)];
+    // optional metrics (present when the analysis module provides them)
+    if (Number.isFinite(dm.missionEnergyWh)) stats.push(stat('Mission energy', `${fmt(dm.missionEnergyWh, 1)} Wh`, 'Energy of the reference mission profile'));
+    if (Number.isFinite(dm.batteryMarginPct)) stats.push(stat('Battery margin', `${fmt(dm.batteryMarginPct, 0)} %`, 'Usable energy left after the reference mission'));
+    pcStats.replaceChildren(...stats);
     const b = e.budget;
     if (b && e.usableWh > 0) {
       const parts = [['hover', b.hoverWh, PHASE_COLORS.hover], ['transitions', b.transitionWh, PHASE_COLORS.front], ['cruise', b.cruiseWh, PHASE_COLORS.cruise], ['reserve', b.reserveWh, '#475569']];
@@ -643,13 +741,24 @@ export function createAnalysisView(root, ctx) {
     function done() { tradeProgress.hidden = true; cancelBtn.hidden = true; quickBtn.disabled = fullBtn.disabled = false; }
   }
 
+  const EXTRA_COLORS = ['#fb7185', '#fbbf24', '#2dd4bf', '#c084fc'];
+  const critColor = (k) => CRIT_COLORS[k] || EXTRA_COLORS[parseInt(hashString(k), 16) % EXTRA_COLORS.length];
+  /** Criteria that get a slider: the module's criteria that have a default weight or appear in a profile. */
+  function shownCriteria() {
+    const inProfile = new Set();
+    if (profiles) for (const p of Object.values(profiles)) for (const [k, w] of Object.entries(p.weights || {})) if (w > 0) inProfile.add(k);
+    return Object.keys(criteria).filter((k) => k in defaultWeights || k in FALLBACK_WEIGHTS || inProfile.has(k));
+  }
+  const saveWeights = () => { lsSet('weights2', weights); lsSet('profile2', profileKey); };
+
   function renderWeights() {
-    const rows = Object.keys(criteria).filter((k) => k in weights || k in FALLBACK_WEIGHTS).map((k) => {
+    const keys = shownCriteria();
+    const rows = keys.map((k) => {
       const c = criteria[k];
       const val = el('span', { class: 'w-val' });
-      const r = el('input', { type: 'range', min: 0, max: 50, step: 1, value: Math.round((weights[k] ?? 0) * 100), 'aria-label': `Weight: ${c.label}` });
-      r.addEventListener('input', () => { weights[k] = Number(r.value) / 100; lsSet('weights', weights); renderTrade(); updateVals(); });
-      return { k, row: el('div', { class: 'w-row', 'data-k': k }, el('div', { class: 'w-line' }, el('i', { class: 'dot', style: { background: CRIT_COLORS[k] || '#94a3b8' } }), el('span', { class: 'w-label', title: `${c.key} (${c.better === 'high' ? 'higher' : 'lower'} is better)` }, c.label), val), r), val, r };
+      const r = el('input', { type: 'range', min: 0, max: 100, step: 1, value: Math.round((weights[k] ?? 0) * 100), 'aria-label': `Weight: ${c.label}` });
+      r.addEventListener('input', () => { weights[k] = Number(r.value) / 100; profileKey = 'custom'; if (profileSel) profileSel.value = 'custom'; saveWeights(); renderTrade(); updateVals(); });
+      return { k, row: el('div', { class: 'w-row', 'data-k': k }, el('div', { class: 'w-line' }, el('i', { class: 'dot', style: { background: critColor(k) } }), el('span', { class: 'w-label', title: `${c.key} (${c.better === 'high' ? 'higher' : 'lower'} is better${c.req ? `; ${c.req}` : ''})` }, c.label), val), r), val, r };
     });
     function updateVals() {
       const results = trade.data?.results || [];
@@ -666,13 +775,80 @@ export function createAnalysisView(root, ctx) {
         row.title = miss ? 'No design has this metric yet. Run the full study to include it.' : '';
       }
     }
-    weightBox.replaceChildren(el('div', { class: 'subhead' }, 'Criteria weights'), ...rows.map((x) => x.row),
+    const setAll = (w, key) => {
+      weights = {}; for (const k of Object.keys(criteria)) weights[k] = 0;
+      Object.assign(weights, w); profileKey = key; saveWeights(); renderWeights(); renderTrade();
+    };
+    let profileSel = null;
+    let profileBox = null;
+    if (profiles) {
+      profileSel = el('select', { class: 'select', 'aria-label': 'Weight profile' },
+        el('option', { value: 'custom' }, 'Custom (sliders)'),
+        Object.entries(profiles).map(([k, p]) => el('option', { value: k }, p.label || k)));
+      profileSel.value = profileKey;
+      const desc = el('p', { class: 'muted small prof-desc' }, profiles[profileKey]?.description || 'Drag the sliders, or pick a profile.');
+      profileSel.addEventListener('change', () => {
+        const k = profileSel.value;
+        if (k === 'custom') { profileKey = 'custom'; saveWeights(); desc.textContent = 'Drag the sliders, or pick a profile.'; return; }
+        setAll(profiles[k].weights || {}, k);
+        // setAll re-renders the weight box (this select included): keep keyboard focus on the new selector
+        weightBox.querySelector('.profile-box select')?.focus();
+      });
+      profileBox = el('div', { class: 'profile-box' }, el('label', { class: 'subhead', for: '' }, 'Weight profile'), profileSel, desc);
+    }
+    weightBox.replaceChildren(...[profileBox, el('div', { class: 'subhead' }, 'Criteria weights'), ...rows.map((x) => x.row),
       el('div', { class: 'btn-row' },
-        el('button', { class: 'btn small', onclick: () => { weights = { ...FALLBACK_WEIGHTS }; lsSet('weights', weights); renderWeights(); renderTrade(); } }, 'Defaults'),
-        el('button', { class: 'btn small', onclick: () => { for (const k of Object.keys(weights)) weights[k] = 0.15; lsSet('weights', weights); renderWeights(); renderTrade(); } }, 'Equal')),
-      el('p', { class: 'muted small' }, 'Each criterion is min–max normalised across the presets (best = 1, worst = 0). The score is 100 × Σ wᵢ sᵢ / Σ wᵢ, minus the module\'s penalties for failed missions, T/W < 1.8 and endurance < 45 min.'));
+        el('button', { class: 'btn small', onclick: () => setAll({ ...defaultWeights }, 'custom') }, 'Defaults'),
+        el('button', { class: 'btn small', onclick: () => setAll(Object.fromEntries(keys.map((k) => [k, 0.15])), 'custom') }, 'Equal')),
+      el('p', { class: 'muted small' }, backendInfo.real === false
+        ? 'Mock scorer: each criterion is min–max normalised across the presets (best = 1, worst = 0), score = 100 · Σ wᵢ sᵢ / Σ wᵢ.'
+        : 'Criteria with a requirement are scored against it: threshold criteria (endurance, T/W) run from the requirement (0) to a stretch goal (1), tolerance criteria (gust hold) from the fail limit (0) to a goal (1), transport is pass/fail. The others (hover power, transition energy, mass, complexity) are relative to the best design (best / x, so 5 % worse scores 0.95). Score = 100 · Σ wᵢ sᵢ / Σ wᵢ over criteria with data. A design that violates a requirement is a HARD FAIL: it keeps its score but ranks behind every feasible design. Click a row for its breakdown.')].filter(Boolean));
     weightBox._update = updateVals;
     updateVals();
+  }
+
+  /** Value of a criterion's raw metric for display, with unit. */
+  function rawText(k, x) {
+    const c = criteria[k];
+    if (!Number.isFinite(x)) return DASH;
+    if (c?.norm === 'passfail') return x >= 0.5 ? 'fits' : 'no';
+    const d = Math.abs(x) >= 100 ? 0 : Math.abs(x) >= 10 ? 1 : 2;
+    return `${fmt(x, d)}${c?.unit ? ` ${c.unit}` : ''}`;
+  }
+
+  function breakdownRow(r, s, eff, colSpan) {
+    const keys = Object.keys(eff.weights);
+    const wsum = keys.reduce((a, k) => a + eff.weights[k], 0) || 1;
+    const lines = keys.map((k) => {
+      const w = eff.weights[k] / wsum;
+      const n = s?.breakdown?.[k];
+      const contrib = s?.contributions?.[k] ?? (Number.isFinite(n) ? 100 * w * n : null);
+      const raw = s?.raw?.[k] ?? r.metrics?.[criteria[k]?.key];
+      const off = w <= 0;
+      return el('tr', { class: off ? 'off' : '' },
+        el('td', {}, el('i', { class: 'dot', style: { background: critColor(k) } }), ' ', criteria[k]?.label || k),
+        el('td', { class: 'num' }, rawText(k, raw)),
+        el('td', { class: 'num' }, Number.isFinite(n) ? fmt(n, 2) : DASH),
+        el('td', { class: 'num' }, off ? DASH : `${fmt(100 * w, 0)} %`),
+        el('td', { class: 'num' }, Number.isFinite(contrib) && !off ? fmt(contrib, 1) : DASH));
+    });
+    const m = r.metrics || {};
+    const extra = [];
+    const add = (label, v, d, u) => { if (Number.isFinite(v)) extra.push(`${label} ${fmt(v, d)}${u ? ` ${u}` : ''}`); };
+    add('cruise endurance (−10 °C)', m.enduranceColdMin, 0, 'min'); add('(40 °C)', m.enduranceHotMin, 0, 'min');
+    add('max endurance at V_be', m.enduranceAtVbeMin, 0, 'min');
+    add('cruise energy', Number.isFinite(m.cruisePowerW) && m.cruiseV > 0 ? m.cruisePowerW / (3.6 * m.cruiseV) : NaN, 1, 'Wh/km');
+    add('mission energy', m.missionEnergyWh, 1, 'Wh'); add('battery margin', m.batteryMarginPct, 0, '%');
+    add('T/W', m.tw, 2); add('T/W balanced', m.twBalanced, 2);
+    const fails = s?.hardFails || [];
+    return el('tr', { class: 'detail' }, el('td', { colspan: colSpan },
+      el('div', { class: 'detail-box' },
+        el('table', { class: 'data-table mini' },
+          el('thead', {}, el('tr', {}, el('th', {}, 'Criterion'), el('th', { class: 'num' }, 'Raw value'), el('th', { class: 'num', title: 'Normalised score 0–1' }, 'Score'), el('th', { class: 'num' }, 'Weight'), el('th', { class: 'num', title: 'Points of the 0–100 total' }, 'Points'))),
+          el('tbody', {}, lines)),
+        el('div', { class: 'detail-side small' },
+          fails.length ? el('div', {}, el('b', { class: 'bad' }, 'Hard fails'), el('ul', {}, fails.map((f) => el('li', {}, `${f.id}: ${f.text}`)))) : el('div', { class: 'good' }, 'No hard requirement failures in the evaluated metrics.'),
+          extra.length ? el('div', { class: 'muted' }, extra.join(' · ')) : null))));
   }
 
   function renderTrade() {
@@ -688,8 +864,8 @@ export function createAnalysisView(root, ctx) {
     let scores = [];
     try { scores = scoreFn ? scoreFn(results, eff.weights) : []; } catch (e) { scores = []; }
     const byId = new Map(scores.map((s) => [s.id, s]));
-    const ordered = [...results].sort((a, b) => (byId.get(b.id)?.score ?? -1) - (byId.get(a.id)?.score ?? -1));
-    const best = ordered[0]?.id;
+    const ordered = [...results].sort((a, b) => (byId.get(a.id)?.rank ?? 99) - (byId.get(b.id)?.rank ?? 99));
+    const best = ordered.find((r) => byId.get(r.id)?.feasible !== false)?.id ?? ordered[0]?.id;
     const col = (label, title, cls = 'num') => el('th', { class: cls, title: title || '' }, label);
     const m = (r, k) => r.metrics?.[k];
     const cell = (v, d, cls = 'num', title) => el('td', { class: cls, title: title || '' }, Number.isFinite(v) ? fmt(v, d) : DASH);
@@ -699,16 +875,23 @@ export function createAnalysisView(root, ctx) {
     const hl = (key, v, d) => { const td = cell(v, d); if (Number.isFinite(v) && Math.abs(v - bests[key]) < 1e-9) td.classList.add('best-val'); return td; };
     // per-row "mock" badges only when real and mock results are mixed (the status line covers all-mock)
     const mixed = data.results.some((r) => r && r.mock) && data.results.some((r) => r && !r.mock);
-    const rows = ordered.map((r) => {
+    const NCOL = 14;
+    const rows = [];
+    for (const r of ordered) {
       const s = byId.get(r.id);
       const wsum = Object.values(eff.weights).reduce((a, b) => a + b, 0) || 1;
-      const segs = Object.keys(eff.weights).map((k) => ({ k, v: (100 * eff.weights[k] * (s?.breakdown?.[k] ?? 0)) / wsum }));
-      const scoreBar = el('div', { class: 'score-bar', title: segs.map((x) => `${criteria[x.k]?.label || x.k}: ${fmt(x.v, 1)}`).join('\n') }, segs.map((x) => el('span', { style: { width: `${Math.max(0, x.v)}%`, background: CRIT_COLORS[x.k] || '#94a3b8' } })));
+      const segs = Object.keys(eff.weights).map((k) => ({ k, v: s?.contributions ? (s.contributions[k] ?? 0) : (100 * eff.weights[k] * (s?.breakdown?.[k] ?? 0)) / wsum }));
+      const scoreBar = el('div', { class: 'score-bar', title: segs.map((x) => `${criteria[x.k]?.label || x.k}: ${fmt(x.v, 1)}`).join('\n') }, segs.map((x) => el('span', { style: { width: `${Math.max(0, x.v)}%`, background: critColor(x.k) } })));
       const ok = m(r, 'transportOk');
-      const tr = el('tr', { class: `${r.id === best ? 'best' : ''}${r.id === curId ? ' current' : ''}` },
+      const fails = s?.hardFails || [];
+      const open = expanded.has(r.id);
+      const toggle = () => { if (expanded.has(r.id)) expanded.delete(r.id); else expanded.add(r.id); renderTrade(); };
+      const tr = el('tr', { class: `trade-row${r.id === best ? ' best' : ''}${r.id === curId ? ' current' : ''}${fails.length ? ' infeasible' : ''}${open ? ' open' : ''}`, tabindex: 0, role: 'button', 'aria-expanded': open ? 'true' : 'false', title: 'Click for the per-criterion breakdown', onclick: (e) => { if (e.target.closest('a')) return; toggle(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
         el('td', { class: 'num rank' }, s ? String(s.rank) : DASH),
-        el('td', {}, el('div', { class: 'dn' }, el('a', { href: '#', class: 'preset-link', onclick: (e) => { e.preventDefault(); ctx.loadPreset(r.id); }, title: 'Load this preset into the simulator' }, r.name || r.id),
-          r.recommended ? el('span', { class: 'badge badge-rec' }, 'Rec.') : null, r.id === best ? el('span', { class: 'badge badge-best' }, 'Best') : null, r.mock && mixed ? el('span', { class: 'badge' }, 'mock') : null)),
+        el('td', {}, el('div', { class: 'dn' }, el('span', { class: 'caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), el('a', { href: '#', class: 'preset-link', onclick: (e) => { e.preventDefault(); ctx.loadPreset(r.id); }, title: 'Load this preset into the simulator' }, r.name || r.id),
+          r.recommended ? el('span', { class: 'badge badge-rec' }, 'Rec.') : null, r.id === best ? el('span', { class: 'badge badge-best' }, 'Best') : null,
+          fails.length ? el('span', { class: 'badge badge-fail', title: fails.map((f) => `${f.id}: ${f.text}`).join('\n') }, `${fails.length} hard fail${fails.length > 1 ? 's' : ''}`) : null,
+          r.mock && mixed ? el('span', { class: 'badge' }, 'mock') : null)),
         hl('mtow', m(r, 'mtow'), 2), cell(m(r, 'emptyMass'), 2),
         hl('hoverPowerW', m(r, 'hoverPowerW'), 0), hl('cruisePowerW', m(r, 'cruisePowerW'), 0),
         hl('enduranceMin', m(r, 'enduranceMin'), 0), hl('transitionEnergyWh', m(r, 'transitionEnergyWh'), 2),
@@ -716,14 +899,15 @@ export function createAnalysisView(root, ctx) {
         el('td', { class: 'num', title: `complexity index ${fmt(m(r, 'complexityIndex'), 2)} (motors + 1.5·tilts + 0.25·surface servos)` }, `${m(r, 'motorCount') ?? '?'}M + ${m(r, 'servoCount') ?? '?'}S`),
         el('td', { class: 'center' }, ok == null ? DASH : el('span', { class: `pill ${ok ? 'pass' : 'fail'}` }, ok ? 'fits' : 'no')),
         el('td', { class: 'score' }, el('div', { class: 'score-cell' }, el('b', {}, s ? fmt(s.score, 0) : DASH), scoreBar)));
-      return tr;
-    });
+      rows.push(tr);
+      if (open) rows.push(breakdownRow(r, s, eff, NCOL));
+    }
     const errs = data.results.filter((r) => r && r.error);
     // (replaceChildren would turn null into the text "null": filter the optional notes)
     tradeTable.replaceChildren(...[el('table', { class: 'data-table trade-table' },
-      el('thead', {}, el('tr', {}, col('#', 'Rank', 'num'), col('Design', '', ''), col('MTOW kg'), col('Empty kg', 'MTOW − payload'), col('Hover W', 'Electrical hover power'), col('Cruise W', 'Electrical power at V_be'),
-        col('Endur. min', 'Cruise endurance estimate at V_be'), col('Trans. Wh', 'Front + back transition energy (flown)'), col('Peak W', 'Peak bus power in the flown mission'), col('Gust m', 'Max horizontal hover drift in the gust test'),
-        col('Actuators', 'Motors + servos'), col('Transport', 'SKY3-014', 'center'), col('Score', 'Weighted score 0–100', 'score'))),
+      el('thead', {}, el('tr', {}, col('#', 'Rank (feasible designs first)', 'num'), col('Design', '', ''), col('MTOW kg'), col('Empty kg', 'MTOW − payload'), col('Hover W', 'Electrical hover power'), col('Cruise W', 'Electrical power in level flight at the design cruise speed (not at V_be)'),
+        col('Endur. min', 'Cruise endurance at the design cruise speed (SKY3-001 definition)'), col('Trans. Wh', 'Front + back transition energy (flown in the full study, else estimated from the power curve)'), col('Peak W', 'Peak bus power in the flown mission'), col('Gust m', 'Max horizontal hover drift in the gust test'),
+        col('Actuators', 'Motors + servos'), col('Transport', 'SKY3-014', 'center'), col('Score', 'Weighted score 0–100 (hard fails keep their score but rank last)', 'score'))),
       el('tbody', {}, rows)),
     errs.length ? el('p', { class: 'muted small' }, `Errors: ${errs.map((e) => `${e.id}: ${String(e.error).split('\n')[0]}`).join('; ')}`) : null,
     data.partial ? el('p', { class: 'muted small' }, 'Partial results; still evaluating…') : null,
@@ -736,15 +920,25 @@ export function createAnalysisView(root, ctx) {
     const model = ctx.getModel();
     if (!model) return;
     const d = designData();
+    // Forward EVERY metric the design analysis produced (twBalanced, windOk, cruiseV, cell currents, endurance
+    // corners …): requirements.checkRequirements grades SKY3-001/008/009a with them, and silently dropped keys
+    // used to give e.g. a SKY3-008 "pass" that ignored the moment-balanced T/W.
     const metrics = {};
     if (d) {
-      if (Number.isFinite(d.endurance?.cruiseMinutes)) metrics.enduranceMin = d.endurance.cruiseMinutes;
-      if (d.tw) { metrics.tw = d.tw.tw; metrics.twHot = d.tw.twHot; metrics.twCold = d.tw.twCold; }
+      for (const [k, v] of Object.entries(d.metrics || {})) if (v != null) metrics[k] = v;
+      if (Number.isFinite(d.endurance?.cruiseMinutes) && !Number.isFinite(metrics.enduranceMin)) metrics.enduranceMin = d.endurance.cruiseMinutes;
+      if (d.tw) for (const k of ['tw', 'twHot', 'twCold', 'twBalanced']) if (d.tw[k] != null && !Number.isFinite(metrics[k])) metrics[k] = d.tw[k];
     }
-    // trade-study metrics of the same, unmodified preset
+    // trade-study metrics of the same, unmodified preset: flown-mission results always (they do not depend on
+    // the design tab), everything else only when the study was run for the current environment
     const tr = trade.data?.results?.find((r) => r && r.id === ctx.currentPresetId());
     if (tr && ctx.isUnmodifiedPreset && ctx.isUnmodifiedPreset()) {
-      for (const k of ['gustHoldErrM', 'gustOk', 'missionOk', 'touchdownVz', 'maxNz']) if (tr.metrics?.[k] != null) metrics[k] = tr.metrics[k];
+      const fresh = trade.data.key === tradeKey(false) || trade.data.key === tradeKey(true);
+      const missionKeys = ['gustHoldErrM', 'gustHoldRmsM', 'gustOk', 'missionOk', 'touchdownVz', 'maxNz', 'minNz', 'maxLoadG', 'maxNzWithGround', 'missionEnergyWh', 'batteryMarginPct', 'transitionEnergyFlownWh', 'peakPowerW'];
+      for (const [k, v] of Object.entries(tr.metrics || {})) {
+        if (v == null) continue;
+        if (missionKeys.includes(k) || (fresh && metrics[k] == null)) metrics[k] = v;
+      }
     }
     const ms = ctx.getMissions() || {};
     const gs = ms['hover-gust']?.summary;
@@ -783,6 +977,8 @@ export function createAnalysisView(root, ctx) {
     missionsChanged() { if (visible) { drawPower(); drawCorridor(); refreshRequirements(); } },
     resize() { if (visible) { pcChart.resize(); corChart.resize(); } },
     get visible() { return visible; },
+    /** 'worker' when the analysis runs in a Web Worker, 'inline' on the main-thread fallback. */
+    get mode() { return designCh.inline || tradeCh.inline ? 'inline' : 'worker'; },
   };
 }
 

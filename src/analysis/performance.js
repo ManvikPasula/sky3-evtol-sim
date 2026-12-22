@@ -22,7 +22,30 @@
 //   vBestRange     minimum P/V on the fixed-wing branch (no wind); vBestRangeConstrained ≥ 1.25·vStall.
 //   cruiseV        the design cruise speed control.cruiseSpeed (17–18 m/s): SKY3-001 is evaluated there.
 //
+// POWER-CURVE MODE LABELS (points[].mode, from trim.bestTrimAt): 'hover' | 'transition' (rotor-borne or rotor-
+//   assisted, no feasible cruise-configuration trim at that speed) | 'conversion' (a hover/transition
+//   configuration — tilted rotors, lift rotors running — is cheaper than the FEASIBLE cruise configuration:
+//   partially converted wing-borne flight, e.g. Osprey nacelles ≈ 16° from vertical up to 26 m/s) | 'fw'.
+//   pCruise / cruise and therefore endurance and mission energy are ALWAYS the cruise-configuration (airplane-
+//   mode) trim at the design cruise speed: that is what the controller flies (flown steady cruise agrees within
+//   0.1 %). cruiseBest reports the cheapest configuration at that speed for information (a controller that
+//   cruised partially converted would save the difference).
+//
 // ENDURANCE (enduranceEstimate) — charge-based, to the cutoff voltage (see the function header).
+//   Isothermal: the pack sits at the ambient temperature for the whole flight. That is conservative (self-
+//   heating lowers the resistance) and is the definition used for SKY3-001 at the field temperature: it does
+//   not depend on the uncertain pack heat-transfer coefficient (research range 3×). At 15 °C self-heating adds
+//   ≈ 3 % (tilt-2p2) to 5 % (Osprey, higher current) of cruise time (pack ≈ 19–21 °C at landing; the trade
+//   study reports it as enduranceNominalThermalMin). In the cold it is essential (isothermal −10 °C: Osprey
+//   19 min, with self-heating 42 min): enduranceThermal integrates a lumped pack thermal model (I²R − hA·ΔT)
+//   and coldEnduranceStudy reports a COLD-SOAKED (pack starts at ambient) and a PRE-WARMED (pack starts at
+//   +20 °C) case.
+//
+// MISSION ENERGY (missionEnergy) — energy of the SKY3 reference mission (REFERENCE_MISSION: VTOL take-off and
+//   climb to 30 m, 4 s hold, front transition, 45 min wing-borne cruise at the design cruise speed, back
+//   transition, 4 s hold, descent and landing), flown segment energies when a transition-test summary is given,
+//   momentum-theory / power-curve estimates otherwise. With the energy available above the 20 % reserve this
+//   gives the battery margin. Hover figure of merit, disk loading and Wh/km are reported for context.
 //
 // COST. powerCurve ≈ 0.2–0.8 s per preset in Node (27 airspeeds, warm-started trims); everything in this
 // file is synchronous. In the browser call it from a module Web Worker (src/ui/analysisView.js does), or use
@@ -32,9 +55,11 @@ import { G0, DEG, clamp } from '../core/math.js';
 import { rotorAero } from '../physics/rotor.js';
 import { fullThrottleOmega } from '../physics/propulsion.js';
 import { kvToKt } from '../physics/motor.js';
-import { createBattery } from '../physics/battery.js';
+import * as BATTERY from '../physics/battery.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
 import { makeTrimContext, bestTrimAt, trimAt, trimHover, fwTrim } from './trim.js';
+
+const { createBattery } = BATTERY;
 
 export const VBE_STALL_MARGIN = 1.25;   // best-endurance / best-range speeds are constrained to ≥ 1.25·Vs
 
@@ -117,7 +142,7 @@ export function powerCurve(model, env = {}, opts = {}) {
     points, pHover: grid[0]?.feasible ? grid[0].Pbus : null,
     vStall: null, vStallAero: model.derived?.vStall ?? null, fwLimit: null,
     vMinPower: null, pMinPower: null, vBestEndurance: null, pAtVbe: null, vBestRange: null, pAtVbr: null,
-    vBestEnduranceConstrained: null, pAtVbeConstrained: null, vBestRangeConstrained: null, pAtVbrConstrained: null, vbeConstraintActive: false, vMaxFw: null, cruiseV: model.control?.cruiseSpeed ?? 17, pCruise: null, cruise: null,
+    vBestEnduranceConstrained: null, pAtVbeConstrained: null, vBestRangeConstrained: null, pAtVbrConstrained: null, vbeConstraintActive: false, vMaxFw: null, cruiseV: model.control?.cruiseSpeed ?? 17, pCruise: null, cruise: null, cruiseBest: null,
     polar: null, avionicsW: model.avionicsPowerW || 0, ms: 0,
   };
 
@@ -217,7 +242,13 @@ export function powerCurve(model, env = {}, opts = {}) {
     const rc = fwAt(vc, nearestFw(vc));
     if (rc) {
       out.pCruise = rc.Pbus;
-      out.cruise = { V: vc, Pbus: rc.Pbus, thetaDeg: rc.theta / DEG, alphaDeg: rc.alphaWing / DEG, thrust: rc.thrust, rpm: rc.rpm, dragN: rc.dragN, propPowerW: rc.propPowerW, thrustMargin: rc.thrustMargin, servoDeg: rc.servo.map((x) => x / DEG) };
+      out.cruise = { V: vc, Pbus: rc.Pbus, mode: 'fw', thetaDeg: rc.theta / DEG, alphaDeg: rc.alphaWing / DEG, thrust: rc.thrust, rpm: rc.rpm, dragN: rc.dragN, propPowerW: rc.propPowerW, thrustMargin: rc.thrustMargin, servoDeg: rc.servo.map((x) => x / DEG) };
+      // cheapest configuration at the design speed (information only: endurance uses airplane mode, see header)
+      const g = grid.find((p) => Math.abs(p.V - vc) < 1e-6 && p.feasible);
+      const best = g && g.Pbus < rc.Pbus ? g : null;
+      out.cruiseBest = best
+        ? { V: vc, Pbus: best.Pbus, mode: best.mode, chi: best.chi ?? null, tiltDeg: best.tiltDeg ?? null, savingW: rc.Pbus - best.Pbus }
+        : { V: vc, Pbus: rc.Pbus, mode: 'fw', chi: null, tiltDeg: null, savingW: 0 };
       insertPoint(points, pointFrom(ctx, vc, rc, null, true));
     }
 
@@ -271,6 +302,10 @@ export function cruiseTrim(model, env, V, ctxIn) {
  * Transition energy (Wh) from the steady power curve, both directions.
  *   front: 0 → vTrans at a = transition.accelFront:  E = ∫ P(V)/a dV + ½ m vTrans² / η_p + P(vTrans)·p2Dur
  *          (the kinetic-energy term is the extra propulsive work for the acceleration, η_p from the curve)
+ *          + the acceleration on from vTrans to the cruise speed in airplane mode, ½ m (V_c² − vTrans²) / η_c
+ *          (η_c = thrust power / shaft power of the cruise trim): every design ends in the same state (steady
+ *          cruise), as the flown figure does (tradestudy: front phase + the first cruise phase's excess over the
+ *          trimmed cruise power) and as the reference mission needs (its cruise segment is steady power × time).
  *   back:  cruiseV → 0 at a = transition.decelBack:  E = ∫ P(V)/a dV  (steady power at each speed: an upper
  *          bound, the deceleration thrust is supplied partly by drag; no regeneration)
  * pc: powerCurve() result.
@@ -290,9 +325,12 @@ export function transitionEnergyEstimate(model, pc) {
   const aF = tr.accelFront ?? 2, aB = tr.decelBack ?? 2;
   const near = pts.reduce((a, p) => (Math.abs(p.V - vT) < Math.abs(a.V - vT) ? p : a));
   const eta = clamp(Number.isFinite(near.etaPropulsive) ? near.etaPropulsive : 0.6, 0.3, 0.9);
-  const frontJ = integ(vT) / aF + (0.5 * model.mass * vT * vT) / eta + P(vT) * (tr.p2Dur ?? 1);
+  const shaftC = (pc.pCruise ?? NaN) - (model.avionicsPowerW || 0);
+  const etaC = clamp(Number.isFinite(pc.cruise?.propPowerW) && shaftC > 1 ? pc.cruise.propPowerW / shaftC : eta, 0.3, 0.9);
+  const accelJ = vC > vT ? (0.5 * model.mass * (vC * vC - vT * vT)) / etaC : 0;
+  const frontJ = integ(vT) / aF + (0.5 * model.mass * vT * vT) / eta + P(vT) * (tr.p2Dur ?? 1) + accelJ;
   const backJ = integ(vC) / aB;
-  return { frontWh: frontJ / 3600, backWh: backJ / 3600, totalWh: (frontJ + backJ) / 3600, frontS: vT / aF + (tr.p2Dur ?? 1), backS: vC / aB, vTrans: vT, etaPropulsive: eta, method: 'power-curve integral' };
+  return { frontWh: frontJ / 3600, backWh: backJ / 3600, totalWh: (frontJ + backJ) / 3600, frontS: vT / aF + (tr.p2Dur ?? 1), backS: vC / aB, vTrans: vT, etaPropulsive: eta, accelToCruiseWh: accelJ / 3600, etaCruise: etaC, method: 'power-curve integral' };
 }
 
 /** Pack current (A) that delivers bus power P at state of charge soc (P = (OCV − I·R)·I); NaN if impossible. */
@@ -315,19 +353,36 @@ function packCurrent(bat, soc, P) {
  *   3. Each phase draws I(s) = packCurrent(P, s) (pack OCV(s) and R(s, T) with sag) and is integrated in SoC.
  *   cruiseMinutes = time between the end of the front transition and the start of the back transition.
  *   usableWh = energy delivered along this profile from soc0 to s_cut (incl. the reserve).
- * opts: { cruiseV, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1, ctx, pHover, pCruise }
+ *   availableWh = energy delivered above the reserve (hover + transitions + cruise) = usableWh − reserveWh.
+ * opts: { cruiseV, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1, ctx, pHover, pCruise,
+ *         battery (a battery.js helper to use instead of the ctx's) }
  */
 export function enduranceEstimate(model, env = {}, opts = {}) {
-  const { cruiseV, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1 } = opts;
   const ctx = getCtx(model, env, opts.ctx);
-  const bat = ctx.battery;
-  const fail = (reason, extra = {}) => ({ feasible: false, reason, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, usableWh: bat ? bat.usableWh : 0, budget: null, tempC: ctx.tempC, cruiseV, ...extra });
+  const bat = opts.battery || ctx.battery;
+  const fail = (reason, extra = {}) => ({ feasible: false, reason, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, usableWh: bat ? bat.usableWh : 0, availableWh: 0, budget: null, tempC: ctx.tempC, cruiseV: opts.cruiseV, ...extra });
   if (!bat) return fail('no battery');
   const ph = opts.pHover ?? trimHover(ctx).Pbus;
   let pc = opts.pCruise;
-  if (pc == null) { const r = cruiseTrim(model, env, cruiseV, ctx); pc = r ? r.Pbus : null; }
+  if (pc == null) { const r = cruiseTrim(model, env, opts.cruiseV, ctx); pc = r ? r.Pbus : null; }
   if (!Number.isFinite(ph)) return fail('no hover trim');
-  if (!Number.isFinite(pc)) return fail(`no fixed-wing trim at ${cruiseV} m/s`, { hoverPowerW: ph });
+  if (!Number.isFinite(pc)) return fail(`no fixed-wing trim at ${opts.cruiseV} m/s`, { hoverPowerW: ph });
+  return enduranceBudget(bat, { ...opts, pHover: ph, pCruise: pc, tempC: ctx.tempC });
+}
+
+/**
+ * Core of enduranceEstimate for a given battery helper (createBattery(spec, T)) and given powers — no trim,
+ * no model: usable from plain data (sensitivity study, worker results). Same method and result as above.
+ * opts: { cruiseV, pHover, pCruise, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1, tempC }
+ */
+export function enduranceBudget(bat, opts = {}) {
+  const { cruiseV, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1 } = opts;
+  const ph = opts.pHover, pc = opts.pCruise;
+  const tempC = opts.tempC ?? bat?.tempC;
+  const fail = (reason, extra = {}) => ({ feasible: false, reason, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, usableWh: bat ? bat.usableWh : 0, availableWh: 0, budget: null, tempC, cruiseV, ...extra });
+  if (!bat) return fail('no battery');
+  if (!Number.isFinite(ph)) return fail('no hover power');
+  if (!Number.isFinite(pc)) return fail('no cruise power', { hoverPowerW: ph });
   const cap = bat.capacityAh, Vcut = bat.cutoffV;
   const Icut = ph / Vcut;
   const sCut = bat.socAtCutoff(Icut);
@@ -382,8 +437,8 @@ export function enduranceEstimate(model, env = {}, opts = {}) {
     feasible: tCr > 0, reason: tCr > 0 ? null : 'no energy left for cruise after hover, transitions and reserve',
     method: 'charge to cutoff at the landing-hover current, sag and temperature included',
     cruiseMinutes: tCr / 60, totalMinutes: (hoverTimeS + tTr + tCr) / 60, rangeKm: (tCr * cruiseV) / 1000,
-    usableWh: hoverWh + transitionWh + cruiseWh + reserveWh, usableWh1C: bat.usableWh, nominalWh: bat.nominalWh,
-    cruisePowerW: pc, hoverPowerW: ph, cruiseV, tempC: ctx.tempC,
+    usableWh: hoverWh + transitionWh + cruiseWh + reserveWh, availableWh: hoverWh + transitionWh + cruiseWh, usableWh1C: bat.usableWh, nominalWh: bat.nominalWh,
+    cruisePowerW: pc, hoverPowerW: ph, cruiseV, tempC,
     budget: { hoverWh, transitionWh, cruiseWh, reserveWh },
     battery: {
       capacityAh: cap, capacityFactor: bat.capacityFactorT, resistanceFactor: bat.resistanceFactorT, cutoffV: Vcut,
@@ -417,6 +472,334 @@ export function enduranceStudy(model, env = {}, opts = {}) {
   });
   const worst = cases.reduce((a, c) => (c.cruiseMinutes < a.cruiseMinutes ? c : a), cases[0]);
   return { cruiseV, cases, worst, nominal: cases[0] };
+}
+
+// ------------------------------------------------------------------------------------ hover efficiency
+
+/**
+ * Hover efficiency figures (context for the power comparison) from a hover trim point { Pbus, thrust[] }:
+ *   v_h,i   = √(T_i / (2ρA_i))                       ideal induced velocity of rotor i (momentum theory)
+ *   P_ideal = Σ T_i v_h,i                            ideal (uniform-inflow) induced power
+ *   FM_el   = P_ideal / (P_hover − P_avionics)       ELECTRICAL figure of merit = rotor FM × motor × ESC
+ *             efficiency (≈ 0.5–0.6 here; a rotor-only FM would be ≈ 0.65–0.75)
+ *   DL      = W / ΣA over hover-capable rotors (role ≠ 'cruise'), N/m²;  power loading W / P_hover, N/kW.
+ * The ideal hover power grows like √DL, so disk loading explains most of the hover-power differences.
+ */
+export function hoverEfficiency(model, ctx, hover) {
+  const T = Array.from(hover?.thrust || []);
+  const rho = ctx?.rho ?? 1.225, avW = model.avionicsPowerW || 0;
+  const W = model.mass * G0;
+  let Pid = 0, Tsum = 0;
+  const vh = T.map((t, i) => {
+    const r = model.rotors[i];
+    if (!r || !(t > 0)) return 0;
+    const v = Math.sqrt(t / (2 * rho * Math.PI * r.R * r.R));
+    Pid += t * v; Tsum += t;
+    return v;
+  });
+  const A = model.rotors.reduce((a, r) => a + (r.role !== 'cruise' ? Math.PI * r.R * r.R : 0), 0);
+  const shaft = (hover?.Pbus ?? NaN) - avW;
+  return {
+    idealW: Pid, FM: shaft > 0 && Pid > 0 ? Pid / shaft : null, diskAreaM2: A, diskLoadingNm2: A > 0 ? W / A : null,
+    vhEff: Tsum > 0 ? Pid / Tsum : null, powerLoadingNkW: hover?.Pbus > 0 ? W / (hover.Pbus / 1000) : null,
+    thrust: T, vh, rho, avionicsW: avW,
+  };
+}
+
+/**
+ * Electrical power change (W) of a vertical climb (vc > 0) or descent (vc < 0) relative to hover, momentum
+ * theory per rotor: ΔP_ideal = Σ T_i [vc/2 + √(vc²/4 + v_h,i²) − v_h,i] (climb; descent in the normal working
+ * state, valid for |vc| ≲ 0.3 v_h — far below the vortex-ring onset at these 0.6–1 m/s descent rates and
+ * v_h ≈ 7–10 m/s), converted to electrical power at the hover electrical figure of merit (ΔP_ideal / FM_el:
+ * slightly conservative for the climb, the profile power does not change). For small rates ΔP ≈ W·vc / (2 FM_el).
+ */
+export function verticalPowerDelta(he, vc) {
+  if (!he || !he.thrust) return 0;
+  let d = 0;
+  he.thrust.forEach((t, i) => { if (t > 0) d += t * (vc / 2 + Math.sqrt((vc * vc) / 4 + he.vh[i] ** 2) - he.vh[i]); });
+  return he.FM > 0 ? d / he.FM : d;
+}
+
+// -------------------------------------------------------------------------------- reference mission
+
+/**
+ * SKY3 reference mission (the primary power-efficiency figure): VTOL take-off and climb to climbAltM, hold,
+ * front transition, cruiseMin of wing-borne cruise at the design cruise speed (SKY3-001: 45 min), back
+ * transition, hold, descent and landing; calm air, field temperature. It is the transition-test mission the
+ * trade study flies (take-off 30 m, 4 s holds) with the cruise stretched to 45 min, so flown and estimated
+ * segment energies refer to the same profile. reserveFrac: SKY3-001 landing reserve (20 % of usable charge).
+ * finalDescentAltM / spinupS mirror the controller (final descent below 4 m at control.landFinalDescent) and
+ * the spin-up / climb-rate ramp of the flown take-off (≈ 2 s).
+ */
+export const REFERENCE_MISSION = Object.freeze({
+  label: 'SKY3 reference mission', climbAltM: 30, holdAfterTakeoffS: 4, cruiseMin: 45, holdBeforeLandingS: 4,
+  reserveFrac: 0.2, spinupS: 2, finalDescentAltM: 4,
+});
+
+/**
+ * Energy of the reference mission (Wh, at the bus incl. avionics).
+ * opts: { pHover, pCruise, cruiseV, hoverEff (hoverEfficiency()), transition (transitionEnergyEstimate()),
+ *         flown (transition-test Simulator.summary()), availableWh (energy above the reserve, e.g.
+ *         enduranceEstimate().availableWh), mission (overrides of REFERENCE_MISSION) }
+ * Segments and their sources:
+ *   takeoff   flown 'takeoff' phase (spin-up + climb) if it ended within 1.5 m of climbAltM; else
+ *             P_h·spinupS + (P_h + ΔP_climb)·h / control.takeoffClimb  (ΔP from verticalPowerDelta)
+ *   holds     flown mean hover power × hold time (first / last flown hover phase); else P_h × hold time
+ *   front/back  flown transition energies; else transitionEnergyEstimate (power-curve integral)
+ *   cruise    flown cruise phases (incl. the acceleration to cruise speed) + P_cruise × the rest of cruiseMin
+ *             (P_cruise = trimmed airplane-mode power at the design speed; the flown steady cruise agrees
+ *             within 0.1 %); else P_cruise × cruiseMin
+ *   land      flown 'land' phase if it started within 1.5 m of climbAltM; else (P_h + ΔP_desc)·t at
+ *             control.landDescent down to finalDescentAltM, then control.landFinalDescent
+ * A flown summary is used only if the mission finished without a crash and flew both transitions.
+ * batteryMarginPct = 100·(availableWh / totalWh − 1): > 0 means the pack covers the reference mission with the
+ * reserve intact. Returns { totalWh, vtolWh, cruiseWh, segments[{ id, label, wh, s, source }], source
+ * ('flown' | 'estimate' | 'mixed'), cruiseWhPerKm, availableWh, batteryMarginPct, reference }.
+ */
+export function missionEnergy(model, opts = {}) {
+  const M = { ...REFERENCE_MISSION, ...(opts.mission || {}) };
+  const ph = opts.pHover, pc = opts.pCruise;
+  const V = opts.cruiseV ?? model.control?.cruiseSpeed ?? 17;
+  if (!Number.isFinite(ph) || !Number.isFinite(pc)) return { totalWh: null, reason: !Number.isFinite(ph) ? 'no hover power' : 'no cruise power', segments: [], reference: M };
+  const c = model.control || {};
+  const he = opts.hoverEff || null;
+  const vClimb = c.takeoffClimb ?? 2, vDesc = c.landDescent ?? 1, vFinal = c.landFinalDescent ?? 0.6;
+  const tr = opts.transition || {};
+  const seg = {};
+  const put = (id, label, wh, s, source) => { seg[id] = { id, label, wh, s, source }; };
+  // --- estimates
+  {
+    const tClimb = M.climbAltM / vClimb;
+    put('takeoff', `take-off + climb to ${M.climbAltM} m`, (ph * M.spinupS + (ph + verticalPowerDelta(he, vClimb)) * tClimb) / 3600, M.spinupS + tClimb, 'estimate');
+    put('holdTakeoff', 'hover hold after climb', (ph * M.holdAfterTakeoffS) / 3600, M.holdAfterTakeoffS, 'estimate');
+    put('front', 'front transition', Number.isFinite(tr.frontWh) ? tr.frontWh : null, tr.frontS ?? null, 'estimate');
+    put('cruise', `cruise ${M.cruiseMin} min at ${V} m/s`, (pc * M.cruiseMin * 60) / 3600, M.cruiseMin * 60, 'estimate');
+    put('back', 'back transition', Number.isFinite(tr.backWh) ? tr.backWh : null, tr.backS ?? null, 'estimate');
+    put('holdLanding', 'hover hold before descent', (ph * M.holdBeforeLandingS) / 3600, M.holdBeforeLandingS, 'estimate');
+    const hf = Math.min(M.finalDescentAltM, M.climbAltM), t1 = (M.climbAltM - hf) / vDesc, t2 = hf / vFinal;
+    put('land', 'descent + landing', ((ph + verticalPowerDelta(he, -vDesc)) * t1 + (ph + verticalPowerDelta(he, -vFinal)) * t2) / 3600, t1 + t2, 'estimate');
+  }
+  // --- flown overrides
+  const f = opts.flown;
+  let flownUsed = false;
+  if (f && f.finished && !f.crashed && f.front && f.back && Array.isArray(f.phases)) {
+    const ph_ = f.phases;
+    const of = (n) => ph_.filter((p) => p.name === n);
+    const sumE = (l) => l.reduce((a, p) => a + p.energyWh, 0), sumT = (l) => l.reduce((a, p) => a + p.duration, 0);
+    const to = of('takeoff'), hv = of('hover'), fr = of('front'), cr = of('cruise'), bk = of('back'), ld = of('land');
+    if (to.length && Math.abs(to[to.length - 1].altEnd - M.climbAltM) < 1.5) { put('takeoff', seg.takeoff.label, sumE(to), sumT(to), 'flown'); flownUsed = true; }
+    const meanP = (p) => (p && p.duration > 0.5 ? (p.energyWh * 3600) / p.duration : null);
+    const h1 = meanP(hv[0]), h2 = meanP(hv[hv.length - 1]);
+    if (Number.isFinite(h1)) put('holdTakeoff', seg.holdTakeoff.label, (h1 * M.holdAfterTakeoffS) / 3600, M.holdAfterTakeoffS, 'flown');
+    if (Number.isFinite(h2) && hv.length > 1) put('holdLanding', seg.holdLanding.label, (h2 * M.holdBeforeLandingS) / 3600, M.holdBeforeLandingS, 'flown');
+    if (fr.length) { put('front', seg.front.label, sumE(fr), sumT(fr), 'flown'); flownUsed = true; }
+    if (bk.length) { put('back', seg.back.label, sumE(bk), sumT(bk), 'flown'); flownUsed = true; }
+    const tc = sumT(cr), tReq = M.cruiseMin * 60;
+    if (cr.length && tc < tReq) put('cruise', seg.cruise.label, sumE(cr) + (pc * (tReq - tc)) / 3600, tReq, 'flown + trim');
+    if (ld.length && Math.abs(ld[0].altStart - M.climbAltM) < 1.5) { put('land', seg.land.label, sumE(ld), sumT(ld), 'flown'); flownUsed = true; }
+  }
+  const segments = ['takeoff', 'holdTakeoff', 'front', 'cruise', 'back', 'holdLanding', 'land'].map((k) => seg[k]);
+  const missing = segments.filter((s) => !Number.isFinite(s.wh));
+  const totalWh = missing.length ? null : segments.reduce((a, s) => a + s.wh, 0);
+  const cruiseWh = seg.cruise.wh;
+  const srcs = new Set(segments.filter((s) => s.id !== 'cruise').map((s) => (s.source === 'estimate' ? 'estimate' : 'flown')));
+  const avail = opts.availableWh;
+  return {
+    totalWh, cruiseWh, vtolWh: Number.isFinite(totalWh) ? totalWh - cruiseWh : null, cruiseV: V, cruiseMin: M.cruiseMin,
+    segments, source: srcs.size === 1 ? [...srcs][0] : 'mixed', flownUsed,
+    cruiseWhPerKm: pc / (3.6 * V),
+    availableWh: Number.isFinite(avail) ? avail : null,
+    batteryMarginPct: Number.isFinite(avail) && totalWh > 0 ? 100 * (avail / totalWh - 1) : null,
+    missing: missing.map((s) => s.id), reference: M,
+  };
+}
+
+// ------------------------------------------------------------------------------- pack thermal model
+
+/**
+ * Lumped pack thermal model defaults (research 01 §5.3): C = n_cells · m_cell · c_p with c_p = 1050 J/(kg·K)
+ * (cells only: holders/wrap/BMS add a few % — neglected), hA = n_cells · 0.02 W/K (insulated pack inside the
+ * fuselage; research range 0.01–0.03 W/K per cell; constant: forced convection inside the bay is not modelled).
+ */
+export const PACK_THERMAL_DEFAULTS = Object.freeze({ cpCellJkgK: 1050, hACellWK: 0.02 });
+
+/**
+ * Pack thermal model  C dT/dt = I² R_cells(T, SoC) − hA (T − T_amb)   (entropic heat neglected; the wiring
+ * resistance heats the leads, not the cells, and is excluded).
+ * Uses battery.js packThermal(spec) → { heatCapJK, hAWK } and packTempRate(T, I, T_amb, spec, soc) → dT/dt when the
+ * physics module exports them (feature-detected), else the same lumped model implemented here with
+ * PACK_THERMAL_DEFAULTS and R_cell = cellR0 · resistanceFactor(T) · socResistanceFactor(SoC) (battery.js).
+ * override { heatCapJK, hAWK } forces the local model with those parameters (tests, sensitivity).
+ * Returns { source, heatCapJK, hAWK, tauS, rate(T, I, T_amb, soc) → K/s }.
+ */
+export function packThermalModel(spec, override = null) {
+  const api = typeof BATTERY.packThermal === 'function' && typeof BATTERY.packTempRate === 'function';
+  const S = spec.S ?? 6, P = spec.P ?? 1, n = S * P;
+  const chem = BATTERY.CHEMISTRY?.[spec.chemistry] ? spec.chemistry : 'liion';
+  const C = BATTERY.CHEMISTRY?.[chem] || {};
+  if (api && !override) {
+    const p = BATTERY.packThermal(spec);
+    return { source: 'physics/battery.js packThermal/packTempRate', heatCapJK: p.heatCapJK, hAWK: p.hAWK, tauS: p.heatCapJK / p.hAWK, rate: (T, I, Ta, soc) => BATTERY.packTempRate(T, I, Ta, spec, soc) };
+  }
+  const cellAh = spec.cellAh ?? C.cellAh ?? 4.5;
+  const cellMass = spec.cellMass ?? C.cellMass ?? (C.cellMassPerAh ?? 0.0206) * cellAh;
+  const heatCapJK = override?.heatCapJK ?? n * cellMass * PACK_THERMAL_DEFAULTS.cpCellJkgK;
+  const hAWK = override?.hAWK ?? n * PACK_THERMAL_DEFAULTS.hACellWK;
+  const R25 = spec.cellR0 ?? C.cellR0 ?? 0.012, B = spec.arrheniusB ?? 2000;
+  const rate = (T, I, Ta, soc = 0.5) => {
+    const Rc = R25 * BATTERY.resistanceFactor(T, B) * BATTERY.socResistanceFactor(soc);
+    return (I * I * (S / P) * Rc - hAWK * (T - Ta)) / heatCapJK;
+  };
+  return { source: override ? 'local lumped model (override)' : 'local lumped model (performance.js; battery.js exports no packThermal)', heatCapJK, hAWK, tauS: heatCapJK / hAWK, rate };
+}
+
+/**
+ * Battery helper at an arbitrary pack temperature: createBattery(spec, T) on a 0.5 °C grid (cached), linear
+ * interpolation of capacity, OCV and resistance between the two neighbours. SoC is tracked as used charge:
+ * SoC = 1 − usedAh / capacityAh(T) (as the simulator does), so capacity "returns" as the pack warms.
+ */
+function thermalBattery(spec) {
+  const H = 0.5, cache = new Map();
+  const get = (k) => { let b = cache.get(k); if (!b) { b = createBattery(spec, k * H); cache.set(k, b); } return b; };
+  return (T) => {
+    const x = T / H, k = Math.floor(x), w = x - k, a = get(k), b = get(k + 1);
+    return {
+      tempC: T, capacityAh: a.capacityAh + w * (b.capacityAh - a.capacityAh), cutoffV: a.cutoffV, maxCurrent: a.maxCurrent,
+      packOCV: (s) => a.packOCV(s) + w * (b.packOCV(s) - a.packOCV(s)),
+      packR: (s) => a.packR(s) + w * (b.packR(s) - a.packR(s)),
+    };
+  };
+}
+
+/** SoC at which the loaded voltage at current I reaches the cutoff (bisection on a thermalBattery state). */
+function socAtCutoffOf(b, I) {
+  const Vc = b.cutoffV, v = (s) => b.packOCV(s) - I * b.packR(s);
+  if (v(1) <= Vc) return 1;
+  if (v(0) >= Vc) return 0;
+  let lo = 0, hi = 1;
+  for (let it = 0; it < 50; it++) { const m = 0.5 * (lo + hi); if (v(m) > Vc) hi = m; else lo = m; }
+  return 0.5 * (lo + hi);
+}
+
+/**
+ * Endurance with pack self-heating (same mission and reserve rule as enduranceEstimate, transitions as
+ * equivalent hover time): time-marches used charge and pack temperature (Heun, 1 s in hover, opts.dtCruise =
+ * 5 s in cruise) with the battery's capacity and resistance at the CURRENT pack temperature and the lumped
+ * thermal model (packThermalModel), ambient = env.tempC (air density of the powers given / trimmed there).
+ * The cruise ends at the latest time from which the landing segment still ends with SoC ≥ s_cut + reserveFrac·
+ * (1 − s_cut), s_cut = cutoff SoC at the landing-hover current P_h/V_cut AT THE LANDING PACK TEMPERATURE, and
+ * the loaded voltage never drops below the cutoff on the way.
+ * opts: { cruiseV, pHover, pCruise, transitionEnergyWh = 0, hoverTimeS = 90, reserveFrac = 0.2,
+ *         packTempC0 (default ambient), thermal (override { heatCapJK, hAWK }), dtCruise = 5, ctx, batterySpec }
+ * Returns { feasible, reason, cruiseMinutes, totalMinutes, rangeKm, ambientC, packTempStartC, packTempLandC (at
+ * the start of the landing segment), packTempEndC, packTempMaxC, packTempMinC, socEnd, socCut, thermal: { source,
+ * heatCapJK, hAWK, tauS }, hoverPowerW, cruisePowerW }.
+ */
+export function enduranceThermal(model, env = {}, opts = {}) {
+  const Ta = env.tempC ?? 15;
+  const spec = opts.batterySpec || model.battery;
+  const cruiseV = opts.cruiseV ?? model.control?.cruiseSpeed ?? 17;
+  const { hoverTimeS = 90, reserveFrac = 0.2, transitionEnergyWh = 0 } = opts;
+  let ph = opts.pHover, pc = opts.pCruise;
+  if (!Number.isFinite(ph) || !Number.isFinite(pc)) {
+    const ctx = opts.ctx && opts.ctx.model === model && opts.ctx.tempC === Ta ? opts.ctx : makeTrimContext(model, env);
+    if (!Number.isFinite(ph)) ph = trimHover(ctx).Pbus;
+    if (!Number.isFinite(pc)) { const r = cruiseTrim(model, env, cruiseV, ctx); pc = r ? r.Pbus : NaN; }
+  }
+  const T0 = opts.packTempC0 ?? Ta;
+  const th = spec ? packThermalModel(spec, opts.thermal || null) : null;
+  const base = { feasible: false, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, ambientC: Ta, packTempStartC: T0, cruiseV, hoverPowerW: ph, cruisePowerW: pc, thermal: th && { source: th.source, heatCapJK: th.heatCapJK, hAWK: th.hAWK, tauS: th.tauS } };
+  if (!spec) return { ...base, reason: 'no battery' };
+  if (!Number.isFinite(ph) || !Number.isFinite(pc)) return { ...base, reason: !Number.isFinite(ph) ? 'no hover trim' : `no fixed-wing trim at ${cruiseV} m/s` };
+  const batAt = thermalBattery(spec);
+  const Vcut = batAt(T0).cutoffV;
+  const dtC = opts.dtCruise ?? 5;
+  const deriv = (q, T, P) => {
+    const b = batAt(T), soc = 1 - q / b.capacityAh;
+    const I = packCurrent(b, soc, P);
+    return { I, V: b.packOCV(soc) - I * b.packR(soc), dq: I / 3600, dT: Number.isFinite(I) ? th.rate(T, I, Ta, soc) : NaN };
+  };
+  // one Heun step; null if the pack cannot deliver P or the loaded voltage is below the cutoff
+  const step = (s, P, dt) => {
+    const a = deriv(s.q, s.T, P);
+    if (!Number.isFinite(a.I) || a.V < Vcut - 1e-9) return null;
+    const b = deriv(s.q + a.dq * dt, s.T + a.dT * dt, P);
+    if (!Number.isFinite(b.I) || b.V < Vcut - 1e-9) return null;
+    const T = s.T + 0.5 * (a.dT + b.dT) * dt;
+    return { q: s.q + 0.5 * (a.dq + b.dq) * dt, T, t: s.t + dt, Tmax: Math.max(s.Tmax, T), Tmin: Math.min(s.Tmin, T) };
+  };
+  const run = (s, P, t, dt) => {
+    if (!(t > 0)) return s;
+    const n = Math.max(1, Math.ceil(t / dt - 1e-9)), h = t / n;
+    for (let i = 0; i < n && s; i++) s = step(s, P, h);
+    return s;
+  };
+  const tTr = transitionEnergyWh > 0 ? (transitionEnergyWh * 3600) / ph : 0;
+  const tSeg = hoverTimeS / 2 + tTr / 2;
+  const s0 = { q: 0, T: T0, t: 0, Tmax: T0, Tmin: T0 };
+  const sC0 = run(s0, ph, tSeg, 1);
+  if (!sC0) return { ...base, reason: 'take-off segment: the pack cannot deliver the hover power above the cutoff voltage' };
+  const land = (s) => {
+    const e = run(s, ph, tSeg, 1);
+    if (!e) return { margin: -1, e: null };
+    const b = batAt(e.T), sCut = socAtCutoffOf(b, ph / Vcut), soc = 1 - e.q / b.capacityAh;
+    return { margin: soc - (sCut + reserveFrac * (1 - sCut)), e, sCut, soc };
+  };
+  // cruise states every dtC until the cutoff (or 6 h)
+  const states = [sC0];
+  for (let s = sC0; s && s.t - sC0.t < 6 * 3600;) {
+    s = step(s, pc, dtC);
+    if (!s) break;
+    states.push(s);
+    if (states.length % 12 === 0 && land(s).margin < -0.05) break;   // well past the end (margin falls monotonically)
+  }
+  if (land(sC0).margin < 0) return { ...base, reason: 'no energy left for cruise after hover, transitions and reserve', packTempMaxC: sC0.Tmax };
+  let lo = 0, hi = states.length - 1;
+  if (land(states[hi]).margin >= 0) lo = hi;
+  else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (land(states[m]).margin >= 0) lo = m; else hi = m; }
+  // refine within the last cruise step
+  let sEnd = states[lo];
+  if (lo < states.length - 1) {
+    let a = 0, b = dtC;
+    for (let it = 0; it < 18; it++) {
+      const m = 0.5 * (a + b), s = step(states[lo], pc, m);
+      if (s && land(s).margin >= 0) a = m; else b = m;
+    }
+    if (a > 0) sEnd = step(states[lo], pc, a) || states[lo];
+  }
+  const L = land(sEnd);
+  const tCr = sEnd.t - sC0.t;
+  const fin = L.e || sEnd;
+  return {
+    ...base, feasible: tCr > 0, reason: tCr > 0 ? null : 'no energy left for cruise after hover, transitions and reserve',
+    cruiseMinutes: tCr / 60, totalMinutes: (hoverTimeS + tTr + tCr) / 60, rangeKm: (tCr * cruiseV) / 1000,
+    packTempLandC: sEnd.T, packTempEndC: fin.T, packTempMaxC: fin.Tmax, packTempMinC: fin.Tmin, socEnd: L.soc ?? null, socCut: L.sCut ?? null,
+  };
+}
+
+/**
+ * Cold-weather endurance at the SKY3-008 corner (default −10 °C air): cold-soaked pack (starts at ambient), pre-
+ * warmed pack (starts at prewarmC = +20 °C: kept in a heated / insulated box until take-off), both with self-
+ * heating (enduranceThermal), and the isothermal lower bound (pack at ambient throughout: enduranceBudget).
+ * Powers at the cold air density: pass pHover / pCruise from a trim at that temperature (enduranceStudy's case)
+ * or they are trimmed here. transitionEnergyWh: at that temperature.
+ * opts: { tempC = −10, prewarmC = 20, cruiseV, pHover, pCruise, transitionEnergyWh, hoverTimeS, reserveFrac, thermal }
+ */
+export function coldEnduranceStudy(model, env = {}, opts = {}) {
+  const tempC = opts.tempC ?? -10, prewarmC = opts.prewarmC ?? 20;
+  const e2 = { ...env, tempC };
+  const cruiseV = opts.cruiseV ?? model.control?.cruiseSpeed ?? 17;
+  let ph = opts.pHover, pc = opts.pCruise;
+  if (!Number.isFinite(ph) || !Number.isFinite(pc)) {
+    const ctx = makeTrimContext(model, e2);
+    if (!Number.isFinite(ph)) ph = trimHover(ctx).Pbus;
+    if (!Number.isFinite(pc)) { const r = cruiseTrim(model, e2, cruiseV, ctx); pc = r ? r.Pbus : NaN; }
+  }
+  const base = { cruiseV, pHover: ph, pCruise: pc, transitionEnergyWh: opts.transitionEnergyWh ?? 0, hoverTimeS: opts.hoverTimeS, reserveFrac: opts.reserveFrac, thermal: opts.thermal };
+  const soaked = enduranceThermal(model, e2, { ...base, packTempC0: tempC });
+  const prewarmed = enduranceThermal(model, e2, { ...base, packTempC0: prewarmC });
+  const isothermal = model.battery ? enduranceBudget(createBattery(model.battery, tempC), { ...base, tempC }) : null;
+  return { tempC, prewarmC, soaked, prewarmed, isothermal, thermal: soaked.thermal };
 }
 
 /** Light thermal context (density + battery) when no trim context is given. */
@@ -488,9 +871,14 @@ export function staticThrustToWeight(model, env = {}, opts = {}) {
  *   head: wind on the nose. Hover/transition configurations are allowed (χ candidates for tilt-rotors and
  *         tilt-wings — a tilt-wing must tilt its wing into the wind, its hover pose is broadside to it —,
  *         pusher for the quadplane, pitch-over for the tailsitter), all rotors available.
+ *         Nose-up tailsitter: the wind on the belly (lean forward, θ < 90°) and on the BACK (upper surface:
+ *         lean back past vertical, θ > 90°, trimmed with the relative wind from −x) are both searched and the
+ *         better one is reported (head.face 'belly' | 'back'; other types 'nose').
  *   side: wind from the right (world y) in the hover configuration: lean by roll φ (tailsitter: about body
  *         z, ψ_b; for a nose-up tailsitter this is wind along the span, its best orientation).
  * ok = the aircraft can hold in at least one orientation (it can yaw to it); allDirOk = in both.
+ * worstMargin = min over the two orientations of the thrust margin (1 − max T_i/T_max,i), 0 for an orientation
+ * without a trim (the aircraft must then weathervane); bestMargin = max over the feasible ones (null if none).
  * The steady trim is a necessary condition — the flown hover-gust mission measures the dynamic hold.
  */
 export function windHoverCheck(model, env = {}, opts = {}) {
@@ -503,7 +891,7 @@ export function windHoverCheck(model, env = {}, opts = {}) {
   const thR = [th0 - tm, th0 + tm];
   const better = (a, r) => !a || (r.feasible && (!a.feasible || r.Pbus < a.Pbus)) || (!a.feasible && !r.feasible && r.residualN < a.residualN);
   const summ = (r) => r && {
-    feasible: r.feasible, Pbus: r.Pbus, chi: r.chi, thetaDeg: r.theta / DEG, phiDeg: r.phi / DEG, psiBDeg: r.psiB / DEG, thrustMargin: r.thrustMargin,
+    feasible: r.feasible, Pbus: r.Pbus, chi: r.chi, thetaDeg: r.theta / DEG, phiDeg: r.phi / DEG, psiBDeg: r.psiB / DEG, thrustMargin: r.thrustMargin, face: r.face ?? null,
     satRotor: r.satRotor, satSurface: r.satSurface, converged: r.converged, thrust: r.thrust, servoDeg: r.servo.map((x) => x / DEG),
   };
   let head = null;
@@ -512,13 +900,28 @@ export function windHoverCheck(model, env = {}, opts = {}) {
   for (const chi of chis) {
     for (const t of thetas) {
       const r = trimAt(ctx, { V, chi, mode: 'all', theta: t, thetaRange: thR, iterations: 16 });
+      r.face = ts ? 'belly' : 'nose';
+      if (better(head, r)) head = r;
+      if (r.feasible) break;
+    }
+  }
+  if (ts) {
+    // wind on the back of the nose-up tailsitter: lean back past vertical (θ0 = 100°, 115°)
+    for (const t of [th0 + 10 * DEG, th0 + 25 * DEG]) {
+      const r = trimAt(ctx, { V, chi: 0, mode: 'all', airDir: '-x', theta: t, thetaRange: thR, iterations: 16 });
+      r.face = 'back';
       if (better(head, r)) head = r;
       if (r.feasible) break;
     }
   }
   const sideOpts = ts ? { freePsiB: true, psiBRange: [-tm, tm], psiB: -8 * DEG } : { freePhi: true, phiRange: [-tm, tm], phi: -8 * DEG };
   const side = trimAt(ctx, { V, chi: 0, mode: 'all', airDir: 'y', theta: th0, thetaRange: thR, iterations: 16, ...sideOpts });
-  return { V, tiltMaxDeg: tm / DEG, head: summ(head), side: summ(side), ok: !!(head?.feasible || side?.feasible), allDirOk: !!(head?.feasible && side?.feasible) };
+  const mg = (r) => (r && r.feasible ? Math.max(0, r.thrustMargin) : 0);
+  const feas = [head, side].filter((r) => r && r.feasible);
+  return {
+    V, tiltMaxDeg: tm / DEG, head: summ(head), side: summ(side), ok: feas.length > 0, allDirOk: !!(head?.feasible && side?.feasible),
+    worstMargin: Math.min(mg(head), mg(side)), bestMargin: feas.length ? Math.max(...feas.map(mg)) : null,
+  };
 }
 
 /**

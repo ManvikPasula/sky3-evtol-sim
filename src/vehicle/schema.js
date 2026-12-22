@@ -55,6 +55,8 @@ function wingEntries(root, label, cfgs) {
     num(`${root}.sweepC4`, `${label} quarter-chord sweep`, 'rad', -0.1, 0.5, 0.5 * DEG, W, c),
     num(`${root}.dihedral`, `${label} dihedral`, 'rad', -0.05, 0.15, 0.25 * DEG, W, c),
     num(`${root}.incidence`, `${label} incidence`, 'rad', -0.05, 0.12, 0.25 * DEG, W, c),
+    num(`${root}.washout`, `${label} washout (tip incidence relative to root)`, 'rad', -8 * DEG, 4 * DEG, 0.25 * DEG, W, { ...c, help: 'Linear twist outboard of the centre section; negative = washout (nose-down tip). Gives a nose-up Cm0 on swept wings and a more benign stall.' }),
+    sel(`${root}.twistBands`, `${label} twist bands`, [1, 2, 3, 4, 6], W, { ...c, help: 'Number of spanwise bins the twisted outboard span is lumped into (accuracy vs. speed of the strip model).' }),
     num(`${root}.x`, `${label} root x`, 'm', -1.2, 0.5, 0.005, W, { ...c, help: 'Longitudinal position of the root quarter-chord relative to the design datum.' }),
     num(`${root}.z`, `${label} root z`, 'm', -0.4, 0.3, 0.005, W, c),
     sel(`${root}.panels`, `${label} transport pieces`, [1, 2, 3, 4], W, { ...c, help: 'Wing splits into this many pieces for the sedan trunk (SKY3-014).' }),
@@ -146,6 +148,7 @@ add(
   num('gear.deflection', 'Gear static deflection', 'm', 0.005, 0.05, 0.001, L),
   num('gear.zeta', 'Gear damping ratio', '', 0.2, 1.0, 0.05, L),
   num('gear.mu', 'Ground friction coefficient', '', 0.2, 1.0, 0.05, L),
+  num('gear.CdA', 'Gear drag area (axial)', 'm²', 0, 0.02, 0.0001, L, { help: 'Axial drag area of the landing gear (side/vertical scale with it). Retractable or integrated gear: close to 0.' }),
 );
 
 // ------------------------------------------------------------------------------------------ Rotor groups

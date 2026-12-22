@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createBattery, CHEMISTRY, capacityFactor, resistanceFactor, socResistanceFactor,
+  createBattery, CHEMISTRY, capacityFactor, resistanceFactor, socResistanceFactor, packThermal, packTempRate,
 } from '../src/physics/battery.js';
 
 // 6S4P Molicel P45B (research 01 §5.1: 4.5 Ah, 3.6 V nominal, 10-s DCR ≈ 12 mΩ, 45 A, ≈ 70 g)
@@ -158,4 +158,43 @@ test('state mapping, pack properties and preset compatibility', () => {
     for (const s of [0, 0.03, 0.5, 1]) for (const I of [0, 50, 180]) assert.ok(Number.isFinite(bt.terminalVoltage(s, I)));
     assert.ok(Number.isFinite(bt.usableWh) && bt.usableWh > 0);
   }
+});
+
+test('thermal: lumped heat capacity/conductance, cold pack self-heats several K/min at 4C, sane steady-state rise', () => {
+  const th = packThermal(P45B_6S4P);
+  // C_th: 24 cells × 70 g × ~1000 J/(kg K) + overhead ⇒ 1.6–2.0 kJ/K; hA ≈ 15 W/m²K × 0.06 m² ≈ 0.9 W/K
+  assert.ok(th.heatCapJK > 1600 && th.heatCapJK < 2000, `C_th ${th.heatCapJK}`);
+  assert.ok(th.hAWK > 0.6 && th.hAWK < 1.3, `hA ${th.hAWK}`);
+  assert.ok(th.areaM2 > 0.04 && th.areaM2 < 0.09);
+  const tau = th.heatCapJK / th.hAWK / 60;
+  assert.ok(tau > 15 && tau < 60, `τ_th ${tau} min`);
+  // overrides
+  assert.equal(packThermal({ ...P45B_6S4P, packHA: 2 }).hAWK, 2);
+  assert.ok(Math.abs(packThermal({ ...P45B_6S4P, packH: 30 }).hAWK - 2 * th.hAWK) < 1e-12);
+  assert.ok(packThermal({ ...P45B_6S4P, cellCp: 1100 }).heatCapJK > th.heatCapJK);
+  // cold pack at 4C (72 A, 18 A/cell) starting at −10 °C ambient: +5…+15 K/min (research 01 §5.3: ≈ +8 K/min)
+  const r4c = packTempRate(-10, 72, -10, P45B_6S4P) * 60;
+  assert.ok(r4c > 5 && r4c < 15, `4C at −10 °C: ${r4c.toFixed(2)} K/min`);
+  // the same current at 25 °C heats ≈ R(−10)/R(25) times slower (Arrhenius), and heating ∝ I²
+  const r25 = packTempRate(25, 72, 25, P45B_6S4P) * 60;
+  assert.ok(Math.abs(r4c / r25 - resistanceFactor(-10) / resistanceFactor(25)) < 1e-9);
+  assert.ok(Math.abs(packTempRate(25, 36, 25, P45B_6S4P) / packTempRate(25, 72, 25, P45B_6S4P) - 0.25) < 1e-12);
+  // sign of the current is irrelevant (charging heats too); at zero current the pack relaxes towards ambient
+  assert.equal(packTempRate(0, -40, 0, P45B_6S4P), packTempRate(0, 40, 0, P45B_6S4P));
+  assert.ok(Math.abs(packTempRate(35, 0, 25, P45B_6S4P) + (th.hAWK * 10) / th.heatCapJK) < 1e-12);
+  // steady state at cruise current (≈ 10 A pack): ΔT_ss = I²R/hA, a few K; integrate and compare
+  let T = 25;
+  for (let t = 0; t < 6 * 3600; t += 1) T += packTempRate(T, 10, 25, P45B_6S4P);
+  const Rc = (6 / 4) * 0.012 * socResistanceFactor(0.5);
+  assert.ok(T - 25 > 1 && T - 25 < 5, `cruise steady rise ${(T - 25).toFixed(2)} K`);
+  assert.ok(Math.abs((T - 25) - (100 * Rc * resistanceFactor(T)) / th.hAWK) < 0.05, 'ΔT_ss = I²R(T)/hA');
+  // battery helper: the pack-temperature-dependent views agree with the construction-temperature ones at T = T0
+  const b = createBattery(P45B_6S4P, -10);
+  assert.ok(Math.abs(b.packRAt(0.5, -10) - b.packR(0.5)) < 1e-12);
+  assert.ok(Math.abs(b.socAt(5, -10) - b.soc(5)) < 1e-12);
+  assert.ok(b.packRAt(0.5, 10) < b.packR(0.5), 'self-heating lowers the resistance');
+  assert.ok(b.capacityAhAt(10) > b.capacityAh, 'and recovers capacity');
+  assert.ok(Math.abs(b.tempRate(-10, 72, -10, 0.5) - packTempRate(-10, 72, -10, P45B_6S4P, 0.5)) < 1e-12);
+  assert.equal(b.maxCurrent, 4 * 45);
+  assert.equal(b.cellCurrent(80), 20);
 });

@@ -54,26 +54,52 @@
 // flexibility, dynamic inflow and dynamic stall are neglected (tip Mach < 0.45 for all presets).
 //
 // Stopped / slowly turning rotors and out-of-grid inflow: the table is used inside its grid and blended by a
-// smoothstep weight w (λc within 0.05 of the low edge, within 0.10 of the high edge, μ within 0.2 of μmax, or
-// Ω → 0) toward a stopped-blade strip model integrated from the same section polar at Ω = 0:
+// smoothstep weight w (λc within 0.05 of the low edge, in [2, 3] at the high edge (default grid; custom grids: the
+// last 0.10), μ within 0.2 of μmax, or Ω → 0) toward a stopped-blade strip model integrated from the same section
+// polar at Ω = 0:
 //     T_s = −½ρ Vax|Vax| kAx A + ½ρ Vip² kTip A,   H_s = ½ρ |V| Vip kIp A,   Q_s = ½ρ Vax|Vax| kQ A R
 // (kIp averaged over a random parking azimuth, ⟨|sinψ|³⟩ = 4/(3π); kQ gives the windmill starting torque).
+// The λc grid extends to 3.0 (a stopped/slowly turning prop in axial flow, λc = Vax/(ΩR) ≫ 1): the BEMT loads per
+// ½ρV²A (2CT/λc², 2CQ/λc²) are flat by λc ≈ 2 (turbine/windmill state incl. its small momentum deficit), so the
+// windmilling torque curve Q(Ω) at fixed airspeed is BEMT all the way down to Ω ≈ V/(2R) (needed for the ESC braking /
+// folding analysis). The stopped-blade limit (no momentum deficit) is ≈ 11 % above the BEMT plateau in axial flow;
+// the wide [2, 3] blend spreads that over a 33 % change of Ω. (Before: grid ended at 0.7 and the 2.4× drop of CQ/λc²
+// between λc = 0.6 and its plateau was squeezed into λc 0.6–0.7.)
 // Result: continuous, bounded and NaN-free for any Ω ≥ 0 and any velocity (tests: dense Ω/V/direction sweeps).
-// Folding blades (rotor.fold): the stopped-blade loads are scaled by 1 − FOLD_REDUCTION·e_ax·e_Ω, where
-// e_ax = smoothstep(0, 0.5, Vax/|V|) (the blades are only pushed back about their hinges by a forward axial
-// flow component; fully folded for incidence ≤ 60°, not at all in edgewise or reverse flow) and
-// e_Ω = 1 − smoothstep(0, FOLD_OMEGA, Ω) (centrifugal unfolding). Both factors are smooth, so the loads stay
-// continuous through Vax = 0 (a folding tilt/lift rotor passing through edgewise flow).
-// Known limitation: the stopped-blade model ignores rotation, so in the blend bands (μ 0.7–0.9, λc −0.30…−0.25
-// and 0.60–0.70) a slowly turning rotor's loads fall from the BEMT value toward the Ω = 0 value (e.g. 20×6.5 at
-// μ = 0.9: CT 0.027 → 0.006). Only reached in brief spin-up/stop transients (|ΔT| < 2 N, |ΔQ| < 0.05 N m).
+// Folding blades (rotor.fold): a stopped folding prop facing a forward axial flow has its blades swept back flat
+// against the spinner/nacelle by the dynamic pressure. The engagement e = e_ax·e_Ω, with
+// e_ax = smoothstep(0, 0.5, Vax/|V|) (the blades are only pushed back about their hinges by a forward axial flow
+// component; fully folded for incidence ≤ 60°, not at all in edgewise or reverse flow) and
+// e_Ω = 1 − smoothstep(0, FOLD_OMEGA, Ω) (centrifugal unfolding), blends the complete unfolded loads (weight 1 − e;
+// table and stopped-blade parts alike, since a slowly turning prop in fast axial flow can be on either) with the
+// drag of the folded blades (weight e): F_f = −½ρ|V| V·CdA_f along the flow, no torque (a folded prop cannot windmill).
+// CdA_f = rotor.foldedCdA (m², e.g. from the prop catalogue) or, by default, two blades lying streamwise:
+//     CdA_f = Nb · 2S_b · C_f · FF · K_i,   S_b = R²∫ĉ dx (blade planform), C_f = 0.074 Re^−0.2 (turbulent flat plate,
+//     Re = 20 m/s · c75/ν), FF = 1.21 (t/c ≈ 0.10, Raymer 12.30), K_i = 1.5 (root/hinge yoke interference, blades not
+//     exactly streamwise). The chord-based Re is deliberately conservative: the folded blade's boundary layer runs
+//     along the span (Re on 0.85R would give C_f ≈ 0.6×); the margin covers the twisted root, the hinge and partial
+//     unfolding at low dynamic pressure.
+// ⇒ ≈ 3.6·10⁻⁴ m² for an 18″ folding prop (research 02 §5: ≈ 8·10⁻⁴ m² for nacelle + folded blades; the nacelle/
+// spinner body drag is a separate builder drag body). Before: loads × (1 − 0.9) left ≈ 1.6·10⁻³ m², 3–5× too high.
+// Both factors are smooth, so the loads stay continuous through Vax = 0 (a folding rotor passing edgewise flow).
+// Known limitation: the stopped-blade model ignores rotation, so in the μ blend band (0.7–0.9) a slowly turning
+// rotor's loads fall from the BEMT value toward the Ω = 0 value (e.g. 20×6.5 at μ = 0.9: CT 0.027 → 0.006). Only
+// reached in brief spin-up/stop transients of edgewise rotors (|ΔT| < 2 N, |ΔQ| < 0.05 N m).
 //
-// Grids: λc ∈ [−0.30, 0.70] (62 points: 0.02 steps below −0.21, 0.01 in [−0.21, 0.09], 0.02 to 0.38, 0.025
-// to 0.575, then 0.60/0.65/0.70); μ ∈ [0, 0.90] (21 points, 0.015 steps near hover). Table points are solved by
-// continuation from hover (warm-started annulus inflow). Bilinear error vs a fresh BEMT solve at cell centres:
-// < 0.7 % (relative, floor at the static value) over λc ∈ [−0.25, 0.6], μ ≤ 0.65, except the vortex-ring corner
-// λc < −0.1, μ < 0.15 (≤ 3.5 %). Tables are cached in a module Map keyed by the resolved geometry. Build time
-// ≈ 100–140 ms per rotor type (Node 22, first build incl. JIT).
+// Ground effect (rotorAero's optional groundDist = distance from the hub to the ground plane along −a, i.e. hub
+// height / cos(axis tilt from vertical); model.js computes it): Cheeseman & Bennett (ARC R&M 3021, 1955) image-source
+// model. The image rotor induces an upwash Δv = ρ_g·vi at the disk,
+//     ρ_g = (R/4z)² · vi²/(vi² + V_ip²)        (forward-flight form: wake skew tan χ = V_ip/vi),
+// with z clamped to ≥ 0.5R and the correction faded smoothly to 0 between z = 3R and 4R ((R/4z)² < 0.7 % there).
+// CB's statement is that at a given thrust the inflow through the disk is reduced by (1 − ρ_g) (their T_IGE/T_OGE =
+// 1/(1 − ρ_g) "at constant power" assumes induced power only). Applied at CONSTANT RPM inside the BEMT: the table is
+// re-entered at an equivalent axial inflow λc' < λc chosen so that its total disk inflow equals the CB value,
+//     λc' + λi,tab(λc') = λc + (1 − ρ_g)·λi,mom(λc, μ, CT(λc'))      (secant, ≤ 5 lookups; only within 4R of the ground)
+// i.e. the blade-element thrust/torque at the reduced inflow (profile power gets no credit). Result for the preset
+// rotors in hover (z/R = 0.5 / 1 / 2): T_IGE/T_OGE at fixed Ω = 1.04–1.14 / 1.011–1.034 / 1.003–1.008 (low-pitch lift
+// props at the top of the range); P_IGE/P_OGE at fixed thrust = 0.82–0.91 / 0.954–0.976 / 0.988–0.994 (CB at constant
+// thrust for FM ≈ 0.65: 1 − 0.65·ρ_g = 0.84 / 0.96 / 0.99). rotorAero returns kGE = T_IGE/T_OGE (1 out of ground
+// effect) and the reduced vi.
 //
 // Wake (rotorWashVelocity): actuator-disk stream tube swept from the disk along wakeDir (= normalised
 // −v_hub − vi·a), i.e. a SKEWED (oblique) cylinder: a point p is traced back along wakeDir to the disk plane,
@@ -96,9 +122,11 @@
 // (0.94–0.96 × the aerodynamic pitch); η_max 0.61–0.74; edgewise thrust rise +6.5/+20/+32 % at μ = 0.05/0.1/0.15.
 //
 // SPEC deviations / extensions: annular (not uniform-inflow) BEMT; rotorAero additionally returns H, Mhub
-// (hub roll moment, not used by model.js), lamC, mu, Vax (m/s; pass it in the rotorStates given to
-// rotorWashVelocity for the freestream-aware wake contraction); table also stores CM, LI; extra exports bemtPoint,
-// propellerPoint, axialInducedRatio, inducedInflow, estimateRotorInertia, chordShape, clearRotorTableCache.
+// (hub moment of the rigid rotor, −s·M·û_ip: the advancing side lifts more; model.js adds it to the airframe moment),
+// lamC, mu, Vax (m/s; model.js passes it in the rotorStates given to rotorWashVelocity for the freestream-aware wake
+// contraction), kGE; optional 6th argument groundDist (ground effect); table also stores CM, LI, stopped.foldedCdA;
+// extra exports bemtPoint, propellerPoint, axialInducedRatio, inducedInflow, groundEffectRatio, foldedBladeCdA,
+// estimateRotorInertia, chordShape, clearRotorTableCache.
 // Blade fields are taken from rotor.blade, else rotor.prop, else the rotor itself, else the style defaults.
 
 import { clamp, smoothstep, rodrigues, rotateAboutPivot } from '../core/math.js';
@@ -108,9 +136,12 @@ const TWO_PI = 2 * Math.PI;
 const SQRT_HALF_PI = Math.sqrt(Math.PI / 2);
 
 // ----------------------------------------------------------------------------------------- blade geometry
-/** Folding-prop model: fraction of stopped-blade load removed when folded, and unfold speed (rad/s). */
-export const FOLD_REDUCTION = 0.9;
+/** Folding-prop model: centrifugal unfold speed (rad/s); see header. */
 export const FOLD_OMEGA = 40;
+/** Folded-blade drag model (default CdA_f from blade geometry, see header). */
+const FOLD_RE_SPEED = 20, FOLD_FF = 1.21, FOLD_KINT = 1.5;
+/** Ground effect: z clamp and fade band (in rotor radii). */
+export const GE_ZMIN_R = 0.5, GE_FADE0_R = 3, GE_FADE1_R = 4;
 
 /** Blade planform/airfoil presets (c/R at 0.75R, tip chord/c75, airfoil). */
 export const BLADE_STYLES = {
@@ -217,7 +248,7 @@ function defaultLamGrid() {
   for (let v = -0.21; v < 0.10 - 1e-9; v += 0.01) g.push(v);
   for (let v = 0.10; v < 0.40 - 1e-9; v += 0.02) g.push(v);
   for (let v = 0.40; v < 0.60 - 1e-9; v += 0.025) g.push(v);
-  g.push(0.60, 0.65, 0.70);
+  g.push(0.60, 0.65, 0.70, 0.80, 0.90, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.5, 3.0);
   return Float64Array.from(g.map((v) => Math.round(v * 1e6) / 1e6));
 }
 function defaultMuGrid() {
@@ -314,6 +345,19 @@ function makeBladeModel(g, nr, npsiHalf) {
   for (let j = 0; j < nr; j++) cint += cs[j] * wx[j];
   return { R, Nb, xs, wx, cs, th, nr, npsi: npsiHalf, sinPsi, sect: makeSection(blade), sigma: (Nb * cint) / PI,
     tipLoss: blade.tipLoss !== false };
+}
+
+/**
+ * Drag area (m²) of the folded blades of a stopped folding prop (two blades lying streamwise against the spinner):
+ * Nb·2S_b·C_f·FF·K_i with S_b = R²∫ĉ dx, C_f = 0.074 Re^−0.2 at Re = 20 m/s·c75/ν (see header).
+ */
+export function foldedBladeCdA(G, blade) {
+  let cint = 0;
+  for (let j = 0; j < G.nr; j++) cint += G.cs[j] * G.wx[j];
+  const Sb = cint * G.R * G.R;
+  const Re = Math.max(1e4, (FOLD_RE_SPEED * blade.chordRatio75 * G.R) / RE_NU);
+  const Cf = 0.074 * Math.pow(Re, -0.2);
+  return G.Nb * 2 * Sb * Cf * FOLD_FF * FOLD_KINT;
 }
 
 const _be = new Float64Array(4);
@@ -589,6 +633,7 @@ export function buildRotorTable(rotorGeom, opts = {}) {
   const stopped = {
     kAxPos: kb * kAxPos, kAxNeg: kb * kAxNeg, kQPos: kb * kQPos, kQNeg: kb * kQNeg,
     kIp: kb * kIp * (4 / (3 * PI)), kTip: kb * kTip * 0.5,
+    foldedCdA: foldedBladeCdA(G, g.blade),
   };
   // hover / zero-thrust reference values
   const i0 = iL0 >= 0 ? iL0 : 0;
@@ -605,8 +650,10 @@ export function buildRotorTable(rotorGeom, opts = {}) {
     lamZero, sigma: G.sigma, stopped, key,
     geometry: { D: g.D, R: g.R, pitch: g.pitch, blades: g.Nb, blade: { ...g.blade } },
     buildMs: t1 - t0,
-    // blend limits (table fully used inside, stopped-blade model outside)
-    lamLo: lam[0], lamLoFull: lam[0] + 0.05, lamHiFull: lam[nL - 1] - 0.10, lamHi: lam[nL - 1],
+    // blend limits (table fully used inside, stopped-blade model outside). A grid reaching λc ≥ 2.5 (default) blends
+    // over [2/3·λmax, λmax], where the BEMT loads per ½ρV² are already flat (see header); short grids: last 0.10.
+    lamLo: lam[0], lamLoFull: lam[0] + 0.05, lamHi: lam[nL - 1],
+    lamHiFull: lam[nL - 1] >= 2.5 ? (2 / 3) * lam[nL - 1] : lam[nL - 1] - 0.10,
     muHiFull: mu[nM - 1] - 0.2, muHi: mu[nM - 1],
   };
   if (opts.cache !== false) TABLE_CACHE.set(key, table);
@@ -689,9 +736,24 @@ function ensureTable(rotor) {
   return rotor.table;
 }
 
-// Scalar core shared by rotorAero / omegaForThrust. Writes _core = [T, Q, H, vi, Mroll, lamC, mu].
-const _core = new Float64Array(7);
-function rotorCore(rotor, tb, Omega, Vax, Vip, rho) {
+/**
+ * Cheeseman–Bennett ground-effect inflow ratio ρ_g = Δv/vi (see header): (R/4z)² with z ≥ GE_ZMIN_R·R, faded to 0
+ * over z/R ∈ [GE_FADE0_R, GE_FADE1_R], times the wake-skew factor vi²/(vi² + V_ip²) = λi²/(λi² + μ²).
+ * @param zOverR hub-to-ground distance along the rotor axis in radii (non-finite/≥ GE_FADE1_R ⇒ 0)
+ */
+export function groundEffectRatio(zOverR, lamI, mu) {
+  if (!(zOverR < GE_FADE1_R)) return 0;
+  const z = zOverR > GE_ZMIN_R ? zOverR : GE_ZMIN_R;
+  let r = 1 / (16 * z * z);
+  if (z > GE_FADE0_R) r *= 1 - smoothstep(GE_FADE0_R, GE_FADE1_R, z);
+  const l2 = lamI * lamI;
+  return l2 > 0 ? (r * l2) / (l2 + mu * mu) : 0;
+}
+
+// Scalar core shared by rotorAero / omegaForThrust. Writes _core = [T, Q, H, vi, Mroll, lamC, mu, kGE].
+// gd: hub-to-ground distance along −a (m); undefined/∞ ⇒ out of ground effect.
+const _core = new Float64Array(8);
+function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
   const R = rotor.R ?? rotor.D / 2;
   const A = PI * R * R;
   const Om = Omega > 0 ? Omega : 0;
@@ -701,38 +763,62 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho) {
   if (lamC > 1e6) lamC = 1e6; else if (lamC < -1e6) lamC = -1e6;
   if (mu > 1e6) mu = 1e6;
   const wt = OR > 1e-9 ? tableWeight(tb, lamC, mu) : 0;
-  let T = 0, Q = 0, H = 0, vi = 0, Mr = 0;
+  let T = 0, Q = 0, H = 0, vi = 0, Mr = 0, kGE = 1;
   if (wt > 0) {
     const c = lookup(tb, lamC, mu);
-    const q = rho * A * OR * OR;
-    T = wt * c[0] * q;
-    Q = wt * c[1] * q * R;
-    H = wt * c[2] * q;
-    vi = wt * c[3] * OR;
-    Mr = wt * c[4] * q * R;
-  }
-  if (wt < 1) {
-    const st = tb.stopped;
-    const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
-    // Folding blades (rotor.fold): a stopped folding prop facing the airflow (Vax > 0) has its blades
-    // swept back flat against the spinner/nacelle by the dynamic pressure; its loads drop to ~10 % of the
-    // fixed stopped-blade value (two thin blades streamwise, CdA ≈ 1–2·10⁻³ m² for 16–20" props). Only the
-    // axial (normal-to-disk) flow component folds the blades, so the engagement ramps smoothly with
-    // Vax/|V| (none in edgewise or reverse flow, full for incidence ≤ 60°): no load jump at Vax = 0. The
-    // blades swing out again centrifugally as the motor spins up (smooth over 0…FOLD_OMEGA).
-    let foldK = 1;
-    if (rotor.fold && Vax > 0) {
-      const eAx = smoothstep(0, 0.5, Vax / Vmag);
-      const eOm = 1 - smoothstep(0, FOLD_OMEGA, Om);
-      foldK = 1 - FOLD_REDUCTION * eAx * eOm;
+    let cT = c[0], cQ = c[1], cH = c[2], cL = c[3], cM = c[4];
+    if (gd < GE_FADE1_R * R && cT > 0 && cL > 0) {
+      const rg = groundEffectRatio(gd / R, cL, mu);
+      if (rg > 1e-7) {
+        // constant-RPM CB ground effect: find λc' with λc' + λi,tab(λc') = λc + (1 − ρ_g) λi,mom(λc, μ, CT(λc'))
+        const k = 1 - rg;
+        let x0 = lamC, g0 = rg * cL;
+        let x1 = lamC - 2 * rg * cL;   // momentum estimate: dλ_total/dλc = ½ in hover
+        let cc = lookup(tb, x1, mu);
+        let g1 = x1 + cc[3] - lamC - k * inducedInflow(lamC, mu, cc[0]);
+        for (let it = 0; it < 4 && Math.abs(g1) > 1e-10 && g1 !== g0; it++) {
+          const x2 = x1 - (g1 * (x1 - x0)) / (g1 - g0);
+          x0 = x1; g0 = g1; x1 = x2;
+          cc = lookup(tb, x1, mu);
+          g1 = x1 + cc[3] - lamC - k * inducedInflow(lamC, mu, cc[0]);
+        }
+        kGE = cc[0] / cT;
+        cT = cc[0]; cQ = cc[1]; cH = cc[2]; cM = cc[4];
+        cL = k * inducedInflow(lamC, mu, cT);   // induced inflow at the disk, reduced by the image upwash
+      }
     }
-    const half = 0.5 * rho * A * (1 - wt) * foldK;
+    const q = rho * A * OR * OR;
+    T = wt * cT * q;
+    Q = wt * cQ * q * R;
+    H = wt * cH * q;
+    vi = wt * cL * OR;
+    Mr = wt * cM * q * R;
+  }
+  const st = tb.stopped;
+  if (wt < 1) {
+    const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
+    const half = 0.5 * rho * A * (1 - wt);
     const qax = Vax * Math.abs(Vax);
     T += -half * qax * (Vax >= 0 ? st.kAxPos : st.kAxNeg) + half * Vip * Vip * st.kTip;
     Q += half * qax * (Vax >= 0 ? st.kQPos : -st.kQNeg) * R;
     H += half * Vmag * Vip * st.kIp;
   }
-  _core[0] = T; _core[1] = Q; _core[2] = H; _core[3] = vi; _core[4] = Mr; _core[5] = lamC; _core[6] = mu;
+  // Folding blades (rotor.fold), see header: engagement e = e_ax·e_Ω blends the complete unfolded loads (table
+  // and stopped-blade parts — at Ω < FOLD_OMEGA a slowly turning prop in fast axial flow can be on either)
+  // with the drag of the folded blades (no torque, no induced flow).
+  if (rotor.fold && Vax > 0 && Om < FOLD_OMEGA) {
+    const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
+    const eF = smoothstep(0, 0.5, Vax / Vmag) * (1 - smoothstep(0, FOLD_OMEGA, Om));
+    if (eF > 0) {
+      const u = 1 - eF;
+      T *= u; Q *= u; H *= u; vi *= u; Mr *= u;
+      const cda = rotor.foldedCdA > 0 ? rotor.foldedCdA : st.foldedCdA || 0;
+      const kf = 0.5 * rho * eF * cda * Vmag;
+      T -= kf * Vax;
+      H += kf * Vip;
+    }
+  }
+  _core[0] = T; _core[1] = Q; _core[2] = H; _core[3] = vi; _core[4] = Mr; _core[5] = lamC; _core[6] = mu; _core[7] = kGE;
   return _core;
 }
 
@@ -744,20 +830,22 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho) {
  * @param vRelHub hub velocity relative to the air, body frame (m/s)
  * @param axis    unit thrust axis (body)
  * @param rho     air density (kg/m³)
- * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H, Vax }
+ * @param groundDist optional hub-to-ground distance along −axis (m) for the ground effect (omit ⇒ none)
+ * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H, Vax, kGE }
  *   T thrust along axis (N), Q aerodynamic torque absorbed (N m, ≥0 when absorbing power),
  *   Hvec in-plane force (opposes Vip), F = T·a + Hvec, vi induced velocity (m/s, along −a),
- *   wakeDir unit wake convection direction, Mhub hub roll moment (body, N m; not used by SPEC model.js),
- *   Vax axial hub velocity relative to the air (m/s, = vRelHub·a; for the wake contraction in rotorWashVelocity).
+ *   wakeDir unit wake convection direction, Mhub hub moment of the rigid rotor (body, N m; −s·M_roll·û_ip),
+ *   Vax axial hub velocity relative to the air (m/s, = vRelHub·a; for the wake contraction in rotorWashVelocity),
+ *   kGE ground-effect thrust ratio T_IGE/T_OGE at this Ω (1 out of ground effect).
  */
-export function rotorAero(rotor, Omega, vRelHub, axis, rho) {
+export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist) {
   const tb = ensureTable(rotor);
   const ax = axis[0], ay = axis[1], az = axis[2];
   const Vax = vRelHub[0] * ax + vRelHub[1] * ay + vRelHub[2] * az;
   const px = vRelHub[0] - Vax * ax, py = vRelHub[1] - Vax * ay, pz = vRelHub[2] - Vax * az;
   const Vip = Math.sqrt(px * px + py * py + pz * pz);
-  const c = rotorCore(rotor, tb, Omega, Vax, Vip, rho);
-  const T = c[0], Q = c[1], H = c[2], vi = c[3], Mr = c[4];
+  const c = rotorCore(rotor, tb, Omega, Vax, Vip, rho, groundDist);
+  const T = c[0], Q = c[1], H = c[2], vi = c[3], Mr = c[4], kGE = c[7];
   let hx = 0, hy = 0, hz = 0, mx = 0, my = 0, mz = 0;
   if (Vip > 1e-9) {
     const ux = px / Vip, uy = py / Vip, uz = pz / Vip;
@@ -779,6 +867,7 @@ export function rotorAero(rotor, Omega, vRelHub, axis, rho) {
     wakeDir: [wx, wy, wz],
     Mhub: [mx, my, mz],
     Vax,
+    kGE,
   };
 }
 

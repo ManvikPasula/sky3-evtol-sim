@@ -1,16 +1,21 @@
 // End-to-end browser smoke test of the UI against the REAL simulator modules.
 //   node scripts/ui-smoke.js            (needs Playwright + Chromium; require('playwright') is resolved
 //                                        from the project, NODE_PATH or /opt/node-tools)
-// Starts scripts/serve.js on a free port, drives the app, fails on any console error / page error,
-// saves screenshots to $SMOKE_OUT (default /tmp/claude-0/s/457721941625/scratchpad/ui-*.png), kills the server.
+//   node scripts/ui-smoke.js --bundle   same checks against file:///.../dist/sky3-evtol-sim.html (run
+//                                        `node scripts/bundle.js` first), plus: no network request at all, the same
+//                                        bundle inside a sandboxed iframe, and with Web Workers blocked by a CSP
+//                                        (the analysis then runs on the main thread in chunks).
+// Without --bundle it starts scripts/serve.js on a free port, drives the app, fails on any console error / page
+// error, saves screenshots to $SMOKE_OUT (default /tmp/claude-0/s/457721941625/scratchpad/ui3-*.png), kills the server.
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BUNDLE = process.argv.includes('--bundle');
 const OUT = process.env.SMOKE_OUT || '/tmp/claude-0/s/457721941625/scratchpad';
 const require = createRequire(import.meta.url);
 
@@ -33,13 +38,74 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
 
+/** Bundle only: the same file in a sandboxed iframe, and with workers blocked by a CSP (main-thread fallback). */
+async function bundleVariants(browser) {
+  const bundleFile = path.join(root, 'dist/sky3-evtol-sim.html');
+  const quick = async (frame, label, expectMode, errors) => {
+    await frame.waitForFunction(() => window.sky3 && window.sky3.sim && !document.querySelector('#boot'), null, { timeout: 30000 });
+    const be = await frame.evaluate(() => ({ sim: sky3.simKind, model: sky3.modelKind, scene: sky3.sceneKind }));
+    check(be.sim === 'real' && be.model === 'real' && be.scene === '3d', `${label}: boots with the real back-end and the 3-D scene (${JSON.stringify(be)})`);
+    await frame.click('.vtab[data-view="analysis"]');
+    const t0 = Date.now();
+    let rows = 0;
+    while (Date.now() - t0 < 180000) {
+      rows = await frame.$$eval('.trade-table tbody tr.trade-row', (r) => r.length).catch(() => 0);
+      const running = await frame.evaluate(() => /Evaluating|Scoring/.test(document.querySelector('.an-card.wide .card-head')?.textContent || '')).catch(() => true);
+      if (rows >= 7 && !running) break;
+      await sleep(500);
+    }
+    const mode = await frame.evaluate(() => sky3.analysis.mode);
+    const chip = await frame.textContent('.an-header .chip');
+    check(rows === 7 && mode === expectMode && /full physics/.test(chip), `${label}: analysis finished (${rows} rows, mode ${mode}, ${chip}, ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    check(errors.length === 0, `${label}: no console / page errors${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);
+  };
+  // (a) sandboxed iframe without allow-same-origin: opaque origin, no storage
+  {
+    const wrap = path.join(OUT, 'ui3-bundle-iframe-host.html');
+    fs.writeFileSync(wrap, `<!doctype html><body style="margin:0"><iframe id="f" sandbox="allow-scripts" src="${pathToFileURL(bundleFile).href}" style="width:1280px;height:800px;border:0"></iframe></body>`);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(pathToFileURL(wrap).href);
+    const handle = await page.waitForSelector('#f');
+    const frame = await handle.contentFrame();
+    await quick(frame, 'sandboxed iframe', 'worker', errors);
+    await page.screenshot({ path: path.join(OUT, 'ui3-bundle-iframe.png') });
+    await ctx.close();
+  }
+  // (b) Worker construction blocked by a Content-Security-Policy
+  {
+    const html = fs.readFileSync(bundleFile, 'utf8').replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; worker-src 'none'; child-src 'none'; connect-src 'none'">`);
+    const f = path.join(OUT, 'ui3-bundle-csp.html');
+    fs.writeFileSync(f, html);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error' && !/Content Security Policy|worker/i.test(m.text())) errors.push(`console.error: ${m.text()}`); });
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(pathToFileURL(f).href);
+    await page.evaluate(() => { window.__maxGap = 0; let last = performance.now(); const tick = () => { const n = performance.now(); window.__maxGap = Math.max(window.__maxGap, n - last); last = n; requestAnimationFrame(tick); }; tick(); });
+    await quick(page, 'CSP without workers', 'inline', errors);
+    const gap = await page.evaluate(() => window.__maxGap);
+    console.log(`INFO  main-thread fallback: max frame gap ${gap.toFixed(0)} ms`);
+    await page.screenshot({ path: path.join(OUT, 'ui3-bundle-csp.png') });
+    await ctx.close();
+  }
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  const port = await freePort();
-  const server = spawn(process.execPath, [path.join(root, 'scripts/serve.js'), String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const bundleFile = path.join(root, 'dist/sky3-evtol-sim.html');
+  let port = 0, server = null;
+  if (!BUNDLE) {
+    port = await freePort();
+    server = spawn(process.execPath, [path.join(root, 'scripts/serve.js'), String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  } else if (!fs.existsSync(bundleFile)) throw new Error('dist/sky3-evtol-sim.html missing: run node scripts/bundle.js first');
   let browser = null;
   try {
-    await new Promise((resolve, reject) => {
+    if (server) await new Promise((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('server did not start')), 10000);
       server.stdout.on('data', (d) => { if (String(d).includes('http://')) { clearTimeout(t); resolve(); } });
       server.on('exit', (c) => reject(new Error(`server exited ${c}`)));
@@ -52,8 +118,12 @@ async function main() {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     page.on('requestfailed', (r) => errors.push(`requestfailed: ${r.url()}`));
-    const shot = (name) => page.screenshot({ path: path.join(OUT, `ui-${name}.png`) });
-    const url = `http://127.0.0.1:${port}/`;
+    // the bundle must be fully self-contained: nothing but the file itself, data: and blob: URLs
+    const netCalls = [];
+    page.on('request', (r) => { const u = r.url(); if (BUNDLE && !/^(data:|blob:|about:)/.test(u) && u !== pageUrl) netCalls.push(u); });
+    const shot = (name) => page.screenshot({ path: path.join(OUT, `ui3-${BUNDLE ? 'bundle-' : ''}${name}.png`) });
+    const pageUrl = BUNDLE ? pathToFileURL(bundleFile).href : `http://127.0.0.1:${port}/`;
+    const url = pageUrl;
 
     await page.goto(url);
     await page.waitForFunction(() => window.sky3 && window.sky3.sim && !document.querySelector('#boot'), null, { timeout: 30000 });
@@ -169,7 +239,7 @@ async function main() {
     // main-thread responsiveness probe while analysis runs
     await page.evaluate(() => { window.__maxGap = 0; let last = performance.now(); const tick = () => { const n = performance.now(); window.__maxGap = Math.max(window.__maxGap, n - last); last = n; requestAnimationFrame(tick); }; tick(); });
     while (Date.now() - ta < 120000) {
-      rows = await page.$$eval('.trade-table tbody tr', (r) => r.length);
+      rows = await page.$$eval('.trade-table tbody tr.trade-row', (r) => r.length);
       const running = await page.evaluate(() => /Evaluating|Scoring/.test(document.querySelector('.an-card.wide .card-head')?.textContent || ''));
       if (rows >= 7 && !running) break;
       await sleep(500);
@@ -177,6 +247,8 @@ async function main() {
     check(rows === 7, `trade table filled (${rows} rows, ${((Date.now() - ta) / 1000).toFixed(1)} s)`);
     const gap = await page.evaluate(() => window.__maxGap);
     check(gap < 400, `UI stayed responsive during analysis (max frame gap ${gap.toFixed(0)} ms)`);
+    const amode = await page.evaluate(() => sky3.analysis.mode);
+    check(amode === 'worker', `analysis runs in a Web Worker (mode ${amode})`);
     await sleep(1500);
     const chip = await page.textContent('.an-header .chip');
     check(/full physics/.test(chip), `analysis back-end: ${chip}`);
@@ -184,13 +256,67 @@ async function main() {
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 28) if (d[i] > 0) n++; return n;
     }));
     check(canv.length >= 2 && canv.every((n) => n > 300), `power curve + corridor charts drawn (${canv.join(', ')})`);
-    await page.evaluate(() => window.scrollTo(0, 0));
+    // design tab: endurance at the design cruise speed, V_be constrained, optional metrics
+    const stats = await page.$$eval('.an-stats .stat', (e) => Object.fromEntries(e.map((x) => [x.querySelector('.stat-k').textContent, x.querySelector('.stat-v').textContent])));
+    check(/m\/s/.test(stats['Design cruise'] || '') && /W/.test(stats['Cruise power'] || '') && /min/.test(stats['Cruise endurance'] || ''), `design stats at the design cruise speed: ${JSON.stringify(stats).slice(0, 220)}`);
+    // trade table: sorted by rank, per-criterion breakdown opens on click, hard fails are flagged
+    const ranks = await page.$$eval('.trade-table tbody tr.trade-row td.rank', (c) => c.map((x) => Number(x.textContent)));
+    check(ranks.length === 7 && ranks.every((r, i) => i === 0 || r > ranks[i - 1]), `trade table sorted by rank (${ranks.join(',')})`);
+    await page.click('.trade-table tbody tr.trade-row');
+    await sleep(150);
+    const det = await page.$$eval('.trade-table tr.detail .data-table.mini tbody tr', (r) => r.length);
+    check(det >= 5, `row click opens the per-criterion breakdown (${det} criteria)`);
+    const hf = await page.$$eval('.trade-table .badge-fail', (e) => e.length);
+    console.log(`INFO  ${hf} design(s) flagged with hard fails`);
+    const prof = await page.$('.profile-box select');
+    if (prof) {
+      const before = await page.$$eval('.w-row .w-val', (e) => e.map((x) => x.textContent).join('|'));
+      const opts2 = await prof.$$eval('option', (o) => o.map((x) => x.value));
+      const pick = opts2.find((v) => v !== 'custom');
+      await prof.selectOption(pick);
+      await sleep(300);
+      const after = await page.$$eval('.w-row .w-val', (e) => e.map((x) => x.textContent).join('|'));
+      check(before !== after || opts2.length < 2, `weight profile '${pick}' changes the sliders (${after})`);
+      // picking a profile re-renders the weight box, so the old <select> handle is detached: query it again
+      const prof2 = await page.$('.profile-box select');
+      check(await prof2.evaluate((s) => s === document.activeElement), 'profile selector keeps keyboard focus after the re-render');
+      await prof2.selectOption('custom');
+    } else console.log('INFO  no WEIGHT_PROFILES in tradestudy.js yet (profile selector not shown)');
+    const reqRows = await page.$$eval('.req-table tbody tr', (r) => r.map((x) => [x.children[0].textContent, x.children[2].textContent]));
+    check(reqRows.some(([id]) => id === 'SKY3-008') && reqRows.some(([id]) => id === 'SKY3-001'), `requirements table: ${reqRows.filter(([, st]) => st !== 'n/a').map(([id, st]) => `${id}:${st}`).join(' ')}`);
+    await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector('#view-analysis').scrollTop = 0; });
+    await sleep(200);
     await shot('05-analysis');
     await page.evaluate(() => { const a = document.querySelector('#view-analysis'); a.scrollTop = 99999; document.scrollingElement.scrollTop = 99999; });
     await sleep(300);
     await shot('06-analysis-bottom');
+
+    // ---- layout: no horizontal page scroll from 1024 px up (both views); stacked layout below
+    for (const [w, h] of [[1024, 768], [1100, 800], [1280, 720], [1366, 768]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await sleep(250);
+      const o = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth,
+        tb: document.querySelector('#toolbar').scrollWidth - document.querySelector('#toolbar').clientWidth, an: document.querySelector('#view-analysis').scrollWidth - document.querySelector('#view-analysis').clientWidth }));
+      check(o.doc <= o.win && o.body <= o.win && o.tb <= 0 && o.an <= 0, `analysis view: no horizontal scroll at ${w}x${h} (${JSON.stringify(o)})`);
+      if (w === 1024) await shot('08-analysis-1024');
+    }
     await page.click('.vtab[data-view="sim"]');
     await sleep(500);
+    for (const [w, h] of [[1024, 768], [1100, 800], [1280, 720], [1366, 768]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await sleep(400);
+      const o = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth, vp: document.querySelector('#viewport').clientHeight,
+        tb: document.querySelector('#toolbar').scrollWidth - document.querySelector('#toolbar').clientWidth, top: document.querySelector('.topbar').scrollWidth - document.querySelector('.topbar').clientWidth }));
+      check(o.doc <= o.win && o.body <= o.win && o.tb <= 0 && o.top <= 0 && o.vp >= 150, `simulator view: no horizontal scroll at ${w}x${h}, 3-D viewport ${o.vp} px (${JSON.stringify(o)})`);
+      if (w === 1024) await shot('09-sim-1024');
+    }
+    await page.setViewportSize({ width: 820, height: 900 });
+    await sleep(500);
+    const st2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth, vp: document.querySelector('#viewport').getBoundingClientRect().height, canScroll: document.scrollingElement.scrollHeight > innerHeight + 50 }));
+    check(st2.doc <= st2.win && st2.vp >= 250 && st2.canScroll, `stacked layout at 820 px: no horizontal scroll, viewport ${st2.vp.toFixed(0)} px, page scrolls (${JSON.stringify(st2)})`);
+    await shot('10-stacked-820');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await sleep(300);
 
     // ---- 1920x1080
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -198,12 +324,16 @@ async function main() {
     await shot('07-1920');
 
     check(errors.length === 0, `no console errors / page errors${errors.length ? ': ' + errors.slice(0, 5).join(' | ') : ''}`);
+    if (BUNDLE) {
+      check(netCalls.length === 0, `bundle made no network requests${netCalls.length ? ': ' + netCalls.slice(0, 5).join(', ') : ''}`);
+      await bundleVariants(browser);
+    }
   } catch (e) {
     console.error(e);
     failures.push(`exception: ${e.message}`);
   } finally {
     if (browser) await browser.close().catch(() => {});
-    server.kill();
+    if (server) server.kill();
   }
   if (failures.length) { console.log(`\nSMOKE FAILED (${failures.length})`); process.exit(1); }
   console.log('\nSMOKE OK');

@@ -522,6 +522,35 @@ test('bodyDragForces: F = −½ρ|V| CdA ⊙ V with ω×r, wind and wash; M = r 
   }
 });
 
+test('fuselage Munk moment: free couple ½ρ·u·(K_p w, −K_y v), destabilising in pitch and yaw, no force', () => {
+  const mk = { pitch: 0.09, yaw: 0.023 };
+  const withM = [{ name: 'fus', pos: [0.05, 0, 0.02], CdA: [0.008, 0.03, 0.04], munk: mk }];
+  const noM = [{ ...withM[0], munk: undefined }];
+  const V = 17;
+  for (const [a, b] of [[4 * DEG, 0], [-3 * DEG, 0], [0, 5 * DEG], [2 * DEG, -3 * DEG], [90 * DEG, 0]]) {
+    const vBody = [V * Math.cos(a) * Math.cos(b), V * Math.sin(b), V * Math.sin(a) * Math.cos(b)];
+    const ctx = ctxOf({ vBody });
+    const r1 = bodyDragForces(withM, ctx), r0 = bodyDragForces(noM, ctx);
+    for (let i = 0; i < 3; i++) near(r1.F[i], r0.F[i], 1e-15);
+    near(r1.M[0], r0.M[0], 1e-15);
+    const dMy = r1.M[1] - r0.M[1], dMz = r1.M[2] - r0.M[2];
+    near(dMy, 0.5 * RHO * vBody[0] * vBody[2] * mk.pitch, 1e-12);
+    near(dMz, -0.5 * RHO * vBody[0] * vBody[1] * mk.yaw, 1e-12);
+    // destabilising: nose-up for α > 0 (sin2α/2 law), nose away from the wind for β > 0
+    if (a > 0 && a < 80 * DEG) assert.ok(dMy > 0);
+    if (a < 0) assert.ok(dMy < 0);
+    if (b > 0) assert.ok(dMz < 0);
+    if (b < 0) assert.ok(dMz > 0);
+    // vanishes in pure axial flow and in pure cross-flow (slender-body potential flow)
+    if (a === 90 * DEG) near(dMy, 0, 1e-12);
+  }
+  // small-α slope: ∂M/∂α = q·K_p (the builder's S c̄ Cmα_fus)
+  const h = 1e-5, q = 0.5 * RHO * V * V;
+  const m = (al) => bodyDragForces(withM, ctxOf({ vBody: [V * Math.cos(al), 0, V * Math.sin(al)] })).M[1] -
+    bodyDragForces(noM, ctxOf({ vBody: [V * Math.cos(al), 0, V * Math.sin(al)] })).M[1];
+  rel((m(h) - m(-h)) / (2 * h), q * mk.pitch, 1e-6);
+});
+
 test('details array is reused across calls and per-strip loads sum to the total', () => {
   const s = rectWing({ n: 10, af: { cl0: 0.3 } });
   const det = [];

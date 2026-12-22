@@ -35,8 +35,17 @@
 //   law of V-tails); fins drop out. x_ac,i = area-weighted strip quarter-chord x.
 //   Fuselage (Gilruth/Raymer eq. 16.25): Cmα_fus = K_f W_f² L_f /(S c̄) per deg, K_f from Raymer fig. 16.14 vs
 //   the wing-root c/4 position in fuselage lengths. Propeller normal force of rotors that run in cruise
-//   (Ribner): dN/dα ≈ k_N q A_disk with k_N = 0.15 /rad at cruise advance ratios (uncertain ±50 %; rotor.js
-//   models the actual H-force, so the simulated stability already contains it). Stopped lift rotors are ignored.
+//   (Ribner): dN/dα ≈ k_N q A_disk with k_N = 0.09 /rad (rotor.js BEMT at the presets' cruise trims, J ≈ 0.55–0.67:
+//   0.07–0.135 /rad; the simulation uses the actual H-force). Stopped lift rotors are ignored.
+//   Lift-vector tilt / vertical offset (stability axes at the reference cruise V_REF = 17 m/s): with the surface at
+//   (x, z) relative to the CG, a surface force normal/parallel to its LOCAL flow (α_loc = α_b − ε, ε = ε0 + ε'α_w)
+//   gives ∂M/∂α = z ∂F_x/∂α − x ∂F_z/∂α with ∂F_x/∂α = L(1 − ε') + α_loc L_α − D_α, −∂F_z/∂α = L_α − α_loc L(1 − ε'),
+//   so x_ac,i is replaced by x + z α_loc + [z (C_L,i(1 − ε') − ∂C_D,i/∂α) − x α_loc C_L,i(1 − ε')]/a_eff,i with
+//   a_eff = a η (1 − ε'), ∂C_D/∂α = 2 C_L a_eff/(π e AR). C_L,i at V_REF from W (single lifting wing; tandem: moment
+//   balance of the two wings about the CG; tails ≈ 0), α_b = (C_L,w − C_L0,w)/a_w − incidence − cruise tilt (no
+//   slipstream: ≈ 1.5° high on the presets, ≈ 0.5 % MAC). A wing above the CG is
+//   stabilising (≈ +2 % MAC per 5 cm on the presets; tilt-wing: +5 %). Without it the estimate was up to 7 % MAC
+//   below the simulated dC_m/dC_L (tests/physics-model.test.js compares).
 //   SM = (x_cg − x_np)/c̄ ;  CG %MAC = (x_LE,MAC − x_cg)/c̄ · 100.
 //   Tandem (tilt-wing): S = S_front + S_rear, c̄ = area-weighted, the "MAC" for %MAC is an equivalent chord whose
 //   quarter-chord sits at the area-weighted aerodynamic centre of the two wings.
@@ -86,7 +95,7 @@ const RHO0 = 1.225;
 const NU_AIR = 1.46e-5;          // kinematic viscosity, ISA sea level (m²/s)
 const V_REF = 17;                // reference cruise speed for skin-friction Reynolds numbers (m/s)
 const INTERFERENCE = 1.10;
-const K_PROP_NORMAL = 0.15;      // propeller normal-force slope per disk area (1/rad), Ribner, cruise J
+const K_PROP_NORMAL = 0.09;      // propeller normal-force slope per disk area (1/rad), BEMT at cruise J (see §12)
 export const TRUNK = { openingW: 0.995, openingH: 0.515, floorL: 1.065, floorW: 0.945, height: 0.515 };
 const SERVO_SURF_DEFAULT = { rate: 400 * DEG, tau: 0.03 };
 const kvToKt = (Kv) => 60 / (2 * Math.PI * Kv);
@@ -666,6 +675,13 @@ export function buildVehicle(params) {
       propMass: num(P.mass, 0.04), fold: !!P.fold, pusher: !!g.pusher,
       table: undefined,
     };
+    // optional: folded-blade drag area (m², else rotor.js derives it from the blade geometry), ESC braking mode
+    // (motor.js: 'active' default | 'hold' | 'short' | false) and ESC braking current limit (A, default motor.Imax)
+    if (num(P.foldedCdA, 0) > 0) rotor.foldedCdA = P.foldedCdA;
+    if (g.escBrake !== undefined) rotor.escBrake = g.escBrake;
+    if (num(g.escBrakeImax, 0) > 0) rotor.escBrakeImax = g.escBrakeImax;
+    if (num(motorP.ImaxBrake, 0) > 0) rotor.motor.ImaxBrake = motorP.ImaxBrake;
+    if (num(g.escTau, 0) > 0) rotor.escTau = g.escTau;
     const ri = rotors.push(rotor) - 1;
     if (tServo >= 0) servos.list[tServo].rotors.push(ri);
     const motorR = 0.028 * Math.cbrt(rotor.motor.mass / 0.17);
@@ -873,7 +889,12 @@ export function buildVehicle(params) {
     const Re = (V_REF * fusL) / NU_AIR, f = fusL / Math.sqrt(fusW * fusH);
     const FF = 1 + 60 / (f * f * f) + f / 400;
     const cdaX = skinFriction(Re) * FF * Swet * INTERFERENCE;
-    bodies.push({ name: 'fuselage', pos: B(fusCenter), CdA: [cdaX, 0.7 * fusL * fusH, 0.7 * fusL * fusW] });
+    // free (Munk) moment, aero.js bodyDragForces: pitch from the Gilruth term of the neutral-point estimate (§12:
+    // ∂M/∂α = q·K_f W² L per rad, identical to S c̄ Cmα_fus), yaw from Raymer eq. 16.48 (C_nβ = −1.3 Vol/(S b)·H/W)
+    const fusVol = 0.7 * (Math.PI / 4) * fusW * fusH * fusL;   // pod with tapered nose/tail (cf. Swet factor 0.8)
+    const KfM = interp1(KF_X, KF_Y, clamp((fusX0 - num(p.wing.x, 0)) / fusL, 0.1, 0.7));
+    const munk = { pitch: (KfM * fusW * fusW * fusL) / DEG, yaw: 1.3 * fusVol * (fusH / fusW) };
+    bodies.push({ name: 'fuselage', pos: B(fusCenter), CdA: [cdaX, 0.7 * fusL * fusH, 0.7 * fusL * fusW], munk });
     for (const b of boomList) {
       const L = vNorm(vSub(b.end, b.start)), d = 2 * b.radius;
       const ax = vNormalize(vSub(b.end, b.start));
@@ -983,14 +1004,62 @@ export function buildVehicle(params) {
     cRef = mainWing.mac; xacRef = mainWing.xac; xMacLE = mainWing.macLE;
     ref.S = mainWing.area; ref.b = p.wing.span; ref.c = cRef; ref.AR = mainWing.stats.AR;
   }
-  let num1 = 0, den1 = 0;
+  // lifting-surface geometry (relative to the CG) and the reference-cruise lift split (lift-tilt term, header)
+  const LIFT_GROUPS = new Set(['wing', 'rearwing', 'canard']);
+  const sg = [];
   for (const s of surfaces) {
     const nz = s.zAxis[2];
     if (Math.abs(nz) < 1e-6) continue;
-    let A = 0, Ax = 0;
-    for (const sp of s.strips) { A += sp.area; Ax += sp.area * sp.pos[0]; }
-    const w = s.CLalpha * A * (s.eta ?? 1) * (1 - (s.downwash ? s.downwash.dEpsDAlpha : 0)) * nz * nz;
-    num1 += w * (Ax / A); den1 += w;
+    let A = 0, Ax = 0, Az = 0;
+    for (const sp of s.strips) { A += sp.area; Ax += sp.area * sp.pos[0]; Az += sp.area * sp.pos[2]; }
+    const aEff = s.CLalpha * (s.eta ?? 1) * (1 - (s.downwash ? s.downwash.dEpsDAlpha : 0)) * nz * nz;
+    sg.push({ s, A, x: Ax / A - cg[0], z: Az / A - cg[2], aEff, w: aEff * A, lift: LIFT_GROUPS.has(s.group) });
+  }
+  const qRef = 0.5 * RHO0 * V_REF * V_REF;
+  {
+    // lift per group at V_REF: one lifting group carries W; two (tandem/canard) share it by moment balance
+    const groups = new Map();
+    for (const g of sg) if (g.lift) {
+      const e = groups.get(g.s.group) || { A: 0, Ax: 0 };
+      e.A += g.A; e.Ax += g.A * g.x; groups.set(g.s.group, e);
+    }
+    const ge = [...groups.values()].map((e) => ({ ...e, x: e.Ax / e.A, L: 0 }));
+    if (ge.length === 1) ge[0].L = W;
+    else if (ge.length >= 2) {
+      ge.sort((a, b) => b.x - a.x);
+      const f = ge[0], r = ge[ge.length - 1];
+      const dx = f.x - r.x;
+      f.L = dx > 1e-6 ? clamp((W * -r.x) / dx, 0, W) : W / 2;
+      r.L = W - f.L;
+    }
+    for (const [name, e] of groups) {
+      const L = ge.find((x) => x.A === e.A && Math.abs(x.Ax - e.Ax) < 1e-15)?.L ?? 0;
+      for (const g of sg) if (g.s.group === name) g.CL = L / (qRef * e.A);
+    }
+  }
+  const mainG = sg.find((g) => g.s.group === 'wing') || sg.find((g) => g.lift);
+  let alphaB = 0;
+  if (mainG && mainG.CL > 0) {
+    const a = mainG.s.CLalpha;
+    const cl0 = mainG.s.airfoil?.cl0 ?? 0;
+    const tiltC = mainG.s.tiltServo >= 0 ? (servos.list[mainG.s.tiltServo]?.cruiseAngle ?? 0) : 0;
+    alphaB = clamp((mainG.CL - (cl0 * a) / (2 * Math.PI)) / a - (mainG.s.incidence || 0) - tiltC, -10 * DEG, 15 * DEG);
+  }
+  const alphaW = mainG ? alphaB + (mainG.s.incidence || 0) + (mainG.s.tiltServo >= 0 ? (servos.list[mainG.s.tiltServo]?.cruiseAngle ?? 0) : 0) : 0;
+  let num1 = 0, den1 = 0;
+  for (const g of sg) {
+    // body-axis form: ∂M/∂α = z ∂F_x/∂α − x ∂F_z/∂α with the surface force ⊥/∥ to its LOCAL flow, which is
+    // turned by the downwash ε = ε0 + ε'α_w: ∂F_x/∂α = L(1 − ε') + α_loc L_α − D_α, −∂F_z/∂α = L_α − α_loc L(1 − ε')
+    const dw = g.s.downwash;
+    const dEps = dw ? dw.dEpsDAlpha ?? 0 : 0;
+    const aLoc = alphaB - (dw ? (dw.eps0 ?? 0) + dEps * alphaW : 0);
+    let xEff = g.x + g.z * aLoc;
+    if (g.lift && g.CL > 0 && g.aEff > 0) {
+      const Lk = g.CL * (1 - dEps);
+      const dCD = (2 * g.CL * g.aEff) / (Math.PI * (g.s.e || 0.8) * (g.s.AR || 6));
+      xEff += (g.z * (Lk - dCD) - g.x * aLoc * Lk) / g.aEff;
+    }
+    num1 += g.w * (xEff + cg[0]); den1 += g.w;
   }
   const xFrac = clamp((fusX0 - num(p.wing.x, 0)) / fusL, 0.1, 0.7);
   const Kf = interp1(KF_X, KF_Y, xFrac);
@@ -1033,7 +1102,10 @@ export function buildVehicle(params) {
     chemistry: bt.chemistry || 'liion', S: Math.round(bt.S), P: Math.round(bt.P), cellAh: num(bt.cellAh, 4.5), cellR0: num(bt.cellR0, 0.015),
     cellMass: num(bt.cellMass, 0.07), cutoffPerCell: num(bt.cutoffPerCell, bt.chemistry === 'lipo' ? 3.3 : 3.0), maxCellA: num(bt.maxCellA, 45),
     name: bt.cellName || '', mass: battMass, overheadFrac: num(bt.overheadFrac, 0.1),
+    // lumped thermal model (battery.js packThermal): pack box for the convective area; optional overrides
+    packDims: battDims.slice(),
   };
+  for (const k of ['cellCp', 'packHA', 'packH', 'arrheniusB', 'wiringR']) if (num(bt[k], 0) > 0) battery[k] = bt[k];
   const inertia = mp.inertia;
   const model = {
     id: p.id || 'custom', name: p.name || p.id || 'Custom design', config: p.config || p.id || 'custom', vtolType: p.vtolType || 'tiltrotor',

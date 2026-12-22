@@ -88,6 +88,13 @@
 //                    α0 for which max_α C_L(α) = C_Lmax exactly (bisection, build-time only).
 //
 // BODY DRAG (bodyDragForces):  V = v_cg + ω×r − w_wind − w_wash(r);  F_i = −½ ρ |V| CdA_i V_i;  M = r × F
+//   + optional free (Munk) moment of a fuselage-like body, DragBody.munk = { pitch, yaw } (m³):
+//       M_y = +½ρ·pitch·V_x·V_z,   M_z = −½ρ·yaw·V_x·V_y     (body axes; V as above, i.e. incl. wind and wash)
+//   This is the slender-body potential-flow couple −K(V·x̂)(x̂ × V) (Munk 1924, Multhopp's fuselage term) with separate
+//   pitch/yaw coefficients: ∂M/∂α = q·pitch and ∂N/∂β = −q·yaw at small angles, both DESTABILISING (it turns the body
+//   broadside to the flow), ∝ ½ sin 2α at large angles (zero at 90°, in hover downwash and in pure side flow).
+//   The builder sets pitch = K_f W_f² L_f /(1°) (Gilruth/Raymer eq. 16.25 — the SAME term its neutral-point estimate
+//   uses, so the simulated static margin and staticMarginEst agree) and yaw = 1.3·Vol·(H/W) (Raymer eq. 16.48).
 //
 // NOTES / ASSUMPTIONS
 //   * Quasi-steady (no dynamic stall lag, no downwash lag). Uniform 3-D lift slope per strip (no
@@ -533,8 +540,9 @@ export function surfaceForces(surface, ctx, details) {
 }
 
 /**
- * Parasite drag of bluff bodies (fuselage, booms, nacelles, gear, stopped props, ...).
- * DragBody = { name, pos (body), CdA:[x,y,z] (m², body axes), washFrom? }
+ * Parasite drag of bluff bodies (fuselage, booms, nacelles, gear, stopped props, ...) and the free (Munk) moment of
+ * bodies that carry `munk` (see header).
+ * DragBody = { name, pos (body), CdA:[x,y,z] (m², body axes), washFrom?, munk?: { pitch, yaw } (m³) }
  * @returns { F:[3], M:[3] }
  */
 export function bodyDragForces(bodies, ctx) {
@@ -559,6 +567,12 @@ export function bodyDragForces(bodies, ctx) {
     Mx += ry * fz - rz * fy;
     My += rz * fx - rx * fz;
     Mz += rx * fy - ry * fx;
+    const mk = b.munk;
+    if (mk) {
+      const h = 0.5 * rho * Vx;
+      My += h * (mk.pitch || 0) * Vz;
+      Mz -= h * (mk.yaw || 0) * Vy;
+    }
   }
   return { F: [Fx, Fy, Fz], M: [Mx, My, Mz] };
 }

@@ -54,9 +54,10 @@ window.sky3 = app; // handy for debugging from the console
 // ------------------------------------------------------------------------------------------
 // Module loading
 
-async function tryImport(name, path) {
+// `load` is a thunk with a LITERAL import() so that scripts/bundle.js can inline the module into dist/*.html
+async function tryImport(name, load) {
   try {
-    const m = await import(path);
+    const m = await load();
     app.status[name] = { ok: true };
     return m;
   } catch (e) {
@@ -67,9 +68,9 @@ async function tryImport(name, path) {
 
 async function loadModules() {
   const [presets, schema, builder, simulator, mission, scene, hud] = await Promise.all([
-    tryImport('presets', '../vehicle/presets.js'), tryImport('schema', '../vehicle/schema.js'), tryImport('builder', '../vehicle/builder.js'),
-    tryImport('simulator', '../sim/simulator.js'), tryImport('mission', '../sim/mission.js'),
-    tryImport('scene', './scene.js'), tryImport('hud', './hud.js'),
+    tryImport('presets', () => import('../vehicle/presets.js')), tryImport('schema', () => import('../vehicle/schema.js')), tryImport('builder', () => import('../vehicle/builder.js')),
+    tryImport('simulator', () => import('../sim/simulator.js')), tryImport('mission', () => import('../sim/mission.js')),
+    tryImport('scene', () => import('./scene.js')), tryImport('hud', () => import('./hud.js')),
   ]);
   if (presets && Array.isArray(presets.PRESETS) && presets.PRESETS.length) {
     app.presets = presets.PRESETS;
@@ -760,7 +761,7 @@ function exportJSON() {
 
 function writeHash() {
   const h = buildHash({ preset: app.presetId, view: app.view === 'analysis' ? 'analysis' : undefined });
-  if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search);
+  try { if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search); } catch { /* sandboxed / opaque origin */ }
 }
 
 function onHashChange() {
@@ -797,6 +798,7 @@ async function boot() {
     },
     loadPreset: (id) => { loadPreset(id); setView('sim'); },
   });
+  app.analysis = analysis; // debugging / smoke test: app.analysis.mode is 'worker' or 'inline'
   const hs = parseHash(location.hash);
   const initial = [hs.preset, P.store.get('preset', null), 'tilt-2p2'].find((id) => id && app.presets.some((p) => p.id === id)) || app.presets[0].id;
   if (app.mission.type === 'manual') setUiMode('manual', { quiet: true }); else setUiMode('auto', { quiet: true });

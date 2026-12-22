@@ -95,7 +95,7 @@ const TEMPLATE = `
   <div class="h-row"><span class="h-lbl">Roll</span><span class="h-val"><span data-k="roll">${DASH}</span>°</span></div>
   <div class="h-row"><span class="h-lbl">AoA</span><span class="h-val"><span data-k="aoa">${DASH}</span>°</span></div>
   <div class="h-row"><span class="h-lbl">Tilt</span><span class="h-val"><span data-k="tilt">${DASH}</span>°</span></div>
-  <div class="h-row"><span class="h-lbl">Load n<sub>z</sub></span><span class="h-val"><span data-k="nz">${DASH}</span><span class="h-u">g</span></span></div>
+  <div class="h-row" title="Body-z load factor n_z = -f_z/g (airborne; gear contact excluded). Body z points down, so a tailsitter hovering nose-up reads about 0 g."><span class="h-lbl">Load n<sub>z</sub></span><span class="h-val"><span data-k="nz">${DASH}</span><span class="h-u">g</span></span></div>
   <div class="h-row"><span class="h-lbl">Power</span><span class="h-val"><span data-k="pwr">${DASH}</span><span class="h-u" data-k="pwrU">W</span></span></div>
   <div class="h-row"><span class="h-lbl">Battery</span><span class="h-val"><span data-k="vb">${DASH}</span><span class="h-u">V</span></span></div>
   <div class="h-row"><span class="h-lbl">Energy</span><span class="h-val"><span data-k="wh">${DASH}</span><span class="h-u">Wh</span></span></div>

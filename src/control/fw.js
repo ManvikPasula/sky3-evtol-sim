@@ -26,6 +26,9 @@
 //   UNDERSPEED PROTECTION (PX4 TECSControl::_detectUnderspeed): ratio r = 1 − clamp((V − V_full)/
 //   (V_min − V_full), 0, 1); the speed weight is blended toward 2 (pitch → pure speed control) and the
 //   thrust toward thrustMax by r, so airspeed is recovered at the expense of height.
+//   Per-update overrides (sp.VminSp: airspeed-setpoint floor; sp.VusOnset / sp.VusFull: underspeed onset and
+//   full-underspeed airspeeds) let the caller schedule them with the stall speed, density, load factor and
+//   turbulence (PX4 FW_AIRSPD_STALL / load-factor-adjusted tas_min / FW_WIND_ARSP_SC).
 //   Validation: tests/fw.test.js flies a point-mass longitudinal aircraft (drag polar
 //   C_D = C_D0 + k C_L², thrust and pitch-attitude lags) through +20 m and +3 m/s steps.
 //
@@ -155,15 +158,20 @@ export class Tecs {
     // full thrust / speed-only pitch never fades and NEITHER target is reached (steady height error).
     let Vsp = fin(sp.Vsp) ? sp.Vsp : V;
     if (fin(this.Vmin)) Vsp = Math.max(Vsp, this.Vmin);
+    if (fin(sp.VminSp)) Vsp = Math.max(Vsp, sp.VminSp);
     Vsp = Math.min(Vsp, this.Vmax);
     const hSp = fin(sp.hSp) ? sp.hSp : st.h;
 
     // ---- underspeed detection
     let r = 0;
     if (this.underspeedEnabled) {
-      const Vmin = this.Vmin ?? 0.8 * Vsp;
-      const band = Math.max(this.underspeedBand ?? 0.15 * Vsp, 1e-3);
-      r = 1 - clamp((V - (Vmin - band)) / band, 0, 1);
+      if (fin(sp.VusOnset) && fin(sp.VusFull) && sp.VusOnset > sp.VusFull) {
+        r = 1 - clamp((V - sp.VusFull) / (sp.VusOnset - sp.VusFull), 0, 1);
+      } else {
+        const Vmin = this.Vmin ?? 0.8 * Vsp;
+        const band = Math.max(this.underspeedBand ?? 0.15 * Vsp, 1e-3);
+        r = 1 - clamp((V - (Vmin - band)) / band, 0, 1);
+      }
     }
     this.underspeedRatio = r;
     const w = this.speedWeight + r * (2 - this.speedWeight);

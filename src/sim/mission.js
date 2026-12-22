@@ -3,7 +3,13 @@
 // A mission is a list of items executed in order by the VTOL mode manager:
 //   { type: 'takeoff', alt }                      vertical climb in multicopter mode to `alt` (m AGL)
 //   { type: 'hover', duration, pos? }             hold position (current or given NED xy) and heading
-//   { type: 'front-transition', heading }         accelerate and transition to wing-borne flight
+//   { type: 'front-transition', heading, transitionHeading? }   accelerate and transition to wing-borne flight.
+//                                                 transitionHeading 'track' (default) accelerates along `heading`;
+//                                                 'into-wind' accelerates into the measured wind (falls back to the
+//                                                 track in < 2 m/s of wind) and the next cruise item turns onto the
+//                                                 track in FW. Also settable for the whole mission through
+//                                                 missionOpts.transitionHeading (Simulator). The front transition
+//                                                 starts once the hover passes the controller's stability gate.
 //   { type: 'cruise', speed, duration?, distance?, heading?, alt? }   fixed-wing straight & level
 //   { type: 'loiter', speed, radius, duration }   fixed-wing circle around the current point
 //   { type: 'back-transition' }                   decelerate and transition back to hover
@@ -35,7 +41,7 @@ export function buildMission(type = 'transition-test', o = {}) {
       return [
         { type: 'takeoff', alt },
         { type: 'hover', duration: 3 },
-        { type: 'front-transition', heading },
+        { type: 'front-transition', heading, transitionHeading: o.transitionHeading },
         { type: 'cruise', speed: V, duration: cruiseTime / 2, heading },
         { type: 'loiter', speed: V, radius: o.loiterRadius ?? 80, duration: o.loiterTime ?? 60 },
         { type: 'cruise', speed: V, heading: heading + Math.PI, returnHome: true },
@@ -46,7 +52,7 @@ export function buildMission(type = 'transition-test', o = {}) {
     case 'endurance-sample':
       return [
         { type: 'takeoff', alt },
-        { type: 'front-transition', heading },
+        { type: 'front-transition', heading, transitionHeading: o.transitionHeading },
         { type: 'cruise', speed: V, duration: o.cruiseTime ?? 600, heading },
         { type: 'back-transition' },
         { type: 'land' },
@@ -56,7 +62,7 @@ export function buildMission(type = 'transition-test', o = {}) {
       return [
         { type: 'takeoff', alt },
         { type: 'hover', duration: o.hoverTime ?? 4 },
-        { type: 'front-transition', heading },
+        { type: 'front-transition', heading, transitionHeading: o.transitionHeading },
         { type: 'cruise', speed: V, duration: cruiseTime, heading },
         { type: 'back-transition' },
         { type: 'hover', duration: 4 },

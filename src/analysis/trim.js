@@ -145,9 +145,14 @@ function attitudeQ(a) {
   return q;
 }
 
-/** Default pitch range by mode/type (rad). */
+/**
+ * Default pitch range by mode/type (rad). Tailsitter hover/transition: −10° … 90° + lean limit, i.e. the
+ * nose may lean BACK past vertical by the controller's multicopter tilt limit (control.tiltMaxDeg, default
+ * 30° → 120°): a wind on the back (upper surface) of a nose-up tailsitter, an aft CG or a deceleration needs
+ * θ > 90°. (The old bound of 100° stopped the search ≈ 10° past vertical.)
+ */
 function defaultThetaRange(model, mode) {
-  if (model.vtolType === 'tailsitter') return mode === 'fw' ? [-8 * DEG, 20 * DEG] : [-10 * DEG, 100 * DEG];
+  if (model.vtolType === 'tailsitter') return mode === 'fw' ? [-8 * DEG, 20 * DEG] : [-10 * DEG, (90 + (model.control?.tiltMaxDeg ?? 30)) * DEG];
   return mode === 'fw' ? [-8 * DEG, 16 * DEG] : [-15 * DEG, 25 * DEG];
 }
 
@@ -198,7 +203,8 @@ function evalPoint(ctx, S, a, T, servo) {
 /**
  * Trim at one flight condition.
  * @param opts {
- *   V            airspeed (m/s), air-relative velocity along world x (airDir 'x') or y ('y')
+ *   V            airspeed (m/s), air-relative velocity along world x (airDir 'x'), y ('y') or −x ('-x': the
+ *                relative wind comes from behind — a nose-up tailsitter then has the wind on its back)
  *   chi          transition state (tilt schedule), 0 … 1
  *   mode         'all' | 'fw'
  *   theta, phi, psiB   starting / preferred attitude (rad); tailsitter hover default θ = 90°
@@ -217,7 +223,7 @@ export function trimAt(ctx, opts = {}) {
   const V = opts.V ?? 0, chi = opts.chi ?? 0, mode = opts.mode ?? 'all';
   const nR = model.rotors.length;
   const tailsitter = model.vtolType === 'tailsitter';
-  const velNED = opts.airDir === 'y' ? [0, V, 0] : [V, 0, 0];
+  const velNED = opts.airDir === 'y' ? [0, V, 0] : opts.airDir === '-x' ? [-V, 0, 0] : [V, 0, 0];
   const th0 = opts.theta ?? (tailsitter && mode !== 'fw' ? 90 * DEG : 0);
   const pref = [th0, opts.phi ?? 0, opts.psiB ?? 0];
   const free = [opts.freeTheta !== false, !!opts.freePhi, !!opts.freePsiB];
@@ -443,7 +449,7 @@ export function trimAt(ctx, opts = {}) {
     alphaWing: ev.alphaWing, wingLift: ev.wingLift, rotorLift: ev.rotorLift, satRotor, satSurface, stalled,
     rotorPower: ev.rotors.map((r) => r.Pbus), Tmax: Array.from(cur.Tmax), thrustMargin,
     rpmMax: Array.from(cur.OmMax, (w) => (w * 60) / (2 * Math.PI)), VbusLoaded: S.Vbus,
-    propPowerW, dragN: V > 0.1 ? propPowerW / V : 0, iterations: it, V, chi, mode, airDir: opts.airDir === 'y' ? 'y' : 'x',
+    propPowerW, dragN: V > 0.1 ? propPowerW / V : 0, iterations: it, V, chi, mode, airDir: opts.airDir === 'y' || opts.airDir === '-x' ? opts.airDir : 'x',
     warm: { T: Array.from(T), servo: Array.from(servo), att: att.slice(), Vbus: S.Vbus },
   };
 }
@@ -535,7 +541,15 @@ export function vtolCandidates(ctx, V, opts = {}) {
  * (lower) speed (opts.vtolWinning — powerCurve passes it; they cost most of the time), unless opts.allVtol.
  * (Without the vtolWinning guard the "minimum-power" curve was wrong where partial conversion beats
  * airplane mode: Osprey at 17 m/s, nacelles 16° from vertical 246 W vs airplane mode 292 W.)
- * Returns { best, fw, vtol, candidates }; best.modeLabel ∈ 'hover' | 'transition' | 'fw'.
+ * Returns { best, fw, vtol, candidates }; best.modeLabel ∈
+ *   'hover'       V < 0.5 m/s
+ *   'transition'  a hover/transition configuration and NO feasible cruise-configuration trim at this speed
+ *                 (rotor-borne or rotor-assisted flight below the wing-borne stall speed)
+ *   'conversion'  a hover/transition configuration (tilted rotors / lift rotors running) needs less power
+ *                 than the feasible cruise-configuration trim at this speed: partially converted, wing-borne
+ *                 cruise (Osprey nacelles ≈ 16° from vertical at 17 m/s). The controller does NOT fly this:
+ *                 its cruise mode is airplane mode, which is what endurance / mission energy use.
+ *   'fw'          the cruise configuration (airplane mode).
  */
 export function bestTrimAt(ctx, V, opts = {}) {
   const vsEst = ctx.model.derived?.vStall ?? 12;
@@ -557,8 +571,9 @@ export function bestTrimAt(ctx, V, opts = {}) {
   let best = null;
   if (fwOk && (!vtol || fwOk.Pbus <= 1.01 * vtol.Pbus)) best = fwOk;
   else best = vtol || null;
-  if (best) best.modeLabel = best === fwOk ? 'fw' : V < 0.5 ? 'hover' : 'transition';
-  if (vtol) vtol.modeLabel = V < 0.5 ? 'hover' : 'transition';
+  const vtolLabel = V < 0.5 ? 'hover' : fwOk ? 'conversion' : 'transition';
+  if (best) best.modeLabel = best === fwOk ? 'fw' : vtolLabel;
+  if (vtol) vtol.modeLabel = vtolLabel;
   if (fwOk) fwOk.modeLabel = 'fw';
   return { best, fw: fwOk, vtol, candidates: cands };
 }

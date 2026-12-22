@@ -678,11 +678,12 @@ export function tiltText(tiltDeg) {
 
 export function createReadouts(el) {
   const T = {};
-  const tile = (key, label, unit, cls = '') => {
+  const tile = (key, label, unit, cls = '', title = '') => {
     const v = h('span', { class: 'ro-val' }, DASH);
     const u = h('span', { class: 'ro-unit' }, unit);
-    T[key] = { v, u };
-    return h('div', { class: `ro ${cls}` }, h('div', { class: 'ro-label' }, label), h('div', { class: 'ro-line' }, v, u));
+    const box = h('div', { class: `ro ${cls}`, title }, h('div', { class: 'ro-label' }, label), h('div', { class: 'ro-line' }, v, u));
+    T[key] = { v, u, box };
+    return box;
   };
   const modeBadge = h('span', { class: 'mode-badge' }, '—');
   const subTxt = h('span', { class: 'muted small' });
@@ -694,11 +695,11 @@ export function createReadouts(el) {
     h('div', { class: 'ro-head' }, modeBadge, subTxt, h('span', { class: 'grow' }), clock),
     h('div', { class: 'ro-grid' },
       tile('alt', 'Altitude AGL', 'm'), tile('vz', 'Climb rate', 'm/s'), tile('tas', 'Airspeed', 'm/s'),
-      tile('gs', 'Gnd speed', 'm/s'), tile('hdg', 'Heading', ''), tile('nz', 'Load factor', 'g'),
+      tile('gs', 'Gnd speed', 'm/s'), tile('hdg', 'Heading', ''), tile('nz', 'Load factor', 'g', '', 'Specific force along the body z axis (n_z = -f_z / g), airborne: landing-gear contact forces are excluded. Body-z points down in FRD, so a tailsitter hovering nose-up reads about 0 g (its thrust axis is body x).'),
       tile('pitch', 'Pitch θ', '°'), tile('roll', 'Roll φ', '°'), tile('alpha', 'AoA α', '°'),
       tile('beta', 'Sideslip β', '°'), tile('chi', 'Transition', '%'), tile('tilt', 'Tilt', '°'),
       tile('pbus', 'Bus power', 'W', 'wide2'), tile('vbatt', 'Battery', 'V'),
-      tile('ibatt', 'Current', 'A'), tile('used', 'Energy used', 'Wh'), tile('soc', 'SoC', '%'),
+      tile('ibatt', 'Current', 'A'), tile('used', 'Energy used', 'Wh'), tile('soc', 'SoC', '%'), tile('battT', 'Pack temp', '°C', '', 'Battery pack temperature (thermal model)'),
       tile('wind', 'Wind (from)', 'm/s', 'wide2'), tile('sat', 'Saturation', '%')),
     h('div', { class: 'ro-bars' },
       h('div', { class: 'bar-row' }, h('span', { class: 'bar-label' }, 'SoC'), socBar),
@@ -734,6 +735,10 @@ export function createReadouts(el) {
       set('ibatt', fmt(f.Ibatt, 1));
       set('used', fmt(f.usedWh, 1));
       set('soc', fmt((f.soc ?? 0) * 100, 1));
+      // pack temperature: only shown when the simulator exposes it (battery thermal model)
+      const bt = f.battTempC;
+      T.battT.box.hidden = !Number.isFinite(bt);
+      if (Number.isFinite(bt)) set('battT', fmt(bt, 1));
       const w = f.wind || [0, 0, 0];
       const ws = Math.hypot(w[0], w[1]);
       const from = (Math.atan2(-w[1], -w[0]) * 180 / Math.PI + 360) % 360;

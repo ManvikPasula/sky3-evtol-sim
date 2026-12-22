@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
-import { runMission, Simulator, SensorModel, resolveSensorConfig } from '../src/sim/simulator.js';
+import { runMission, Simulator, SensorModel, resolveSensorConfig, perturbPlantModel } from '../src/sim/simulator.js';
+import { qToEuler as qToEulerT } from '../src/core/math.js';
+import { buildRotorTable } from '../src/physics/rotor.js';
 import { makeTrimContext, trimHover } from '../src/analysis/trim.js';
 
 const CALM = { tempC: 15, elevation: 0, wind: { meanSpeed: 0, meanDirDeg: 0, turbulence: 'none', gusts: [] } };
@@ -139,4 +141,153 @@ test('crash criteria: any ground contact once airborne outside the landing is a 
   assert.ok(!sim2.crashed);
   assert.ok(Math.abs(sim2.touchdown.vh - 1.2) < 1e-9 && Math.abs(sim2.touchdown.speed - Math.hypot(1.2, 0.6)) < 1e-9);
   assert.ok(sim2.touchdownWorst.n === 1 && sim2.touchdown.tiltDeg < 1);
+});
+
+test('model mismatch: perturbPlantModel scales mass/CG/inertia/thrust of the PLANT only; sensor biases are applied', () => {
+  const model = buildVehicle(getPreset('tilt-2p2'));
+  const m0 = model.mass, I0 = model.inertia[1][1];
+  const { plant, info } = perturbPlantModel(model, { massFrac: 0.15, cgShiftX: 0.03, inertiaFrac: 0.2, thrustFrac: -0.08 });
+  assert.equal(model.mass, m0, 'nominal model untouched');
+  assert.ok(Math.abs(plant.mass / m0 - 1.15) < 0.01, `mass ×${(plant.mass / m0).toFixed(3)}`);
+  assert.ok(Math.abs(info.cgShiftX - 0.03) < 0.003, `CG shift ${info.cgShiftX}`);
+  assert.ok(plant.inertia[1][1] > 1.15 * I0, 'inertia scaled up');
+  const r0 = model.rotors[0], r1 = plant.rotors[0];
+  const t0 = r0.table ?? buildRotorTable(r0);
+  assert.ok(Math.abs(r1.table.CT0 / t0.CT0 - 0.92) < 1e-9, 'thrust coefficient −8 %');
+  // the simulator flies the perturbed plant with the nominal controller model and biased IMU
+  const sim = new Simulator(model, { env: CALM, sensors: 'ideal', plant: { gyroBiasDeg: 0.5, accelBias: 0.1 } });
+  assert.equal(sim.ctrl.model, model);
+  const sn = sim.sensors.measure(sim.state, sim.physics.evaluate(sim.state, sim.cmd, sim.envNow), sim.envNow);
+  assert.ok(Math.abs(sn.omega[0] - 0.5 * Math.PI / 180) < 1e-9, 'gyro bias');
+});
+
+test('manual mode: the stick climb ends in hover once the throttle is released (no takeoff altitude target)', () => {
+  const model = buildVehicle(getPreset('quadplane'));
+  const sim = new Simulator(model, { env: CALM, sensors: 'ideal', missionType: 'manual' });
+  sim.start();
+  const c = sim.ctrl;
+  c.manualMode = true;
+  c.command('takeoff', { alt: 30 });
+  c.manual = { throttle: 1, pitch: 0, roll: 0, yaw: 0 };
+  while (sim.state.t < 6) sim.stepOnce();
+  assert.equal(c.mode, 'takeoff');
+  c.manual = { throttle: 0, pitch: 0, roll: 0, yaw: 0 };
+  while (sim.state.t < 12 && c.mode === 'takeoff') sim.stepOnce();
+  assert.equal(c.mode, 'hover', `mode ${c.mode} at ${sim.state.t.toFixed(1)} s`);
+  assert.ok(-sim.state.pos[2] > 1 && -sim.state.pos[2] < 29, `hover at ${(-sim.state.pos[2]).toFixed(1)} m, not the auto takeoff altitude`);
+});
+
+test('front-transition stability gate: the request waits for a settled hover, then starts; the mission item is not skipped', () => {
+  const model = buildVehicle(getPreset('quadplane'));
+  const { summary: s } = runMission(model, { env: CALM, missionType: 'transition-test', sensors: 'realistic', missionOpts: { cruiseSpeed: 17, cruiseTime: 4 }, maxTime: 200 });
+  const req = s.events.find((e) => e.type === 'front-transition-requested');
+  const pass = s.events.find((e) => e.type === 'front-gate-pass');
+  assert.ok(req && pass && pass.t >= req.t && pass.wait < 10, 'gate passed without timeout');
+  assert.ok(!s.events.some((e) => e.type === 'front-gate-timeout'));
+  assert.ok(s.finished && !s.crashed && s.front && s.back);
+});
+
+test('tilt-wing hover: a steady head wind is carried by the wing tilt, not by a fuselage lean', () => {
+  const model = buildVehicle(getPreset('tiltwing-tandem'));
+  const env = { tempC: 15, wind: { meanSpeed: 6.5, meanDirDeg: 0, turbulence: 'none', gusts: [] } };
+  const sim = new Simulator(model, { env, sensors: 'ideal', missionType: 'hover-gust', missionOpts: { hoverTime: 30 } });
+  sim.start();
+  while (sim.state.t < 30 && !sim.crashed) sim.stepOnce();
+  const c = sim.ctrl, e = qToEulerT(sim.state.q);
+  assert.equal(c.mode, 'hover');
+  assert.ok(c.twDelta > 10 * Math.PI / 180, `wing tilt offset ${(c.twDelta * 180 / Math.PI).toFixed(1)}°`);
+  assert.ok(Math.abs(e[1]) < 8 * Math.PI / 180, `fuselage pitch ${(e[1] * 180 / Math.PI).toFixed(1)}°`);
+  assert.ok(Math.hypot(sim.state.vel[0], sim.state.vel[1]) < 1, 'holding position');
+});
+
+test('synthetic AoA from lift stays on the attached branch (no post-stall bracketing)', () => {
+  const sim = new Simulator(buildVehicle(getPreset('tiltwing-tandem')), { env: CALM, sensors: 'ideal', missionType: 'transition-test' });
+  const c = sim.ctrl, V = 17, s = { rho: 1.127 };
+  const q = 0.5 * s.rho * V * V;
+  c.FextB = [0, 0, 0];
+  const probe = (CL) => { c.FextB[2] = -CL * q * c.model.ref.S; return c._alphaFromLift(s, V); };
+  probe(0.3); // builds the polar and the α(C_L,max) cache
+  const pol = c._polarAll, aMax = c._polarAlphaMax;
+  const clMax = pol.coeffs(aMax).CL;
+  const clPost = pol.coeffs(c._wingAlpha().alphaLim + 6 * Math.PI / 180).CL;
+  assert.ok(clPost < clMax, 'polar falls off past C_L,max');
+  // a C_L between the post-stall value at α_lim + 6° and C_L,max lies on the attached branch, below α(C_L,max)
+  const cl = 0.5 * (clPost + clMax);
+  const a = probe(cl);
+  assert.ok(a < aMax, `α(C_L ${cl.toFixed(2)}) = ${(a * 180 / Math.PI).toFixed(1)}° < α(C_L,max) ${(aMax * 180 / Math.PI).toFixed(1)}°`);
+  assert.ok(Math.abs(pol.coeffs(a).CL - cl) < 1e-3, 'inverse is consistent');
+  assert.equal(probe(clMax * 1.2), aMax, 'beyond C_L,max saturates at α(C_L,max)');
+});
+
+test('hover thrust direction includes the vertical aerodynamic force (tilt-wing, 9 m/s head wind, 8 m upwind step)', () => {
+  // the tilted wing carries ≈ 40 % of the weight here; with a horizontal-only F_ext compensation the thrust stayed
+  // too upright and the aircraft drifted > 50 m downwind instead of moving upwind
+  const model = buildVehicle(getPreset('tiltwing-tandem'));
+  const env = { tempC: 15, wind: { meanSpeed: 9, meanDirDeg: 0, turbulence: 'none', gusts: [] } };
+  const sim = new Simulator(model, { env, sensors: 'ideal', missionType: 'hover-gust', missionOpts: { hoverTime: 60 } });
+  sim.start();
+  while (sim.state.t < 25 && !sim.crashed) sim.stepOnce();
+  const c = sim.ctrl;
+  assert.equal(c.mode, 'hover');
+  c.posSp = [c.posSp[0] + 8, c.posSp[1], c.posSp[2]];
+  let tReach = null;
+  while (sim.state.t < 45 && !sim.crashed) {
+    sim.stepOnce();
+    const d = Math.hypot(sim.state.pos[0] - c.posSp[0], sim.state.pos[1] - c.posSp[1]);
+    if (tReach == null && d < 1.5) tReach = sim.state.t - 25;
+  }
+  const dEnd = Math.hypot(sim.state.pos[0] - c.posSp[0], sim.state.pos[1] - c.posSp[1]);
+  assert.ok(tReach != null && tReach < 10, `reached within 1.5 m after ${tReach} s`);
+  assert.ok(dEnd < 0.5, `position error after 20 s ${dEnd.toFixed(2)} m`);
+});
+
+test('phase summary survives a long cruise (speed-margin history ≫ 1e5 samples, e.g. a 45-min endurance mission)', () => {
+  const sim = new Simulator(buildVehicle(getPreset('quadplane')), { env: CALM, sensors: 'ideal', missionType: 'transition-test' });
+  sim.start();
+  for (let i = 0; i < 20; i++) sim.stepOnce();
+  // 45 min at the 250 Hz control rate = 675 000 samples (Math.min(...arr) overflowed the call stack beyond ~1.3e5)
+  const n = 675000;
+  const h = new Array(n);
+  for (let i = 0; i < n; i++) h[i] = 17 + Math.sin(i * 1e-3);
+  h[n - 10] = 15.5;
+  sim.curPhase.vfHist = h;
+  const s = sim.summary();
+  const last = s.phases[s.phases.length - 1];
+  assert.equal(last.vMinSteady, 15.5);
+});
+
+test('telemetry frame exposes the battery thermal state and current rating', () => {
+  const sim = new Simulator(buildVehicle(getPreset('tilt-2p2')), { env: { ...CALM, tempC: -10 }, sensors: 'ideal', missionType: 'transition-test' });
+  sim.start();
+  while (sim.state.t < 8) sim.stepOnce();
+  const f = sim.snapshot();
+  assert.ok(Number.isFinite(f.battTempC) && f.battTempC > -10 && f.battTempC < 0, `pack ${f.battTempC} °C (self-heating from −10 °C)`);
+  assert.ok(Number.isFinite(f.battIcell) && f.battIcell > 0);
+  assert.ok(f.battCurrentRatio > 0 && f.battCurrentRatio < 1 && f.battOverCurrent === false);
+});
+
+test('synthetic AoA (complementary): the nav-vs-lift offset is learned; a lift-sensed gust step passes through', () => {
+  const model = buildVehicle(getPreset('quadplane'));
+  const sim = new Simulator(model, { env: CALM, sensors: 'ideal', missionType: 'transition-test' });
+  const c = sim.ctrl;
+  const V = 17, rho = 1.225, q = 0.5 * rho * V * V, S = c.model.ref.S, D = Math.PI / 180;
+  const s = { rho, airVelBody: [V * Math.cos(3 * D), 0, V * Math.sin(3 * D)], servo: new Float64Array(model.servos.length) };
+  const k = { V };
+  c.FextB = [0, 0, 0];
+  // probe the polar once so that a lift giving α_CL = 1° can be set (a 2° airframe-vs-polar offset below nav 3°)
+  c._alphaFromLift({ rho }, V);
+  const clAt = (a) => c._polarAll.coeffs(a).CL;
+  const setAlphaCL = (a) => { c.FextB[2] = -clAt(a) * q * S; };
+  setAlphaCL(1 * D);
+  let r;
+  for (let i = 0; i < 2500; i++) r = c._aoaEst(0.004, s, k);           // 10 s: offset converged
+  assert.ok(Math.abs(r.nav - 3 * D) < 1e-9);
+  assert.ok(Math.abs(r.est - r.nav) < 0.05 * D, `steady: est ${(r.est / D).toFixed(2)}° = nav`);
+  setAlphaCL(5 * D);                                                    // updraft: +4° seen only through the lift
+  r = c._aoaEst(0.004, s, k);
+  assert.ok(Math.abs(r.est - 7 * D) < 0.1 * D, `gust step: est ${(r.est / D).toFixed(2)}° ≈ 7°`);
+  // the old max(nav, α_CL) would have read 5° (offset not removed); the switch restores the nav-only estimate
+  c.c.aoaSynth = false;
+  assert.equal(c._aoaEst(0.004, s, k).est, c._aoaEst(0.004, s, k).nav);
+  c.c.aoaSynth = undefined;
 });

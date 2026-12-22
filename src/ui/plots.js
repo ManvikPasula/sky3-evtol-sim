@@ -664,7 +664,7 @@ export function createXYChart(canvas, opts = {}) {
       const x = xOf(m.x);
       ctx.fillStyle = m.color || THEME.title;
       ctx.textAlign = x > L + pw - 80 ? 'right' : 'left';
-      ctx.fillText(m.label, x + (ctx.textAlign === 'left' ? 4 : -4), T + 4 + 13 * (lane++ % 3));
+      ctx.fillText(m.label, x + (ctx.textAlign === 'left' ? 4 : -4), T + 4 + 13 * (lane++ % 5));
     }
     // legend (top-right inside plot)
     if (opts.legend !== false) {
