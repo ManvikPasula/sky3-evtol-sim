@@ -16,7 +16,9 @@
 //   mismatch-*        model mismatch (calm transition-test + limit-cycle checks): the PLANT flies a perturbed vehicle,
 //                     the CONTROLLER keeps the nominal model (src/sim/simulator.js perturbPlantModel):
 //                     mass +15 % (heavier payload), thrust −8 % (worn props), CG ±3 cm (fwd/aft), inertia ±20 %
-//                     (hi/lo), IMU bias (gyro 0.5 °/s and accelerometer 0.1 m/s² on every axis)
+//                     (hi/lo), IMU + estimator bias (gyro 0.5 °/s and accelerometer 0.1 m/s² on every axis, navigation
+//                     attitude estimate biased 1° about north and east and 2° in heading — on top of the realistic profile's
+//                     Gauss–Markov estimator errors)
 // Pass criteria (all runs): mission finished, no crash (any ground contact once airborne outside the landing is a
 // crash), every landing contact (incl. bounces) with sink rate AND total speed ≤ 1.5 m/s (SKY3-020) and thrust-axis
 // tilt ≤ 15° (PX4 MPC_TILTMAX_LND 12° + turbulence margin; tip-over / prop-strike proxy), airborne load factor
@@ -26,6 +28,10 @@
 // speed margin (min of the 0.5 s-filtered airspeed over the steady half of the cruise) ≥ 1.15 V_s; gust: max hold
 // error < 4 m (SKY3-009b fail limit; 2 m is the target, reported); calm and mismatch: in the last 2 s of steady hover and
 // of steady cruise, σ(P_bus) < 5 % of mean, high-pass RPM ripple < 3 % (no RPM bang-bang), high-pass servo ripple < 1°.
+// Cruise length: 30 s; the calm and mismatch cases ('steady' — the hover/cruise power columns come from them) fly 60 s so
+// that the steady window (last half) starts 30 s after the FW entry: the TECS altitude/speed transient after the
+// transition (≈ 1–2 m, τ ≈ 7.5 s) has then decayed, and the energy-corrected steady power (simulator _phaseRecord) agrees
+// with the trim power at the flown airspeed within ≈ 0.2 % (30 s cruise: −0.2…+1.0 %, bare window mean −1…−3.4 %).
 // Writes <out>/mission-matrix.md and .json and exits non-zero on any failure. Runs are spread over worker threads.
 //
 //   --seeds 0,5,9,13   run every case once per seed offset and write <out>/robustness-seeds.md/.json (pass counts and
@@ -69,7 +75,7 @@ Object.assign(CASES, {
   'mismatch-cg-aft': mm('CG 3 cm aft', { cgShiftX: -0.03 }),
   'mismatch-inertia-hi': mm('inertia +20 %', { inertiaFrac: 0.2 }),
   'mismatch-inertia-lo': mm('inertia −20 %', { inertiaFrac: -0.2 }),
-  'mismatch-bias': mm('gyro bias 0.5 °/s + accel bias 0.1 m/s² (all axes)', { gyroBiasDeg: 0.5, accelBias: 0.1 }),
+  'mismatch-bias': mm('gyro bias 0.5 °/s + accel bias 0.1 m/s² (all axes) + nav attitude bias 1° roll/pitch, 2° heading', { gyroBiasDeg: 0.5, accelBias: 0.1, navAttBiasDeg: [1, 1, 2] }),
 });
 export const ENV_CASES = Object.keys(CASES).filter((c) => CASES[c].group !== 'mismatch');
 export const MISMATCH_CASES = Object.keys(CASES).filter((c) => CASES[c].group === 'mismatch');
@@ -88,7 +94,7 @@ export function runCase(presetId, caseName, sensors = 'realistic', seed = 0, ext
   if (extra.control) Object.assign(model.control, extra.control);
   if (extra.transition) Object.assign(model.transition, extra.transition);
   const t0 = Date.now();
-  const missionOpts = { ...(cs.mission === 'transition-test' ? { cruiseSpeed: model.control?.cruiseSpeed, cruiseTime: 30 } : (cs.missionOpts || {})), ...(extra.missionOpts || {}) };
+  const missionOpts = { ...(cs.mission === 'transition-test' ? { cruiseSpeed: model.control?.cruiseSpeed, cruiseTime: cs.steady ? 60 : 30 } : (cs.missionOpts || {})), ...(extra.missionOpts || {}) };
   const { summary: s, sim } = runMission(model, { env: cs.env, missionType: cs.mission, sensors, missionOpts, maxTime: cs.maxTime ?? 300, seed: 1 + seed, plant: cs.plant });
   const wing = sim.plantModel.surfaces.find((x) => x.group === 'wing');
   const alphaStallDeg = wing && wing.airfoil && wing.airfoil.alphaStall ? wing.airfoil.alphaStall * 180 / Math.PI : null;
@@ -111,6 +117,8 @@ export function runCase(presetId, caseName, sensors = 'realistic', seed = 0, ext
     gustMaxM: s.gustHold?.maxM ?? null, gustRmsM: s.gustHold?.rmsM ?? null, gustAltMaxM: s.gustHold?.altMaxM ?? null,
     hoverSteady: s.hoverSteady, cruiseSteady: s.cruiseSteady,
     aborts: s.events.filter((e) => /abort/.test(e.type)).map((e) => `${e.type}@${e.t.toFixed(1)}${e.reason ? ':' + e.reason : ''}`),
+    qcPeaks: s.qcPeaks || null,
+    backSigmaW: s.backTurb ? s.backTurb.sigmaW : null, backTurbMarginDeg: s.backTurb ? s.backTurb.marginDeg : null,
   };
   rec.checks = checks(rec, cs);
   rec.pass = rec.checks.every((c) => c.ok);

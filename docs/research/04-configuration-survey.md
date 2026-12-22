@@ -177,6 +177,8 @@ Notation: DL = disk loading. The Δ values in the first two rows are [C] from th
 
 ## 5. First-order trade study for Sky 3-1 [C]
 
+> Correction (current code): this is a pre-simulator hand estimate. The simulator's results, which differ in ranking, are in `docs/trade-study/results.md`.
+
 **Model.**
 - Hover: `P_hov = (W(1+d))^1.5 / sqrt(2ρA) / (FM·η_m·η_esc)`.
 - Cruise: `P_cr = ½ρV³S(CD0+ΔCD0+CL²/(πeAR)) / (η_p η_m η_esc)`.
@@ -269,6 +271,8 @@ The top three are within noise. The sim should let the team compare them under t
 ---
 
 ## 6. Defaults suggested for the simulator presets (10 kg baseline) [C/M]
+
+> Correction (current code): the presets were not built from this table (props, motors, spans and batteries differ). `src/vehicle/presets.js` is authoritative.
 
 Common baseline for all presets:
 - Wing span 2.4 m, S = 0.65 m², taper 0.6, NACA 4412-like airfoil, CD0 airframe 0.032.

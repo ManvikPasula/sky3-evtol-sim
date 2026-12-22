@@ -272,7 +272,7 @@ async function main() {
     if (prof) {
       const before = await page.$$eval('.w-row .w-val', (e) => e.map((x) => x.textContent).join('|'));
       const opts2 = await prof.$$eval('option', (o) => o.map((x) => x.value));
-      const pick = opts2.find((v) => v !== 'custom');
+      const pick = opts2.find((v) => v === 'efficiency') || opts2.find((v) => v !== 'custom' && v !== 'balanced') || opts2.find((v) => v !== 'custom');
       await prof.selectOption(pick);
       await sleep(300);
       const after = await page.$$eval('.w-row .w-val', (e) => e.map((x) => x.textContent).join('|'));

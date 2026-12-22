@@ -404,6 +404,7 @@ export function createDerivedPanel(el) {
       const sm = pick(d, 'staticMargin', 'staticMarginEst');
       const cg = pick(d, 'cgPercentMAC', 'cgPctMAC', 'cgMAC', 'cgPercent');
       const tw = pick(d, 'TW', 'tw', 'thrustToWeight', 'thrustWeight');
+      const twSag = pick(d, 'TWsag');
       const wl = pick(d, 'wingLoading');
       const dl = pick(d, 'diskLoading');
       const empty = pick(d, 'emptyMass');
@@ -415,12 +416,13 @@ export function createDerivedPanel(el) {
         tile('CG', finite(cg) ? `${fmt(cg, 1)} % MAC` : DASH, null, model.cgDatum ? `x = ${fmt(model.cgDatum[0] * 1000, 0)} mm from wing-root c/4` : ''),
         tile('Static margin', finite(sm) ? `${fmt(sm * 100, 1)} % MAC` : DASH, finite(sm) ? (sm >= 0.05 && sm <= 0.25 ? 'ok' : sm > 0 ? 'warn' : 'bad') : null, 'SKY3-007 target 5–25 % MAC'),
         tile('Wing loading', finite(wl) ? `${fmt(wl, 0)} N/m²` : DASH, null, finite(wl) ? fmtLoading(wl) : ''),
-        tile('T/W (hover)', finite(tw) ? fmt(tw, 2) : DASH, finite(tw) ? (tw >= 1.8 ? 'ok' : tw >= 1.6 ? 'warn' : 'bad') : null, 'SKY3-009: ≥ 1.8'),
+        tile('Static T/W (ideal)', finite(tw) ? fmt(tw, 2) : DASH, null, 'Design-time estimate: all lift-capable rotors at full throttle, mid-charge open-circuit voltage, no pack sag, nominal figure of merit. An upper bound: the requirement is graded on the sagged-pack value (next tile / Analysis tab).'),
+        ...(finite(twSag) ? [tile('T/W (pack sag)', fmt(twSag, 2), twSag >= 1.8 ? 'ok' : twSag >= 1.6 ? 'warn' : 'bad', 'Same, with the pack voltage sag at the full-throttle current (design-time estimate). SKY3-009 requires >= 1.8; the graded value is the BEMT-based "T/W (sagged pack)" in the Analysis tab, at the environment temperature.')] : []),
         tile('Disk loading', finite(dl) ? `${fmt(dl, 0)} N/m²` : DASH, null, finite(dl) ? fmtLoading(dl) : ''),
         tile('Battery', finite(wh) ? `${fmt(wh, 0)} Wh` : DASH, null, model.battery ? `${model.battery.S}S${model.battery.P}P ${model.battery.chemistry || ''}` : ''),
         tile('Span', model.ref ? `${fmt(model.ref.b, 2)} m` : DASH, null, model.ref ? `AR ${fmt(model.ref.AR, 1)}` : ''),
         tile('Wing area', model.ref ? `${fmt(model.ref.S, 3)} m²` : DASH, null, model.ref ? `MAC ${fmt(model.ref.c, 3)} m, AR ${fmt(model.ref.AR, 1)}` : ''),
-        tile('Stall speed', finite(vs) ? `${fmt(vs, 1)} m/s` : DASH, null, 'Clean wing, MTOW, sea-level ISA'),
+        tile('Stall speed (clean wing)', finite(vs) ? `${fmt(vs, 1)} m/s` : DASH, null, 'From the wing airfoil CLmax only: MTOW, sea-level ISA, no rotor / slipstream effects. The Analysis tab shows V_s (trim), the lowest airspeed with a feasible whole-aircraft trim (typically lower with blown lift or higher with trim drag).'),
         tile('Aspect ratio', model.ref ? fmt(model.ref.AR, 1) : DASH, null, 'b² / S'),
       ];
       grid.replaceChildren(...tiles);
@@ -448,7 +450,7 @@ export function createDerivedPanel(el) {
         transport.replaceChildren(h('span', { class: 'pill' }, t.ok ? 'Fits trunk' : 'Does not fit'), h('span', {}, ` SKY3-014 · ${txt}${pieces}`));
       } else transport.replaceChildren();
 
-      const shown = new Set(['staticMargin', 'staticMarginEst', 'cgPercentMAC', 'TW', 'tw', 'wingLoading', 'diskLoading', 'emptyMass', 'batteryWh', 'vStall', 'transport', 'massBreakdown']);
+      const shown = new Set(['staticMargin', 'staticMarginEst', 'cgPercentMAC', 'TW', 'tw', 'wingLoading', 'diskLoading', 'emptyMass', 'batteryWh', 'vStall', 'TWsag', 'transport', 'massBreakdown']);
       const kv = [];
       for (const [k, v] of Object.entries(d)) {
         if (shown.has(k)) continue;

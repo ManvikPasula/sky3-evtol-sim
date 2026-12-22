@@ -5,12 +5,19 @@
 //   omega        rate gyro  = ω + white noise (density gyroNoiseDensity) + broadband vibration
 //   specificForce accelerometer = F_aero+rotor+gear / m + white noise + vibration
 //   rotorW       ESC RPM telemetry (rad/s) with relative noise
-//   airspeed     pitot: body-x component of the true air velocity (incl. turbulence) + noise, 0 in reverse flow
+//   airspeed     pitot-static probe along body x: true airspeed (incl. turbulence) × flow-angle response c(θ) ×
+//                calibration scale (2 % 1σ per seed) + noise, 0 in reverse flow. c(θ) = cosθ(1 + cosθ − cos²θ), θ = angle
+//                between the flow and the probe axis: flat to ≈ ±15° (|Δq/q| < 0.5 %, the insensitivity cone of a
+//                hemispherical-head pitot-static tube, Gracey NACA R-1303), 0.97 at 30°, 0.63 at 60°, 0 at 90°. (A bare
+//                body-x component V cosθ read 0.55 % low at a tailsitter's 6° cruise AoA, so its TECS flew 18.14 m/s
+//                for an 18.0 m/s setpoint.)
 //   windNED      nav-filter wind estimate ŵ: first-order lag (windEstTau) of the true wind — the controller does
 //                not see instantaneous turbulence through it
 //   airVelBody   nav-filter air-relative velocity Rᵀ(v_NED − ŵ)  ('ideal': all three are the true values)
-//   pos, vel, q  navigation-filter output (taken as exact; GNSS/EKF errors are out of scope)
+//   pos, vel, q  navigation-filter output: truth + EKF2-class estimator errors ('realistic': Gauss–Markov tilt 0.3°,
+//                heading 1.5°, horizontal position 0.7 m, baro height 0.4 m, velocity 0.07 m/s; see SENSOR_PROFILES)
 //   servo        servo position feedback; gear.touching = landing detector; Vbatt = pack voltage
+//   aoaVane      (optional, cfg.aoaVane) body angle of attack from a flow vane, 0.5° 1σ noise; absent by default
 // All of it is delayed by `delaySteps` controller samples (transport delay). Vibration amplitude scales
 // with rotor speed squared (rotor imbalance force ∝ Ω²), normalised to Ω_ref = 0.6·Ω_max (≈ hover).
 // Profiles: 'realistic' (default) and 'ideal' (no noise, no delay). Select with opts.sensors
@@ -23,9 +30,9 @@
 // rotor thrust model (RPM → thrust estimate, Ω command inversion), CG/arm lengths and effectiveness are then
 // wrong by the stated amount, as on a real aircraft with an unannounced heavier payload, a worn prop, a
 // mis-loaded battery or an inertia estimate from CAD. { massFrac, thrustFrac, cgShiftX, inertiaFrac,
-// gyroBiasDeg, accelBias }.
+// gyroBiasDeg, accelBias, navAttBiasDeg }.
 
-import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate, m3Inverse, vCross } from '../core/math.js';
+import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate, m3Inverse, vCross, qMul, qNormalize } from '../core/math.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
 import { createWindModel } from '../core/wind.js';
 import { createRng } from '../core/rng.js';
@@ -48,6 +55,9 @@ export const SENSOR_PROFILES = {
     rpmNoise: 0, airspeedNoise: 0, delaySteps: 0,
     windEstTau: 0,                   // nav-filter wind estimate = true instantaneous wind
     pitot: false,                    // airspeed = magnitude of the true air-relative velocity
+    // navigation filter = truth (no estimator errors)
+    navAttSigmaDeg: 0, navYawSigmaDeg: 0, navPosSigmaH: 0, navPosSigmaV: 0, navVelSigma: 0, airspeedScaleSigma: 0,
+    aoaVane: false,                  // optional AoA vane (see measure); off by default
   },
   realistic: {
     gyroNoiseDensity: 0.003 * DEG,   // rad/s/√Hz   (ICM-42688-P class MEMS gyro)
@@ -66,6 +76,33 @@ export const SENSOR_PROFILES = {
     // therefore NOT known to the controller except through the pitot (along x) and the accelerometer.
     windEstTau: 5,
     pitot: true,
+    // NAVIGATION-FILTER ERRORS (PX4 EKF2-class estimate from GNSS + baro + magnetometer + IMU). The controller's pos, vel
+    // and q are the estimate, not the truth. Each error is a first-order Gauss–Markov process (seeded, own RNG stream so
+    // the IMU-noise sequence is unchanged), x_k+1 = e^(−dt/τ) x_k + σ√(1 − e^(−2dt/τ)) n_k, smoothed by a first-order
+    // low-pass (1–5 s, see SensorModel._initNav) because an EKF error evolves smoothly between aiding updates. 1σ values:
+    //  * tilt (about N and E, each): 0.3° 1σ, τ 60 s — EKF2 tilt accuracy with a MEMS IMU and GNSS velocity aiding is
+    //    0.1–0.5° (accelerometer-bias-limited: 0.1 m/s² ≈ 0.6°; PX4 log review guide: < 1° innovation-consistent);
+    //  * heading: 1.5° 1σ, τ 100 s — magnetometer heading after calibration, 1–3° with motor-current interference
+    //    (PX4 EKF2 with mag fusion; GNSS-heading systems reach 0.3°);
+    //  * horizontal position: 0.7 m 1σ per axis, τ 60 s — GNSS (u-blox M8N/M9N class: 1.5–2.5 m CEP absolute, but the
+    //    position RELATIVE to the take-off point drifts with ionosphere/multipath correlation times of ~1 min); starts at 0
+    //    at arming (home = where the GNSS said the vehicle was);
+    //  * vertical: 0.4 m 1σ, τ 30 s — barometer (MS5611/BMP388 class, ±0.08 hPa relative ≈ ±0.7 m, prop-wash static-
+    //    pressure error 0.2–1 m); starts at 0 at arming (EKF2 height origin);
+    //  * velocity: 0.07 m/s 1σ per axis, τ 5 s — GNSS Doppler velocity (u-blox 0.05 m/s CEP) through the EKF;
+    //  * airspeed: constant scale error (pitot calibration / installation position error), 2 % 1σ, drawn once per seed;
+    //    the pitot white noise is airspeedNoise.
+    // Attitude errors start from a steady-state draw (alignment error); the heading/tilt errors rotate the estimate in the
+    // local-level (NED) frame: q̂ = δq(e_N, e_E, e_ψ) ⊗ q. The nav air velocity R(q̂)ᵀ(v̂ − ŵ) carries the errors.
+    // Constant estimator biases (mismatch-bias case): cfg.navAttBias = [e_N, e_E, e_ψ] rad.
+    navAttSigmaDeg: 0.3, navAttTau: 60,
+    navYawSigmaDeg: 1.5, navYawTau: 100,
+    navPosSigmaH: 0.7, navPosTauH: 60,
+    navPosSigmaV: 0.4, navPosTauV: 30,
+    navVelSigma: 0.07, navVelTau: 5,
+    airspeedScaleSigma: 0.02,
+    // Optional AoA vane (opts.sensors { aoaVane: true }): not fitted by default (small UAVs rarely carry one).
+    aoaVane: false, aoaVaneNoiseDeg: 0.5,
   },
 };
 
@@ -82,17 +119,77 @@ export function resolveSensorConfig(opt) {
   return cfg;
 }
 
+/**
+ * Pitot-static probe along body x: airspeed reading (before scale error and noise) for the body-frame air velocity
+ * `ab` of magnitude V. c(θ) = cosθ(1 + cosθ − cos²θ) = 1 − (1 − cosθ)²(1 + cosθ) ≈ 1 − θ⁴/2: flat to ≈ ±15°
+ * (−0.23 % at 15°, −0.7 % at 20°), 0.97 at 30°, 0.85 at 45°, 0.63 at 60°, 0 at 90° and in reverse flow.
+ */
+export function pitotReading(ab, V) {
+  if (!(V > 1e-6)) return 0;
+  const c = ab[0] / V;
+  return c > 0 ? V * c * (1 + c - c * c) : 0;
+}
+
 export class SensorModel {
   constructor(model, cfg, hz, seed = 1) {
     this.model = model;
     this.cfg = cfg;
     this.hz = hz;
     this.rng = createRng(((seed * 7919) ^ 0x5bd1e995) >>> 0);
+    this.seed = seed;
     const Vnom = model.battery ? model.battery.S * 3.7 : 22.2;
     this.OmRef = model.rotors.map((r) => 0.6 * 0.92 * Vnom / kvToKt(r.motor.Kv));
     this.queue = [];
+    this._initNav();
   }
-  reset() { this.queue.length = 0; this.wEst = null; }
+  reset() { this.queue.length = 0; this.wEst = null; this._initNav(); }
+
+  /**
+   * Navigation-error state (see SENSOR_PROFILES.realistic): Gauss–Markov processes on its own RNG stream. Position errors
+   * start at 0 (home / height origin at arming), velocity and attitude errors from their steady-state distribution;
+   * the pitot scale error is drawn once.
+   */
+  _initNav() {
+    const c = this.cfg, D = Math.PI / 180;
+    this.navRng = createRng(((this.seed * 104729) ^ 0x2545f491) >>> 0);
+    const r = this.navRng;
+    // GM state x (σ_x, τ) smoothed by a first-order low-pass y (τ_s): the estimator propagates with the IMU between aiding
+    // updates, so its error is smooth (a bare first-order GM has white increments: its "velocity" is unbounded and its
+    // high-frequency content reached the yaw/thrust loops as RPM noise). σ_x = σ√((τ + τ_s)/τ) so that σ_y = σ.
+    // τ_s: position 2 s (error rate ≈ σ/√(τ τ_s) ≈ 0.06 m/s, consistent with the velocity error), height 2 s, velocity 1 s,
+    // tilt 2 s (≈ 0.03°/s), heading 5 s (≈ 0.07°/s).
+    const gm = (sigma, tau, ts) => ({ sigma: (sigma || 0) * Math.sqrt(((tau || 60) + ts) / (tau || 60)), tau: tau || 60, ts, x: 0, y: 0 });
+    this.nav = {
+      att: [gm(c.navAttSigmaDeg * D, c.navAttTau, 2), gm(c.navAttSigmaDeg * D, c.navAttTau, 2), gm(c.navYawSigmaDeg * D, c.navYawTau, 5)],
+      pos: [gm(c.navPosSigmaH, c.navPosTauH, 2), gm(c.navPosSigmaH, c.navPosTauH, 2), gm(c.navPosSigmaV, c.navPosTauV, 2)],
+      vel: [gm(c.navVelSigma, c.navVelTau, 1), gm(c.navVelSigma, c.navVelTau, 1), gm(c.navVelSigma, c.navVelTau, 1)],
+      scale: 1 + (c.airspeedScaleSigma > 0 ? c.airspeedScaleSigma * r.normal() : 0),
+    };
+    // steady-state start (alignment error): y ~ N(0, σ²), x ~ y + N(0, σ_x² − σ²) (approximately the joint stationary law)
+    for (const p of [...this.nav.att, ...this.nav.vel]) {
+      if (!(p.sigma > 0)) continue;
+      const sy = p.sigma * Math.sqrt(p.tau / (p.tau + p.ts));
+      p.y = sy * r.normal(); p.x = p.y + Math.sqrt(Math.max(0, p.sigma ** 2 - sy ** 2)) * r.normal();
+    }
+    this.navOn = this.nav.att.some((p) => p.sigma > 0) || this.nav.pos.some((p) => p.sigma > 0) || this.nav.vel.some((p) => p.sigma > 0) || !!c.navAttBias;
+  }
+
+  /** Advance the navigation-error processes by one sample; returns { dPos, dVel, dAtt } (dAtt incl. constant bias). */
+  _navStep() {
+    const dt = 1 / this.hz, r = this.navRng;
+    const step = (p) => {
+      if (!(p.sigma > 0)) return 0;
+      const a = Math.exp(-dt / p.tau);
+      p.x = a * p.x + p.sigma * Math.sqrt(1 - a * a) * r.normal();
+      p.y += (1 - Math.exp(-dt / p.ts)) * (p.x - p.y);
+      return p.y;
+    };
+    const n = this.nav, b = this.cfg.navAttBias;
+    return {
+      dPos: n.pos.map(step), dVel: n.vel.map(step),
+      dAtt: n.att.map((p, k) => step(p) + (b ? b[k] || 0 : 0)),
+    };
+  }
 
   /** Build the measured packet from the true state `s` and physics evaluation `ev`. */
   measure(s, ev, envNow) {
@@ -123,6 +220,17 @@ export class SensorModel {
     for (let i = 0; i < nR; i++) rotorW[i] = s.rotorW[i] > 0 ? Math.max(0, s.rotorW[i] * (1 + c.rpmNoise * (c.rpmNoise > 0 ? rng.normal() : 0))) : 0;
     const V = ev.airspeed;
     const nz = c.airspeedNoise > 0 ? c.airspeedNoise * rng.normal() : 0;
+    // navigation estimate: v̂ = v + δv, p̂ = p + δp, q̂ = δq ⊗ q (local-level small rotation e_N, e_E, e_ψ)
+    let pos = s.pos, vel = s.vel, q = s.q;
+    if (this.navOn) {
+      const e = this._navStep();
+      pos = [s.pos[0] + e.dPos[0], s.pos[1] + e.dPos[1], s.pos[2] + e.dPos[2]];
+      vel = [s.vel[0] + e.dVel[0], s.vel[1] + e.dVel[1], s.vel[2] + e.dVel[2]];
+      const h = 0.5, dq = [1, h * e.dAtt[0], h * e.dAtt[1], h * e.dAtt[2]];
+      const nq = Math.hypot(dq[0], dq[1], dq[2], dq[3]);
+      q = qNormalize(qMul([dq[0] / nq, dq[1] / nq, dq[2] / nq, dq[3] / nq], s.q));
+    }
+    const ks = this.nav.scale;
     let airVelBody, windNED, Vm;
     if (c.windEstTau > 0 || c.pitot) {
       // nav-filter wind estimate: first-order lag of the true wind (starts unknown = 0 on the ground)
@@ -131,24 +239,31 @@ export class SensorModel {
       const a = c.windEstTau > 0 ? Math.min(1, 1 / (this.hz * c.windEstTau)) : 1;
       for (let k = 0; k < 3; k++) this.wEst[k] += a * (wt[k] - this.wEst[k]);
       windNED = [...this.wEst];
-      const rel = [s.vel[0] - windNED[0], s.vel[1] - windNED[1], s.vel[2] - windNED[2]];
-      // body frame: R(q)ᵀ rel
-      const qc = [s.q[0], -s.q[1], -s.q[2], -s.q[3]];
+      const rel = [vel[0] - windNED[0], vel[1] - windNED[1], vel[2] - windNED[2]];
+      // body frame: R(q̂)ᵀ rel
+      const qc = [q[0], -q[1], -q[2], -q[3]];
       airVelBody = qRotate(qc, rel);
-      // pitot: true body-x flow component (incl. turbulence) + noise, no reverse-flow reading
-      Vm = c.pitot ? Math.max(0, ev.airVelBody[0] + nz) : Math.max(0, V + nz);
+      // pitot: true airspeed (incl. turbulence) × flow-angle response × calibration scale + noise, no reverse-flow reading
+      Vm = c.pitot ? Math.max(0, ks * pitotReading(ev.airVelBody, V) + nz) : Math.max(0, ks * V + nz);
     } else {
-      Vm = Math.max(0, V + nz);
+      Vm = Math.max(0, ks * V + nz);
       const k = V > 1e-3 ? Vm / V : 0;
       airVelBody = V > 1e-3 ? [ev.airVelBody[0] * k, ev.airVelBody[1] * k, ev.airVelBody[2] * k] : [Vm, 0, 0];
       const aW = qRotate(s.q, airVelBody);
       windNED = [s.vel[0] - aW[0], s.vel[1] - aW[1], s.vel[2] - aW[2]];
     }
     const pkt = {
-      t: s.t, pos: [...s.pos], vel: [...s.vel], q: [...s.q], omega, specificForce,
+      t: s.t, pos: [...pos], vel: [...vel], q: [...q], omega, specificForce,
       airVelBody, airspeed: Vm, rotorW, servo: Float64Array.from(s.servo), rho: envNow.rho, windNED,
       gear: { touching: !!(ev.gear && ev.gear.touching) }, Vbatt: ev.Vbatt,
     };
+    // optional AoA vane (cfg.aoaVane, off in both profiles): body AoA of the true local air velocity at the CG (incl.
+    // turbulence) + white noise aoaVaneNoiseDeg; no reading below 5 m/s (vane not aligned) or in reverse flow.
+    // Not modelled: pitch-rate-induced flow at the vane station and wing upwash (calibrated out on a real installation).
+    if (c.aoaVane) {
+      const ab = ev.airVelBody;
+      pkt.aoaVane = V > 5 && ab[0] > 0 ? Math.atan2(ab[2], ab[0]) + (c.aoaVaneNoiseDeg ?? 0.5) * DEG * rng.normal() : null;
+    }
     const d = c.delaySteps | 0;
     if (d <= 0) return pkt;
     this.queue.push(pkt);
@@ -267,6 +382,8 @@ export class Simulator {
     const vec = (x, scale = 1) => (Array.isArray(x) ? x.map((v) => v * scale) : [x * scale, x * scale, x * scale]);
     if (p.gyroBiasDeg) out.gyroBias = vec(p.gyroBiasDeg, DEG);
     if (p.accelBias) out.accelBias = vec(p.accelBias);
+    // constant navigation-estimate attitude bias [e_N, e_E, e_ψ] (deg): tilt about north / east and heading
+    if (p.navAttBiasDeg) out.navAttBias = vec(p.navAttBiasDeg, DEG);
     const r = this.plantInfo && this.plantInfo.imuOffset;
     if (r && (r[0] || r[1] || r[2])) out.imuOffset = r;
     return out;
@@ -343,7 +460,8 @@ export class Simulator {
     if (name === 'start') return this.start();
     if (name === 'transition') {
       const mode = this.ctrl.mode;
-      if (mode === 'hover') this.ctrl.command('front', { heading: this.ctrl._heading(this.state.q) });
+      // current heading as the autopilot knows it (navigation estimate), not the true attitude
+      if (mode === 'hover') this.ctrl.command('front', { heading: this.ctrl._heading((this.lastSensors || this.state).q) });
       else if (mode === 'fw' || mode === 'front') this.ctrl.command('back');
       return;
     }
@@ -355,14 +473,16 @@ export class Simulator {
     if (!this.missionStarted || this.mission.done) return;
     const it = this.mission.current;
     const c = this.ctrl;
+    // the navigator works with the navigation estimate (what the autopilot knows), not the true state
+    const nav = this.lastSensors || this.state;
     if (!it._issued) {
       it._issued = true;
       it._t0 = t;
       c.itemDone = false;
-      const pos = this.state.pos;
+      const pos = nav.pos;
       switch (it.type) {
         case 'takeoff': c.command('takeoff', { alt: it.alt }); break;
-        case 'hover': c.command('hover'); it._hoverPos = [...pos]; break;
+        case 'hover': c.command('hover'); it._hoverPos = [...this.state.pos]; break; // gust-hold metric: TRUE position
         case 'front-transition': {
           // transitionHeading 'track' (default): accelerate along the mission heading. 'into-wind': accelerate into
           // the measured wind (upwind direction of the hover drag estimate, ≥ 2 m/s of wind ≈ 0.25 m/s² of drag
@@ -390,7 +510,7 @@ export class Simulator {
           break;
         }
         case 'loiter': {
-          const v = this.state.vel, sp = Math.hypot(v[0], v[1]) || 1;
+          const v = nav.vel, sp = Math.hypot(v[0], v[1]) || 1;
           const r = it.radius;
           const center = [pos[0] - (v[1] / sp) * r, pos[1] + (v[0] / sp) * r];
           c.command('fw', { speed: it.speed, loiter: { center, radius: r, dir: 1 } });
@@ -413,7 +533,7 @@ export class Simulator {
       // done in FW, or back in hover after an aborted transition (not while the stability gate still holds it)
       case 'front-transition': done = c.mode === 'fw'; if (c.mode === 'hover' && el > 1 && !c.frontPending) done = true; break;
       case 'cruise': {
-        const p = this.state.pos, s = it._startPos;
+        const p = nav.pos, s = it._startPos;
         const dist = Math.hypot(p[0] - s[0], p[1] - s[1]);
         if (it.returnHome) done = Math.hypot(p[0], p[1]) < Math.max(60, 4 * (it.speed || 18));
         else done = (it.duration != null && el >= it.duration) || (it.distance != null && dist >= it.distance);
@@ -423,8 +543,8 @@ export class Simulator {
       case 'loiter': done = el >= it.duration || c.mode !== 'fw'; break;
       case 'back-transition': done = c.mode === 'hover'; break;
       case 'goto': {
-        const p = this.state.pos;
-        done = (Math.hypot(p[0] - it.pos[0], p[1] - it.pos[1]) < 1.5 && vNorm(this.state.vel) < 0.6) || el > 60;
+        const p = nav.pos;
+        done = (Math.hypot(p[0] - it.pos[0], p[1] - it.pos[1]) < 1.5 && vNorm(nav.vel) < 0.6) || el > 60;
         break;
       }
       case 'land': done = c.mode === 'landed' && c.collective <= 0; break;
@@ -541,6 +661,9 @@ export class Simulator {
         maxStallLoadAtVs: 0, // max (stalled fraction × wing share of the weight) while V ≥ 1.1 V_s
         // power history at the control rate (steady-state mean over the last half of the phase)
         pHist: [],
+        // energy-corrected steady power (see _phaseRecord): mechanical energy m g h + ½ m V_air² (J), rotor thrust power
+        // Σ T·V_ax and rotor electrical power Σ P_rotor (W) at the control rate
+        eHist: [], tpHist: [], prHist: [],
         vfHist: [],          // airspeed low-passed with τ = 0.5 s (speed-margin metric over the last half)
         // ring buffers over the last STEADY_WIN seconds (limit-cycle metrics)
         ring: { N, k: 0, full: false, P: new Float64Array(N), W: Array.from({ length: nR }, () => new Float64Array(N)), S: Array.from({ length: nS }, () => new Float64Array(N)) },
@@ -551,6 +674,14 @@ export class Simulator {
     c.altMin = Math.min(c.altMin, -s.pos[2]); c.altMax = Math.max(c.altMax, -s.pos[2]);
     c.peakPowerW = Math.max(c.peakPowerW, P); c.sumP += P; c.n++;
     c.pHist.push(P);
+    {
+      const mP = this.plantModel.mass;
+      c.eHist.push(mP * (G0 * -s.pos[2] + 0.5 * ev.airspeed * ev.airspeed));
+      let tp = 0, pr = 0;
+      const ro = ev.rotors, rs = ev.rotorStates;
+      if (ro) for (let i = 0; i < ro.length; i++) { pr += ro[i].Pbus || 0; tp += (ro[i].T || 0) * ((rs && rs[i] && rs[i].Vax) || 0); }
+      c.tpHist.push(tp); c.prHist.push(pr);
+    }
     c.maxPitch = Math.max(c.maxPitch, Math.abs(e[1])); c.maxRoll = Math.max(c.maxRoll, Math.abs(e[0]));
     // quaternion-based tilt metric (Euler roll/yaw are singular for a nose-up tailsitter): angle of the
     // hover thrust axis (body −z, or +x for a tailsitter) from the vertical
@@ -663,16 +794,53 @@ export class Simulator {
     };
   }
 
+  /** True when the air mass moved uniformly over [t0, t1]: no Dryden turbulence (W20 = 0) and no discrete gust active. */
+  _uniformAir(t0, t1) {
+    const w = this.env0.wind || {};
+    const tb = w.turbulence;
+    const w20 = typeof tb === 'number' ? tb : tb === 'auto' ? (w.meanSpeed || 0) : tb && tb !== 'none' ? 1 : 0;
+    if (w20 > 0) return false;
+    return !(w.gusts || []).some((g) => g.tStart < t1 && g.tStart + (g.duration || 0) > t0);
+  }
+
   /** Phase summary record (pure: does not modify the running phase). */
   _phaseRecord(c) {
     const s = this.state;
     const dur = s.t - c.t0;
     const h = c.pHist;
-    const half = h.slice(Math.floor(h.length / 2));
+    const i0 = Math.floor(h.length / 2);
+    const nH = h.length - i0;
+    let pRaw = null, dEdt = null, etaP = null, pSteady = null;
+    if (nH > 0) {
+      let sp = 0, st = 0, se = 0, ste = 0, stt = 0, tp = 0, pr = 0;
+      for (let i = i0; i < h.length; i++) {
+        const t = (i - i0) / this.ctrlHz, E = c.eHist[i];
+        sp += h[i]; st += t; se += E; ste += t * E; stt += t * t; tp += c.tpHist[i]; pr += c.prHist[i];
+      }
+      pRaw = sp / nH;
+      pSteady = pRaw;
+      // ENERGY-CORRECTED STEADY POWER (wing-borne phases): P_steady = P̄_bus − (dE_mech/dt)/η_p over the last half of the
+      // phase, E_mech = m g h + ½ m V_air² (plant mass, true altitude and airspeed), dE/dt = least-squares slope over the
+      // window, η_p = Σ T·V_ax / Σ P_rotor = the propulsive (thrust-power / electrical) efficiency measured over the same
+      // window (prop × motor × ESC, ≈ 0.45–0.65 in cruise). The bare window mean is biased while the altitude/speed still
+      // settle after the FW entry (TECS: a 0.7 m descent over the 15 s window of a 30 s cruise is ≈ 3 % of the cruise
+      // power). The first-order correction uses the average η_p for the marginal one (small window drift: residual error
+      // ≈ 0.1 × correction). Applied only where η_p ≥ 0.2 (thrust along the flight path); hover phases keep the mean.
+      // Valid only in a uniformly moving air mass (calm or steady mean wind): in turbulence or a discrete gust the air
+      // does work on the aircraft and the air-relative E_mech changes are gust work, not propulsive work (a 15 s slope of
+      // ½ m V_air² with σ_u ≈ 1 m/s, L_u/V ≈ 9 s is ±10–25 W of "correction"): the window mean is reported there.
+      if (nH > 10 && pr > 0) {
+        const den = nH * stt - st * st;
+        dEdt = den > 0 ? (nH * ste - st * se) / den : 0;
+        etaP = tp / pr;
+        // power balance η_p P_bus = D V + dE/dt: a descent (dE/dt < 0) is paid for by gravity, steady flight costs more
+        if (etaP >= 0.2 && this._uniformAir(c.t0 + i0 / this.ctrlHz, s.t)) pSteady = pRaw - dEdt / etaP;
+      }
+    }
     return {
       name: c.name, t0: c.t0, t1: s.t, duration: dur,
       energyWh: (s.usedJ - c.J0) / 3600, avgPowerW: c.n ? c.sumP / c.n : 0, peakPowerW: c.peakPowerW,
-      steadyPowerW: half.length ? half.reduce((a, b) => a + b, 0) / half.length : null,
+      steadyPowerW: pSteady, steadyPowerRawW: pRaw, steadyDEdtW: dEdt, steadyEtaP: etaP,
       distance: Math.hypot(s.pos[0] - c.pos0[0], s.pos[1] - c.pos0[1]),
       altStart: c.alt0, altEnd: -s.pos[2], altMin: c.altMin, altMax: c.altMax, altLoss: c.alt0 - c.altMin, altGain: c.altMax - c.alt0,
       maxPitchDeg: c.maxPitch / DEG, maxRollDeg: c.maxRoll / DEG, maxTiltDeg: c.maxTiltDev / DEG, maxAlphaDeg: c.maxAlpha > -1e8 ? c.maxAlpha / DEG : null, vMax: c.vMax,
@@ -732,7 +900,10 @@ export class Simulator {
       plant: this.plantInfo,
       cruiseAvgPowerW: wavg(cruise),
       hoverAvgPowerW: wavg(hover),
+      // energy-corrected (see _phaseRecord); the bare window mean, dE_mech/dt and η_p alongside
       cruiseSteadyPowerW: mainCruise ? mainCruise.steadyPowerW : null,
+      cruiseSteadyPowerRawW: mainCruise ? mainCruise.steadyPowerRawW : null,
+      cruiseSteadyDEdtW: mainCruise ? mainCruise.steadyDEdtW : null, cruiseSteadyEtaP: mainCruise ? mainCruise.steadyEtaP : null,
       hoverSteadyPowerW: firstHover ? firstHover.steadyPowerW : null,
       cruiseSteady: mainCruise ? mainCruise.steady : null,
       hoverSteady: firstHover ? firstHover.steady : null,
@@ -740,6 +911,11 @@ export class Simulator {
       maxNz: this.maxNz, minNz: this.minNz,
       maxNzAir: this.maxNzAir, minNzAir: this.minNzAir, maxLoadG: this.maxLoadG,
       gustHold: g ? { rmsM: Math.sqrt(g.sumSq / g.n), maxM: g.max, altMaxM: g.altMax, altRmsM: Math.sqrt(g.sumSqAlt / g.n) } : null,
+      // peaks of the attitude / rate quad-chute metrics per mode (controller._qcMonitor): pitch / bank error and |bank| (deg),
+      // |ω| (deg/s) — margins to the quad-chute thresholds in normal flight
+      qcPeaks: Object.fromEntries(Object.entries(this.ctrl.qcPeak || {}).map(([m, p]) => [m, { pitchErrDeg: p.pitchErr / DEG, rollErrDeg: p.rollErr / DEG, rollDeg: p.roll / DEG, rateDeg: p.rate / DEG }])),
+      // turbulence-aware back transition: vertical-gust intensity measured in FW (m/s) and the α margin at entry (deg)
+      backTurb: (() => { const e = this.events.find((x) => x.type === 'back-transition-start'); return e && e.sigmaW != null ? { sigmaW: e.sigmaW, marginDeg: e.turbMarginDeg } : null; })(),
       events: this.events,
     };
   }

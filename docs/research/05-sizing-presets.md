@@ -8,6 +8,8 @@ Source tags: **[S]** = taken from a manufacturer or datasheet listing found by w
 
 ## 0. Headline results (ISA sea level, 6S4P Molicel P45B = 24 cells, 389 Wh, 1.85 kg)
 
+> Correction (current code): these are the hand-sizing results. Several presets have since changed (see the note in §5.2), so use `docs/trade-study/results.md` for current mass, power, T/W and endurance.
+
 | Preset | MTOW kg | Hover P_el W | Cruise P_el @17 m/s (+30 W hotel) | T/W (ISA, mid-charge) | Cruise endurance @17 m/s / @V_be | Smaller pack (6S3P = 18 cells; Osprey 8S2P = 16 cells) |
 |---|---|---|---|---|---|---|
 | **1 MAIN 2+2 tilt-rotor (cruise-optimised)** | **8.20** | **1149** | **190 (220)** | **1.92** | **70 / 77 min** | 52 min |
@@ -201,6 +203,17 @@ FRD axes with origin at the wing-root quarter chord. The tilt-wing uses the fron
 
 ### 5.2 Geometry, rotors and controls per preset
 
+> Correction (current code, `src/vehicle/presets.js`): main differences from the descriptions below.
+>
+> | Preset | Current |
+> |---|---|
+> | 2+2 | rear 20×6.5 on MN501-S **KV360**; front tilt −20…+100° |
+> | Osprey | nacelle rotor hub z ≈ −0.28 m in the built model, pivot offset 0.17 m; tilt −15…+105° |
+> | Tri | front props **20×10**; V-tail at x = −1.24 m; rear yaw tilt ±25° |
+> | Tailsitter | the **upper** pair (18×8) folds in cruise; the **lower** pair (18×11) keeps running |
+> | Tilt-wing | front props **20×10**; rear 18×8 fold |
+> | Quad tilt | front **18×11** (tractor), rear 18×8 (pusher) |
+
 **1 · MAIN 2+2 tilt-rotor (cruise-optimised, recommended).**
 - Wing as in §2.1. H-tail. Fuselage 1.00 × 0.22 × 0.18 m from x = +0.55 to −0.45.
 - Booms at y = ±0.41, 1.80 m long (front pod section 0.78 m), Ø22 mm. Use Ø25 mm for the front section: with Ø22 its first bending mode is 12.9 Hz, with Ø25 it is 18.8 Hz, versus a 1P of 53–92 Hz.
@@ -295,6 +308,8 @@ Defaults:
 
 ## 6. Transition schedules (PX4-style; V_s per preset from §0)
 
+> Correction (current code): the flown schedules are the `transition` blocks in `src/vehicle/presets.js` on top of `DEFAULT_TRANSITION` (`src/control/vtol.js`); they do not match this table line by line (e.g. minimum time 3 s, front timeout 20 s, tailsitter pitch-over limited to 40°/s).
+
 | Parameter | 1 MAIN / 1b | 2 Osprey | 3 Quadplane | 4 Tri | 5 Tailsitter | 6 Tilt-wing | 7 Quad-tilt |
 |---|---|---|---|---|---|---|---|
 | V_blend / V_trans (m/s) | 11 / 14.5 | 11 / 15 | 11 / 14.5 | 11 / 14.5 | 12.5 / 16.5 | 11.5 / 15.5 | 11 / 15 |
@@ -319,6 +334,8 @@ Common settings:
 ---
 
 ## 7. Sanity-check targets and decision guidance
+
+> Correction (current code): the targets and recommendation below predate the simulator. In particular the Osprey, tailsitter and tilt-wing findings are now measured in closed loop (`docs/VALIDATION.md`).
 
 **Sim validation targets (±15 %):**
 - MAIN at 8.2 kg: hover 1.15 kW / 57 A. Cruise 17 m/s: 190 W electrical, 4220 rpm front props, α_fuse ≈ +2°. P_el(V) curve flat between 15 and 18 m/s, rising about 35 % by 22 m/s.

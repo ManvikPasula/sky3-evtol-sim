@@ -25,7 +25,8 @@
 // POWER-CURVE MODE LABELS (points[].mode, from trim.bestTrimAt): 'hover' | 'transition' (rotor-borne or rotor-
 //   assisted, no feasible cruise-configuration trim at that speed) | 'conversion' (a hover/transition
 //   configuration — tilted rotors, lift rotors running — is cheaper than the FEASIBLE cruise configuration:
-//   partially converted wing-borne flight, e.g. Osprey nacelles ≈ 16° from vertical up to 26 m/s) | 'fw'.
+//   partially converted wing-borne flight, e.g. Osprey nacelles ≈ 30–34° from vertical at 14–22 m/s; audited in
+//   conversionCruiseStudy, see CONVERSION-CRUISE AUDIT below) | 'fw'.
 //   pCruise / cruise and therefore endurance and mission energy are ALWAYS the cruise-configuration (airplane-
 //   mode) trim at the design cruise speed: that is what the controller flies (flown steady cruise agrees within
 //   0.1 %). cruiseBest reports the cheapest configuration at that speed for information (a controller that
@@ -47,17 +48,44 @@
 //   momentum-theory / power-curve estimates otherwise. With the energy available above the 20 % reserve this
 //   gives the battery margin. Hover figure of merit, disk loading and Wh/km are reported for context.
 //
+// CONVERSION-CRUISE AUDIT (conversionCruiseStudy, trimEnergyBreakdown) — why a partially converted tilt-rotor can
+//   need less power than airplane mode, checked term by term. For a converged level trim ΣP_shaft = D_airframe·V +
+//   rotor losses (ΣF_rotor·v is the airframe drag power; rotor loss = P_shaft − F_rotor·v = induced + profile incl.
+//   the H-force work) and P_bus = ΣP_shaft + motor/ESC losses + avionics. Osprey at 17 m/s (Dec 2026): airplane mode
+//   292 W — the two 26×12 props (P/D 0.46) need only 2.9 N each, so they turn at J = 0.57, close to their zero-thrust
+//   advance ratio (≈ 0.61), CT/σ = 0.012, η = 0.46: 113 W of the 213 W shaft power is blade profile loss (ideal
+//   momentum-theory efficiency at that disk loading: 0.99). With the nacelles ≈ 34° from vertical the disks meet the
+//   flow at 58° incidence and carry 19 % of the weight plus the thrust at 1760 instead of 2690 rpm (CT/σ 0.075,
+//   μ 0.24): rotor profile loss −63 W, rotor induced +7 W, wing induced drag −14 W (wing lift 80 %), motor/ESC −14 W
+//   → 208 W. Cross-checks of the rotor part without the rotor.js tables: (1) a blade-element calculation written from
+//   scratch (same blade geometry and section coefficients, own solver, uniform Glauert inflow, azimuth averaged)
+//   reproduces the table shaft powers within 1 % in axial flow and 5–6 % in the oblique case (tables higher);
+//   (2) the textbook estimate κT·v_i + σc̄_d/8·ρA(ΩR)³·F(λ)·(1 + 3 … 4.65 μ²) (closedFormRotorLoss, computed live in
+//   trimEnergyBreakdown.rotorLossCheck) gives rotor losses 124 W (airplane) and 45–49 W (conversion) vs the model's
+//   114 / 58 W: the textbook saving (−75 … −79 W) is LARGER than the model's (−56 W). The wing's local-q induced drag
+//   equals the Trefftz-plane value (no slipstream credit); both rotor operating points lie inside the fully used
+//   table grid; the H-force is included. Mechanism check (tradestudy.propMatchingCheck): with only the prop pitch
+//   raised 12 → 18 in, the airplane-mode power falls 292 → 211 W while the cheapest converted trim stays 202–209 W —
+//   partial conversion recovers the loss of a prop pitched for hover (what a cruise-biased or variable-pitch prop
+//   would also do); with this motor more pitch costs T/W (1.88 → 1.72 at 14 in, < 1.8). NOT modelled, estimated here: the nacelle drag bodies
+//   keep their cruise-orientation CdA when the nacelle tilts — re-trimming with the CdA rotated with the rotor axis
+//   (opts.nacelleCorrection) lowers the Osprey saving from 28 % to ≈ 24 % at 17 m/s. Not modelled at all: 1P blade
+//   and hub loads of rigid fixed-pitch props at μ ≈ 0.24 / 58° incidence (loads, fatigue, noise — not power) and
+//   rotor–wing interference on the rotor inflow. The other tilting designs gain nothing (tilt-2p2, tilt-tri,
+//   tilt-quad ≤ 0.3 %: their cruise props are sized for cruise) or 1–3 % (tiltwing-tandem at 14–17 m/s: a few degrees
+//   of wing incidence let the fuselage fly level and rebalance the tandem lift — incidence trim, not conversion).
+//
 // COST. powerCurve ≈ 0.2–0.8 s per preset in Node (27 airspeeds, warm-started trims); everything in this
 // file is synchronous. In the browser call it from a module Web Worker (src/ui/analysisView.js does), or use
 // the onPoint callback / tradestudy.evaluateAllAsync to report progress between presets.
 
-import { G0, DEG, clamp } from '../core/math.js';
-import { rotorAero } from '../physics/rotor.js';
+import { G0, DEG, clamp, qRotate } from '../core/math.js';
+import { rotorAero, rotorAxisAndHub } from '../physics/rotor.js';
 import { fullThrottleOmega } from '../physics/propulsion.js';
 import { kvToKt } from '../physics/motor.js';
 import * as BATTERY from '../physics/battery.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
-import { makeTrimContext, bestTrimAt, trimAt, trimHover, fwTrim } from './trim.js';
+import { makeTrimContext, bestTrimAt, trimAt, trimHover, fwTrim, vtolCandidates, vtolCandidateSpecs, vtolCandidateOptions, pitchScanTrim, evaluateTrim } from './trim.js';
 
 const { createBattery } = BATTERY;
 
@@ -108,6 +136,86 @@ function parabolaMin(x0, y0, x1, y1, x2, y2) {
   return clamp(x1 + (h * (y0 - y2)) / (2 * den), x0, x2);
 }
 
+/** Relative tolerance above which a grid point that is more expensive than BOTH neighbours counts as a spurious
+ *  local maximum of the minimum-power curve on the rotor-borne / transition branch (repairTransitionBranch). */
+export const TRANSITION_BUMP_TOL = 0.03;
+
+/**
+ * Repair pass over the hover/transition (rotor-borne or rotor-assisted) branch of the power curve, after the
+ * forward sweep. The forward sweep warm-starts each candidate family (χ for tilt-rotors / tilt-wings, starting pitch
+ * for tailsitters / quadplanes) only from the next SLOWER speed; where the Gauss–Newton trim fails to converge in a
+ * family (rotor wakes sweeping across discrete wing/tail strips make the residual non-smooth: e.g. tilt-2p2 χ = ⅓ at
+ * 9 m/s stops at 1.1 N residual, tilt-quad χ = ⅙ at 9 m/s at 0.45 N) the minimum over the remaining families jumps
+ * to a much more expensive configuration (tilt-2p2: 533 W at 9 m/s between 455 W at 8 and 264 W at 10 m/s; tilt-quad
+ * 944 W between 571 and 593 W) — an optimizer artefact, not a property of the aircraft. The pass:
+ *   1. continuation: at every grid speed where VTOL candidates were evaluated, re-trim the cheapest VTOL
+ *      configuration of each neighbouring speed (same family, warm-started from that neighbour's solution), the
+ *      faster neighbour first (backward sweep), repeated while anything improves (≤ 2 passes);
+ *   2. refinement: where a point is still more expensive than both neighbours by > TRANSITION_BUMP_TOL, the half-
+ *      step family members (vtolCandidateSpecs refine) are trimmed too, cold and from the neighbours' solutions.
+ * Every accepted point is an ordinary converged, feasible trim of the full model at that speed (same feasibility
+ * rules, same fixed-wing-wins-within-1 % selection as bestTrimAt): the pass can only find a cheaper genuine trim, it
+ * never smooths or interpolates. Mutates points / vtolBest in place. Cost ≈ 2 trims per transition speed (+ ≈ 6 per
+ * remaining bump).
+ */
+function repairTransitionBranch(ctx, points, fwTrims, vtolBest, evaluated) {
+  const n = points.length;
+  const tried = points.map(() => new Set());
+  const set = (k, r) => {
+    const cur = vtolBest[k];
+    if (!r.feasible || (cur && r.Pbus >= cur.Pbus - 1e-9)) return false;
+    const V = points[k].V, fw = fwTrims[k];
+    r.modeLabel = V < 0.5 ? 'hover' : fw ? 'conversion' : 'transition';
+    vtolBest[k] = r;
+    const best = fw && fw.Pbus <= 1.01 * r.Pbus ? fw : r;
+    points[k] = pointFrom(ctx, V, best, { fw, vtol: r });
+    return true;
+  };
+  const attempt = (k, key, warm, tag) => {
+    const sig = `${key}|${tag}`;
+    if (tried[k].has(sig)) return false;
+    tried[k].add(sig);
+    const V = points[k].V;
+    const o = vtolCandidateOptions(ctx, V, key);
+    if (!o) return false;
+    const r = trimAt(ctx, { V, mode: 'all', warm, iterations: 14, ...o });
+    r.key = key;
+    return set(k, r);
+  };
+  const seedTag = (j) => `${j}:${vtolBest[j].key}:${vtolBest[j].Pbus.toFixed(6)}`;
+  for (let pass = 0; pass < 2; pass++) {
+    let changed = false;
+    for (let k = n - 1; k >= 1; k--) {
+      if (!evaluated[k]) continue;
+      for (const j of [k + 1, k - 1]) {
+        if (j < 1 || j >= n || !vtolBest[j]) continue;
+        if (attempt(k, vtolBest[j].key, vtolBest[j].warm, seedTag(j))) changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const P = (k) => (points[k] && points[k].feasible ? points[k].Pbus : Infinity);
+  for (let k = 1; k < n - 1; k++) {
+    if (!evaluated[k] || !points[k].feasible || points[k].mode === 'fw') continue;
+    const nb = Math.max(P(k - 1), P(k + 1));
+    if (!(Number.isFinite(nb) && P(k) > (1 + TRANSITION_BUMP_TOL) * nb)) continue;
+    for (const { key } of vtolCandidateSpecs(ctx, points[k].V, { refine: true })) {
+      attempt(k, key, null, 'cold');
+      for (const j of [k - 1, k + 1]) if (j >= 1 && vtolBest[j]) attempt(k, key, vtolBest[j].warm, seedTag(j));
+    }
+    if (!(P(k) > (1 + TRANSITION_BUMP_TOL) * Math.max(P(k - 1), P(k + 1)))) continue;
+    // still a bump: fixed-pitch scan of the neighbours' cheapest families (trim.pitchScanTrim)
+    for (const j of [k - 1, k + 1]) {
+      const s = j >= 1 ? vtolBest[j] : null;
+      if (!s || tried[k].has(`scan|${s.key}`)) continue;
+      tried[k].add(`scan|${s.key}`);
+      const o = vtolCandidateOptions(ctx, points[k].V, s.key);
+      const r = o ? pitchScanTrim(ctx, points[k].V, o, { warm: s.warm }) : null;
+      if (r) { r.key = s.key; set(k, r); }
+    }
+  }
+}
+
 /**
  * Power-required curve P(V), 0 … vMax, minimum-power feasible trim at each airspeed (trim.bestTrimAt:
  * fixed-wing configuration vs the hover/transition candidates of the vtolType), warm-started from the
@@ -125,6 +233,7 @@ export function powerCurve(model, env = {}, opts = {}) {
   const warm = {};
   const n = Math.floor(vMax / step + 1e-9);
   let vtolWinning = true;   // keep evaluating hover/transition configurations until the wing-borne one wins
+  const vtolBest = [], vtolEval = [];
   for (let k = 0; k <= n; k++) {
     const V = Math.round(k * step * 1e6) / 1e6;
     const res = bestTrimAt(ctx, V, { warm, vtolWinning });
@@ -135,8 +244,11 @@ export function powerCurve(model, env = {}, opts = {}) {
     else p = { V, Pbus: null, mode: 'infeasible', feasible: false, pFw: null, pVtol: null };
     points.push(p);
     fwTrims.push(res.fw || null);
+    vtolBest.push(res.vtol || null);
+    vtolEval.push(res.candidates.some((c) => c.key !== 'fw'));
     if (opts.onPoint) opts.onPoint(p, k);
   }
+  if (opts.repair !== false) repairTransitionBranch(ctx, points, fwTrims, vtolBest, vtolEval);
   const grid = points.slice();
   const out = {
     points, pHover: grid[0]?.feasible ? grid[0].Pbus : null,
@@ -977,4 +1089,269 @@ export function transitionCorridor(model, env = {}, opts = {}) {
   const s = tj >= 0 ? model.servos[tj] : null;
   const tiltDeg = chis.map((c) => (s && !noTilt ? ((s.hoverAngle ?? 0) + c * ((s.cruiseAngle ?? s.hoverAngle ?? 0) - (s.hoverAngle ?? 0))) / DEG : c * 90));
   return { v, chi: chis, tiltDeg, feasible, power, theta, rowsIdentical: noTilt };
+}
+
+// ------------------------------------------------------------------------------- conversion-cruise audit
+
+/** Airspeeds of conversionCruiseStudy (m/s); the design cruise speed is always added. */
+export const CONVERSION_STUDY_SPEEDS = Object.freeze([14, 16, 18, 20, 22]);
+/** A trim counts as partially converted when its transition tilt is at least this far from airplane mode (deg). */
+export const CONVERSION_MIN_TILT_DEG = 5;
+
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const WING_GROUPS = ['wing', 'rearwing', 'canard'];
+
+/** Ideal (uniform-inflow, κ = 1) Glauert induced velocity of a disk of area A at thrust T and inflow (Vax, Vip). */
+function glauertInduced(T, rho, A, Vax, Vip) {
+  if (!(T > 1e-6)) return 0;
+  // f(v) = 2ρA v √(Vip² + (Vax + v)²) − T is increasing on [max(0, −Vax), ∞): bisection
+  let lo = Math.max(0, -Vax), hi = lo + Math.sqrt(T / (2 * rho * A)) + 1;
+  while (2 * rho * A * hi * Math.hypot(Vip, Vax + hi) < T) hi *= 2;
+  for (let k = 0; k < 60; k++) {
+    const m = 0.5 * (lo + hi);
+    if (2 * rho * A * m * Math.hypot(Vip, Vax + m) < T) lo = m; else hi = m;
+  }
+  return 0.5 * (lo + hi);
+}
+
+/** 4∫₀¹ x²√(x² + λ²) dx (closed form; = 1 at λ = 0): axial-inflow factor of the blade-section profile power. */
+function axialProfileFactor(lam) {
+  const a2 = lam * lam, s = Math.sqrt(1 + a2);
+  return 4 * ((2 + a2) * s / 8 - (lam > 1e-9 ? ((a2 * a2) / 8) * Math.log((1 + s) / lam) : 0));
+}
+
+/**
+ * Textbook rotor-loss estimate written independently of the rotor.js BEMT tables (audit cross-check): momentum
+ * theory plus a mean blade profile drag,
+ *   loss ≈ κ·T·v_i + (σ c̄_d / 8)·ρA(ΩR)³·F(λ)·(1 + k μ²),   c̄_l = 6 CT/σ,  c̄_d = cd0 + cd2 (c̄_l − clCdMin)²,
+ * v_i = uniform Glauert induced velocity at (V_ax, V_ip), F(λ) = axialProfileFactor(V_ax/ΩR) (section speed in axial
+ * flow), k = 3 / κ = 1 (lo: torque + H-force work of uniform drag) … k = 4.65 / κ = 1.2 (hi: Bramwell radial-flow
+ * term, non-uniform inflow). Uses only the blade's section coefficients and geometry. Returns [lo, hi] (W) or null
+ * for a rotor that is not turning or carries < 0.5 N.
+ */
+function closedFormRotorLoss(ro, T, Om, Vax, Vip, rho) {
+  const R = ro.R ?? ro.D / 2, A = Math.PI * R * R, bl = ro.blade || {};
+  const OR = Om * R;
+  if (!(T > 0.5) || !(OR > 1)) return null;
+  const sigma = ((ro.blades ?? 2) * (bl.chordRatio75 ?? 0.1)) / Math.PI;
+  const cl = (6 * T) / (rho * A * OR * OR * sigma);
+  const cd = (bl.cd0 ?? 0.02) + (bl.cd2 ?? 0.05) * (cl - (bl.clCdMin ?? 0.3)) ** 2;
+  const mu = Vip / OR, P0 = ((sigma * cd) / 8) * rho * A * OR ** 3 * axialProfileFactor(Math.max(0, Vax) / OR);
+  const Pi = T * glauertInduced(T, rho, A, Vax, Vip);
+  return [Pi + P0 * (1 + 3 * mu * mu), 1.2 * Pi + P0 * (1 + 4.65 * mu * mu)];
+}
+
+/**
+ * Energy audit of a converged level-flight trim `tr` (trimAt result; ctx = its trim context). Exact identities of
+ * the evaluated plant: P_bus = ΣP_shaft + motor/ESC losses + avionics; ΣP_shaft = ΣF_rotor·v + rotor losses, and in
+ * steady level flight ΣF_rotor·v = airframe drag power −(ΣF_surfaces + F_bodies)·v (gravity does no work), up to the
+ * trim residual (balanceW). Rotor loss = P_shaft − F_rotor·v is everything the rotor dissipates: induced (wake kinetic
+ * energy) + blade profile loss incl. the work of the H-force; inducedW is the ideal uniform-inflow Glauert value
+ * T·v_i at the trim inflow (κ = 1, a lower bound), profileOtherW the rest. Wing groups: inducedLocalW = Σ strips
+ * q_loc S C_L²/(πeA)·V (what the strip model charges, with the LOCAL dynamic pressure incl. rotor wash) vs
+ * inducedTrefftzW = L²/(q∞ π b² e)·V of the group's total lift (b² = AR·S): local < Trefftz would mean the slipstream
+ * is credited with an induced-drag reduction. Per rotor: J = V_ax/(nD), μ = V_ip/(ΩR), CT/σ (σ = N_b c₇₅/(πR)), disk
+ * incidence atan2(V_ip, V_ax) (90° = edgewise), propulsive efficiency F·v/P_shaft, |M_hub| (rigid-rotor hub moment).
+ * closedFormLossW (per rotor) / rotorLossCheck (sum over the thrusting rotors, vs the model's loss of the same rotors):
+ * the textbook momentum + mean-profile-drag estimate closedFormRotorLoss — independent of the rotor.js tables.
+ * lamC = V_ax/(ΩR), inTableGrid (operating point inside the fully-used rotor table grid, no edge blending),
+ * jZeroThrust = π·λ_zero of the rotor table (axial-flow zero-thrust advance ratio of the fixed-pitch prop).
+ */
+export function trimEnergyBreakdown(ctx, tr) {
+  const { model, rho, W } = ctx;
+  const { ev, q, residualN } = evaluateTrim(ctx, tr);
+  const v = ev.airVelBody, V = Math.hypot(v[0], v[1], v[2]);
+  const avW = model.avionicsPowerW || 0;
+  const Fr = [0, 0, 0];
+  let Pmech = 0, use = 0, loss = 0, ind = 0;
+  const chk = { modelW: 0, lo: 0, hi: 0 };   // thrusting rotors: model loss vs closedFormRotorLoss [lo, hi]
+  const rotors = ev.rotors.map((r, i) => {
+    const ro = model.rotors[i];
+    const R = ro.R ?? ro.D / 2, A = Math.PI * R * R;
+    Fr[0] += r.F[0]; Fr[1] += r.F[1]; Fr[2] += r.F[2];
+    const Vax = dot3(v, r.axis);
+    const Vip = Math.hypot(v[0] - Vax * r.axis[0], v[1] - Vax * r.axis[1], v[2] - Vax * r.axis[2]);
+    const useful = dot3(r.F, v), lossI = r.Pmech - useful;
+    const inducedW = r.T * glauertInduced(r.T, rho, A, Vax, Vip);
+    const Om = r.Omega, n = Om / (2 * Math.PI);
+    const sigma = ((ro.blades ?? 2) * (ro.blade?.chordRatio75 ?? 0.1)) / Math.PI;
+    Pmech += r.Pmech; use += useful; loss += lossI; ind += inducedW;
+    const cf = closedFormRotorLoss(ro, r.T, Om, Vax, Vip, rho);
+    if (cf) { chk.modelW += lossI; chk.lo += cf[0]; chk.hi += cf[1]; }
+    return {
+      T: r.T, H: Math.hypot(...(r.H || [0, 0, 0])), rpm: (Om * 60) / (2 * Math.PI), incidenceDeg: Math.atan2(Vip, Vax) / DEG,
+      J: n > 0 ? Vax / (n * 2 * R) : null, mu: Om > 0 ? Vip / (Om * R) : null,
+      CTsigma: Om > 0 ? r.T / (rho * A * (Om * R) ** 2) / sigma : null,
+      PbusW: r.Pbus, PmechW: r.Pmech, usefulW: useful, lossW: lossI, inducedW, profileOtherW: lossI - inducedW,
+      propEff: r.Pmech > 1 ? useful / r.Pmech : null, MhubNm: Math.hypot(...(r.Mhub || [0, 0, 0])),
+      closedFormLossW: cf,
+      // operating point vs the rotor table (grid metadata only): inside the fully-used grid, and the zero-thrust
+      // advance ratio J₀ = π·λ_zero (static-μ column) — J/J₀ → 1 means a fixed-pitch prop near zero thrust
+      lamC: Om > 0 ? Vax / (Om * R) : null,
+      inTableGrid: ro.table && Om > 0 ? Vax / (Om * R) >= ro.table.lamLoFull && Vax / (Om * R) <= ro.table.lamHiFull && Vip / (Om * R) <= ro.table.muHiFull : null,
+      jZeroThrust: ro.table && Number.isFinite(ro.table.lamZero) ? Math.PI * ro.table.lamZero : null,
+    };
+  });
+  const Fs = [0, 0, 0];
+  const dragW = {};
+  const groups = {};
+  const qInf = 0.5 * rho * V * V;
+  ev.surfaces.forEach((s, k) => {
+    Fs[0] += s.F[0]; Fs[1] += s.F[1]; Fs[2] += s.F[2];
+    dragW[s.group] = (dragW[s.group] || 0) - dot3(s.F, v);
+    if (!WING_GROUPS.includes(s.group)) return;
+    const surf = model.surfaces[k];
+    const g = groups[s.group] || (groups[s.group] = { liftN: 0, areaM2: 0, AR: surf.AR, e: surf.e, inducedLocalW: 0, inducedTrefftzW: null });
+    g.liftN += -qRotate(q, s.F)[2];
+    const kInd = surf.AR > 0 && surf.e > 0 ? 1 / (Math.PI * surf.e * surf.AR) : 0;
+    (s.strips || []).forEach((d, j) => {
+      const area = surf.strips[j].area;
+      g.areaM2 += area;
+      g.inducedLocalW += d.q * area * d.CL * d.CL * kInd * (1 - (d.sigma || 0)) * V;
+    });
+  });
+  let wingIndLocal = 0, wingIndTrefftz = 0;
+  for (const g of Object.values(groups)) {
+    const b2 = g.AR * g.areaM2;
+    g.inducedTrefftzW = qInf > 0 && b2 > 0 && g.e > 0 ? ((g.liftN * g.liftN) / (qInf * Math.PI * b2 * g.e)) * V : null;
+    wingIndLocal += g.inducedLocalW; wingIndTrefftz += g.inducedTrefftzW ?? 0;
+  }
+  const gF = ev.gear?.F || [0, 0, 0];
+  const Fb = [0, 1, 2].map((k) => ev.Fbody[k] - Fr[k] - Fs[k] - gF[k]);
+  dragW.body = -dot3(Fb, v);
+  const airframeDragW = Object.values(dragW).reduce((a, x) => a + x, 0);
+  return {
+    V, PbusW: ev.Pbus, avionicsW: avW, PmechW: Pmech, elecLossW: ev.Pbus - avW - Pmech,
+    rotorUsefulW: use, rotorLossW: loss, rotorInducedW: ind, rotorProfileOtherW: loss - ind,
+    airframeDragW, dragW, wingInducedLocalW: wingIndLocal, wingInducedTrefftzW: wingIndTrefftz, wingGroups: groups,
+    wingLiftShare: ev.wingLift / W, rotorLiftShare: ev.rotorLift / W,
+    propulsiveEff: Pmech > 1 ? use / Pmech : null, balanceW: use - airframeDragW, residualN, rotors,
+    rotorLossCheck: chk.modelW > 0 ? { modelW: chk.modelW, closedFormLoW: chk.lo, closedFormHiW: chk.hi } : null,
+  };
+}
+
+/**
+ * Copy of `model` whose motor-nacelle drag bodies ('nacelle <rotor name>', built in cruise orientation along body x)
+ * are rotated with their rotor's thrust axis at servo positions `servo`: CdA_k = CdA_axial·a_k² + CdA_cross,k·(1 − a_k²)
+ * (diagonal of the rotated drag tensor; a = rotor axis). The physics keeps the cruise-orientation CdA at every tilt,
+ * which under-charges a tilted nacelle's frontal area (Osprey: 0.0015 → 0.0034 m² per nacelle). Returns null when the
+ * model has no tilting nacelle bodies.
+ */
+export function nacelleOrientedModel(model, servo) {
+  let n = 0;
+  const bodies = model.bodies.map((b) => {
+    const ri = model.rotors.findIndex((r) => r.tiltServo >= 0 && b.name === `nacelle ${r.name}`);
+    if (ri < 0) return b;
+    n++;
+    const { axis } = rotorAxisAndHub(model.rotors[ri], servo);
+    const ax = b.CdA[0];
+    return { ...b, CdA: [0, 1, 2].map((k) => ax * axis[k] * axis[k] + (k === 0 ? b.CdA[2] : b.CdA[k]) * (1 - axis[k] * axis[k])) };
+  });
+  return n ? { ...model, bodies } : null;
+}
+
+/** Fixed-point re-trim of `tr` (family `key`) with the nacelle drag rotated to its own tilt (≤ 3 passes). */
+function nacelleCorrectedTrim(model, env, V, tr, o) {
+  let cur = tr;
+  for (let it = 0; it < 3; it++) {
+    const mc = nacelleOrientedModel(model, cur.servo);
+    if (!mc) return null;
+    const c = makeTrimContext(mc, env);
+    const r = o ? trimAt(c, { V, mode: 'all', iterations: 16, ...o, warm: cur.warm }) : fwTrim(c, V, { warm: cur.warm });
+    if (!r || !r.feasible) return it ? cur : null;
+    const moved = Math.max(...r.servo.map((x, j) => Math.abs(x - cur.servo[j])));
+    cur = r;
+    if (moved < 0.1 * DEG) break;
+  }
+  return cur;
+}
+
+/**
+ * Partial-conversion cruise audit for tilting designs (tilt-rotor / tilt-wing with a transition tilt): at each speed
+ * of opts.speeds (default CONVERSION_STUDY_SPEEDS + the design cruise speed) the airplane-mode trim (fwTrim) vs the
+ * cheapest hover/transition-configuration trim (all vtolCandidates families, then a fixed-pitch scan of the winning
+ * family, trim.pitchScanTrim), both full-model trims with the same feasibility rules. Each row: powers, saving,
+ * configuration (kind 'conversion' | 'retrim', servo tilt, degrees short of airplane mode, pitch, rotor lift share,
+ * thrust margin), the
+ * trimEnergyBreakdown of both trims and the decomposition of the bus-power difference
+ *   delta = { PbusW, elecLossW, wingInducedW, airframeOtherW, rotorInducedW, rotorProfileOtherW, residualW }
+ * (conv − fw; residualW closes the sum: trim residual × V), and — opts.nacelleCorrection (default true) for rows
+ * with a saving > 0.5 W — both trims re-done with the nacelle drag rotated with the tilt (nacelleOrientedModel),
+ * because the physics omits that drag change. The controller flies airplane mode (unless the model's control block
+ * offers cruiseTiltDeg: flownByController), so nothing here enters endurance, mission energy or the scores: the trade
+ * study reports it as an UNSCORED variant. opts: { speeds, cruiseV, scan = true, breakdown = true,
+ * nacelleCorrection = true, ctx }. Cost ≈ 0.3–0.6 s per speed.
+ */
+export function conversionCruiseStudy(model, env = {}, opts = {}) {
+  const t0 = Date.now();
+  const ctx = getCtx(model, env, opts.ctx);
+  const type = model.vtolType || 'tiltrotor';
+  const cruiseV = opts.cruiseV ?? model.control?.cruiseSpeed ?? 17;
+  const applicable = type !== 'tailsitter' && type !== 'standard' && ctx.transTilts.length > 0;
+  const out = {
+    applicable, vtolType: type, cruiseV, flownByController: Number.isFinite(model.control?.cruiseTiltDeg),
+    nacelleCorrection: opts.nacelleCorrection !== false, rows: [], design: null, best: null, ms: 0,
+  };
+  if (!applicable) {
+    out.reason = type === 'tailsitter' ? 'tailsitter: no tilting rotors (body pitch is the transition variable)'
+      : type === 'standard' ? 'lift + cruise rotors: no tilting rotors' : 'no transition tilt';
+    out.ms = Date.now() - t0;
+    return out;
+  }
+  const speeds = [...new Set([...(opts.speeds || CONVERSION_STUDY_SPEEDS), cruiseV])].sort((a, b) => a - b);
+  const tj = tiltIndex(ctx), ts = model.servos[tj];
+  const fin = (x) => (Number.isFinite(x) ? x : null);
+  for (const V of speeds) {
+    const fw0 = fwTrim(ctx, V);
+    const fw = fw0 && fw0.feasible ? fw0 : null;
+    let conv = null;
+    for (const c of vtolCandidates(ctx, V)) if (c.feasible && (!conv || c.Pbus < conv.Pbus)) conv = c;
+    if (conv && opts.scan !== false) {
+      const o = vtolCandidateOptions(ctx, V, conv.key);
+      const s = o ? pitchScanTrim(ctx, V, o, { warm: conv.warm }) : null;
+      if (s && s.Pbus < conv.Pbus) { s.key = conv.key; conv = s; }
+    }
+    const row = {
+      V, fwW: fin(fw?.Pbus), convW: fin(conv?.Pbus), key: conv?.key ?? null,
+      savingW: fw && conv ? fw.Pbus - conv.Pbus : null, savingPct: fw && conv ? (100 * (fw.Pbus - conv.Pbus)) / fw.Pbus : null,
+      tiltDeg: conv ? conv.servo[tj] / DEG : null,
+      shortOfCruiseDeg: conv ? Math.abs(conv.servo[tj] - (ts.cruiseAngle ?? ts.hoverAngle ?? 0)) / DEG : null,
+      thetaDeg: conv ? conv.theta / DEG : null, fwThetaDeg: fw ? fw.theta / DEG : null,
+      // 'conversion': rotors tilted ≥ CONVERSION_MIN_TILT_DEG away from airplane mode; 'retrim': the cheapest VTOL-family
+      // trim sits in the airplane-mode configuration (only pitch / flaps / idle lift rotors differ: trim redundancy,
+      // not conversion — e.g. tiltwing-tandem's tandem lift split by flaperons)
+      kind: conv ? (Math.abs(conv.servo[tj] - (ts.cruiseAngle ?? ts.hoverAngle ?? 0)) >= CONVERSION_MIN_TILT_DEG * DEG ? 'conversion' : 'retrim') : null,
+      rotorLiftShare: conv ? conv.rotorLift / ctx.W : null, thrustMargin: conv ? conv.thrustMargin : null,
+      fwThrustMargin: fw ? fw.thrustMargin : null,
+    };
+    if (opts.breakdown !== false) {
+      row.fw = fw ? trimEnergyBreakdown(ctx, fw) : null;
+      row.conv = conv ? trimEnergyBreakdown(ctx, conv) : null;
+      if (row.fw && row.conv) {
+        const a = row.fw, b = row.conv;
+        const d = {
+          PbusW: b.PbusW - a.PbusW, elecLossW: b.elecLossW - a.elecLossW,
+          wingInducedW: b.wingInducedLocalW - a.wingInducedLocalW,
+          airframeOtherW: (b.airframeDragW - b.wingInducedLocalW) - (a.airframeDragW - a.wingInducedLocalW),
+          rotorInducedW: b.rotorInducedW - a.rotorInducedW, rotorProfileOtherW: b.rotorProfileOtherW - a.rotorProfileOtherW,
+        };
+        d.residualW = d.PbusW - d.elecLossW - d.wingInducedW - d.airframeOtherW - d.rotorInducedW - d.rotorProfileOtherW;
+        row.delta = d;
+      }
+    }
+    if (out.nacelleCorrection && fw && conv && row.savingW > 0.5) {
+      const o = vtolCandidateOptions(ctx, V, String(conv.key).replace(/\*$/, ''));
+      const fc = nacelleCorrectedTrim(model, env, V, fw, null);
+      const cc = o ? nacelleCorrectedTrim(model, env, V, conv, o) : null;
+      row.fwNacelleW = fin(fc?.Pbus); row.convNacelleW = fin(cc?.Pbus);
+      row.savingNacelleW = fc && cc ? fc.Pbus - cc.Pbus : null;
+      row.savingNacellePct = fc && cc ? (100 * (fc.Pbus - cc.Pbus)) / fc.Pbus : null;
+      row.tiltNacelleDeg = cc ? cc.servo[tj] / DEG : null;
+    }
+    out.rows.push(row);
+  }
+  out.design = out.rows.find((r) => Math.abs(r.V - cruiseV) < 1e-9) || null;
+  for (const r of out.rows) if (Number.isFinite(r.savingPct) && (!out.best || r.savingPct > out.best.savingPct)) out.best = r;
+  out.ms = Date.now() - t0;
+  return out;
 }

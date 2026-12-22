@@ -28,7 +28,7 @@
 //   energies in the full study, estimates in the quick one). batteryMarginPct = energy available above the
 //   20 % reserve / missionEnergyWh − 1. Context: cruiseWhPerKm (P_cruise / 3.6 V), bestRangeWhPerKm (at
 //   V_br ≥ 1.25 V_s), hoverFM (electrical figure of merit), diskLoadingNm2, cruiseBestPowerW (cheapest trimmed
-//   configuration at the design speed; Osprey partial conversion — NOT flown, endurance uses airplane mode).
+//   configuration at the design speed; Osprey partial conversion — not flown by the presets, endurance uses airplane mode).
 //
 // COLD-WEATHER POLICY (SKY3-001 within the SKY3-008 envelope, −10 °C):
 //   pre-warmed pack (+20 °C at take-off, −10 °C air, self-heating) < 45 min  → HARD FAIL (SKY3-008): not
@@ -76,6 +76,40 @@
 //   Per-criterion raw values, normalised scores and weighted contributions are returned (raw, breakdown,
 //   contributions). DEFAULT_WEIGHTS (SPEC §6) is a plain object: pass any weights. WEIGHT_PROFILES holds
 //   named weight sets (balanced = DEFAULT_WEIGHTS, efficiency, robustness, simplicity).
+//   transitionRobustness is NOT computed here: it is the pass fraction of the steady-wind transition missions
+//   (wind from 0°/90°/180°, all seeds) of the closed-loop validation sweep (scripts/validate.js --seeds →
+//   docs/validation/robustness-seeds.json), attached by scripts/trade-study.js when that file covers every
+//   design (windTransitionRobustness); otherwise no design has it and it drops out of every weight sum.
+//
+// HOVER / TRANSITION EXPOSURE (efficiencyExposure, UNSCORED): the reference mission contains ≈ 1 min of hover and
+//   one transition pair; real operations may add hover (wind holds, aborted landings) or transitions (go-arounds).
+//   Each design's mission energy is reported for +0/1/2/4/6 min of hover and +0/1/2/4 transition pairs, with the
+//   break-even amounts between the lowest-energy designs. These quantities are already inside missionEnergy, so
+//   they are a sensitivity, not a criterion (scoring them again double-counts them).
+//
+// CONVERSION-CRUISE VARIANT (conversionCruiseVariant, UNSCORED): every preset cruises in airplane mode, and
+//   endurance / mission energy / scores use that. For tilting designs performance.conversionCruiseStudy (attached by
+//   scripts/trade-study.js as result.conversionCruise) trims the cheapest hover/transition-configuration alternative
+//   at 14–22 m/s and audits the power difference term by term (performance.js header, CONVERSION-CRUISE AUDIT). The
+//   variant reports the reference-mission energy each design would need if it cruised at its design speed in that
+//   configuration — trim-estimated, with and without the nacelle-drag correction — and the energy order it implies.
+//   FLOWN CHECK (flyConversionCruise, full study only): for every design whose design-speed optimum is a genuine
+//   partial conversion, the controller's opt-in partial-conversion cruise (control.cruiseTiltDeg = the trimmed optimum's
+//   tilt back from airplane mode; off in every preset: custom flight software beyond stock PX4/ArduPilot FW mode,
+//   SKY3-005) flies the transition-test mission, and airplane mode flies it with the same seed and sensors: flown steady
+//   cruise power and flown reference-mission energy of both, against the trim figures. It is information for the
+//   decision makers, not a criterion.
+//
+// FLOWN MISSIONS use the realistic sensor profile without the pitot calibration (scale) error (MISSION_SENSORS): the
+//   reference-mission energy is an expected value, and one draw of a zero-mean calibration error (2 % 1σ; +2.6 % for the
+//   default seed) would make every design fly its flown segments ≈ 2.6 % slow. The validation matrix keeps the draws
+//   (robustness); the hover-gust missions keep the validate.js sensor set so that they reproduce it run for run.
+//
+// PROP-PITCH MATCHING (propMatchingCheck, UNSCORED): every design rebuilt with only the pitch of its airplane-mode
+//   thrust props scaled (PROP_PITCH_FACTORS) and re-trimmed — hover / airplane-mode / cheapest-configuration power,
+//   static T/W and a first-order mission energy. It tests the mechanism behind a partial-conversion saving (a prop
+//   pitched for hover runs near its zero-thrust advance ratio in airplane mode) and shows how much of each design's
+//   mission energy is prop selection rather than configuration. The scores use the presets' props as they are.
 //
 // RANK ROBUSTNESS (rankRobustness): Monte-Carlo over weight vectors — uniform on the simplex of all profile
 //   criteria (Dirichlet(1, …, 1)) and Dirichlet concentrated around each profile (α_c = κ·w_c/Σw, κ = 40:
@@ -85,18 +119,19 @@
 // SENSITIVITY (sensitivityStudy): one-at-a-time perturbations of physical assumptions applied to every design
 //   (SENSITIVITY_CASES: C_D0 ±15 %, battery specific energy ±10 %, cruise propulsive efficiency ±0.05, hover
 //   figure of merit ±0.05, hotel power +15 W, and two operating-point variants), first-order recomputation of
-//   cruise / hover power, mission energy and endurance from each result's `basis` (perturbMetrics, method in
-//   its header) and re-ranking under the efficiency profile.
+//   cruise / hover power, mission energy, field endurance and the −10 °C (cold-soaked / pre-warmed, self-heating)
+//   endurance from each result's `basis` (perturbMetrics, method in its header) and re-ranking under the
+//   efficiency profile.
 
 import { G0 } from '../core/math.js';
 import { createRng } from '../core/rng.js';
 import { createBattery, CHEMISTRY } from '../physics/battery.js';
 import { buildVehicle } from '../vehicle/builder.js';
 import { runMission } from '../sim/simulator.js';
-import { makeTrimContext } from './trim.js';
+import { makeTrimContext, bestTrimAt, trimHover, fwTrim } from './trim.js';
 import {
   powerCurve, enduranceStudy, enduranceEstimate, enduranceBudget, staticThrustToWeight, windHoverCheck, transitionEnergyEstimate,
-  hoverEfficiency, missionEnergy, coldEnduranceStudy, enduranceThermal, REFERENCE_MISSION,
+  hoverEfficiency, missionEnergy, coldEnduranceStudy, enduranceThermal, cruiseTrim, REFERENCE_MISSION,
 } from './performance.js';
 
 export const DEFAULT_WEIGHTS = {
@@ -132,34 +167,36 @@ export const CRITERIA = {
   enduranceCold: { label: 'Endurance at −10 °C (cold-soaked pack)', key: 'enduranceColdMin', better: 'high', unit: 'min', norm: 'threshold', threshold: REQ.enduranceMin, goal: 90, req: 'SKY3-001/008' },
   windMargin: { label: '10 m/s wind hover thrust margin (worst orientation)', key: 'windMarginWorst', better: 'high', unit: '', norm: 'threshold', threshold: 0, goal: 0.4, req: 'SKY3-009' },
   twMargin: { label: 'Moment-balanced T/W, worst temperature corner', key: 'twBalancedWorst', better: 'high', unit: '', norm: 'threshold', threshold: REQ.twBalancedMin, goal: REQ.tw, req: 'SKY3-008/009' },
+  // pass fraction of the closed-loop validation sweep's steady-wind transition missions (6.5 m/s + turbulence,
+  // wind from 0°/90°/180°, every seed): s = fraction passed (every failed run costs the same). Attached by
+  // scripts/trade-study.js from docs/validation/robustness-seeds.json (windTransitionRobustness), never computed here.
+  transitionRobustness: { label: 'Wind-transition pass fraction (closed-loop validation sweep)', key: 'transitionRobustness', better: 'high', unit: '', norm: 'threshold', threshold: 0, goal: 1, req: 'SKY3-002', source: 'validation' },
 };
 
 /**
  * Named weight profiles (UI selector; rankRobustness samples around each). Weights sum to 1.
  *   balanced     SPEC §6 default weights (unchanged).
- *   efficiency   the team's priority: reference-mission energy (0.50); endurance at the design speed (0.20: the
- *                same energy seen through the pack — sag and cutoff at the landing current); hover power (0.15:
- *                exposure to hover time beyond the reference mission's ≈ 1 min — wind, aborted landings) and
- *                transition energy (0.15: repeated transitions, go-arounds). NOTE (review): hover and transition
- *                energy are already INSIDE missionEnergy, so these two criteria count them a second time, and their
- *                'relative' normalisation turns small absolute differences into large score differences (0.5 Wh of
- *                transition energy = 0.3 % of the mission energy ≈ 2.5 score points, more than a 4 % mission-energy
- *                difference). The profile's rank 1 can therefore differ from the lowest-energy design; the study
- *                reports both, with the extra hover time / number of extra transitions per mission at which the
- *                two would break even in energy (efficiencyAttribution). The weights are a decision for the team.
- *   robustness   gust hold worst direction (0.35), worst-corner moment-balanced T/W (0.25), 10 m/s wind margin
- *                worst orientation (0.20), cold-soaked −10 °C endurance (0.20).
+ *   efficiency   the team's priority: reference-mission energy (0.75) and the cold-soaked −10 °C endurance (0.25:
+ *                the energy margin at the requirement's cold corner, SKY3-001 within SKY3-008). Hover power and
+ *                transition energy are NOT criteria here: both are already inside missionEnergy (the reference
+ *                mission flies ≈ 1 min of hover and one transition pair), so weighting them again counted them twice
+ *                (the old profile, 0.50 / 0.20 endurance / 0.15 hover / 0.15 transition, ranked a design with 4.8 %
+ *                more mission energy first). Exposure to extra hover / transitions is reported, unscored, by
+ *                efficiencyExposure. (Lead decision on structural grounds, before results.)
+ *   robustness   gust hold worst direction (0.25), wind-transition pass fraction of the closed-loop validation sweep
+ *                (0.25; dropped from the weight sum when the sweep file is unavailable), worst-corner moment-balanced
+ *                T/W (0.20), 10 m/s wind margin worst orientation (0.15), cold-soaked −10 °C endurance (0.15).
  *   simplicity   mechanical complexity (0.50), take-off mass (0.25), transport (0.25).
  */
 export const WEIGHT_PROFILES = deepFreeze({
   balanced: { label: 'Balanced (SPEC §6)', description: 'Default weights: endurance, hover/transition power, gust hold, complexity, mass, transport.', weights: { ...DEFAULT_WEIGHTS } },
   efficiency: {
-    label: 'Power efficiency', description: 'Reference-mission energy (45 min cruise + VTOL segments), plus endurance, hover power and transition energy (the last two are also inside the mission energy: counted twice as an exposure hedge).',
-    weights: { missionEnergy: 0.50, endurance: 0.20, hoverPower: 0.15, transitionEnergy: 0.15 },
+    label: 'Power efficiency', description: 'Reference-mission energy (take-off, hover holds, both transitions, 45 min cruise, landing) and the cold-soaked −10 °C endurance (energy margin at the cold corner). Hover and transition energy are inside the mission energy; extra-hover / extra-transition exposure is reported separately, unscored.',
+    weights: { missionEnergy: 0.75, enduranceCold: 0.25 },
   },
   robustness: {
-    label: 'Robustness', description: 'Gust hold (worst of side / head-on), worst-corner T/W headroom, 10 m/s wind margin in the worst orientation, cold-soaked endurance at −10 °C.',
-    weights: { gustHold: 0.35, twMargin: 0.25, windMargin: 0.20, enduranceCold: 0.20 },
+    label: 'Robustness', description: 'Gust hold (worst of side / head-on), wind-transition pass fraction (closed-loop validation sweep, when available), worst-corner T/W headroom, 10 m/s wind margin in the worst orientation, cold-soaked endurance at −10 °C.',
+    weights: { gustHold: 0.25, transitionRobustness: 0.25, twMargin: 0.20, windMargin: 0.15, enduranceCold: 0.15 },
   },
   simplicity: { label: 'Simplicity', description: 'Mechanical complexity (actuators, tilt mechanisms), take-off mass, sedan-trunk transport.', weights: { complexity: 0.50, mass: 0.25, transport: 0.25 } },
 });
@@ -205,6 +242,12 @@ function gustEnv(env, dirDeg, opts, K = 0) {
 export const GUST_SEEDS = Object.freeze([0, 5, 9, 13]);
 
 /**
+ * Sensor option of the flown energy missions (transition-test; flyConversionCruise): the realistic profile (or the
+ * SKY3_SENSORS profile) without the pitot calibration scale error — see the header, FLOWN MISSIONS.
+ */
+export const MISSION_SENSORS = Object.freeze({ airspeedScaleSigma: 0 });
+
+/**
  * Gust-hold metrics from hover-gust runs [{ dir (deg the gust comes from), seed (offset, default 0), s
  * (Simulator.summary()) }], any number of turbulence realisations (seeds) per direction. The max horizontal hold
  * error of ONE run is a single sample of a random variable: over the validation seeds it spreads up to 6× (e.g.
@@ -244,6 +287,28 @@ export function gustMetrics(runs) {
 export function gustHoldWorst(m = {}) {
   const v = [m.gustHoldMaxM, m.gustHoldErrM].filter(Number.isFinite);
   return v.length ? Math.max(...v) : null;
+}
+
+/** Steady-wind transition cases of the closed-loop validation sweep (scripts/validate.js): 6.5 m/s + turbulence. */
+export const WIND_TRANSITION_CASES = Object.freeze(['wind0', 'wind90', 'wind180']);
+
+/**
+ * transitionRobustness criterion from the closed-loop validation sweep: per design, the fraction of its steady-wind
+ * transition runs (WIND_TRANSITION_CASES, every seed in the file) that passed validate.js's criteria.
+ * runs: the sweep's `results` array ([{ preset, case, seed, pass }]); ids: the evaluated designs.
+ * Returns { rows: { id: { passed, n, fraction } }, complete } — complete = every id has at least one wind run. The
+ * criterion is only meaningful for the whole set: callers attach it to NO design unless complete (a design without
+ * runs would otherwise score 0 on it), and it is then dropped from every weight sum (effectiveWeights).
+ */
+export function windTransitionRobustness(runs, ids) {
+  const rows = {};
+  for (const id of ids || []) {
+    const rs = (runs || []).filter((r) => r && r.preset === id && WIND_TRANSITION_CASES.includes(r.case));
+    if (!rs.length) continue;
+    const passed = rs.filter((r) => r.pass === true).length;
+    rows[id] = { passed, n: rs.length, fraction: passed / rs.length };
+  }
+  return { rows, complete: (ids || []).length > 0 && (ids || []).every((id) => rows[id]) };
 }
 
 /**
@@ -323,7 +388,7 @@ export function evaluatePreset(params, env = {}, opts = {}) {
   }
   let mission = null, gust = null, gustHead = null;
   if (doMission) {
-    const r = runMission(model, { env, missionType: 'transition-test', missionOpts: { cruiseSpeed: cruiseV, cruiseTime: opts.cruiseTime ?? 30 }, maxTime: 300 });
+    const r = runMission(model, { env, missionType: 'transition-test', sensors: { ...MISSION_SENSORS }, missionOpts: { cruiseSpeed: cruiseV, cruiseTime: opts.cruiseTime ?? 30 }, maxTime: 300 });
     const s = r.summary;
     mission = s;
     metrics.missionOk = !s.crashed && s.finished && !!s.front && !!s.back;
@@ -384,9 +449,23 @@ export function evaluatePreset(params, env = {}, opts = {}) {
   const caseAt = (t) => es.cases.find((c) => c.tempC === t);
   const pHref = pc.pHover;
   const trAt = (c) => (Number.isFinite(c?.hoverPowerW) && pHref > 0 ? (eTr * c.hoverPowerW) / pHref : eTr);
+  let coldBasis = null;
   if (temps.includes(REQ.coldC) && model.battery) {
     const c = caseAt(REQ.coldC);
     coldStudy = coldEnduranceStudy(model, env, { tempC: REQ.coldC, prewarmC: REQ.prewarmC, cruiseV, pHover: c?.hoverPowerW, pCruise: c?.cruisePowerW, transitionEnergyWh: trAt(c) });
+    // cold operating points for the sensitivity study (perturbMetrics re-runs the cold endurance from these):
+    // the same inputs as the cold study, plus the airplane-mode power at V_be,c and the cheapest configuration's
+    // power at the design speed, both trimmed at the cold air density
+    const coldEnv = { ...env, tempC: REQ.coldC };
+    let cctx = null;
+    const cold = () => (cctx ||= makeTrimContext(model, coldEnv));
+    const vbeC = Number.isFinite(pc.vBestEnduranceConstrained) ? cruiseTrim(model, coldEnv, pc.vBestEnduranceConstrained, cold()) : null;
+    let bestC = null;
+    if (pc.cruiseBest && pc.cruiseBest.mode !== 'fw' && pc.cruiseBest.savingW > 0.5) { const b = bestTrimAt(cold(), cruiseV, { allVtol: true }); bestC = b.best ? b.best.Pbus : null; }
+    coldBasis = {
+      tempC: REQ.coldC, prewarmC: REQ.prewarmC, pHover: fin(c?.hoverPowerW), pCruise: fin(c?.cruisePowerW), transitionWh: fin(trAt(c)),
+      rhoRatio: Number.isFinite(c?.rho) && ctx.rho > 0 ? c.rho / ctx.rho : null, vbePbus: fin(vbeC?.Pbus), bestPbus: fin(bestC),
+    };
     const v = (e) => (e && e.feasible ? e.cruiseMinutes : 0);
     metrics.enduranceColdMin = v(coldStudy.soaked);
     metrics.enduranceColdWarmMin = v(coldStudy.prewarmed);
@@ -423,6 +502,7 @@ export function evaluatePreset(params, env = {}, opts = {}) {
     vbe: { V: fin(pc.vBestEnduranceConstrained), Pbus: fin(pc.pAtVbeConstrained) },
     cruiseBest: pc.cruiseBest ? { ...pc.cruiseBest } : null,
     transitionWh: eTr,
+    cold: coldBasis,
     missionSegments: me.segments.map((s) => ({ id: s.id, wh: s.wh, s: s.s, source: s.source })),
   };
   const result = {
@@ -706,7 +786,7 @@ export const SENSITIVITY_CASES = Object.freeze([
   { id: 'fm-05', label: 'Hover figure of merit −0.05', type: 'physics', kind: 'fm', d: -0.05 },
   { id: 'hotel+15', label: 'Hotel power +15 W (e.g. Jetson "Super" mode)', type: 'physics', kind: 'hotel', dW: 15 },
   { id: 'vbe', label: 'Cruise at V_be,c (≥ 1.25 V_s) instead of the design speed', type: 'operating', kind: 'speed' },
-  { id: 'bestConfig', label: 'Cruise in the cheapest trimmed configuration (Osprey: partial conversion; NOT flown by the controller)', type: 'operating', kind: 'bestConfig' },
+  { id: 'bestConfig', label: 'Cruise in the cheapest trimmed configuration (Osprey: partial conversion; opt-in control.cruiseTiltDeg, off in the presets)', type: 'operating', kind: 'bestConfig' },
 ]);
 
 /**
@@ -721,8 +801,18 @@ export const SENSITIVITY_CASES = Object.freeze([
  *   hotel      +dW on hover and cruise power and on every mission segment (dW × its duration).
  *   speed      cruise at V_be,c with its trimmed power (endurance and mission cruise at that speed).
  *   bestConfig cruise at the cheapest trimmed configuration's power at the design speed (pc.cruiseBest).
+ *   cruiseSaving  P_cruise − dW (pc.dW: the trimmed saving of an alternative cruise configuration at the design
+ *              speed, conversionCruiseVariant); the cold cruise shaft power is scaled by the same ratio
+ *              (P − P_av)·(P_cruise − dW − P_av)/(P_cruise − P_av).
  * Endurance is always re-computed with enduranceBudget on the same battery model as the baseline, so the
- * baseline itself is reproduced exactly with an empty perturbation. Returns a new metrics object.
+ * baseline itself is reproduced exactly with an empty perturbation.
+ * Cold corner (basis.cold, from the evaluated cold study: −10 °C hover / cruise power and transition energy at the
+ * cold air density): the same perturbation is applied to the cold operating point — cd0: ΔP × ρ_cold/ρ (parasite
+ * drag ∝ ρ at the same true airspeed); etaCruise / fm: P_shaft × η/(η + d) resp. FM/(FM + d) (the same relations
+ * as above, written on the shaft power); hotel: +dW; speed / bestConfig: the cold trims at V_be,c and of the
+ * cheapest configuration stored in the basis — and enduranceColdMin / enduranceColdWarmMin are re-run with
+ * enduranceThermal (cold-soaked / pre-warmed pack, self-heating) exactly as coldEnduranceStudy does.
+ * Returns a new metrics object.
  */
 export function perturbMetrics(metrics, basis, pc = {}) {
   const m = { ...metrics };
@@ -733,25 +823,41 @@ export function perturbMetrics(metrics, basis, pc = {}) {
   let segs = (b.missionSegments || []).map((s) => ({ ...s }));
   let eTr = b.transitionWh ?? 0;
   let spec = b.batterySpec;
+  const cb = b.cold && Number.isFinite(b.cold.pHover) && Number.isFinite(b.cold.pCruise) ? b.cold : null;
+  let PcC = cb?.pCruise, PhC = cb?.pHover, eTrC = cb?.transitionWh ?? 0;
   const eta = Number.isFinite(b.cruise.propPowerW) && Pc - av > 0 ? b.cruise.propPowerW / (Pc - av) : null;
   const vtolScale = (k) => { segs = segs.map((s) => (s.id === 'cruise' ? s : { ...s, wh: s.wh * k })); eTr *= k; };
   const setCruise = (P) => { segs = segs.map((s) => (s.id === 'cruise' && Number.isFinite(s.wh) ? { ...s, wh: s.wh + ((P - Pc) * s.s) / 3600 } : s)); Pc = P; };
   switch (pc.kind) {
-    case 'cd0': if (Number.isFinite(b.cruise.D0N) && eta > 0) setCruise(Pc + (pc.f * b.cruise.D0N * V) / eta); break;
+    case 'cd0': if (Number.isFinite(b.cruise.D0N) && eta > 0) { const dP = (pc.f * b.cruise.D0N * V) / eta; setCruise(Pc + dP); if (cb) PcC += dP * (cb.rhoRatio ?? 1); } break;
     case 'battery': if (spec) spec = { ...spec, cellAh: (spec.cellAh ?? CHEMISTRY[spec.chemistry]?.cellAh ?? CHEMISTRY.liion.cellAh) * (1 + pc.f) }; break;   // spec without cellAh: chemistry default (battery.js)
-    case 'etaCruise': if (eta > 0) setCruise(av + b.cruise.propPowerW / (eta + pc.d)); break;
-    case 'fm': if (b.hover.FM > 0 && Number.isFinite(b.hover.idealW)) { const Ph2 = av + b.hover.idealW / (b.hover.FM + pc.d); vtolScale(Ph2 / Ph); Ph = Ph2; } break;
+    case 'etaCruise': if (eta > 0) { setCruise(av + b.cruise.propPowerW / (eta + pc.d)); if (cb) PcC = av + ((PcC - av) * eta) / (eta + pc.d); } break;
+    case 'fm': if (b.hover.FM > 0 && Number.isFinite(b.hover.idealW)) {
+      const Ph2 = av + b.hover.idealW / (b.hover.FM + pc.d); vtolScale(Ph2 / Ph); Ph = Ph2;
+      if (cb) { const PhC2 = av + ((PhC - av) * b.hover.FM) / (b.hover.FM + pc.d); eTrC *= PhC2 / PhC; PhC = PhC2; }
+    } break;
     case 'hotel': {
       const tTr = segs.filter((s) => s.id === 'front' || s.id === 'back').reduce((a, s) => a + (s.s || 0), 0);
       segs = segs.map((s) => (s.id === 'cruise' ? s : { ...s, wh: s.wh + (pc.dW * (s.s || 0)) / 3600 }));
       setCruise(Pc + pc.dW);
       Ph += pc.dW;
       eTr += (pc.dW * tTr) / 3600;
+      if (cb) { PcC += pc.dW; PhC += pc.dW; eTrC += (pc.dW * tTr) / 3600; }
       break;
     }
-    case 'speed': if (Number.isFinite(b.vbe?.Pbus) && b.vbe.V > 0) { setCruise(b.vbe.Pbus); V = b.vbe.V; } break;
-    case 'bestConfig': if (Number.isFinite(b.cruiseBest?.Pbus)) setCruise(b.cruiseBest.Pbus); break;
+    case 'speed': if (Number.isFinite(b.vbe?.Pbus) && b.vbe.V > 0) { setCruise(b.vbe.Pbus); V = b.vbe.V; if (cb) PcC = Number.isFinite(cb.vbePbus) ? cb.vbePbus : NaN; } break;
+    case 'bestConfig': if (Number.isFinite(b.cruiseBest?.Pbus)) { setCruise(b.cruiseBest.Pbus); if (cb && b.cruiseBest.mode !== 'fw' && b.cruiseBest.savingW > 0.5) PcC = Number.isFinite(cb.bestPbus) ? cb.bestPbus : NaN; } break;
+    case 'cruiseSaving': if (Number.isFinite(pc.dW) && Pc - av > 0) { const k = (Pc - pc.dW - av) / (Pc - av); setCruise(Pc - pc.dW); if (cb) PcC = av + (PcC - av) * k; } break;
     default: break;
+  }
+  if (cb && spec) {
+    const o = { cruiseV: V, pHover: PhC, pCruise: PcC, transitionEnergyWh: eTrC };
+    const pm = { battery: spec };   // enduranceThermal needs only the pack spec when the powers are given
+    const v = (e) => (e && e.feasible ? e.cruiseMinutes : 0);
+    if (Number.isFinite(PcC) && Number.isFinite(PhC)) {
+      m.enduranceColdMin = v(enduranceThermal(pm, { tempC: cb.tempC }, { ...o, packTempC0: cb.tempC }));
+      m.enduranceColdWarmMin = v(enduranceThermal(pm, { tempC: cb.tempC }, { ...o, packTempC0: cb.prewarmC }));
+    } else { m.enduranceColdMin = null; m.enduranceColdWarmMin = null; }
   }
   m.cruisePowerW = Pc; m.hoverPowerW = Ph; m.cruiseV = V;
   m.transitionEnergyWh = eTr;
@@ -807,9 +913,62 @@ export function sensitivityStudy(results, opts = {}) {
   };
 }
 
+/** Extra hover minutes and extra transition pairs per mission tabulated by efficiencyExposure. */
+export const EXPOSURE_HOVER_MIN = Object.freeze([0, 1, 2, 4, 6]);
+export const EXPOSURE_TRANSITION_PAIRS = Object.freeze([0, 1, 2, 4]);
+
+/**
+ * Hover / transition exposure of the reference-mission energy — an UNSCORED sensitivity (see header): hover power
+ * and transition energy are already inside missionEnergy, the question here is how the energy ORDER changes when
+ * operations add hover time (wind holds, aborted landings) or transitions (go-arounds) beyond the reference
+ * mission's ≈ 1 min of hover and one transition pair.
+ *   E(h) = E_mission + P_hover · h            (h extra minutes of hover; P_hover = trimmed hover power, field temp.)
+ *   E(n) = E_mission + n · E_transition       (n extra front + back transition pairs; E_transition = transitionEnergyWh:
+ *                                               flown when available, booked to steady cruise speed)
+ * Break-even between two of the `top` designs L (lower mission energy) and H: the extra hover time / number of
+ * extra transition pairs at which they need the same energy, ΔE / (P_hover,L − P_hover,H) resp.
+ * ΔE / (E_tr,L − E_tr,H); null ('never') when H hovers / transitions at no lower cost than L.
+ * top = the opts.top (default 3) lowest-mission-energy designs among those without a hard failure (all designs if
+ * fewer than two are feasible). opts: { hoverMin, transitionPairs, top, feasible: Set of ids (default: no hard
+ * failure by hardFailures) }.
+ * Returns { hoverMin, transitionPairs, designs: [{ id, name, feasible, missionEnergyWh, hoverPowerW,
+ *   transitionEnergyWh, vsHoverWh[], vsTransitionsWh[] }] sorted by mission energy, top: [id], pairs: [{ low, high,
+ *   energyGapWh, breakEvenHoverMin, breakEvenTransitionPairs }] }, or null with fewer than two usable designs.
+ */
+export function efficiencyExposure(results, opts = {}) {
+  const hoverMin = opts.hoverMin || EXPOSURE_HOVER_MIN, pairsN = opts.transitionPairs || EXPOSURE_TRANSITION_PAIRS;
+  const ok = (results || []).filter((r) => r && r.metrics && !r.error && Number.isFinite(r.metrics.missionEnergyWh) && Number.isFinite(r.metrics.hoverPowerW) && Number.isFinite(r.metrics.transitionEnergyWh));
+  if (ok.length < 2) return null;
+  const feas = opts.feasible || new Set(ok.filter((r) => hardFailures(r.metrics).length === 0).map((r) => r.id));
+  const designs = ok.map((r) => {
+    const m = r.metrics;
+    return {
+      id: r.id, name: r.name, feasible: feas.has(r.id), missionEnergyWh: m.missionEnergyWh, hoverPowerW: m.hoverPowerW, transitionEnergyWh: m.transitionEnergyWh,
+      vsHoverWh: hoverMin.map((h) => m.missionEnergyWh + (m.hoverPowerW * h) / 60),
+      vsTransitionsWh: pairsN.map((n) => m.missionEnergyWh + n * m.transitionEnergyWh),
+    };
+  }).sort((a, b) => a.missionEnergyWh - b.missionEnergyWh);
+  const pool = designs.filter((d) => d.feasible).length >= 2 ? designs.filter((d) => d.feasible) : designs;
+  const top = pool.slice(0, Math.max(2, opts.top ?? 3));
+  const pairs = [];
+  for (let i = 0; i < top.length; i++) {
+    for (let j = i + 1; j < top.length; j++) {
+      const L = top[i], H = top[j], dE = H.missionEnergyWh - L.missionEnergyWh;
+      const dPh = L.hoverPowerW - H.hoverPowerW, dTr = L.transitionEnergyWh - H.transitionEnergyWh;
+      pairs.push({
+        low: L.id, high: H.id, energyGapWh: dE,
+        breakEvenHoverMin: dE >= 0 && dPh > 0 ? (60 * dE) / dPh : null,
+        breakEvenTransitionPairs: dE >= 0 && dTr > 0 ? dE / dTr : null,
+      });
+    }
+  }
+  return { hoverMin: [...hoverMin], transitionPairs: [...pairsN], designs, top: top.map((d) => d.id), pairs };
+}
+
 /**
  * Why a profile's rank 1 (default: the efficiency profile, hard fails ranked last) differs from the design with the
- * lowest reference-mission energy among the feasible designs, in physical terms:
+ * lowest reference-mission energy among the feasible designs, in physical terms (with the efficiency profile of
+ * missionEnergy + enduranceCold this happens only when the cold-corner endurance outweighs the energy difference):
  *   contributionDiff[c]  score points of criterion c, rank 1 minus lowest-energy design (scoreDesigns contributions)
  *   breakEvenHoverS      extra hover time per mission at which the two need the same energy:
  *                        ΔE_mission / (P_hover,low − P_hover,top)  (null unless rank 1 hovers cheaper)
@@ -840,6 +999,226 @@ export function efficiencyAttribution(results, scored) {
     breakEvenHoverS: dE > 0 && dPh > 0 ? (dE * 3600) / dPh : null,
     breakEvenTransitionPairs: dE > 0 && dTr > 0 ? dE / dTr : null,
   };
+}
+
+/** Below this power difference (W) the cheapest trimmed configuration counts as "no change" (trim tolerance). */
+export const CONVERSION_SAVING_MIN_W = 0.5;
+
+/**
+ * Cruise duration (s) of the flown conversion-cruise check: the reference mission's full cruise, so that the flown
+ * mission energy needs no extrapolation (a short cruise measures the power at the start-of-mission state of charge:
+ * Osprey airplane mode 288.5 W in a 90 s cruise vs 292.0 W averaged over 45 min, trim 291.8 W). scripts/trade-study.js
+ * --conversion-cruise-s shortens it for quick iterations (≥ 60 s: tilt slew + steady-power window).
+ */
+export const CONVERSION_FLOWN_CRUISE_S = REFERENCE_MISSION.cruiseMin * 60;
+
+/**
+ * Should the conversion-cruise variant of a design be flown (flyConversionCruise)? Rule fixed before any flown result:
+ * its conversionCruiseStudy design-speed optimum is a genuine partial conversion (kind 'conversion': transition tilt ≥
+ * CONVERSION_MIN_TILT_DEG away from airplane mode) that saves more than CONVERSION_SAVING_MIN_W, and the controller's
+ * cruiseTiltDeg option applies to the design (tilt-rotor / tilt-wing).
+ */
+export function conversionFlightApplies(cc, vtolType) {
+  const d = cc?.applicable ? cc.design : null;
+  return !!(d && d.kind === 'conversion' && d.savingW > CONVERSION_SAVING_MIN_W && Number.isFinite(d.shortOfCruiseDeg) && (vtolType === 'tiltrotor' || vtolType === 'tiltwing'));
+}
+
+/**
+ * Flown check of the conversion-cruise variant (UNSCORED; header): the transition-test mission (take-off, hover,
+ * front transition, cruise, back transition, hover, landing) flown twice with the same seed and MISSION_SENSORS and a
+ * cruise of opts.cruiseTime (default CONVERSION_FLOWN_CRUISE_S = the reference mission's 45 min) at the design speed —
+ * airplane mode (the preset) and the controller's opt-in partial-conversion cruise, control.cruiseTiltDeg = opts.tiltDeg
+ * (degrees of transition tilt back from airplane mode; the script passes the trimmed optimum's shortOfCruiseDeg). Per
+ * run: ok (finished, no crash, both transitions, no abort event); cruise energy and its mean power over all cruise
+ * phases (incl. the acceleration after the hand-over and the tilt slew); the steady cruise power of the second half of
+ * the main cruise phase (Simulator steady-power metric) with the mean flown tilt-servo angle and airspeed over that
+ * window; flown front / back transition energy; and the reference-mission energy of the run (performance.missionEnergy
+ * flown segments: take-off, holds at their flown mean power × the reference hold time, transitions, landing; cruise =
+ * the flown cruise energy, a cruise shorter / longer than the reference cruise extended / trimmed at the flown steady
+ * power). opts: { tiltDeg, cruiseV, cruiseTime, pHover, hoverEff, maxTime = cruiseTime + 400 }.
+ * Returns { tiltDeg, cruiseV, cruiseTimeS, fw: run, conv: run, savingW (mean cruise power fw − conv), savingPct,
+ *   missionSavingWh } — ≈ 2 × 8 s for a 90 s cruise, ≈ 2 × 3 min for the 45 min default.
+ */
+export function flyConversionCruise(params, env = {}, opts = {}) {
+  const V = opts.cruiseV ?? params?.control?.cruiseSpeed ?? 17;
+  const ct = opts.cruiseTime ?? CONVERSION_FLOWN_CRUISE_S;
+  const tReq = REFERENCE_MISSION.cruiseMin * 60;
+  const fly = (tiltDeg) => {
+    const p = structuredClone(params);
+    p.control = { ...(p.control || {}) };
+    if (tiltDeg != null) p.control.cruiseTiltDeg = tiltDeg; else delete p.control.cruiseTiltDeg;
+    const model = buildVehicle(p);
+    const { summary: s, log } = runMission(model, { env, missionType: 'transition-test', sensors: { ...MISSION_SENSORS }, missionOpts: { cruiseSpeed: V, cruiseTime: ct }, maxTime: opts.maxTime ?? ct + 400 });
+    const aborts = (s.events || []).filter((e) => /abort/.test(e.type)).map((e) => `${e.type}${e.reason ? `(${e.reason})` : ''}`);
+    const ok = !!(s.finished && !s.crashed && s.front && s.back && !aborts.length);
+    const crs = (s.phases || []).filter((x) => x.name === 'cruise');
+    const cr = crs.length ? crs.reduce((a, x) => (x.duration > a.duration ? x : a)) : null;
+    const win = cr ? log.filter((f) => f.t >= cr.t0 + cr.duration / 2 && f.t <= cr.t1) : [];
+    const mean = (fn) => (win.length ? win.reduce((a, f) => a + fn(f), 0) / win.length : null);
+    const crWh = crs.reduce((a, x) => a + x.energyWh, 0), crS = crs.reduce((a, x) => a + x.duration, 0);
+    const pc = s.cruiseSteadyPowerW;
+    let missionWh = null, source = null;
+    if (ok && Number.isFinite(pc) && crS > 0) {
+      const me = missionEnergy(model, { pHover: opts.pHover, pCruise: pc, cruiseV: V, hoverEff: opts.hoverEff ?? null, flown: s });
+      // cruise = flown cruise energy, extended (or trimmed) to the reference cruise time at the flown steady power
+      const cruiseWh = crWh + (pc * (tReq - crS)) / 3600;
+      const other = me.segments.filter((x) => x.id !== 'cruise');
+      if (other.every((x) => Number.isFinite(x.wh))) { missionWh = other.reduce((a, x) => a + x.wh, 0) + cruiseWh; source = me.source; }
+    }
+    return {
+      tiltDeg: tiltDeg ?? 0, ok, finished: !!s.finished, crashed: !!s.crashed, aborts,
+      cruiseWh: fin(crWh), cruiseS: fin(crS), cruiseMeanPowerW: crS > 0 ? fin((crWh * 3600) / crS) : null,
+      cruiseSteadyPowerW: fin(pc), cruiseSteadyPowerRawW: fin(s.cruiseSteadyPowerRawW),
+      tiltServoDeg: fin(mean((f) => (f.tiltDeg && f.tiltDeg.length ? f.tiltDeg[0] : NaN))), airspeed: fin(mean((f) => f.airspeed)),
+      frontWh: fin(s.front?.energyWh), backWh: fin(s.back?.energyWh),
+      missionWh: fin(missionWh), missionSource: source,
+    };
+  };
+  const fw = fly(null), conv = fly(opts.tiltDeg);
+  const dP = Number.isFinite(fw.cruiseMeanPowerW) && Number.isFinite(conv.cruiseMeanPowerW) ? fw.cruiseMeanPowerW - conv.cruiseMeanPowerW : null;
+  return {
+    tiltDeg: opts.tiltDeg, cruiseV: V, cruiseTimeS: ct, fw, conv,
+    savingW: fin(dP), savingPct: Number.isFinite(dP) && fw.cruiseMeanPowerW > 0 ? (100 * dP) / fw.cruiseMeanPowerW : null,
+    missionSavingWh: Number.isFinite(fw.missionWh) && Number.isFinite(conv.missionWh) ? fw.missionWh - conv.missionWh : null,
+  };
+}
+
+/**
+ * UNSCORED conversion-cruise variant of the reference-mission energy (see header). For each design with a
+ * conversionCruise study (performance.conversionCruiseStudy, attached by the trade-study script):
+ *   ΔP      = P_airplane − P_cheapest at the design cruise speed (design row of the study; 0 if ≤ CONVERSION_SAVING_MIN_W
+ *             or the study is not applicable — tailsitter / lift+cruise designs)
+ *   variant = perturbMetrics(metrics, basis, { kind: 'cruiseSaving', dW: ΔP }): the cruise segment of the reference
+ *             mission at the cheaper power (E_var = E_mission − ΔP·cruiseMin/60; the front transition stays booked to
+ *             airplane mode, which slightly overstates E_var for a converted cruise), field endurance and battery
+ *             margin, and the −10 °C cold-soaked / pre-warmed endurance with the cold cruise shaft power scaled by the
+ *             same ratio — then hardFailures() of those metrics (cruise power decides SKY3-001 and the SKY3-008 cold
+ *             endurance verdict, so a design's hard-fail status can change in the variant)
+ *   nacelle = the same with the saving re-trimmed with the nacelle drag rotated with the tilt (savingNacelleW; the
+ *             physics keeps the cruise-orientation nacelle CdA)
+ *   flown   = (designs with d.conversionFlown, flyConversionCruise) the flown check: mean flown cruise power of
+ *             airplane mode and of the partial conversion vs their trims, flown saving, the reference-mission energy of
+ *             both flown runs, and variantFlown = the variant with the FLOWN saving (perturbMetrics 'cruiseSaving',
+ *             hard fails re-evaluated as above)
+ * Orders by mission energy: of the designs without a hard failure in the baseline / in the variant / in the nacelle-
+ * corrected variant / in the variant with the flown saving where flown (feasible = no hard failure; baseline hard
+ * fails from d.hardFails, else hardFailures(metrics)).
+ * Returns { rows: [{ id, name, feasible, applicable, reason, kind, flownByController, cruiseV, tiltDeg,
+ *   shortOfCruiseDeg, rotorLiftShare, fwW, bestW, savingW, savingPct, savingNacelleW, savingNacellePct, missionWh,
+ *   cruiseMin, variantWh, variantNacelleWh, variant: { feasible, hardFails[id], enduranceMin, enduranceColdMin,
+ *   enduranceColdWarmMin, batteryMarginPct }, variantNacelle: {…}, flown: null | { tiltDeg, ok, cruiseTimeS, fwTrimW,
+ *   convTrimW, fwFlownW / convFlownW (mean flown cruise power), fwSteadyW, convSteadyW, savingW, savingPct, fwMissionWh,
+ *   convMissionWh, missionSavingWh, tiltServoDeg, airspeed,
+ *   aborts, variantFlownWh, variantFlown: {…} }, speeds: [{ V, kind, savingW, savingPct, savingNacellePct }] }],
+ *   baselineOrder, variantOrder, variantNacelleOrder, variantFlownOrder, changed, changedNacelle, changedFlown } or
+ *   null when no design has a study.
+ */
+export function conversionCruiseVariant(designs) {
+  const ok = (designs || []).filter((d) => d && !d.error && d.metrics);
+  if (!ok.some((d) => d.conversionCruise)) return null;
+  const rows = ok.map((d) => {
+    const cc = d.conversionCruise, m = d.metrics;
+    const hf0 = d.hardFails ?? hardFailures(m);
+    const dr = cc?.applicable ? cc.design : null;
+    const cruiseMin = d.missionEnergy?.cruiseMin ?? REFERENCE_MISSION.cruiseMin;
+    const sv = (x) => (Number.isFinite(x) && x > CONVERSION_SAVING_MIN_W ? x : 0);
+    const dP = sv(dr?.savingW);
+    const dPn = Number.isFinite(dr?.savingNacelleW) ? sv(dr.savingNacelleW) : dP;
+    const vary = (dW) => {
+      const pm = dW > 0 && d.basis ? perturbMetrics(m, d.basis, { kind: 'cruiseSaving', dW }) : m;
+      const hf = dW > 0 && d.basis ? hardFailures(pm) : hf0;
+      return {
+        missionWh: Number.isFinite(pm.missionEnergyWh) ? pm.missionEnergyWh : null, feasible: hf.length === 0, hardFails: hf.map((h) => h.id),
+        enduranceMin: pm.enduranceMin ?? null, enduranceColdMin: pm.enduranceColdMin ?? null, enduranceColdWarmMin: pm.enduranceColdWarmMin ?? null,
+        batteryMarginPct: pm.batteryMarginPct ?? null,
+      };
+    };
+    const v = vary(dP), vn = vary(dPn);
+    const fl = d.conversionFlown;
+    let flown = null;
+    if (fl && fl.fw && fl.conv) {
+      const ok = !!(fl.fw.ok && fl.conv.ok);
+      const dF = ok && Number.isFinite(fl.savingW) ? fl.savingW : null;
+      const vf = Number.isFinite(dF) ? vary(Math.max(0, dF)) : null;
+      flown = {
+        tiltDeg: fl.tiltDeg ?? null, ok, fwTrimW: dr?.fwW ?? null, convTrimW: dr?.convW ?? null,
+        cruiseTimeS: fl.cruiseTimeS ?? null, fwFlownW: fl.fw.cruiseMeanPowerW ?? null, convFlownW: fl.conv.cruiseMeanPowerW ?? null,
+        fwSteadyW: fl.fw.cruiseSteadyPowerW ?? null, convSteadyW: fl.conv.cruiseSteadyPowerW ?? null, savingW: dF, savingPct: ok ? fl.savingPct ?? null : null,
+        fwMissionWh: fl.fw.missionWh ?? null, convMissionWh: fl.conv.missionWh ?? null, missionSavingWh: ok ? fl.missionSavingWh ?? null : null,
+        tiltServoDeg: fl.conv.tiltServoDeg ?? null, airspeed: fl.conv.airspeed ?? null, aborts: [...(fl.fw.aborts || []), ...(fl.conv.aborts || [])],
+        variantFlownWh: vf ? vf.missionWh : null, variantFlown: vf,
+      };
+    }
+    return {
+      id: d.id, name: d.name, feasible: hf0.length === 0, applicable: !!cc?.applicable, reason: cc?.reason ?? (cc ? null : 'no study'), kind: dr?.kind ?? null,
+      flownByController: !!cc?.flownByController, cruiseV: cc?.cruiseV ?? m.cruiseV ?? null,
+      tiltDeg: dr?.tiltDeg ?? null, shortOfCruiseDeg: dr?.shortOfCruiseDeg ?? null, rotorLiftShare: dr?.rotorLiftShare ?? null,
+      fwW: dr?.fwW ?? null, bestW: dr ? (dP > 0 ? dr.convW : dr.fwW) : null,
+      savingW: dP, savingPct: dr?.fwW > 0 ? (100 * dP) / dr.fwW : 0,
+      savingNacelleW: dPn, savingNacellePct: dr?.fwNacelleW > 0 ? (100 * dPn) / dr.fwNacelleW : dr?.fwW > 0 ? (100 * dPn) / dr.fwW : 0,
+      missionWh: Number.isFinite(m.missionEnergyWh) ? m.missionEnergyWh : null, cruiseMin,
+      variantWh: v.missionWh, variantNacelleWh: vn.missionWh, variant: v, variantNacelle: vn, flown,
+      speeds: (cc?.rows || []).map((r) => ({ V: r.V, kind: r.kind ?? null, savingW: r.savingW ?? null, savingPct: r.savingPct ?? null, savingNacellePct: r.savingNacellePct ?? null })),
+    };
+  });
+  const order = (val, feas) => rows.filter((r) => feas(r) && Number.isFinite(val(r))).sort((a, b) => val(a) - val(b)).map((r) => r.id);
+  const baselineOrder = order((r) => r.missionWh, (r) => r.feasible);
+  const variantOrder = order((r) => r.variantWh, (r) => r.variant.feasible);
+  const variantNacelleOrder = order((r) => r.variantNacelleWh, (r) => r.variantNacelle.feasible);
+  // flown saving where the variant was flown (and flown cleanly), the trim variant elsewhere
+  const fv = (r) => (r.flown?.variantFlown ? r.flown.variantFlown : r.variant);
+  const variantFlownOrder = rows.some((r) => r.flown) ? order((r) => fv(r).missionWh, (r) => fv(r).feasible) : null;
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  return {
+    rows, baselineOrder, variantOrder, variantNacelleOrder, variantFlownOrder,
+    changed: !same(baselineOrder, variantOrder), changedNacelle: !same(baselineOrder, variantNacelleOrder), changedFlown: variantFlownOrder ? !same(baselineOrder, variantFlownOrder) : false,
+  };
+}
+
+/** Pitch factors of propMatchingCheck (×1 = the preset; for a 12-in pitch: 12, 14, 16, 18 in). */
+export const PROP_PITCH_FACTORS = Object.freeze([1, 7 / 6, 4 / 3, 3 / 2]);
+/** conversionCruiseVariant rows with a partial-conversion saving of at least this (% of airplane mode) get a propMatchingCheck. */
+export const PROP_MATCH_MIN_SAVING_PCT = 5;
+
+/**
+ * Prop-matching check behind a partial-conversion saving (UNSCORED; audit of the conversion-cruise variant): is the
+ * airplane-mode penalty a property of the configuration or of the fixed prop pitch? The same design is rebuilt with
+ * the pitch of its airplane-mode thrust props (rotor groups with fwMode 'thrust') × each factor — nothing else
+ * changes (diameter, motor, mass) — and re-trimmed: hover power (trimHover), airplane-mode power at the design speed
+ * (fwTrim), the cheapest trimmed configuration at that speed (bestTrimAt allVtol: airplane mode or partial conversion)
+ * and the static T/W at the field temperature (SKY3-009 ≥ REQ.tw: more pitch at the same motor costs static thrust).
+ * missionWhEst scales the reference-mission segments of the preset (opts.missionSegments, basis.missionSegments):
+ * cruise by the airplane-mode power ratio, every other segment by the hover power ratio (first order; the ×1 row
+ * reproduces the preset's mission energy). Returns { groups: [{ id, prop, pitchIn }], cruiseV, rows: [{ factor,
+ * pitchIn, hoverW, cruiseW, cheapestW, cheapestMode, tw, twOk, missionWhEst }] } or null when the design has no
+ * airplane-mode thrust props. opts: { factors = PROP_PITCH_FACTORS, cruiseV, missionSegments }. Cost ≈ 0.3 s per factor.
+ */
+export function propMatchingCheck(params, env = {}, opts = {}) {
+  const groups = Object.entries(params?.rotors || {}).filter(([, g]) => g && g.fwMode === 'thrust' && g.prop && g.prop.pitch > 0).map(([id]) => id);
+  if (!groups.length) return null;
+  const V = opts.cruiseV ?? params.control?.cruiseSpeed ?? 17;
+  const segs = opts.missionSegments || null;
+  const rows = [];
+  for (const k of opts.factors || PROP_PITCH_FACTORS) {
+    const p = structuredClone(params);
+    for (const id of groups) p.rotors[id].prop.pitch *= k;
+    const m = buildVehicle(p);
+    const ctx = makeTrimContext(m, env);
+    const h = trimHover(ctx), fw = fwTrim(ctx, V), b = bestTrimAt(ctx, V, { allVtol: true });
+    const tw = staticThrustToWeight(m, env, { ctx });
+    rows.push({
+      factor: k, pitchIn: p.rotors[groups[0]].prop.pitch / 0.0254, hoverW: fin(h?.feasible ? h.Pbus : null), cruiseW: fin(fw?.feasible ? fw.Pbus : null),
+      cheapestW: fin(b.best?.Pbus), cheapestMode: b.best?.modeLabel ?? null, tw: fin(tw.tw), twOk: Number.isFinite(tw.tw) ? tw.tw >= REQ.tw : null, missionWhEst: null,
+    });
+  }
+  const r0 = rows.find((r) => r.factor === 1);
+  if (segs && r0 && r0.hoverW > 0 && r0.cruiseW > 0 && segs.every((s) => Number.isFinite(s.wh))) {
+    for (const r of rows) {
+      if (!(r.hoverW > 0 && r.cruiseW > 0)) continue;
+      r.missionWhEst = segs.reduce((a, s) => a + s.wh * (s.id === 'cruise' ? r.cruiseW / r0.cruiseW : r.hoverW / r0.hoverW), 0);
+    }
+  }
+  return { groups: groups.map((id) => ({ id, prop: params.rotors[id].prop.name ?? null, pitchIn: params.rotors[id].prop.pitch / 0.0254 })), cruiseV: V, rows };
 }
 
 export { G0, REFERENCE_MISSION };

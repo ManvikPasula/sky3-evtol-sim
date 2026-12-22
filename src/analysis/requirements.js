@@ -38,6 +38,8 @@ import { G0 } from '../core/math.js';
 import { createBattery } from '../physics/battery.js';
 
 const fmt = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : '—');
+/** Minutes against the 45 min requirement: one decimal, more while the rounded value would hide that x < 45 (44.98 → "44.98"). */
+const fmtMin = (x, lim = 45) => { if (!Number.isFinite(x)) return '—'; let d = 1, t = x.toFixed(d); while (d < 4 && x < lim && parseFloat(t) >= lim) t = x.toFixed(++d); return t; };
 const RHO0 = 1.225;
 
 /** Gust and stall-limited load factors at airspeed V (sea-level ρ), see header. */
@@ -72,11 +74,11 @@ export function checkRequirements(model, metrics = {}, mission = null) {
       const corners = [['−10 °C', m.enduranceColdMin], ['40 °C', m.enduranceHotMin]].filter(([, v]) => Number.isFinite(v));
       const bad = corners.filter(([, v]) => v < 45);
       const status = e < 45 ? 'fail' : bad.length ? 'warn' : 'pass';
-      const val = `${fmt(e, 1)} min` + (corners.length ? ` (${corners.map(([k, v]) => `${k} ${fmt(v, 1)}`).join(', ')})` : '');
+      const val = `${fmtMin(e)} min` + (corners.length ? ` (${corners.map(([k, v]) => `${k} ${fmtMin(v)}`).join(', ')})` : '');
       const mission = Number.isFinite(m.missionEnergyWh)
         ? ` Reference mission (climb 30 m, both transitions, 45 min cruise, landing): ${fmt(m.missionEnergyWh, 0)} Wh${m.missionEnergySource ? ` (${m.missionEnergySource})` : ''}${Number.isFinite(m.batteryMarginPct) ? `, battery margin ${m.batteryMarginPct >= 0 ? '+' : ''}${fmt(m.batteryMarginPct, 0)} % over the energy available above the reserve` : ''}.`
         : '';
-      const coldTxt = Number.isFinite(m.enduranceColdWarmMin) ? ` −10 °C with a cold-soaked pack (self-heating included); pre-warmed (+20 °C) pack ${fmt(m.enduranceColdWarmMin, 1)} min — see SKY3-008.` : ' Corner values below 45 min are graded under SKY3-008.';
+      const coldTxt = Number.isFinite(m.enduranceColdWarmMin) ? ` −10 °C with a cold-soaked pack (self-heating included); pre-warmed (+20 °C) pack ${fmtMin(m.enduranceColdWarmMin)} min — see SKY3-008.` : ' Corner values below 45 min are graded under SKY3-008.';
       add('SKY3-001', t, status, val, '≥ 45 min',
         `Cruise at ${fmt(m.cruiseV ?? cruiseV, 1)} m/s${m.cruiseV == null ? ' (assumed design speed)' : ''} after hover and both transitions, 20 % reserve; energy to the cutoff voltage at the landing-hover current (sag and temperature included).`
         + mission + (bad.length ? coldTxt : ''));
@@ -155,11 +157,11 @@ export function checkRequirements(model, metrics = {}, mission = null) {
     }
     if (Number.isFinite(m.enduranceColdMin)) {
       const warm = m.enduranceColdWarmMin;
-      parts.push(`endurance −10 °C ${fmt(m.enduranceColdMin, 1)} min${Number.isFinite(warm) ? ` cold-soaked / ${fmt(warm, 1)} min pre-warmed` : ''}`);
+      parts.push(`endurance −10 °C ${fmtMin(m.enduranceColdMin)} min${Number.isFinite(warm) ? ` cold-soaked / ${fmtMin(warm)} min pre-warmed` : ''}`);
       if (Number.isFinite(warm)) {
         // cold policy (header): pre-warmed < 45 → fail; cold-soaked < 45 with pre-warmed ≥ 45 → warn + mitigation
-        if (warm < 45) { worse('fail'); notes.push(`45 min not reached at −10 °C even with a pack pre-warmed to +20 °C (${fmt(warm, 1)} min): needs a bigger pack or lower cruise power`); }
-        else if (m.enduranceColdMin < 45) { worse('warn'); notes.push(`cold-soaked pack gives ${fmt(m.enduranceColdMin, 1)} min < 45: keep packs in an insulated / heated box until take-off (≥ +20 °C gives ${fmt(warm, 1)} min)`); }
+        if (warm < 45) { worse('fail'); notes.push(`45 min not reached at −10 °C even with a pack pre-warmed to +20 °C (${fmtMin(warm)} min): needs a bigger pack or lower cruise power`); }
+        else if (m.enduranceColdMin < 45) { worse('warn'); notes.push(`cold-soaked pack gives ${fmtMin(m.enduranceColdMin)} min < 45: keep packs in an insulated / heated box until take-off (≥ +20 °C gives ${fmtMin(warm)} min)`); }
         else worse('pass');
         if (Number.isFinite(m.packTempColdLandC)) notes.push(`self-heating: cold-soaked pack at ${fmt(m.packTempColdLandC, 1)} °C when the landing starts`);
       }

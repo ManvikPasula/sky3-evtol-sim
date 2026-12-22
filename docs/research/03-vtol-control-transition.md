@@ -216,6 +216,8 @@ Result: roll/pitch have priority over yaw; thrust is sacrificed (lowered) before
 
 ### 3.3 Recommended sim allocator: effectiveness update + WLS (Härkegård 2002)
 
+> Correction (current code): the WLS allocator is implemented, but the weights are ordered (Fx, Fy, Fz, L, M, N): multicopter [0, 0, 10, 100, 100, 5], transition [6, 0, 10, 100, 100, 5], FW [3, 0, 0, 100, 100, 20]. Tailsitter and back-transition variants differ; see `src/control/controller.js`.
+
 **Effectiveness update every control step**, linearized about the current state x and actuator state u₀:
 
 - **Rotor i, normalized thrust command u ∈ [0,1].** Use T = u·T_max(V_axial) from the BEM table:
@@ -337,6 +339,8 @@ Plant per axis: angular acceleration = (τ_max/I)·u, with motor lag 1/(τ_m s +
 - Tilt servos (geared, loaded): 60–120 °/s in practice. PX4 implies 90 °/s (VT_BT_TILT_DUR = 1 s); ArduPilot defaults to 40 °/s, wiki "typical" 15 °/s. Use **rate limit 60 °/s, ω_n 15–20 rad/s**.
 
 ### 4.3 INDI for hybrids (Smeur 2016 JGCD; Smeur, Höppener, De Wagter IMAV 2017; Smeur 2018 PhD thesis; Smeur, Bronz, de Croon JGCD 43(2) 2020) [S/M]
+
+> Correction (current code): INDI + WLS is the only inner loop; there is no PID option. Feedback is filtered with 2nd-order Butterworth filters at 10 Hz (moment channels) and 3 Hz (force channels) (`indiCutoffHz`, `indiForceCutoffHz`).
 - **Law:** Δu = WLS(G(x), ν − Ω̇_f), then u = u_f + Δu.
   - ν = K_ω(ω_ref − ω) (+ feed-forward); ω_ref = K_η·e_att.
   - Ω̇_f = filtered angular acceleration from differentiated gyro.
@@ -521,6 +525,8 @@ For Sky3 [C]:
 ---
 
 ## 8. Compact default parameter set for the sim (MAIN 2+2, Sky3 class) [C/M]
+
+> Correction (current code): these are research-stage suggestions. The code runs physics at 500 Hz and the whole controller at 250 Hz; the roll limit is 30°; the guidance period is 15 s; presets set tilt slew, transition speeds and bandwidths (`src/vehicle/presets.js`, `src/control/vtol.js`). Aborts use an attitude/rate quad-chute and a 15 m altitude-loss limit.
 
 | Group | Values |
 |---|---|

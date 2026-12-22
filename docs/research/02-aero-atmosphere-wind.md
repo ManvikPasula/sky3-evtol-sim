@@ -83,6 +83,8 @@ Goman–Khrabrov-type [M]: τ1·σ̇_d + σ_d = σ(α − τ2·α̇), with τ1 �
 
 ## 2. Airfoils for 2–3 m span UAVs (Re 2–5×10⁵)
 
+> Correction (current code): the SD7062 used by the presets has c_lα = 5.7/rad and c_lmax = 1.35 (`src/vehicle/presets.js`), not the 5.8 / 1.45 suggested below.
+
 Re = ρVc/μ ≈ 4.1×10⁵ for c = 0.30 m at 20 m/s (ISA SL) [C]. Values are approximate, for Re ≈ 3×10⁵. The E387 row is partly sourced. The rest are [M], from the UIUC LSAT volumes (Selig et al., https://m-selig.ae.illinois.edu/uiuc_lsat/Low-Speed-Airfoil-Data-V3.pdf) and XFOIL experience.
 
 | Airfoil (t/c) | c_l0 | α_L0 | c_lα /rad | c_lmax (α) | c_d,min | c_m,c/4 | Use |
@@ -182,6 +184,8 @@ Measured anchors: stationary lift props turned perpendicular rather than paralle
 
 ## 6. Propeller slipstream, wing download, tilt-wing and tailsitter effects
 
+> Correction (current code): the wake (`rotorWashVelocity` in `src/physics/rotor.js`) is a skewed cylinder with mass-conservation contraction, faded between 5R and 8R. There is no finite-slipstream factor k_ss and no separate download coefficient k_dl; download comes from the wash acting on the wing strips and drag bodies.
+
 ### 6.1 Momentum-theory slipstream
 - Induced velocity at the disk (axial component V_ax of the inflow): **v_i = −V_ax/2 + √((V_ax/2)² + T/(2ρA))**. Far wake: V_ax + 2v_i = √(V_ax² + 2T/(ρA)) [S: momentum-theory derivation, consistent with DLR tilt-wing report].
 - **Axial development** (vortex-cylinder model, uniform loading) [M: Leishman/McCormick]: Δv(x) = v_i·(1 + x/√(R² + x²)). Contraction from continuity: **r(x) = R·√((V_ax + v_i)/(V_ax + Δv(x)))**. Far-wake contraction in hover is R/√2 [S: NASA TM X-62138, matches momentum theory].
@@ -254,11 +258,15 @@ All values [C]. Hover effects:
 ## 8. Wind, turbulence and gusts
 
 ### 8.1 Mean wind and shear
+
+> Correction (current code): `src/core/wind.js` uses a power law, U(h) = U6·(h/6)^(1/7) with h clamped to ≥ 0.5 m, not the log profile.
 Log profile [M; MIL-F-8785C form]: U(h) = W20·ln(h/z0)/ln(6.1 m/z0). MIL-F-8785C uses z0 = 0.046 m (0.15 ft) for terminal phases and 0.6 m (2 ft) otherwise. Use z0 = 0.03 m for open grass.
 - With W20 = 6.5 m/s and z0 = 0.03 m [C]: U = 3.4 m/s at 0.5 m, 4.3 m/s at 1 m, 6.3 m/s at 5 m, 8.5 m/s at 30 m.
 - Clamp h ≥ 0.3 m.
 
 ### 8.2 Dryden turbulence, low altitude (10 ft < h < 1000 ft)
+
+> Correction (current code): the filter speed is the vehicle speed relative to the mean wind, max(|v − U_mean|, 1 m/s), not the max(|V_air|, W20, 1) "hover fix" at the end of this section.
 Sources: MIL-F-8785C; MIL-HDBK-1797 [S: MathWorks Dryden pages, Wikipedia, radlab-sketch implementation; exact TF forms M].
 - **Intensities:** σ_w = 0.1·W20, and σ_u = σ_v = σ_w/(0.177 + 0.000823h)^0.4, with h in ft.
 - Reference W20 levels: light = 15 kt (7.7 m/s), moderate = 30 kt (15.4 m/s), severe = 45 kt (23.1 m/s) [S: MathWorks].

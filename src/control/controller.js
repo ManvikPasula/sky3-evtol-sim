@@ -146,6 +146,10 @@ export class FlightController {
     this.backBelowVs = 0; this.backWingRelease = false;
     this.frontPending = null; // front-transition request held by the stability gate (see _frontGate)
     this.aoaOff = null; // synthetic-AoA offset filter (see _aoaEst)
+    this.turb = { lp: null, var: 0, n: 0, wasFw: false }; // vertical-gust intensity estimate (see _turbUpdate)
+    this.qcT = { att: 0, rate: 0 }; // attitude / rate quad-chute persistence timers (see _qcMonitor)
+    this.qcE = null;                // previous attitude errors (rad) for the quad-chute recovery test
+    this.qcPeak = {};              // per-mode peaks of the quad-chute metrics (rad, rad/s; diagnostics)
     this.airInit = false; // re-seed the air-data filters from the next sample (UI resets reuse the controller)
     if (this.fWind) this.fWind.forEach((f) => f.reset(0));
   }
@@ -273,8 +277,9 @@ export class FlightController {
     const V = sensors.airspeed;
     // forward (body-x) airspeed for the tilt schedules and the transition triggers: the wing and the tilted rotors
     // see the flow component along the fuselage, and reverse flow (tail wind in hover) must not count as forward
-    // speed. The pitot already measures body-x flow ('realistic'); an airspeed MAGNITUDE ('ideal' profile) is bounded
-    // by the nav air-velocity body-x component (+1.5 m/s for turbulence the nav filter does not see).
+    // speed. The pitot reads 0 in reverse flow and falls off beyond ≈ ±15° of flow angle ('realistic'); any airspeed
+    // reading (incl. the 'ideal' MAGNITUDE) is bounded by the nav air-velocity body-x component (+1.5 m/s for
+    // turbulence the nav filter does not see).
     const Vfwd = Math.max(0, Math.min(V, sensors.airVelBody[0] + 1.5));
     const alt = -sensors.pos[2];
     const t = sensors.t;
@@ -327,7 +332,10 @@ export class FlightController {
     const req = this.request;
     this.request = null;
     if (this.twDelta && !['hover', 'takeoff', 'land'].includes(this.mode)) this.twDelta = slew(this.twDelta, 0, 30 * DEG * dt);
-    const out = this._modeLogic(dt, sensors, req, { euler, gs, V, Vfwd, alt, t, R, Rt });
+    const kk = { euler, gs, V, Vfwd, alt, t, R, Rt };
+    let out = this._modeLogic(dt, sensors, req, kk);
+    // attitude / rate quad-chute (front transition, FW, back transition) → multicopter mode, same tick
+    if (this._qcMonitor(dt, sensors, out, kk)) out = this._mcOut(dt, sensors, kk);
 
     // ---- allocation
     const cmd = this._allocate(dt, sensors, out, { wdF, sfF, TF, SF, Tmeas, Macc, Fext, Fact });
@@ -672,6 +680,117 @@ export class FlightController {
     }
   }
 
+  /**
+   * ATTITUDE / RATE QUAD-CHUTE (PX4 VT_FW_QC_P / VT_FW_QC_R; ArduPilot Q_ASSIST_ANGLE / Q_ASSIST_DELAY; plus a body-rate
+   * guard), active in the front transition, in fixed-wing flight and in the back transition. The existing altitude /
+   * timeout quad-chutes react to the CONSEQUENCE of a departure (15 m of height loss: the Osprey that departed in the
+   * reverse flow of a downwind front transition tumbled at ~200°/s for 2.5 s before they fired); this one reacts to the
+   * departure itself. Conditions (tr.qc* parameters, see vtol.js for the threshold rationale and measured margins):
+   *   |θ − θ_sp| > qcPitchErrDeg   or   |φ − φ_sp| > qcRollErrDeg   or   |φ| > qcRollDeg      held qcAttTime (0.25 s)
+   *     (an error counts only while it is not recovering: it must not be on course to drop below its threshold within
+   *      qcAttTime — setpoint steps from the pilot or the L1 guidance start with large, quickly shrinking errors)
+   *   |ω| > qcRateDeg while the total attitude-error angle grows                          held qcRateTime (0.1 s)
+   * θ, φ = elevations of body x and body y above the horizon (actual vs setpoint attitude of this tick): equal to the
+   * Euler pitch and ≈ roll·cosθ near level flight, and free of the Euler singularity of a nose-up tailsitter.
+   * Action: multicopter mode at once (PX4: "quad-chute → MC_MODE"), see _quadChuteToMc. tr.qcAttitude === false disables.
+   * Returns true when it fired. Also records per-mode peaks of the four metrics (this.qcPeak) for the reports.
+   */
+  _qcMonitor(dt, s, out, k) {
+    const mode = this.mode;
+    if ((mode !== 'front' && mode !== 'back' && mode !== 'fw') || !out || !out.qSp) { this.qcT.att = 0; this.qcT.rate = 0; this.qcE = null; return false; }
+    const tr = this.tr, c = this.c;
+    const q = s.q, qs = out.qSp;
+    // elevations: z-component (NED down) of the rotated body axes
+    const xz = 2 * (q[1] * q[3] - q[0] * q[2]), yz = 2 * (q[2] * q[3] + q[0] * q[1]);
+    const xzs = 2 * (qs[1] * qs[3] - qs[0] * qs[2]), yzs = 2 * (qs[2] * qs[3] + qs[0] * qs[1]);
+    const th = Math.asin(clamp(-xz, -1, 1)), thS = Math.asin(clamp(-xzs, -1, 1));
+    const ph = Math.asin(clamp(yz, -1, 1)), phS = Math.asin(clamp(yzs, -1, 1));
+    const ePitch = Math.abs(th - thS), eRoll = Math.abs(ph - phS), roll = Math.abs(ph);
+    const w = s.omega, rate = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    const pk = this.qcPeak[mode] || (this.qcPeak[mode] = { pitchErr: 0, rollErr: 0, roll: 0, rate: 0 });
+    if (ePitch > pk.pitchErr) pk.pitchErr = ePitch;
+    if (eRoll > pk.rollErr) pk.rollErr = eRoll;
+    if (roll > pk.roll) pk.roll = roll;
+    if (rate > pk.rate) pk.rate = rate;
+    // total attitude-error angle (rotation from the actual to the setpoint attitude, ∈ [0, π]; monotone in the true
+    // attitude difference, unlike the elevations, which fold back beyond ±90°)
+    const angTo = (a) => 2 * Math.acos(Math.min(1, Math.abs(a[0] * qs[0] + a[1] * qs[1] + a[2] * qs[2] + a[3] * qs[3])));
+    const eAng = angTo(q);
+    // Error rates due to the AIRCRAFT's motion (rad/s): this tick's errors minus the previous attitude's errors against
+    // the SAME (current) setpoint, so setpoint steps and setpoint noise do not enter; low-passed (τ 0.03 s) against
+    // attitude-estimate noise. Used by the recovery tests below.
+    const pe = this.qcE;
+    let dP = 0, dR = 0, dA = 0;
+    if (pe) {
+      const a = Math.min(1, dt / 0.03);
+      pe.dP += a * ((ePitch - Math.abs(pe.th - thS)) / dt - pe.dP);
+      pe.dR += a * ((eRoll - Math.abs(pe.ph - phS)) / dt - pe.dR);
+      pe.dA += a * ((eAng - angTo(pe.q)) / dt - pe.dA);
+      dP = pe.dP; dR = pe.dR; dA = pe.dA;
+    }
+    this.qcE = { th, ph, q: [q[0], q[1], q[2], q[3]], dP, dR, dA };
+    if (tr.qcAttitude === false) return false;
+    // An attitude ERROR above its threshold counts toward the persistence time only while it is NOT recovering. A
+    // setpoint STEP starts with an error that the attitude loop then removes at up to its rate limit ω_max: a pilot's
+    // full roll-stick reversal in manual FW is a 2·rollMax bank-error step (60° by default, 100° at the schema's 50°
+    // maximum); an L1 line switch or a loiter entry steps the bank setpoint by up to rollMax. Recovering = shrinking at
+    // least at min(qcRecoverRateDeg, (e − e_thr) / (qcAttTime + (e − e_thr)/ω_max)): either fast enough to be back under
+    // the threshold within the time a rate-limited response needs for the excess plus the persistence time, or at a
+    // clear manoeuvre rate (30°/s — light-aircraft minimum roll performance; an airframe whose ailerons limit it below
+    // ω_max still reverses a 100° bank step at ≈ 100°/s, quadplane at rollMax 50°). Without this test every preset
+    // quad-chuted on a manual roll reversal (roll-error after 0.25 s). A departure's error grows or stalls (a stalled
+    // error drifting at a few °/s, with noise, is not recovering), so it is caught unchanged.
+    const Ta = tr.qcAttTime ?? 0.25;
+    const rm = c.rateMaxDeg || [200, 200];
+    const wMax = Math.max(1, Math.min(rm[0], rm[1])) * DEG, wRec = (tr.qcRecoverRateDeg ?? 30) * DEG;
+    const recovering = (e, thr, de) => de < 0 && -de >= Math.min(wRec, (e - thr) / (Ta + (e - thr) / wMax));
+    const thP = (tr.qcPitchErrDeg ?? 30) * DEG, thR = (tr.qcRollErrDeg ?? 30) * DEG;
+    // absolute bank limit: at least qcRollMarginDeg (30°, the default configuration's margin 60° − 30°) above the
+    // commanded bank envelope control.rollMaxDeg (schema ≤ 50°; PX4 likewise requires VT_FW_QC_R > FW_R_LIM): at
+    // rollMax 50° a coordinated turn overshoots to ≈ 57° in calm air
+    const rollLim = Math.max(tr.qcRollDeg ?? 60, (c.rollMaxDeg ?? 30) + (tr.qcRollMarginDeg ?? 30)) * DEG;
+    const attBad = ePitch > thP && !recovering(ePitch, thP, dP) ? 'pitch-error' : eRoll > thR && !recovering(eRoll, thR, dR) ? 'roll-error' : roll > rollLim ? 'roll' : null;
+    this.qcT.att = attBad ? this.qcT.att + dt : 0;
+    // RATE GUARD: a body rate above qcRateDeg that carries the aircraft AWAY from its setpoint attitude (total error
+    // angle growing) — a tumble / departure. A large rate that REDUCES the error is the attitude loop doing its job: the
+    // FW/MC rate limit is 200°/s, and a manual roll-stick reversal or an L1 bank step is flown at 120–150°/s (the bare
+    // |ω| > 120°/s test quad-chuted the tailsitter, Osprey, tilt-wing and tilt-tri on a manual roll reversal).
+    this.qcT.rate = rate > (tr.qcRateDeg ?? 120) * DEG && dA > 0 ? this.qcT.rate + dt : 0;
+    let reason = null;
+    if (this.qcT.rate >= (tr.qcRateTime ?? 0.1) - 1e-9) reason = 'rate';
+    else if (attBad && this.qcT.att >= (tr.qcAttTime ?? 0.25) - 1e-9) reason = attBad;
+    if (!reason) return false;
+    this._quadChuteToMc(s, k, reason, { pitchErrDeg: ePitch / DEG, rollErrDeg: eRoll / DEG, rollDeg: roll / DEG, rateDeg: rate / DEG });
+    return true;
+  }
+
+  /**
+   * Quad-chute to multicopter mode (attitude / rate trigger). Reported as 'front-transition-abort' / 'fw-abort' /
+   * 'back-transition-abort' with quadChute: 'attitude' (a failed segment). The hover setpoint is the braking point
+   * x + v|v|/(2 a_max) at the current altitude, but at least tr.minAltitude; the heading setpoint is the FW course or the
+   * transition heading (not the Euler yaw of a tumbling attitude) and the weathervane then turns the nose into the wind. The MC loop takes
+   * the attitude at once; the tilts / lift-rotor availability return to the hover configuration at their normal rates
+   * (_mcOut), as PX4 does in MC_MODE.
+   */
+  _quadChuteToMc(s, k, reason, info) {
+    const from = this.mode;
+    const type = from === 'fw' ? 'fw-abort' : from === 'front' ? 'front-transition-abort' : 'back-transition-abort';
+    this.events.push({ t: k.t, type, reason, quadChute: 'attitude', from, ...info });
+    const v = s.vel, a = this.c.accMaxH;
+    const alt = Math.max(k.alt, this.tr.minAltitude);
+    this.posSp = [s.pos[0] + v[0] * Math.abs(v[0]) / (2 * a), s.pos[1] + v[1] * Math.abs(v[1]) / (2 * a), -alt];
+    // heading: in FW the course (the aircraft flies nose-first); in a transition the transition heading setpoint is kept
+    // (the vehicle may be sliding backwards, and the Euler yaw of a tumbling attitude flips by 180° through ±90° pitch)
+    if (from === 'fw' && Math.hypot(v[0], v[1]) > 5) this.yawSp = Math.atan2(v[1], v[0]);
+    this.hHold = alt;
+    this.weathervane = true;
+    this.frontPending = null;
+    this.qcT.att = 0; this.qcT.rate = 0; this.qcE = null;
+    this._setMode('hover', k.t);
+    this.pos.reset?.();
+    this.itemDone = true;
+  }
+
   _startFront(s, t, heading) {
     this._setMode('front', t, 'P1');
     this.weathervane = false;
@@ -702,7 +821,9 @@ export class FlightController {
     this.backBelowVs = 0; this.backWingRelease = false; // committed-to-rotors latch (see _backOut)
     if (this.tailsitter) this.tsPitch = this._trackPitch(s.q, this.track.dir);
     this.pos.reset?.();
-    this.events.push({ t, type: 'back-transition-start', V: this.vAlongSp });
+    // vertical-gust intensity measured in FW (m/s) and the resulting α margin at the entry speed (see _turbMargin)
+    const sigmaW = Math.sqrt(Math.max(0, this.turb.var));
+    this.events.push({ t, type: 'back-transition-start', V: this.vAlongSp, sigmaW, turbMarginDeg: this._turbMargin(s.airspeed) / DEG });
   }
 
   /**
@@ -715,9 +836,17 @@ export class FlightController {
     return [wFx, 0, wFz, 100 - 95 * s2, 100, 5 + 95 * s2];
   }
 
-  /** Elevation of the body x axis above the horizon (tailsitter "pitch", quaternion-based, no Euler singularity). */
-  _trackPitch(q) {
+  /**
+   * Elevation of the body x axis above the horizon (tailsitter "pitch", quaternion-based, no Euler singularity). With a
+   * track direction d: the SIGNED pitch in the vertical plane of d, atan2(up, x_b·d) ∈ (−180°, 180°], i.e. > 90° when
+   * the nose leans back against the track. Used to start the transitions from the actual attitude: a nose-up tailsitter
+   * hovering in a 6.5 m/s TAIL wind leans its nose 43° back (θ = 137° in the track plane); starting the pitch-over setpoint
+   * from the unsigned elevation (47°, nose FORWARD) commanded an 86° flip through the vertical at 200°/s (found by the
+   * body-rate quad-chute guard, wind180).
+   */
+  _trackPitch(q, d) {
     const xb = qRotate(q, [1, 0, 0]);
+    if (d) return Math.atan2(-xb[2], xb[0] * d[0] + xb[1] * d[1]);
     return Math.atan2(-xb[2], Math.hypot(xb[0], xb[1]));
   }
 
@@ -919,6 +1048,7 @@ export class FlightController {
     this.tecs.reset?.({ thrust: Math.max(Fx, 0), pitch, h: k.alt, V: k.V });
     this.fwVm = null; // underspeed-protection turbulence tracker (see _fwOut)
     this.fVdot.reset(this.sfFL[0] - G0 * Math.sin(pitch));
+    this.aspdCF = { V: k.V, b: 0 }; // TECS airspeed complementary filter (see _fwOut)
     if (!this.fwSp) this.fwSp = {};
     this.fwSp.hSp = this.fwSp.hSp ?? this.hHold ?? k.alt;
     if (this.track) this.fwSp.line = this.fwSp.line ?? { start: [this.track.start[0], this.track.start[1]], dir: this.track.dir };
@@ -929,7 +1059,12 @@ export class FlightController {
     const tr = this.tr, c = this.c;
     this.liftScale = slew(this.liftScale, 0, dt / Math.max(tr.liftRampDown, 0.1));
     if (this.type === 'standard') this.cruiseScale = 1;
-    if (this.type === 'tiltrotor' || this.type === 'tiltwing') this.chi = 1;
+    if (this.type === 'tiltrotor' || this.type === 'tiltwing') {
+      // airplane mode (χ = 1), or the opt-in PARTIAL-CONVERSION cruise tilt (c.cruiseTiltDeg, see _cruiseChi), slewed
+      // at c.cruiseTiltRateDeg (10°/s of tilt travel) after the FW entry so that TECS absorbs the thrust/lift change
+      const chiC = this._cruiseChi();
+      this.chi = chiC >= 1 ? 1 : slew(this.chi, chiC, ((c.cruiseTiltRateDeg ?? 10) * DEG / this._tiltRange()) * dt);
+    }
     this._aoaEst(dt, s, k); // keeps the synthetic-AoA offset filter converged for the back transition
     const sp = this.fwSp || {};
     const Vsp = sp.speed ?? c.cruiseSpeed;
@@ -949,8 +1084,23 @@ export class FlightController {
       hSp = (this.fwSp.hSp = (this.fwSp.hSp ?? k.alt) + (this.manual.throttle || 0) * 3 * dt);
     }
     const hDot = -s.vel[2];
-    // airspeed rate ≈ specific force along body x − g sinθ (filtered accelerometer, see fVdot)
-    const Vdot = this.fVdot.update(this.sfFL[0] - G0 * Math.sin(k.euler[1]), dt);
+    // airspeed rate ≈ specific force along body x − g sinθ (filtered accelerometer, see fVdot), BIAS-CORRECTED by a
+    // second-order complementary filter on the pitot airspeed (ArduPilot AP_TECS _update_speed / TECS_SPD_OMEGA; PX4
+    // TECS airspeed filter): e = V_pitot − V̂, b̂ += ω² e dt, V̇ = a_x + b̂, V̂ += (V̇ + √2 ω e) dt. TECS is a rate
+    // controller — at equilibrium V̇_meas = K_V (V_sp − V) — so any constant error b in a_x (nav pitch error: b = −g δθ,
+    // 0.3° → 0.05 m/s²; accelerometer bias) became a steady speed error b/K_V = 0.26 m/s (1.5 %) with the raw a_x;
+    // the filter keeps the accelerometer for the fast part and lets the pitot define the mean (b̂ → −b).
+    // ω = c.tecsSpdOmega = 0.5 rad/s: above the TECS speed bandwidth K_V = 0.2 rad/s (the mean rate comes from the pitot)
+    // and far above the bias dynamics (constant / nav tilt error τ 60 s; settles in ≈ 11 s), but low enough that the
+    // differentiated pitot noise (0.3 m/s 1σ per sample) stays out of the throttle: ArduPilot's default 2 rad/s gave a
+    // 2–3 s, ±12 W power oscillation (quadplane steady-cruise σP 6.2 % vs 3.1 % at 0.5 rad/s, 4.2 % without the filter).
+    const aX = this.fVdot.update(this.sfFL[0] - G0 * Math.sin(k.euler[1]), dt);
+    if (!this.aspdCF) this.aspdCF = { V: k.V, b: 0 };
+    const cf = this.aspdCF, wCF = c.tecsSpdOmega ?? 0.5;
+    const eCF = k.V - cf.V;
+    cf.b = clamp(cf.b + wCF * wCF * eCF * dt, -2, 2);
+    const Vdot = aX + cf.b;
+    cf.V += (Vdot + Math.SQRT2 * wCF * eCF) * dt;
     // TECS thrust limit = the forward thrust the running rotors can actually deliver at the current inflow (full-
     // throttle thrust from _rotorLimits, availability-scaled, along body x). With the default m·g (≈ 80 N vs
     // ≈ 25–40 N available at cruise speed) TECS never saw its thrust saturate: its energy integrator wound up
@@ -1008,15 +1158,24 @@ export class FlightController {
     // tilt-wing that stalled at 11.5 m/s (0.96 V_s, calm, CG +3 cm) and was pitched 7° nose-down by the α ceiling
     // re-accelerated above V_s, where the tilt hold froze the wing at 26° of tilt: a 10 s deadlock at
     // 12.6–13.2 m/s with 85 % of the wing separated, the ceiling pinned at its −6° floor.
+    // The latch also sets once the aircraft has sunk tr.backSinkRelease (1.0 m) below the hold altitude: the wing is
+    // then not holding the aircraft, whatever the airspeed (see DEFAULT_TRANSITION.backSinkRelease).
     {
       const wa0 = this._wingAlpha();
       if (wa0 && !this.backWingRelease) {
         const below = k.V < wa0.vs * Math.sqrt(1.225 / Math.max(0.5, s.rho || 1.225));
         this.backBelowVs = below ? this.backBelowVs + dt : 0;
         if (this.backBelowVs >= 0.3) this.backWingRelease = true;
+        if (k.alt < this.hHold - (tr.backSinkRelease ?? 1.0)) {
+          this.backWingRelease = true;
+          this.events.push({ t: k.t, type: 'back-wing-release', reason: 'sink', V: k.V });
+        }
       }
     }
     const aoa = this._aoaEst(dt, s, k); // wing AoA estimate (nav + gust-sensing synthetic AoA), polar argument
+    // turbulence margin on the wing α limit (see DEFAULT_TRANSITION.turbAlphaK); the α protections below use αLimT
+    const dAlphaT = this._turbMargin(k.V);
+    this.backTurbMargin = dAlphaT;
     // availability: lift rotors back, pusher off
     this.liftScale = slew(this.liftScale, 1, dt / 0.3);
     if (this.type === 'standard') this.cruiseScale = slew(this.cruiseScale, 0, dt / 0.5);
@@ -1035,6 +1194,9 @@ export class FlightController {
       const ws = this._wingAlpha();
       if (ws && ws.range > 0 && !this.backWingRelease && k.V >= ws.vs * Math.sqrt(1.225 / Math.max(0.5, s.rho || 1.225))) {
         const aBody = aoa.est - aoa.tilt;
+        // (no turbulence margin here: the tilt IS the hand-over to the rotors — their thrust is along the wing chord — so
+        // holding it longer in turbulence only delays the hand-over; with the margin the α-capped wing sank and the
+        // sink release then converted at 1.13 V_s: stall load 0.27, wind180. The pitch α ceiling below keeps the margin.)
         const chiMin = 1 - Math.max(0, ws.alphaLim - aBody) / ws.range;
         chiT = Math.max(chiT, Math.min(this.chi, chiMin));
       }
@@ -1079,7 +1241,7 @@ export class FlightController {
       if (this.tsAoaRelease || sunk) this.tsAoaRelease = true;
       if (wa && !this.tsAoaRelease && k.V >= 1.05 * wa.vs * Math.sqrt(1.225 / Math.max(0.5, s.rho || 1.225))) {
         const aB = aoa.est - aoa.tilt;
-        const thMax = this._trackPitch(s.q) + (wa.alphaLim - aB);
+        const thMax = this._trackPitch(s.q) + (wa.alphaLim - dAlphaT - aB);
         this.tsAoaCeil = this.tsAoaCeil == null ? thMax : this.tsAoaCeil + Math.min(1, dt / 0.25) * (thMax - this.tsAoaCeil);
         thT = Math.min(thT, Math.max(0, this.tsAoaCeil));
       } else this.tsAoaCeil = null;
@@ -1130,7 +1292,7 @@ export class FlightController {
         // uses a horizontal, 5 s-lagged wind estimate and misses vertical gusts (Osprey wind180: 4–6° low at 14 m/s
         // while the true AoA reached the stall); the INDI aerodynamic force F_ext sees the actual wing load. (Tilt-wing:
         // the polar argument is α_body + tilt; valid at the small tilts of the wing-borne phase this acts in.)
-        aoaCeil = k.euler[1] + (wa.alphaLim - aW);
+        aoaCeil = k.euler[1] + (wa.alphaLim - dAlphaT - aW);
       }
       this.aoaCeil = this.aoaCeil == null ? aoaCeil : this.aoaCeil + Math.min(1, dt / 0.25) * (aoaCeil - this.aoaCeil);
       this.aoaCeil = clamp(this.aoaCeil, -6 * DEG, tr.pitchBackMax);
@@ -1200,17 +1362,97 @@ export class FlightController {
    * at low frequency and α_CL above ≈ 1/τ. Returns { nav, est } with est = max(nav, α̂) (conservative). The offset
    * filter runs in FW and in the back transition (converged when the protection engages); est = nav when q < 30 Pa
    * or c.aoaSynth === false. Uses only the controller's own (nominal) model and measured signals.
+   * AoA VANE (optional sensor, sensors.aoaVane, off by default): when the packet carries a measured body AoA it is the
+   * estimate (est = α_vane + tilt) and also feeds the turbulence estimate.
    */
   _aoaEst(dt, s, k) {
     const wa = this._wingAlpha();
     const tilt = wa && wa.tiltServo >= 0 ? s.servo[wa.tiltServo] : 0;
     const nav = Math.atan2(s.airVelBody[2], Math.max(1, s.airVelBody[0])) + tilt;
+    const vane = s.aoaVane != null && Number.isFinite(s.aoaVane) ? s.aoaVane + tilt : null;
     const aCL = wa && this.c.aoaSynth !== false && this.FextB ? this._alphaFromLift(s, k.V) : null;
+    // vertical-gust signal: measured wing AoA (vane, or lift-based) minus the nav AoA, which already contains the
+    // aircraft's own heave/pitch response; their difference is the vertical wind w_g/V the nav filter does not see
+    const am = vane ?? aCL;
+    this._turbUpdate(dt, k, am == null ? null : am - nav);
+    if (vane != null) return (this.aoaLast = { nav, est: vane, tilt, aCL, vane });
     if (aCL == null) { this.aoaOff = null; return (this.aoaLast = { nav, est: nav, tilt, aCL: null }); }
     const d = nav - aCL;
     if (this.aoaOff == null) this.aoaOff = d;
     else this.aoaOff += Math.min(1, dt / (this.c.aoaSynthTau ?? 3)) * (d - this.aoaOff);
     return (this.aoaLast = { nav, est: Math.max(nav, aCL + this.aoaOff), tilt, aCL });
+  }
+
+  /**
+   * VERTICAL-GUST INTENSITY estimate σ_ŵ (m/s) from measured signals only. In wing-borne FW flight (≥ 3 s after FW entry,
+   * q ≥ 30 Pa) the vertical wind is reconstructed as w_g/V = α_meas − α_nav (flight-test practice: w = V(α − θ + γ)):
+   * α_meas = AoA from the wing's lift response (α_CL: accelerometer − RPM-derived rotor forces through the nominal wing
+   * polar) or the AoA vane when fitted; α_nav from the nav air velocity, which already contains the aircraft's heave and
+   * pitch response but not the vertical wind. (The lift-based α alone under-reads the gust ≈ 2×: in FW the airframe heaves
+   * with the gust — heave time constant m/(½ρVSC_Lα) ≈ 0.2–0.3 s — while in the back transition the INDI/rotor height
+   * loop resists the heave and the wing sees the full w_g/V.) The signal is high-passed (first order, τ tr.turbHpTau =
+   * 4 s: keeps the Dryden w-gust band, time scale L_w/V ≈ 2 s at 30 m, removes the absolute polar offset and trim drift),
+   * and σ_ŵ² = LP_τv(V² x_hp²) (τv = tr.turbVarTau = 10 s). It is held outside FW (the decel pitch-up of the back
+   * transition must not read as turbulence) and scaled to the current speed by _turbMargin.
+   */
+  _turbUpdate(dt, k, alpha) {
+    const tb = this.turb, tr = this.tr;
+    const fw = this.mode === 'fw';
+    if (!fw || alpha == null || !Number.isFinite(alpha) || !(k.V > 5)) { tb.wasFw = false; return; }
+    if (!tb.wasFw) { tb.lp = alpha; tb.wasFw = true; return; } // re-seed the high-pass at FW entry (keep the variance)
+    tb.lp += Math.min(1, dt / (tr.turbHpTau ?? 4)) * (alpha - tb.lp);
+    if (this.tMode < 3) return;
+    const hp = (alpha - tb.lp) * k.V;
+    tb.var += Math.min(1, dt / (tr.turbVarTau ?? 10)) * (hp * hp - tb.var);
+    tb.n++;
+  }
+
+  /**
+   * Turbulence AoA margin (rad) for the back-transition α protections at airspeed V: min(K σ_ŵ / V, max).
+   * Applied only where rotor lift can grow WITHOUT raising the wing's AoA — lift rotors ('standard') or rotors that tilt
+   * independently of the wing ('tiltrotor'): a lower α ceiling there unloads the wing and the INDI z-channel puts the
+   * shed lift on the rotors, i.e. the hand-over happens at a higher speed. A tailsitter's or tilt-wing's rotors carry
+   * weight only once the body pitch-up / wing tilt-up — which itself raises the wing's AoA — has happened, so a lower
+   * pitch ceiling only sheds lift with no substitute: the aircraft sinks, the sink release (tsAlphaProtSink /
+   * backSinkRelease) then pitches up / converts at 1.15–1.25 V_s and stalls the wing at speed (A/B over wind0/90/180 ×
+   * 4 seeds: tailsitter 4/12 pass without the margin, 0/12 with it; tilt-wing 7/12 vs 8/12, mixed). Returns 0 otherwise.
+   */
+  _turbMargin(V) {
+    const tr = this.tr;
+    if (this.type !== 'standard' && this.type !== 'tiltrotor') return 0;
+    if (!(tr.turbAlphaK > 0) || !(this.turb.n > 0)) return 0;
+    const sw = Math.sqrt(Math.max(0, this.turb.var));
+    return Math.min(tr.turbAlphaK * sw / Math.max(V, 5), (tr.turbAlphaMaxDeg ?? 5) * DEG);
+  }
+
+  /** Largest hover-to-cruise travel of the transition tilt servos (rad; cached). */
+  _tiltRange() {
+    if (this._tiltRangeC === undefined) {
+      let r = 0;
+      for (const j of this.tiltServos) {
+        const sv = this.model.servos[j];
+        if (this._isTransitionTilt(j)) r = Math.max(r, Math.abs((sv.cruiseAngle ?? 0) - (sv.hoverAngle ?? 0)));
+      }
+      this._tiltRangeC = r > 0 ? r : Math.PI / 2;
+    }
+    return this._tiltRangeC;
+  }
+
+  /**
+   * PARTIAL-CONVERSION CRUISE (opt-in, OFF by default: c.cruiseTiltDeg undefined/0 = airplane mode). Tilt-rotor and
+   * tilt-wing types may hold their transition tilts cruiseTiltDeg back from the cruise position toward hover in FW mode,
+   * so the rotors carry part of the weight: χ_cruise = 1 − cruiseTiltDeg / (hover-to-cruise travel). Nothing else changes —
+   * TECS keeps controlling speed with the body-x thrust demand and height with pitch, and the allocator leaves the
+   * rotors' vertical force free (FW Wv has no F_z weight), so the wing/rotor lift split settles where the level trim at
+   * that tilt puts it. Big fixed-pitch hover props run far off-design in airplane-mode axial flow (Osprey 26×12 at
+   * J ≈ 0.57, η ≈ 0.46); tilted ≈ 60° back they turn slower at a better blade loading (trim: 209 vs 292 W at 17 m/s; see
+   * performance.js CONVERSION-CRUISE AUDIT). Needs flight software beyond stock PX4/ArduPilot FW mode (SKY3-005), so the
+   * presets leave it off and the trade study does not score it.
+   */
+  _cruiseChi() {
+    const d = this.c.cruiseTiltDeg;
+    if (!(d > 0) || (this.type !== 'tiltrotor' && this.type !== 'tiltwing')) return 1;
+    return clamp(1 - (d * DEG) / this._tiltRange(), 0, 1);
   }
 
   /** True when an allocated transition tilt servo sits within 2° of the hover-side edge of its allocation band. */

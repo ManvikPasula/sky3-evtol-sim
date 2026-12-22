@@ -180,7 +180,10 @@ for (const [rk, role] of Object.entries(ROTOR_KEYS)) {
   t(num(`${R}.prop.taper`, `${sub}: blade taper`, '', 0.1, 1.0, 0.01, G));
   t(num(`${R}.prop.mass`, `${sub}: prop mass`, 'kg', 0.01, 0.15, 0.005, G));
   t(num(`${R}.prop.J`, `${sub}: rotor polar inertia`, 'kg·m²', 1e-4, 6e-3, 1e-4, G));
-  t({ key: `${R}.prop.fold`, label: `${sub}: folding blades`, unit: '', group: G, type: 'bool', help: 'Folding blades cut stopped-rotor drag in cruise (rotor.js FOLD_REDUCTION).' });
+  t({ key: `${R}.prop.fold`, label: `${sub}: folding blades`, unit: '', group: G, type: 'bool', help: 'Folding blades streamline against the nacelle once the ESC has braked the rotor to a stop (cruise, fwMode off): the stopped-rotor drag is the folded-blade drag area (foldedCdA below) instead of two unfolded blades windmilling or standing in the flow.' });
+  t(num(`${R}.prop.foldedCdA`, `${sub}: folded-blade drag area`, 'm²', 0.00005, 0.005, 0.00005, G, { help: 'Optional override (only present when set in the params): drag area CdA of the folded blades (F = 0.5 rho V^2 CdA). Default is derived from the blade geometry (flat-plate skin friction of two blades lying streamwise with form-factor and hinge interference).' }));
+  t(num(`${R}.escBrakeImax`, `${sub}: ESC brake current limit`, 'A', 5, 100, 1, 'Motor', { help: 'Optional (only present when set): current limit used when the ESC brakes the rotor to a stop (fold / index in cruise). Default is the motor max current (motor.Imax); FOC ESCs can brake harder or softer than they drive.' }));
+  t(num(`${R}.motor.ImaxBrake`, `${sub}: motor brake current limit`, 'A', 5, 100, 1, 'Motor', { help: 'Optional (only present when set): braking-current limit of the motor itself (rotor.escBrakeImax takes precedence). Default motor.Imax.' }));
   t(num(`${R}.motor.Kv`, `${sub}: motor Kv`, 'rpm/V', 100, 900, 5, 'Motor'));
   t(num(`${R}.motor.Rm`, `${sub}: motor winding resistance`, 'Ω', 0.01, 0.2, 0.001, 'Motor'));
   t(num(`${R}.motor.I0`, `${sub}: motor no-load current`, 'A', 0.3, 4, 0.1, 'Motor'));
@@ -207,6 +210,9 @@ add(
   num('battery.cutoffPerCell', 'Cut-off voltage per cell', 'V', 2.8, 3.6, 0.05, B),
   num('battery.maxCellA', 'Max cell current', 'A', 10, 100, 1, B),
   num('battery.overheadFrac', 'Pack overhead fraction', '', 0, 0.3, 0.01, B, { help: 'Holder, wiring, BMS mass as a fraction of cell mass.' }),
+  num('battery.cellCp', 'Cell specific heat', 'J/(kg·K)', 600, 1400, 10, B, { help: 'Optional (only present when set). Thermal model C_th = cells x c_p + overhead x 600 J/(kg K); default 1000 J/(kg K) (Li-ion / LiPo 900-1100).' }),
+  num('battery.packH', 'Pack convection coefficient', 'W/(m²·K)', 3, 60, 1, B, { help: 'Optional (only present when set). hA = h x pack outer area. Default 15 (some cooling air); sealed / insulated about 5, ducted 30-50. Ignored when packHA is set.' }),
+  num('battery.packHA', 'Pack thermal conductance hA', 'W/K', 0.2, 10, 0.1, B, { help: 'Optional (only present when set): overrides h x area directly. Default about 0.9 W/K for 6S4P 21700 (thermal time constant about 32 min). Pack temperature is a simulated state that sets capacity and resistance; the initial pack temperature equals the ambient (environment) temperature, there is no separate parameter.' }),
 );
 
 // ------------------------------------------------------------------------------------------ Transition

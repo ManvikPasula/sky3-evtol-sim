@@ -502,10 +502,9 @@ export function fwTrim(ctx, V, opts = {}) {
  *   tailsitter: θ0 ∈ {85°, 65°, 45°, 28°, 14°, 6°}, θ free ±12° (body pitch is the transition variable)
  */
 export function vtolCandidates(ctx, V, opts = {}) {
-  const model = ctx.model, type = model.vtolType;
   const out = [];
   const warm = opts.warm || {};
-  const run = (key, o) => {
+  for (const { key, o } of vtolCandidateSpecs(ctx, V, opts)) {
     let r = trimAt(ctx, { V, mode: 'all', warm: warm[key], iterations: opts.iterations ?? 14, ...o });
     if (!r.feasible && warm[key]) {   // a warm start from the neighbouring speed can sit at a bound: retry cold
       const c = trimAt(ctx, { V, mode: 'all', iterations: opts.iterations ?? 14, ...o });
@@ -513,25 +512,90 @@ export function vtolCandidates(ctx, V, opts = {}) {
     }
     r.key = key;
     out.push(r);
-  };
-  if (V < 0.5) {
-    run('hover', { chi: 0, theta: type === 'tailsitter' ? 90 * DEG : 0 });
-    return out;
-  }
-  if (type === 'tailsitter') {
-    for (const td of opts.thetas || [85, 65, 45, 28, 14, 6]) run(`ts${td}`, { chi: 0, theta: td * DEG, thetaRange: [Math.max(-10, td - 12) * DEG, Math.min(100, td + 12) * DEG] });
-  } else if (type === 'standard') {
-    for (const td of [-2, 4, 10]) run(`sd${td}`, { chi: 0, theta: td * DEG, thetaRange: [(td - 6) * DEG, (td + 6) * DEG] });
-  } else {
-    const chis = opts.chis || (type === 'tiltwing' ? [0, 0.25, 0.5, 0.75, 1] : [0, 1 / 6, 1 / 3, 1 / 2, 2 / 3, 5 / 6, 1]);
-    for (const chi of chis) {
-      if (ctx.transTilts.length === 0 && chi > 0) break;   // no transition tilt: χ is meaningless
-      // tilt-wing: wing tilt is scheduled (not allocatable), so body pitch is the only free incidence →
-      // full pitch range; tilt-rotor: allocatable tilts (±20°) do that job, pitch window ±8° around 2°
-      run(`c${chi.toFixed(2)}`, { chi, theta: 2 * DEG, thetaRange: type === 'tiltwing' ? undefined : [-6 * DEG, 10 * DEG] });
-    }
   }
   return out;
+}
+
+/**
+ * Candidate definitions behind vtolCandidates: [{ key, o }] with o the trimAt options of that configuration
+ * family (χ / starting pitch and its window). opts.refine = true returns the half-step family members instead
+ * (χ midway between the standard χ values; tailsitter / quadplane starting pitch midway between the standard
+ * ones) — used by powerCurve's repair pass where the standard family failed to converge.
+ */
+export function vtolCandidateSpecs(ctx, V, opts = {}) {
+  const type = ctx.model.vtolType;
+  const mid = (a) => a.slice(1).map((x, i) => 0.5 * (a[i] + x));
+  if (V < 0.5) return opts.refine ? [] : [{ key: 'hover', o: { chi: 0, theta: type === 'tailsitter' ? 90 * DEG : 0 } }];
+  if (type === 'tailsitter') {
+    const tds = opts.thetas || [85, 65, 45, 28, 14, 6];
+    return (opts.refine ? mid(tds) : tds).map((td) => ({ key: `ts${td}`, o: { chi: 0, theta: td * DEG, thetaRange: [Math.max(-10, td - 12) * DEG, Math.min(100, td + 12) * DEG] } }));
+  }
+  if (type === 'standard') {
+    const tds = [-2, 4, 10];
+    return (opts.refine ? mid(tds) : tds).map((td) => ({ key: `sd${td}`, o: { chi: 0, theta: td * DEG, thetaRange: [(td - 6) * DEG, (td + 6) * DEG] } }));
+  }
+  if (ctx.transTilts.length === 0) return opts.refine ? [] : [{ key: 'c0.00', o: { chi: 0, theta: 2 * DEG, thetaRange: type === 'tiltwing' ? undefined : [-6 * DEG, 10 * DEG] } }];
+  const chis = opts.chis || (type === 'tiltwing' ? [0, 0.25, 0.5, 0.75, 1] : [0, 1 / 6, 1 / 3, 1 / 2, 2 / 3, 5 / 6, 1]);
+  // tilt-wing: wing tilt is scheduled (not allocatable), so body pitch is the only free incidence → full pitch
+  // range; tilt-rotor: allocatable tilts (±20°) do that job, pitch window −6 … 10° around 2°
+  return (opts.refine ? mid(chis) : chis).map((chi) => ({ key: `c${chi.toFixed(opts.refine ? 3 : 2)}`, o: { chi, theta: 2 * DEG, thetaRange: type === 'tiltwing' ? undefined : [-6 * DEG, 10 * DEG] } }));
+}
+
+/**
+ * Fixed-pitch scan of one VTOL candidate family at V: n trims with the body pitch held at evenly spaced values over
+ * the family's pitch window (freeTheta false; thrusts, surfaces and allocatable tilts free), then a free-pitch polish
+ * warm-started from the cheapest feasible one. Where the wing sits near its lift maximum in a rotor slipstream the
+ * free-pitch Gauss–Newton step can stall (dL/dθ ≈ 0 while the wash coverage changes steeply with tilt and thrust)
+ * although trims exist on both sides; holding θ removes that direction from the solve. Returns the cheapest
+ * feasible trim found (free or fixed pitch: both are steady level-flight equilibria) or null.
+ * o: the family's trimAt options (vtolCandidateOptions); opts: { n = 9, warm, iterations = 16 }.
+ */
+export function pitchScanTrim(ctx, V, o, opts = {}) {
+  const [lo, hi] = o.thetaRange || defaultThetaRange(ctx.model, 'all');
+  const n = Math.max(2, opts.n ?? 9);
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    const th = lo + ((hi - lo) * i) / (n - 1);
+    const r = trimAt(ctx, { V, mode: 'all', iterations: opts.iterations ?? 16, ...o, theta: th, freeTheta: false, warm: opts.warm ? { ...opts.warm, att: [th, 0, 0] } : undefined });
+    if (r.feasible && (!best || r.Pbus < best.Pbus)) best = r;
+  }
+  if (best) {
+    const r = trimAt(ctx, { V, mode: 'all', iterations: opts.iterations ?? 16, ...o, theta: best.theta, warm: best.warm });
+    if (r.feasible && r.Pbus < best.Pbus) best = r;
+  }
+  return best;
+}
+
+/** trimAt options of the VTOL candidate family `key` (vtolCandidateSpecs, standard or refined), or null. */
+export function vtolCandidateOptions(ctx, V, key) {
+  for (const refine of [false, true]) {
+    const s = vtolCandidateSpecs(ctx, V, { refine }).find((x) => x.key === key);
+    if (s) return s.o;
+  }
+  return null;
+}
+
+/**
+ * Full physics.evaluate() result (per-rotor and per-surface/strip details) at the converged point of a trimAt
+ * result `tr`, re-evaluated exactly as the solver did (same thrust targets, servos, attitude and loaded bus
+ * voltage). ctx must be the context the trim was computed with (or one for the same model and environment).
+ * Returns { ev, q, residualN, residualNm } — for energy audits (performance.trimEnergyBreakdown).
+ */
+export function evaluateTrim(ctx, tr) {
+  const { model, physics } = ctx;
+  const nR = model.rotors.length;
+  const V = tr.V ?? 0;
+  const velNED = tr.airDir === 'y' ? [0, V, 0] : tr.airDir === '-x' ? [-V, 0, 0] : [V, 0, 0];
+  const att = tr.warm?.att ? tr.warm.att.slice() : [tr.theta ?? 0, tr.phi ?? 0, tr.psiB ?? 0];
+  const state = physics.initialState({ pos: [0, 0, -30], vel: velNED, q: attitudeQ(att) });
+  state.usedAh = ctx.usedAh;
+  const S = {
+    state, velNED, allowed: allowedRotors(model, tr.mode ?? 'all'), cmd: {}, TmaxBuf: new Float64Array(nR), OmMaxBuf: new Float64Array(nR),
+    omCache: model.rotors.map(() => ({ V: NaN, om: 0 })), Vbus: tr.warm?.Vbus > 0 ? tr.warm.Vbus : ctx.Vbus,
+  };
+  const T = Float64Array.from(tr.warm?.T ?? tr.thrust);
+  const p = evalPoint(ctx, S, att, T, Float64Array.from(tr.warm?.servo ?? tr.servo));
+  return { ev: p.ev, q: p.q, residualN: p.rN, residualNm: p.rM };
 }
 
 /**
@@ -540,15 +604,17 @@ export function vtolCandidates(ctx, V, opts = {}) {
  * V > 1.35 V_stall,est and the caller does not report that a VTOL configuration still won at the previous
  * (lower) speed (opts.vtolWinning — powerCurve passes it; they cost most of the time), unless opts.allVtol.
  * (Without the vtolWinning guard the "minimum-power" curve was wrong where partial conversion beats
- * airplane mode: Osprey at 17 m/s, nacelles 16° from vertical 246 W vs airplane mode 292 W.)
+ * airplane mode: Osprey at 17 m/s, nacelles ≈ 30–34° from vertical ≈ 210 W vs airplane mode 292 W; physics audit in
+ * performance.conversionCruiseStudy.)
  * Returns { best, fw, vtol, candidates }; best.modeLabel ∈
  *   'hover'       V < 0.5 m/s
  *   'transition'  a hover/transition configuration and NO feasible cruise-configuration trim at this speed
  *                 (rotor-borne or rotor-assisted flight below the wing-borne stall speed)
  *   'conversion'  a hover/transition configuration (tilted rotors / lift rotors running) needs less power
  *                 than the feasible cruise-configuration trim at this speed: partially converted, wing-borne
- *                 cruise (Osprey nacelles ≈ 16° from vertical at 17 m/s). The controller does NOT fly this:
- *                 its cruise mode is airplane mode, which is what endurance / mission energy use.
+ *                 cruise (Osprey nacelles ≈ 30–34° from vertical at 17 m/s). The presets do not fly this (the
+ *                 controller's partial-conversion cruise, control.cruiseTiltDeg, is opt-in and off in every preset):
+ *                 their cruise mode is airplane mode, which is what endurance / mission energy use.
  *   'fw'          the cruise configuration (airplane mode).
  */
 export function bestTrimAt(ctx, V, opts = {}) {

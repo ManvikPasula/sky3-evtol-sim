@@ -193,6 +193,8 @@ Design rule: place the rotors so that the hover centroid coincides with the crui
 
 ## 5. Hover-mode dynamics and closed-loop verification
 
+> Correction (current code): the closed-loop runs no longer assume a perfect state estimate. The `realistic` sensor profile includes navigation errors (0.7 m horizontal position, 1 σ), so hold errors are not "control-only". Use `--sensors ideal` for that.
+
 **Open-loop hover derivatives** (per rotor; sum over rotors and divide by m or I):
 - **Heave damping** (BEMT plus momentum theory, uniform inflow, fixed pitch, constant Ω; derived here, matches Padfield's form): ∂T/∂w = −ρAΩR·2aσλ_i/(16λ_i + aσ). The pure-momentum limit is −T/v_h.
 - Example [C], 10 kg aircraft on 4×16-inch rotors: T = 24.5 N, Ω = 538 rad/s, σ = 0.094, a = 5.7, λ_i = 0.081. This gives ∂T/∂w = −0.82 N/(m/s) per rotor, so Z_w = −0.33 s⁻¹ (τ_heave ≈ 3 s). The momentum bound is −1.1 s⁻¹. Expect τ_heave of 1–3 s; open-loop heave is effectively an integrator.
@@ -321,6 +323,8 @@ Note that PX4's Gazebo models use motor time constants of 0.0125 s (up) and 0.02
 ---
 
 ## 8. Recommended V&V pipeline for the repo
+
+> Correction (current code): there is no `tests/verification/` directory and no Aerosonde preset or NASA check case. The implemented tests and closed-loop matrix are described in `docs/VALIDATION.md`.
 
 1. `tests/verification/*.test.js`: V1–V14 with the tolerances above. Run headless on Node so the browser and the tests share one code path.
 2. **Aerosonde benchmark mode:** a hidden preset that swaps in the §2 model and asserts the trim and eigenvalues (±1 %).

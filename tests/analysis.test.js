@@ -12,15 +12,19 @@ import { kvToKt } from '../src/physics/motor.js';
 import { fullThrottleOmega } from '../src/physics/propulsion.js';
 import {
   makeTrimContext, trimHover, fwTrim, bestTrimAt, trimAt, fwPitchGuess, vtolCandidates, fullThrottleOmegaAt, saggedBusVoltage,
+  vtolCandidateSpecs, pitchScanTrim, evaluateTrim,
 } from '../src/analysis/trim.js';
 import {
   powerCurve, enduranceEstimate, enduranceStudy, staticThrustToWeight, transitionEnergyEstimate, windHoverCheck, transitionCorridor,
   enduranceBudget, hoverEfficiency, verticalPowerDelta, missionEnergy, REFERENCE_MISSION, packThermalModel, enduranceThermal, coldEnduranceStudy,
+  TRANSITION_BUMP_TOL, conversionCruiseStudy, nacelleOrientedModel, trimEnergyBreakdown,
 } from '../src/analysis/performance.js';
 import {
   scoreDesigns, DEFAULT_WEIGHTS, CRITERIA, evaluatePreset, hardFailures, normaliseCriterion, clearEvaluationCache,
   WEIGHT_PROFILES, effectiveWeights, criterionScores, rankRobustness, dirichletSample, kendallTau, perturbMetrics, sensitivityStudy,
   SENSITIVITY_CASES, gustMetrics, deepFreeze, gustHoldWorst, GUST_SEEDS, flownTransitionEnergy, efficiencyAttribution,
+  efficiencyExposure, windTransitionRobustness, conversionCruiseVariant, propMatchingCheck,
+  conversionFlightApplies, MISSION_SENSORS, CONVERSION_FLOWN_CRUISE_S,
 } from '../src/analysis/tradestudy.js';
 import * as BATTERY from '../src/physics/battery.js';
 import { createRng } from '../src/core/rng.js';
@@ -779,13 +783,21 @@ test('flown transition energy is booked to steady cruise speed (acceleration flo
   assert.ok(Math.abs(seg.front + seg.back + seg.cruise - (t.totalWh + (220 * 2700) / 3600)) < 1e-9, 'front + back + 45 min cruise = booked transition energy + steady cruise');
 });
 
-test('efficiency attribution: rank 1 vs the lowest-energy design in break-even hover time and transitions', () => {
+test('efficiency profile = mission energy + cold endurance (no double counting); attribution and exposure arithmetic', () => {
   const mk = (id, missionEnergyWh, hoverPowerW, transitionEnergyWh, enduranceMin, extra = {}) => ({ id, name: id, metrics: { missionEnergyWh, hoverPowerW, transitionEnergyWh, enduranceMin, ...extra } });
-  // light, cheap-hovering A vs B with 4 % less mission energy (the tailsitter / tilt-2p2 pattern)
+  assert.deepEqual({ ...WEIGHT_PROFILES.efficiency.weights }, { missionEnergy: 0.75, enduranceCold: 0.25 }, 'lead decision: hover / transition are inside the mission energy');
+  // light, cheap-hovering A vs B with 4 % less mission energy (the tailsitter / tilt-2p2 pattern): the efficiency
+  // profile now ranks the lower-energy design first (the old profile, scoring hover and transition again, did not)
   const rs = [mk('A', 192, 958, 2.4, 64.8), mk('B', 184, 1094, 2.9, 67.2)];
   const sc = scoreDesigns(rs, WEIGHT_PROFILES.efficiency.weights);
-  assert.equal(sc[0].id, 'A', 'double-counted hover / transition criteria outweigh the 4 % energy difference');
-  const e = efficiencyAttribution(rs, sc);
+  assert.equal(sc[0].id, 'B');
+  const e0 = efficiencyAttribution(rs, sc);
+  assert.equal(e0.same, true); assert.equal(e0.top, 'B');
+  // attribution under weights that DO double count (the old profile, explicit): break-evens and contributions
+  const old = { missionEnergy: 0.5, endurance: 0.2, hoverPower: 0.15, transitionEnergy: 0.15 };
+  const sco = scoreDesigns(rs, old);
+  assert.equal(sco[0].id, 'A', 'double-counted hover / transition criteria outweigh the 4 % energy difference');
+  const e = efficiencyAttribution(rs, sco);
   assert.equal(e.top, 'A'); assert.equal(e.lowestEnergy, 'B'); assert.equal(e.same, false);
   assert.ok(Math.abs(e.breakEvenHoverS - (8 * 3600) / 136) < 1e-9 && Math.abs(e.breakEvenTransitionPairs - 8 / 0.5) < 1e-9);
   assert.ok(Math.abs(e.energyGapPct - (100 * 8) / 184) < 1e-12);
@@ -794,9 +806,56 @@ test('efficiency attribution: rank 1 vs the lowest-energy design in break-even h
   assert.ok(e.contributionDiff.missionEnergy < 0 && e.contributionDiff.hoverPower > 0 && e.contributionDiff.transitionEnergy > 0);
   // the lowest-energy design is taken among the feasible ones; same = true when rank 1 is it
   const rs2 = [mk('A', 192, 958, 2.4, 64.8), mk('B', 184, 1094, 2.9, 67.2, { tw: 1.6 })];
-  const e2 = efficiencyAttribution(rs2, scoreDesigns(rs2, WEIGHT_PROFILES.efficiency.weights));
+  const e2 = efficiencyAttribution(rs2, scoreDesigns(rs2, old));
   assert.equal(e2.lowestEnergy, 'A'); assert.equal(e2.same, true);
   assert.equal(efficiencyAttribution(rs.slice(0, 1), sc), null);
+  // exposure (unscored): E + P_hover·h/60 and E + n·E_tr, break-even only where the higher-energy design is cheaper
+  const rs3 = [...rs, mk('C', 200, 1200, 3.5, 60)];
+  const x = efficiencyExposure(rs3);
+  assert.deepEqual(x.designs.map((d) => d.id), ['B', 'A', 'C']);
+  assert.deepEqual(x.top, ['B', 'A', 'C']);
+  for (const d of x.designs) {
+    x.hoverMin.forEach((h, i) => assert.ok(Math.abs(d.vsHoverWh[i] - (d.missionEnergyWh + (d.hoverPowerW * h) / 60)) < 1e-12));
+    x.transitionPairs.forEach((n, i) => assert.ok(Math.abs(d.vsTransitionsWh[i] - (d.missionEnergyWh + n * d.transitionEnergyWh)) < 1e-12));
+  }
+  const ab = x.pairs.find((p) => p.low === 'B' && p.high === 'A');
+  assert.ok(Math.abs(ab.energyGapWh - 8) < 1e-12 && Math.abs(ab.breakEvenHoverMin - (60 * 8) / 136) < 1e-9 && Math.abs(ab.breakEvenTransitionPairs - 16) < 1e-9);
+  const bc = x.pairs.find((p) => p.low === 'B' && p.high === 'C');
+  assert.equal(bc.breakEvenHoverMin, null, 'C hovers at higher power: never catches up on hover');
+  assert.equal(bc.breakEvenTransitionPairs, null);
+  // at the break-even the two energies are equal
+  const EA = 192 + (958 * ab.breakEvenHoverMin) / 60, EB = 184 + (1094 * ab.breakEvenHoverMin) / 60;
+  assert.ok(Math.abs(EA - EB) < 1e-9);
+  // hard-failed designs are kept in the table but not among the break-even pairs
+  const x2 = efficiencyExposure([...rs, mk('D', 150, 500, 1, 70, { tw: 1.2 })]);
+  assert.equal(x2.designs[0].id, 'D'); assert.equal(x2.designs[0].feasible, false);
+  assert.ok(!x2.top.includes('D'));
+  assert.equal(efficiencyExposure(rs.slice(0, 1)), null);
+});
+
+test('transitionRobustness: pass fraction of the wind-transition runs, complete only when every design has runs', () => {
+  const runs = [
+    ...[0, 1, 2].flatMap((sd) => ['wind0', 'wind90', 'wind180'].map((c) => ({ preset: 'a', case: c, seed: sd, pass: !(c === 'wind90' && sd === 1) }))),
+    ...['wind0', 'wind90', 'wind180', 'gust'].map((c) => ({ preset: 'b', case: c, seed: 0, pass: c !== 'wind180' })),
+    { preset: 'b', case: 'calm', seed: 0, pass: false },
+    { preset: 'c', case: 'gust', seed: 0, pass: true },
+  ];
+  const r = windTransitionRobustness(runs, ['a', 'b']);
+  assert.deepEqual(r.rows.a, { passed: 8, n: 9, fraction: 8 / 9 });
+  assert.deepEqual(r.rows.b, { passed: 2, n: 3, fraction: 2 / 3 }, 'only the steady-wind transition cases count');
+  assert.equal(r.complete, true);
+  const r2 = windTransitionRobustness(runs, ['a', 'b', 'c']);
+  assert.equal(r2.complete, false); assert.equal(r2.rows.c, undefined, 'no wind runs: no value (never zero-filled)');
+  assert.equal(normaliseCriterion(CRITERIA.transitionRobustness, 0.5), 0.5);
+  assert.equal(CRITERIA.transitionRobustness.source, 'validation');
+  // robustness profile: the criterion is dropped from the weight sum when no design has it
+  const R2 = (id, m) => ({ id, name: id, metrics: { gustHoldErrM: 0.5, twBalancedWorst: 1.6, windMarginWorst: 0.2, enduranceColdMin: 60, ...m } });
+  const without = scoreDesigns([R2('a', {}), R2('b', {})], WEIGHT_PROFILES.robustness.weights);
+  assert.ok(without[0].excluded.includes('transitionRobustness'));
+  const withIt = scoreDesigns([R2('a', { transitionRobustness: 1 }), R2('b', { transitionRobustness: 0.5 })], WEIGHT_PROFILES.robustness.weights);
+  assert.equal(withIt[0].id, 'a');
+  assert.ok(Math.abs(withIt[0].score - withIt[1].score - 100 * 0.25 * 0.5) < 1e-9, 'weight 0.25 on the pass fraction');
+  for (const k of ['balanced', 'efficiency', 'simplicity']) assert.equal(WEIGHT_PROFILES[k].weights.transitionRobustness, undefined, k);
 });
 
 test('battery sensitivity case works for a pack spec without cellAh (chemistry default) — no NaN endurance', () => {
@@ -873,6 +932,15 @@ test('sensitivity: perturbations are first-order exact and the baseline is repro
     const b = r.basis, m0 = r.metrics;
     const same = perturbMetrics(m0, b, {});
     assert.ok(Math.abs(same.enduranceMin - m0.enduranceMin) < 1e-9 && Math.abs(same.missionEnergyWh - m0.missionEnergyWh) < 1e-9 && Math.abs(same.batteryMarginPct - m0.batteryMarginPct) < 1e-9, `${r.id}: baseline reproduced`);
+    // the −10 °C cold-soaked / pre-warmed endurance is re-run from basis.cold and reproduces the cold study exactly
+    assert.ok(b.cold && Math.abs(same.enduranceColdMin - m0.enduranceColdMin) < 1e-9 && Math.abs(same.enduranceColdWarmMin - m0.enduranceColdWarmMin) < 1e-9, `${r.id}: cold baseline reproduced`);
+    const cc = perturbMetrics(m0, b, { kind: 'cd0', f: 0.15 });
+    assert.ok(cc.enduranceColdMin < m0.enduranceColdMin && cc.enduranceColdWarmMin < m0.enduranceColdWarmMin, `${r.id}: more drag → shorter cold endurance`);
+    // cruiseSaving (conversion-cruise variant): cruise power − dW, mission energy − dW × cruise time, cold endurance up
+    const sv = perturbMetrics(m0, b, { kind: 'cruiseSaving', dW: 20 });
+    const tCr = b.missionSegments.find((x) => x.id === 'cruise').s;
+    assert.ok(Math.abs(sv.cruisePowerW - (m0.cruisePowerW - 20)) < 1e-9 && Math.abs(sv.missionEnergyWh - (m0.missionEnergyWh - (20 * tCr) / 3600)) < 1e-9);
+    assert.ok(sv.enduranceColdWarmMin > m0.enduranceColdWarmMin && sv.enduranceMin > m0.enduranceMin);
     const eta = b.cruise.propPowerW / (b.cruise.Pbus - b.avionicsW);
     const cd = perturbMetrics(m0, b, { kind: 'cd0', f: 0.15 });
     assert.ok(Math.abs(cd.cruisePowerW - m0.cruisePowerW - (0.15 * b.cruise.D0N * b.cruise.V) / eta) < 1e-9);
@@ -903,6 +971,154 @@ test('sensitivity: perturbations are first-order exact and the baseline is repro
   // deepFreeze leaves typed arrays alone
   const o = deepFreeze({ a: new Float64Array(2), b: { c: [1] } });
   assert.ok(Object.isFrozen(o.b.c) && !Object.isFrozen(o.a));
+});
+
+// ------------------------------------------------------------------------------------------------ conversion cruise / power-curve quality
+
+test('conversion-cruise audit: exact energy identities, no slipstream credit, nacelle correction, variant arithmetic', () => {
+  const m = M('osprey'), ctx = C('osprey');
+  const cs = conversionCruiseStudy(m, {}, { speeds: [17], ctx });
+  assert.ok(cs.applicable && cs.rows.length === 1 && cs.design === cs.rows[0]);
+  assert.equal(cs.flownByController, Number.isFinite(m.control?.cruiseTiltDeg));
+  const r = cs.design;
+  assert.ok(Number.isFinite(r.fwW) && Number.isFinite(r.convW) && Math.abs(r.savingW - (r.fwW - r.convW)) < 1e-9);
+  assert.equal(r.kind, r.shortOfCruiseDeg >= 5 ? 'conversion' : 'retrim');
+  for (const [lab, b] of [['fw', r.fw], ['conv', r.conv]]) {
+    // P_bus = Σ P_shaft + motor/ESC losses + avionics; P_shaft = rotor F·v + rotor loss (identities of the evaluated plant)
+    assert.ok(Math.abs(b.PbusW - b.PmechW - b.elecLossW - b.avionicsW) < 1e-9, lab);
+    assert.ok(Math.abs(b.PmechW - b.rotorUsefulW - b.rotorLossW) < 1e-9, lab);
+    assert.ok(b.elecLossW > 0 && b.airframeDragW > 0, lab);
+    // steady level flight: rotor F·v = airframe drag power, up to the trim residual × V
+    assert.ok(Math.abs(b.balanceW) <= b.residualN * b.V + 1e-6, `${lab}: balance ${b.balanceW} W, residual ${b.residualN} N`);
+    // every thrusting rotor dissipates at least its ideal (momentum-theory) induced power
+    for (const q of b.rotors) if (q.T > 0.5) assert.ok(q.inducedW >= 0 && q.inducedW <= q.lossW + 1e-9, `${lab}: rotor loss ${q.lossW} < ideal induced ${q.inducedW}`);
+    // the strip model must not credit the rotor slipstream with an induced-drag reduction: its wing induced drag stays
+    // at or above (90 % of) the Trefftz-plane value of the same total lift (audit of the conversion saving)
+    assert.ok(b.wingInducedLocalW >= 0.9 * b.wingInducedTrefftzW, `${lab}: wing induced ${b.wingInducedLocalW} vs Trefftz ${b.wingInducedTrefftzW}`);
+    // textbook cross-check (no rotor tables): per rotor and summed, [lo, hi] ordered, and the operating points sit in
+    // the fully used table grid
+    assert.ok(b.rotorLossCheck && b.rotorLossCheck.closedFormLoW > 0 && b.rotorLossCheck.closedFormHiW >= b.rotorLossCheck.closedFormLoW, lab);
+    for (const q of b.rotors) if (q.T > 0.5 && q.rpm > 1) assert.ok(q.closedFormLossW[1] >= q.closedFormLossW[0] && q.inTableGrid === true && q.jZeroThrust > 0, `${lab}: rotor check fields`);
+  }
+  // airplane mode (axial flow, the regime of the prop tables' validation): table loss within 25 % of the textbook
+  // estimate; and the model must not credit the conversion with MORE rotor-loss saving than the textbook estimate
+  // (+10 %): the rotor tables do not inflate the saving
+  const ca = r.fw.rotorLossCheck, cb = r.conv.rotorLossCheck;
+  assert.ok(Math.abs(ca.modelW / ca.closedFormLoW - 1) < 0.25, `airplane-mode rotor loss ${ca.modelW} vs textbook ${ca.closedFormLoW}`);
+  if (r.kind === 'conversion') assert.ok(ca.modelW - cb.modelW <= 1.1 * Math.max(ca.closedFormLoW - cb.closedFormLoW, ca.closedFormHiW - cb.closedFormHiW), 'rotor-loss saving vs textbook');
+  // the re-evaluated trim is the converged one: same bus power as the trim result
+  const fw = fwTrim(ctx, 17);
+  assert.ok(Math.abs(evaluateTrim(ctx, fw).ev.Pbus - fw.Pbus) < 1e-9 && Math.abs(trimEnergyBreakdown(ctx, fw).PbusW - r.fwW) < 1e-6 * r.fwW);
+  // decomposition of the difference closes to the trim residuals
+  const d = r.delta;
+  assert.ok(Math.abs(d.residualW) <= (r.fw.residualN + r.conv.residualN) * 17 + 1e-6);
+  assert.ok(Math.abs(d.PbusW + r.savingW) < 1e-9);
+  // nacelle drag rotated with the tilt: unchanged in airplane mode, axial ↔ cross swapped at the hover tilt, and it
+  // can only cost power in a tilted configuration
+  const cruise = m.servos.map((sv) => (sv.kind === 'tilt' ? sv.cruiseAngle ?? 0 : 0)), hover = m.servos.map((sv) => (sv.kind === 'tilt' ? sv.hoverAngle ?? 0 : 0));
+  const mc = nacelleOrientedModel(m, cruise), mh = nacelleOrientedModel(m, hover);
+  const nac = m.bodies.findIndex((b) => b.name.startsWith('nacelle '));
+  m.bodies[nac].CdA.forEach((x, k) => assert.ok(Math.abs(mc.bodies[nac].CdA[k] - x) < 1e-9));
+  assert.ok(Math.abs(mh.bodies[nac].CdA[2] - m.bodies[nac].CdA[0]) < 1e-9 && Math.abs(mh.bodies[nac].CdA[0] - m.bodies[nac].CdA[2]) < 1e-9);
+  assert.equal(nacelleOrientedModel(M('quadplane'), M('quadplane').servos.map(() => 0)), null, 'no tilting nacelles');
+  if (r.savingW > 0.5 && r.kind === 'conversion') {
+    assert.ok(Math.abs(r.fwNacelleW - r.fwW) < 0.005 * r.fwW, 'airplane mode: nacelles already aligned');
+    assert.ok(r.convNacelleW > r.convW, 'a tilted nacelle adds drag');
+  }
+  const q = conversionCruiseStudy(M('quadplane'), {}, { speeds: [17], ctx: C('quadplane') });
+  assert.equal(q.applicable, false); assert.equal(q.rows.length, 0); assert.ok(q.reason);
+  // variant: mission energy − ΔP × cruise time, hard fails re-evaluated with the cheaper cruise power
+  clearEvaluationCache();
+  const ev = evaluatePreset(getPreset('osprey'), {}, { quick: true });
+  const dO = { id: 'osprey', name: 'Osprey', metrics: ev.metrics, basis: ev.basis, missionEnergy: { cruiseMin: REFERENCE_MISSION.cruiseMin }, conversionCruise: cs };
+  const dX = { id: 'x', name: 'x', metrics: { missionEnergyWh: ev.metrics.missionEnergyWh - 30 }, conversionCruise: q };
+  const v = conversionCruiseVariant([dO, dX]);
+  const ro = v.rows.find((x) => x.id === 'osprey'), rx = v.rows.find((x) => x.id === 'x');
+  const dP = r.savingW > 0.5 ? r.savingW : 0, dPn = r.savingNacelleW > 0.5 ? r.savingNacelleW : 0;
+  assert.ok(Math.abs(ro.variantWh - (ev.metrics.missionEnergyWh - (dP * REFERENCE_MISSION.cruiseMin) / 60)) < 1e-6);
+  assert.ok(Math.abs(ro.variantNacelleWh - (ev.metrics.missionEnergyWh - (dPn * REFERENCE_MISSION.cruiseMin) / 60)) < 1e-6);
+  if (dP > 0) assert.ok(ro.variant.enduranceColdWarmMin > ev.metrics.enduranceColdWarmMin);
+  assert.deepEqual(ro.variant.hardFails, hardFailures(perturbMetrics(ev.metrics, ev.basis, { kind: 'cruiseSaving', dW: dP })).map((h) => h.id));
+  assert.equal(rx.variantWh, rx.missionWh); assert.equal(rx.applicable, false);
+  assert.deepEqual(v.variantOrder, v.rows.filter((x) => x.variant.feasible).sort((a, b) => a.variantWh - b.variantWh).map((x) => x.id));
+  assert.deepEqual(v.baselineOrder, v.rows.filter((x) => x.feasible).sort((a, b) => a.missionWh - b.missionWh).map((x) => x.id));
+  assert.equal(conversionCruiseVariant([{ id: 'a', name: 'a', metrics: {} }]), null);
+  assert.equal(v.variantFlownOrder, null, 'no flown check attached: no flown order');
+  // flown check (flyConversionCruise output, synthetic numbers here): flown saving → variantFlown via the same
+  // perturbMetrics path; a flight that aborted is reported but never used as a saving
+  assert.equal(conversionFlightApplies(cs, m.vtolType), r.kind === 'conversion' && r.savingW > 0.5);
+  assert.equal(conversionFlightApplies(q, 'standard'), false);
+  const run = (W, Wh, extra = {}) => ({ ok: true, aborts: [], cruiseMeanPowerW: W, cruiseSteadyPowerW: W - 1, missionWh: Wh, tiltServoDeg: 34, airspeed: 17, ...extra });
+  const fl = { tiltDeg: r.shortOfCruiseDeg, fw: run(r.fwW - 3, 240), conv: run(r.fwW - 3 - 70, 190), savingW: 70, savingPct: (100 * 70) / (r.fwW - 3), missionSavingWh: 50 };
+  const vF = conversionCruiseVariant([{ ...dO, conversionFlown: fl }, dX]);
+  const rf = vF.rows.find((x) => x.id === 'osprey').flown;
+  assert.ok(rf.ok && rf.savingW === 70 && rf.fwMissionWh === 240 && rf.convMissionWh === 190 && rf.convTrimW === r.convW);
+  assert.ok(rf.fwFlownW === r.fwW - 3 && rf.convFlownW === r.fwW - 73 && rf.fwSteadyW === r.fwW - 4, 'flown W = mean cruise power, steady beside it');
+  assert.ok(Math.abs(rf.variantFlownWh - (ev.metrics.missionEnergyWh - (70 * REFERENCE_MISSION.cruiseMin) / 60)) < 1e-6);
+  assert.deepEqual(rf.variantFlown.hardFails, hardFailures(perturbMetrics(ev.metrics, ev.basis, { kind: 'cruiseSaving', dW: 70 })).map((h) => h.id));
+  assert.ok(Array.isArray(vF.variantFlownOrder) && vF.variantFlownOrder.length > 0);
+  const vA = conversionCruiseVariant([{ ...dO, conversionFlown: { ...fl, conv: run(200, 190, { ok: false, aborts: ['fw-abort(roll-error)'] }) } }, dX]);
+  const ra = vA.rows.find((x) => x.id === 'osprey').flown;
+  assert.ok(!ra.ok && ra.savingW === null && ra.variantFlown === null && ra.aborts.includes('fw-abort(roll-error)'));
+  // flown energy missions: realistic sensors without the pitot calibration draw (expected-value energy)
+  assert.equal(MISSION_SENSORS.airspeedScaleSigma, 0);
+  assert.ok(CONVERSION_FLOWN_CRUISE_S >= 60, 'steady-power window needs ≥ 60 s of cruise');
+});
+
+test('prop-pitch matching check: ×1 reproduces the preset, only the thrust props change, no thrust props → null', () => {
+  clearEvaluationCache();
+  const params = getPreset('tilt-2p2');
+  const ev = evaluatePreset(params, {}, { quick: true });
+  const x = propMatchingCheck(params, {}, { factors: [1, 1.25], cruiseV: ev.metrics.cruiseV, missionSegments: ev.basis.missionSegments });
+  assert.deepEqual(x.groups.map((g) => g.id), Object.keys(params.rotors).filter((k) => params.rotors[k].fwMode === 'thrust'));
+  const r0 = x.rows[0], r1 = x.rows[1];
+  const ctx = C('tilt-2p2');
+  assert.ok(Math.abs(r0.hoverW - trimHover(ctx).Pbus) < 1e-6 && Math.abs(r0.cruiseW - fwTrim(ctx, ev.metrics.cruiseV).Pbus) < 1e-6, '×1 = the preset');
+  assert.ok(Math.abs(r0.missionWhEst - ev.metrics.missionEnergyWh) < 1e-6, '×1 reproduces the mission energy');
+  assert.ok(Math.abs(r1.pitchIn - 1.25 * r0.pitchIn) < 1e-9 && r0.cheapestW <= r0.cruiseW + 1e-9 && typeof r0.twOk === 'boolean');
+  // first-order mission energy: cruise segment × cruise ratio, every other segment × hover ratio
+  const segs = ev.basis.missionSegments;
+  const e1 = segs.reduce((a, s) => a + s.wh * (s.id === 'cruise' ? r1.cruiseW / r0.cruiseW : r1.hoverW / r0.hoverW), 0);
+  assert.ok(Math.abs(r1.missionWhEst - e1) < 1e-9);
+  assert.equal(getPreset('tilt-2p2').rotors.tilt.prop.pitch, params.rotors.tilt.prop.pitch, 'the preset is not mutated');
+  const none = structuredClone(params);
+  for (const g of Object.values(none.rotors)) g.fwMode = 'off';
+  assert.equal(propMatchingCheck(none, {}), null);
+});
+
+test('P(V) transition branch: no spurious local maxima (every bump > TRANSITION_BUMP_TOL is confirmed by exhaustive search)', () => {
+  // Definition (fixed before looking at the repaired curves): a grid point on the hover/transition/conversion branch
+  // that exceeds BOTH neighbours by more than TRANSITION_BUMP_TOL is spurious if a feasible trim cheaper by more than
+  // TRANSITION_BUMP_TOL exists at that speed. "Exhaustive" = trim.pitchScanTrim (fixed-pitch trims evenly over the
+  // pitch window + free-pitch polish) of every standard and refined candidate family. The repair pass may only lower
+  // points (it never smooths): P_repaired ≤ P_forward-sweep everywhere.
+  for (const { id } of PRESETS) {
+    const ctx = C(id), pc = PC(id);
+    const g = pc.points.filter((p) => !p.extra);
+    const raw = powerCurve(M(id), {}, { ctx, vMax: 26, repair: false }).points.filter((p) => !p.extra);
+    for (const p of g) {
+      const q = raw.find((x) => x.V === p.V);
+      if (q && q.feasible) assert.ok(p.feasible && p.Pbus <= q.Pbus + 1e-9, `${id} ${p.V} m/s: repaired ${p.Pbus} > forward sweep ${q.Pbus}`);
+    }
+    for (let i = 1; i < g.length - 1; i++) {
+      const p = g[i];
+      if (!p.feasible || p.mode === 'fw' || p.V < 1 || !g[i - 1].feasible || !g[i + 1].feasible) continue;
+      if (!(p.Pbus > (1 + TRANSITION_BUMP_TOL) * Math.max(g[i - 1].Pbus, g[i + 1].Pbus))) continue;
+      let best = Infinity;
+      for (const refine of [false, true]) {
+        for (const { o } of vtolCandidateSpecs(ctx, p.V, { refine })) {
+          const t = pitchScanTrim(ctx, p.V, o, { n: 9 });
+          if (t && t.Pbus < best) best = t.Pbus;
+        }
+      }
+      assert.ok(!(best < (1 - TRANSITION_BUMP_TOL) * p.Pbus), `${id} ${p.V} m/s: spurious local maximum ${p.Pbus.toFixed(0)} W (neighbours ${g[i - 1].Pbus.toFixed(0)} / ${g[i + 1].Pbus.toFixed(0)} W), a ${best.toFixed(0)} W trim exists`);
+    }
+  }
+  // the two artefacts that motivated the repair pass (optimizer non-convergence at 9 m/s) are gone
+  for (const id of ['tilt-2p2', 'tilt-quad']) {
+    const g = PC(id).points.filter((p) => !p.extra && p.feasible);
+    for (let i = 1; i < g.length - 1; i++) if (g[i].mode !== 'fw' && g[i].V >= 1) assert.ok(g[i].Pbus <= (1 + TRANSITION_BUMP_TOL) * Math.max(g[i - 1].Pbus, g[i + 1].Pbus), `${id} ${g[i].V} m/s: bump ${g[i].Pbus.toFixed(0)} W`);
+  }
 });
 
 // ------------------------------------------------------------------------------------------------ report script
@@ -950,14 +1166,58 @@ test('scripts/trade-study.js: study assembly and report are plain data, consiste
   const val = ts.loadValidationSummary(ids);
   if (val) {
     for (const id of ids) if (val.rows[id]) for (const k of ['wind0', 'wind90', 'wind180', 'wind', 'all']) assert.ok(val.rows[id][k][0] <= val.rows[id][k][1]);
-    const mdv = ts.buildMarkdown(ts.assembleStudy(results, { quick: true, samples: 100, validation: val }));
-    assert.ok(mdv.includes('## Cross-reference: closed-loop validation sweep (not scored)'));
+    const sv = ts.assembleStudy(results, { quick: true, samples: 100, validation: val });
+    const mdv = ts.buildMarkdown(sv);
+    assert.ok(mdv.includes('## Closed-loop validation sweep'));
+    // transitionRobustness attached to every design or to none (never zero-filled)
+    const has = sv.designs.filter((d) => Number.isFinite(d.metrics.transitionRobustness)).length;
+    assert.ok(has === 0 || has === ids.length);
+    assert.equal(sv.meta.transitionRobustnessScored, has === ids.length);
+    assert.equal(mdv.includes('(wind-transition pass fraction scored as transitionRobustness)'), has === ids.length);
   }
+  // synthetic sweep covering all / not all designs
+  const mkRuns = (list) => list.flatMap((id, k) => ['wind0', 'wind90', 'wind180'].map((c, j) => ({ preset: id, case: c, seed: 0, pass: (j + k) % 3 !== 0 })));
+  const valAll = { file: 'x.json', generated: '2026-12-22', seeds: [0], rows: {}, robustness: windTransitionRobustness(mkRuns(ids), ids) };
+  const sAll = ts.assembleStudy(results, { quick: true, samples: 100, validation: valAll });
+  for (const d of sAll.designs) assert.equal(d.metrics.transitionRobustness, valAll.robustness.rows[d.id].fraction);
+  assert.ok(!sAll.scores.robustness.rank[0].excluded.includes('transitionRobustness'));
+  const valPart = { ...valAll, robustness: windTransitionRobustness(mkRuns(ids.slice(1)), ids) };
+  const sPart = ts.assembleStudy(results, { quick: true, samples: 100, validation: valPart });
+  for (const d of sPart.designs) assert.equal(d.metrics.transitionRobustness, undefined);
+  assert.ok(sPart.scores.robustness.rank[0].excluded.includes('transitionRobustness') && sPart.meta.transitionRobustnessScored === false && sPart.meta.transitionRobustnessNote);
   assert.equal(ts.loadValidationSummary(ids, '/nonexistent/robustness-seeds.json'), null);
   const md = ts.buildMarkdown(study);
   assert.ok(md.includes('Cold corner (−10 °C) vs pack cooling'));
+  assert.ok(md.includes('**Pack cooling assumption.**') && md.includes('3–10 W/(m²·K)') && md.includes('10–30 W/(m²·K)'));
+  // unscored exposure section: tables for every design, consistent with efficiencyExposure
+  assert.ok(md.includes('### Hover / transition exposure (unscored sensitivity)'));
+  assert.deepEqual(study.exposure, JSON.parse(JSON.stringify(efficiencyExposure(study.designs))));
+  // no conversion-cruise studies attached → no variant section
+  assert.equal(study.conversion, null);
+  assert.ok(!md.includes('### Conversion-cruise variant'));
   assert.ok(md.includes(study.efficiencyAttribution.same ? 'is also the lowest-energy feasible design' : '**Efficiency profile vs energy.**'));
   for (const h of ['## Summary (factual)', '## Power efficiency', '## Requirement compliance', '## Scores and ranks per weight profile', '## Rank robustness', '## Sensitivity']) assert.ok(md.includes(h), h);
   for (const id of ids) assert.ok(md.includes(`| ${id} |`), id);
   assert.ok(!/NaN|undefined|Infinity/.test(md), 'no unformatted numbers in the report');
+  // conversion-cruise variant (unscored): rendered with the audit when studies are attached
+  const ro = evaluatePreset(getPreset('osprey'), {}, { quick: true });
+  const cc = conversionCruiseStudy(M('osprey'), {}, { speeds: [16, 17], ctx: C('osprey') });
+  const sl = ts.slimConversion(cc);
+  assert.ok(sl.design.fw && sl.design.delta && sl.rows.every((r) => r.fw === undefined && r.delta === undefined), 'breakdown kept only for the design speed');
+  const pmO = propMatchingCheck(getPreset('osprey'), {}, { factors: [1, 1.5], cruiseV: ro.metrics.cruiseV, missionSegments: ro.basis.missionSegments });
+  const withConv = [...results.map((r) => ({ ...r, conversionCruise: ts.slimConversion(conversionCruiseStudy(M(r.id), {}, { speeds: [17], ctx: C(r.id) })) })),
+    ts.slimResult(ro, checkRequirements(M('osprey'), ro.metrics, ro.mission), { conversionCruise: cc, propMatch: pmO })];
+  const sc = ts.assembleStudy(withConv, { quick: true, samples: 100 });
+  assert.deepEqual(JSON.parse(JSON.stringify(sc)), sc);
+  assert.deepEqual(sc.conversion, JSON.parse(JSON.stringify(conversionCruiseVariant(sc.designs))));
+  const mdc = ts.buildMarkdown(sc);
+  assert.ok(mdc.includes('### Conversion-cruise variant (unscored)'));
+  assert.ok(sc.summary.some((x) => x.startsWith('Unscored conversion-cruise variant')));
+  if (sc.conversion.rows.find((r) => r.id === 'osprey').kind === 'conversion') assert.ok(mdc.includes('**Physics audit verdict.**'));
+  assert.ok(!/NaN|undefined|Infinity/.test(mdc), 'no unformatted numbers in the conversion section');
+  // prop-pitch matching (unscored): section + summary sentence when a design carries the check
+  assert.ok(mdc.includes('### Prop-pitch matching (unscored)') && sc.summary.some((x) => x.startsWith('Prop-pitch matching (unscored')));
+  assert.ok(!md.includes('### Prop-pitch matching'), 'no section without checks');
+  // the variant is unscored: identical scores with and without it
+  for (const k of Object.keys(WEIGHT_PROFILES)) assert.deepEqual(sc.scores[k].rank.map((x) => [x.id, x.score]), scoreDesigns(sc.designs, WEIGHT_PROFILES[k].weights).map((x) => [x.id, x.score]));
 });

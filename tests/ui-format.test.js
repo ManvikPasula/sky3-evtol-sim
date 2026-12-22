@@ -74,6 +74,18 @@ test('decimalsForStep / roundToStep', () => {
   assert.equal(F.roundToStep(2.34567, 0.01), 2.35);
 });
 
+test('framesToCSV exports the battery thermal / current-rating columns when frames carry them (and only then)', () => {
+  const withB = { t: 0, battTempC: 21.5, battIcell: 12.25, battCurrentRatio: 0.27, battOverCurrent: false, battPowerLimited: true };
+  const rows = F.parseCSV(F.framesToCSV([{ t: 0 }, withB]));
+  const head = rows[0];
+  for (const c of ['battTempC', 'battIcell', 'battCurrentRatio', 'battOverCurrent', 'battPowerLimited']) assert.ok(head.includes(c), c);
+  assert.equal(rows[1][head.indexOf('battTempC')], '');            // frame without the fields: blank
+  assert.equal(Number(rows[2][head.indexOf('battTempC')]), 21.5);
+  assert.equal(rows[2][head.indexOf('battPowerLimited')], '1');
+  assert.equal(rows[2][head.indexOf('battOverCurrent')], '0');
+  assert.ok(!F.framesToCSV([{ t: 0 }]).includes('battTempC'));
+});
+
 test('flattenFrame + framesToCSV + parseCSV round-trip (nested rotors, typed arrays, quoting)', () => {
   const frames = [
     { t: 0, mode: 'hover', pos: [1, 2, -3], rotors: [{ rpm: 3000, thrust: 20.5 }, { rpm: 3100, thrust: 21 }], servos: new Float64Array([0.1, -0.2]), ok: true, note: 'a,"b"' },

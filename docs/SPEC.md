@@ -53,6 +53,8 @@ ISA troposphere (lapse 0.0065 K/m) with a temperature offset so that the field t
 the field elevation, density from the ideal gas law (R = 287.053). Sutherland viscosity.
 
 ### 1.4 `wind.js`
+
+> Correction (current code): `sample(t, posNED, airspeed, dt, velNED)`; when `velNED` is given the Dryden speed is max(|velNED − U_mean|, 1 m/s). `turbulence: 'auto'` means W20 = mean wind speed.
 ```js
 export function createWindModel({ meanSpeed, meanDirDeg /*direction wind comes FROM, met. convention*/,
   turbulence /*'none'|'light'|'moderate'|'severe' or sigma number*/, gusts /*array, see below*/,
@@ -88,6 +90,8 @@ export class RateLimiter { constructor(ratePerSec, initial); update(target, dt) 
 ## 2. Physics (`src/physics/`)
 
 ### 2.1 Lifting surfaces — `aero.js`
+
+> Correction (current code): the flap moment factor comes from thin-airfoil theory for the flap chord (`flapMomentFactor`), not the fixed 0.6; downwash is applied as a vertical flow deflection; a `DragBody` may carry a fuselage Munk moment (`munk: { pitch, yaw }`).
 
 A **Surface** (produced by the builder) is a lifting panel split into spanwise **strips**.
 
@@ -147,6 +151,8 @@ the incidence rotation about yAxis):
 
 ### 2.2 Rotors — `rotor.js`
 
+> Correction (current code): the table spans λc −0.30 to 3.0 and μ 0 to 0.9 and adds hub roll moment. Folding props (`fold`) blend to `foldedCdA` drag when stopped in forward axial flow. `rotorAero` takes an optional `groundDist` (ground effect). The wake is a skewed cylinder with mass-conservation contraction, faded between 5R and 8R.
+
 ```js
 Rotor = {
   name, D, R, pitch /* m, geometric pitch length */, blades, spin /* ±1 */,
@@ -190,6 +196,8 @@ export function rotorAxisAndHub(rotor, servoPos) -> { axis, hub }
   `[0, OmegaMax]`). Used by the controller to turn thrust commands into RPM commands.
 
 ### 2.3 Motor + ESC — `motor.js`
+
+> Correction (current code): current is clamped to [−I_brake, Imax] (not −0.3·Imax); the ESC actively brakes and regenerates, so bus power can be negative.
 ```js
 export const kvToKt = (Kv) => 60 / (2*Math.PI*Kv);          // N·m/A  (= V·s/rad)
 export function motorCurrent(motor, Vapplied, Omega) -> I   // (V − Ω·Kt)/Rm, clamp [−0.3·Imax, Imax]
@@ -202,6 +210,8 @@ export function omegaDot(rotor, Qm, Qaero) -> (Qm − Qaero)/J
 ```
 
 ### 2.4 Battery — `battery.js`
+
+> Correction (current code): resistance is Arrhenius with B = 2000 K (×2.44 at −10 °C), and the pack temperature is a state with a lumped thermal model (`packThermal`, `packTempRate`).
 ```js
 export function createBattery(spec, tempC) -> BatteryState-less helper:
   { packOCV(soc), packR(), capacityAh, nominalWh, usableWh, terminalVoltage(soc, I), soc(usedAh), cutoffV, maxCurrent, mass }
@@ -242,6 +252,8 @@ Servo positions update once per physics step outside RK4: first-order lag (τ) +
 ## 3. Vehicle (`src/vehicle/`)
 
 ### 3.1 `VehicleModel` (output of `buildVehicle(params)`)
+
+> Correction (current code): `transition.tiltRate` is a fraction of hover-to-cruise travel per second, not rad/s (also applies to §4.5).
 ```js
 VehicleModel = {
   id, name, config /* see presets */, vtolType /* 'tiltrotor'|'standard'|'tailsitter'|'tiltwing' */,
@@ -341,6 +353,8 @@ export class McPositionController {
 }
 ```
 ### 4.4 `fw.js` — fixed-wing outer loops
+
+> Correction (current code): the default guidance period is 15 s with damping 0.75.
 ```js
 export class Tecs { constructor(opts); reset(trim); update(dt, { h, hDot, V, Vdot }, { hSp, Vsp }) -> { thrust /*N*/, pitchSp /*rad*/ } }
 export class LateralGuidance { constructor(opts); update({ posNED, velNED, V }, { lineStart, lineEnd } | { center, radius, dir } | { course }) -> { rollSp, courseSp } }
@@ -350,6 +364,8 @@ estimate m·g·(γ + V̇/g) + drag integrator), energy-balance-rate error → pi
 L1/NPFG-style line following → course → coordinated roll `φ = atan(V·χ̇/g)`, roll limit 30°.
 
 ### 4.5 `vtol.js` + `controller.js` (integration wave)
+
+> Correction (current code): the INDI filters are 10 Hz (moments) and 3 Hz (force channels), not 25 Hz. Transition weights are [6,0,10,100,100,5] (tailsitter and FW-like phases differ). The controller also has an attitude/rate quad-chute and a turbulence-aware back-transition margin (`DEFAULT_TRANSITION` in `vtol.js`).
 ```js
 export class FlightController {
   constructor(model, physicsHelpers, opts)
@@ -375,6 +391,8 @@ transition = { vTrans, vBlend, tiltP1 /*0..1 fraction of hover→cruise*/, tiltR
 
 ---------------------------------------------------------------------------------------------
 ## 5. Simulation (`src/sim/`) (integration wave)
+
+> Correction (current code): the constructor option is `missionType` (plus `missionOpts`, `sensors`, `plant`). `SensorModel` adds noise, delay, pitot errors and navigation-estimate errors (profiles `realistic` default, `ideal`); `plant` perturbs the simulated aircraft only. See `docs/VALIDATION.md` §4.
 ```js
 export class Simulator {
   constructor(model, { env: { tempC, elevation, wind: {...} }, mission, seed, realtime })

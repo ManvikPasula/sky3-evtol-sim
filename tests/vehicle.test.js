@@ -309,3 +309,22 @@ test('downwash at aft surfaces: DATCOM gradient is positive, below the far-field
   p.tail.x -= 0.3;
   assert.ok(dEps(buildVehicle(p)) < short, 'longer tail arm sees less downwash');
 });
+
+test('schema: optional folded-blade drag / ESC brake / battery thermal entries are absent by default and build at their limits when set', () => {
+  const p0 = getPreset('tilt-2p2');
+  const optional = ['rotors.tilt.prop.foldedCdA', 'rotors.tilt.escBrakeImax', 'rotors.tilt.motor.ImaxBrake', 'battery.cellCp', 'battery.packH', 'battery.packHA'];
+  const present = new Set(schemaFor(p0).map((e) => e.key));
+  for (const k of optional) {
+    const e = PARAM_SCHEMA.find((x) => x.key === k);
+    assert.ok(e && e.unit && e.min < e.max && e.help, k);
+    assert.ok(!present.has(k) || getByPath(p0, k) !== undefined, k);
+    for (const x of [e.min, e.max]) {
+      const p = getPreset('tilt-2p2');
+      setByPath(p, k, x);
+      assert.ok(schemaFor(p).some((s) => s.key === k), `${k} applies once set`);
+      const m = buildVehicle(p);
+      assert.ok(Number.isFinite(m.mass) && m.mass > 0, `${k}=${x}`);
+    }
+  }
+  assert.ok(!PARAM_SCHEMA.some((e) => /FOLD_REDUCTION/.test(e.help || '')));
+});

@@ -97,6 +97,29 @@ export function effectiveWeights(weights, results, criteria) {
   return { weights: normalizeWeights(out), missing };
 }
 
+/**
+ * Effective weights for display and scoring. With the real tradestudy module this mirrors scoreDesigns exactly
+ * (criteria without data are dropped, a criterion's `proxy` receives its weight when the criterion itself has no
+ * data); otherwise the generic metric-presence rule of effectiveWeights(). Criteria absent from the results, or
+ * absent from the module's CRITERIA, can never break the scores: they are reported in `missing`.
+ * Returns { weights (normalised, 0 for missing), missing: [criterion], substituted: [{ from, to }] }.
+ */
+export function effectiveWeightsFor(trade, weights, results, criteria) {
+  if (trade && typeof trade.criterionScores === 'function' && typeof trade.effectiveWeights === 'function') {
+    try {
+      const valid = (results || []).filter((r) => r && r.metrics && !r.error);
+      const info = trade.criterionScores(valid, criteria).info;
+      const e = trade.effectiveWeights(weights, info, criteria);
+      const raw = {};
+      for (const k of Object.keys(criteria)) raw[k] = e.w[k] || 0;
+      const any = Object.values(raw).some((x) => x > 0);
+      if (any) return { weights: normalizeWeights(raw), missing: e.excluded.slice(), substituted: e.substituted.map((x) => ({ from: x.from, to: x.to })) };
+    } catch { /* fall through to the generic rule */ }
+  }
+  const g = effectiveWeights(weights, results, criteria);
+  return { ...g, substituted: [] };
+}
+
 /** Tilt schedule (fractions of hover→cruise vs V) → [[V, tiltDeg]] for the first transition tilt servo. */
 export function scheduleToTiltDeg(model, schedule) {
   if (!schedule || !schedule.length) return [];
@@ -227,11 +250,34 @@ async function computeDesign({ params, env }, post) {
       try { wind = be.perf.windHoverCheck(model, env, { ctx, V: 10 }); } catch { /* optional */ }
       const cs = study ? study.cases.slice(1) : [];
       const caseMin = (t) => { const c = cs.find((x) => x.tempC === t); return c ? (c.feasible ? c.cruiseMinutes : 0) : null; };
+      // cold corner exactly as tradestudy.evaluatePreset grades it: cold-soaked pack (starts at -10 C, self-heats) and
+      // pre-warmed pack (starts at +20 C), with the powers of the study's cold case; the isothermal -10 C figure is only a bound
+      let coldStudy = null;
+      if (study && model.battery && be.perf.coldEnduranceStudy) {
+        try {
+          const cc = cs.find((x) => x.tempC === -10);
+          const eTr = Number.isFinite(trWh) ? trWh : 0;
+          const trCold = cc && Number.isFinite(cc.hoverPowerW) && pc.pHover > 0 ? (eTr * cc.hoverPowerW) / pc.pHover : eTr;
+          coldStudy = be.perf.coldEnduranceStudy(model, env, { tempC: -10, prewarmC: be.trade.REQ?.prewarmC ?? 20, cruiseV, pHover: cc?.hoverPowerW, pCruise: cc?.cruisePowerW, transitionEnergyWh: trCold });
+        } catch { coldStudy = null; }
+      }
+      const emin = (e) => (e ? (e.feasible ? e.cruiseMinutes : 0) : null);
+      // reference-mission energy and battery margin (estimate from the power curve; the full trade study / a flown mission refines it)
+      let mEnergy = null;
+      try {
+        const he = pc.points?.[0]?.feasible && be.perf.hoverEfficiency ? be.perf.hoverEfficiency(model, ctx, pc.points[0]) : null;
+        mEnergy = be.perf.missionEnergy(model, { pHover: pc.pHover, pCruise: pc.pCruise, cruiseV, hoverEff: he, transition: trEst, availableWh: endurance.availableWh });
+      } catch { /* optional */ }
       // the same metric names as tradestudy.evaluatePreset, so that requirements.checkRequirements grades
       // every check it can (SKY3-001 corners, SKY3-008 balanced T/W, wind hover, cell current …)
       const metrics = {
         enduranceMin: endurance.feasible ? endurance.cruiseMinutes : 0,
-        enduranceColdMin: caseMin(-10), enduranceHotMin: caseMin(40),
+        enduranceColdMin: coldStudy ? emin(coldStudy.soaked) : caseMin(-10), enduranceHotMin: caseMin(40),
+        enduranceColdWarmMin: coldStudy ? emin(coldStudy.prewarmed) : null,
+        enduranceColdIsoMin: coldStudy ? emin(coldStudy.isothermal) : caseMin(-10),
+        packTempColdLandC: coldStudy ? fin(coldStudy.soaked.packTempLandC) : null,
+        missionEnergyWh: fin(mEnergy?.totalWh), missionVtolWh: fin(mEnergy?.vtolWh), missionCruiseWh: fin(mEnergy?.cruiseWh),
+        batteryMarginPct: fin(mEnergy?.batteryMarginPct),
         enduranceAtVbeMin: enduranceVbe && enduranceVbe.feasible ? enduranceVbe.cruiseMinutes : null,
         enduranceTotalMin: fin(endurance.totalMinutes), rangeKm: fin(endurance.rangeKm),
         cruiseV, cruisePowerW: fin(pc.pCruise), hoverPowerW: fin(pc.pHover),
@@ -276,9 +322,11 @@ function mockDesign(be, params, env, t0, reason) {
   return { backend: 'mock', reason, powerCurve: pc, endurance, corridor, tw: twObj, metrics, ms: Date.now() - t0 };
 }
 
-async function computeTrade({ paramsList, env, full }, post) {
+async function computeTrade({ paramsList, env, full, gustSeeds }, post) {
   const be = await loadBackend();
   const opts = { missions: !!full, gust: !!full };
+  // one turbulence seed per gust direction (fast) or the trade study's four seeds (tradestudy.GUST_SEEDS, ~4x slower)
+  if (full && gustSeeds === 4 && be.real && be.trade.GUST_SEEDS) opts.gustSeeds = [...be.trade.GUST_SEEDS];
   const results = [];
   let backend = be.real ? 'real' : 'mock';
   for (let i = 0; i < paramsList.length; i++) {
@@ -400,8 +448,8 @@ class AnalysisChannel {
 // ------------------------------------------------------------------------------------------
 // View (main thread only below)
 
-const MODE_COLORS = { hover: PHASE_COLORS.hover, transition: PHASE_COLORS.front, fw: PHASE_COLORS.cruise };
-const MODE_LABEL = { hover: 'hover', transition: 'transition (trim)', fw: 'wing-borne' };
+const MODE_COLORS = { hover: PHASE_COLORS.hover, transition: PHASE_COLORS.front, conversion: PHASE_COLORS.loiter, fw: PHASE_COLORS.cruise };
+const MODE_LABEL = { hover: 'hover', transition: 'transition (trim)', conversion: 'partly converted (wing-borne)', fw: 'wing-borne' };
 const CRIT_COLORS = { endurance: '#60a5fa', hoverPower: '#f59e0b', transitionEnergy: '#f472b6', gustHold: '#34d399', complexity: '#a78bfa', mass: '#22d3ee', transport: '#a3e635' };
 
 function el(tag, attrs = {}, ...children) {
@@ -444,6 +492,7 @@ export function createAnalysisView(root, ctx) {
   const expanded = new Set();        // trade-table rows with the per-criterion breakdown open
   let criteria = FALLBACK_CRITERIA;
   let scoreFn = null;
+  let tradeMod = null;               // real tradestudy module (null with the mock backend)
   let reqFn = null;
   let backendInfo = { real: null, reason: '' };
   let timer = null;
@@ -472,12 +521,16 @@ export function createAnalysisView(root, ctx) {
   const tradeTable = el('div', { class: 'table-wrap' });
   const tradeProgress = el('div', { class: 'progress', hidden: true }, el('span'));
   const tradeInfo = el('span', { class: 'muted small' });
+  let gustSeeds = Number(lsGet('gustSeeds', 1)) === 4 ? 4 : 1;
+  const seedSel = el('select', { class: 'select', 'aria-label': 'Gust seeds in the full study', title: 'Full study: number of Dryden turbulence seeds flown per gust direction. 1 is fast; 4 (seeds 0, 5, 9, 13 = tradestudy.GUST_SEEDS) takes about 4 times longer for the gust-hold part and reports the worst case.', onchange: () => { gustSeeds = Number(seedSel.value) === 4 ? 4 : 1; lsSet('gustSeeds', gustSeeds); } },
+    el('option', { value: '1' }, 'gust seeds: 1'), el('option', { value: '4' }, 'gust seeds: 4'));
+  seedSel.value = String(gustSeeds);
   const quickBtn = el('button', { class: 'btn', onclick: () => runTrade(false) }, 'Quick study (static)');
   const fullBtn = el('button', { class: 'btn primary', onclick: () => runTrade(true), title: 'Flies the transition-test and hover-gust missions for every preset (takes a while)' }, '▶ Full study (fly missions)');
   const cancelBtn = el('button', { class: 'btn', hidden: true, onclick: () => { tradeCh.cancel(); trade.running = false; tradeProgress.hidden = true; cancelBtn.hidden = true; tradeInfo.textContent = 'Cancelled.'; } }, 'Cancel');
   const tradeCard = el('section', { class: 'card an-card wide' },
     el('header', { class: 'card-head' }, el('h3', {}, 'Configuration trade study'), el('span', { class: 'muted small' }, 'all presets, same physics and environment; drag the weights to re-rank'),
-      el('span', { class: 'grow' }), tradeInfo, quickBtn, fullBtn, cancelBtn),
+      el('span', { class: 'grow' }), tradeInfo, seedSel, quickBtn, fullBtn, cancelBtn),
     tradeProgress,
     el('div', { class: 'trade-body' }, weightBox, tradeTable));
 
@@ -500,6 +553,7 @@ export function createAnalysisView(root, ctx) {
     if (be.real) {
       criteria = be.trade.CRITERIA || FALLBACK_CRITERIA;
       scoreFn = be.trade.scoreDesigns;
+      tradeMod = be.trade;
       defaultWeights = be.trade.DEFAULT_WEIGHTS || FALLBACK_WEIGHTS;
       weights = { ...defaultWeights, ...lsGet('weights2', {}) };
       const wp = be.trade.WEIGHT_PROFILES;
@@ -618,10 +672,11 @@ export function createAnalysisView(root, ctx) {
     const dm = d.metrics || {};
     const cruiseV = Number.isFinite(dm.cruiseV) ? dm.cruiseV : pc.cruiseV;
     const pCr = Number.isFinite(dm.cruisePowerW) ? dm.cruisePowerW : pc.pCruise;
+    const env0T = (ctx.getEnv() || {}).tempC ?? 15;
     const stat = (k, v, title) => el('div', { class: 'stat', title: title || '' }, el('div', { class: 'stat-k' }, k), el('div', { class: 'stat-v' }, v));
     const stats = [
       stat('Hover', `${fmt(pc.pHover, 0)} W`),
-      stat('V_stall (trim)', Number.isFinite(pc.vStall) ? `${fmt(pc.vStall, 0)} m/s` : DASH, 'Lowest airspeed with a feasible wing-borne trim'),
+      stat('V_s (trim)', Number.isFinite(pc.vStall) ? `${fmt(pc.vStall, 0)} m/s` : DASH, 'Lowest airspeed with a feasible wing-borne TRIM of the whole aircraft (includes rotor / slipstream effects, trim drag and control authority). It differs from the clean-wing CLmax stall speed of the Design panel, which ignores them.'),
       stat('Design cruise', Number.isFinite(cruiseV) ? `${fmt(cruiseV, 1)} m/s` : DASH, 'Design cruise speed (control.cruiseSpeed): SKY3-001 endurance and the cruise power below are evaluated here'),
       stat('Cruise power', Number.isFinite(pCr) ? `${fmt(pCr, 0)} W` : DASH, 'Electrical power in steady level flight at the DESIGN cruise speed (not at V_be)'),
       stat('Cruise energy', Number.isFinite(pCr) && cruiseV > 0 ? `${fmt(pCr / (3.6 * cruiseV), 1)} Wh/km` : DASH, 'Cruise power / speed: electrical energy per km at the design cruise speed'),
@@ -632,9 +687,10 @@ export function createAnalysisView(root, ctx) {
       stat('Cruise endurance', Number.isFinite(e.cruiseMinutes) ? `${fmt(e.cruiseMinutes, 0)} min` : DASH, `At the design cruise speed (${fmt(cruiseV, 1)} m/s) after hover + transitions, 20 % reserve (SKY3-001 ≥ 45 min)`),
       stat('Max endurance', ev && Number.isFinite(ev.cruiseMinutes) && ev.feasible ? `${fmt(ev.cruiseMinutes, 0)} min` : DASH, `At V_be constrained to ≥ 1.25 V_s (${fmt(pc.vBestEnduranceConstrained, 1)} m/s), same budget`),
       stat('Range', Number.isFinite(e.rangeKm) ? `${fmt(e.rangeKm, 0)} km` : DASH, 'Cruise range at the design cruise speed'),
-      stat('T/W', Number.isFinite(tw.tw) ? fmt(tw.tw, 2) : DASH, `Static, mid-charge. Hot (40 °C) ${fmt(tw.twHot, 2)}, cold (−10 °C) ${fmt(tw.twCold, 2)}${Number.isFinite(tw.twBalanced) ? `, moment-balanced ${fmt(tw.twBalanced, 2)}` : ''}`)];
+      stat('T/W (sagged pack)', Number.isFinite(tw.tw) ? fmt(tw.tw, 2) : DASH, `The SKY3-009 graded value: static BEMT thrust of all lift-capable rotors at full throttle, mid-charge pack WITH voltage sag at full-throttle current, at the environment temperature (${fmt(env0T, 0)} °C). The Design panel's ideal static T/W (no sag) is higher. Hot (40 °C) ${fmt(tw.twHot, 2)}, cold (−10 °C) ${fmt(tw.twCold, 2)}${Number.isFinite(tw.twBalanced) ? `, moment-balanced ${fmt(tw.twBalanced, 2)}` : ''}`)];
     // optional metrics (present when the analysis module provides them)
-    if (Number.isFinite(dm.missionEnergyWh)) stats.push(stat('Mission energy', `${fmt(dm.missionEnergyWh, 1)} Wh`, 'Energy of the reference mission profile'));
+    if (Number.isFinite(dm.enduranceColdMin)) stats.push(stat('Endurance −10 °C', `${fmt(dm.enduranceColdMin, 0)} min${Number.isFinite(dm.enduranceColdWarmMin) ? ` / ${fmt(dm.enduranceColdWarmMin, 0)}` : ''}`, `Cruise endurance with the pack cold-soaked to −10 °C (self-heating included)${Number.isFinite(dm.enduranceColdWarmMin) ? ` / pre-warmed to +20 °C` : ''}; isothermal bound ${Number.isFinite(dm.enduranceColdIsoMin) ? fmt(dm.enduranceColdIsoMin, 0) + ' min' : DASH}. Same definition as the requirements check and scripts/trade-study.js.`));
+    if (Number.isFinite(dm.missionEnergyWh)) stats.push(stat('Mission energy', `${fmt(dm.missionEnergyWh, 1)} Wh`, 'Energy of the reference mission profile (45 min cruise + VTOL segments), as in the trade study / scripts/trade-study.js'));
     if (Number.isFinite(dm.batteryMarginPct)) stats.push(stat('Battery margin', `${fmt(dm.batteryMarginPct, 0)} %`, 'Usable energy left after the reference mission'));
     pcStats.replaceChildren(...stats);
     const b = e.budget;
@@ -702,7 +758,7 @@ export function createAnalysisView(root, ctx) {
   // ---------------------------------------------------------------- trade study
   function tradeKey(full) {
     const list = ctx.getPresets();
-    return hashString(JSON.stringify({ env: ctx.getEnv(), list, full, v: 2 }));
+    return hashString(JSON.stringify({ env: ctx.getEnv(), list, full, seeds: full ? gustSeeds : 0, v: 3 }));
   }
 
   function runTrade(full) {
@@ -716,7 +772,7 @@ export function createAnalysisView(root, ctx) {
     quickBtn.disabled = fullBtn.disabled = true;
     const partial = [];
     const t0 = performance.now();
-    tradeCh.request('trade', { paramsList: list, env: ctx.getEnv(), full }, (type, data) => {
+    tradeCh.request('trade', { paramsList: list, env: ctx.getEnv(), full, gustSeeds }, (type, data) => {
       if (type === 'progress') {
         trade.progress = data;
         tradeProgress.firstChild.style.width = `${(100 * data.i) / data.n}%`;
@@ -727,9 +783,9 @@ export function createAnalysisView(root, ctx) {
         renderTrade();
       }
     }).then((res) => {
-      trade = { key, data: { ...res, key, at: Date.now() }, running: false, progress: null };
+      trade = { key, data: { ...res, key, gustSeeds: full ? gustSeeds : 0, at: Date.now() }, running: false, progress: null };
       lsSet('tradeCache', trade.data);
-      tradeInfo.textContent = `${full ? 'Full' : 'Quick'} study · ${res.backend === 'real' ? 'full physics' : res.backend === 'mixed' ? 'partly mock' : 'MOCK'} · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+      tradeInfo.textContent = `${full ? `Full (${gustSeeds} gust seed${gustSeeds > 1 ? 's' : ''})` : 'Quick'} study · ${res.backend === 'real' ? 'full physics' : res.backend === 'mixed' ? 'partly mock' : 'MOCK'} · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
       done();
       renderTrade();
       refreshRequirements();
@@ -762,17 +818,19 @@ export function createAnalysisView(root, ctx) {
     });
     function updateVals() {
       const results = trade.data?.results || [];
-      const eff = effectiveWeights(weights, results, criteria);
+      const eff = effectiveWeightsFor(tradeMod, weights, results, criteria);
       const allZero = rows.every(({ r }) => !(Number(r.value) > 0));
       for (const { k, val, row } of rows) {
         // all sliders at 0: the scorer falls back to equal weights; say so instead of showing 0 % next to a ranking
         if (allZero) { val.textContent = 'equal'; row.title = 'All weights are 0: the criteria are weighted equally.'; row.classList.remove('missing'); continue; }
         // before any study has run, show the user's normalised weights rather than "no data" everywhere
         const miss = results.length > 0 && eff.missing.includes(k);
+        const sub = eff.substituted.find((x) => x.from === k);
+        if (results.length && sub) { val.textContent = 'proxy'; row.classList.remove('missing'); row.title = `No design has this metric: its weight goes to the proxy criterion "${criteria[sub.to]?.label || sub.to}".`; continue; }
         if (!results.length) { val.textContent = `${fmt(normalizeWeights({ ...weights })[k] * 100, 0)} %`; row.classList.remove('missing'); row.title = ''; continue; }
-        val.textContent = miss ? 'no data' : `${fmt(eff.weights[k] * 100, 0)} %`;
+        val.textContent = miss ? 'n/a' : `${fmt(eff.weights[k] * 100, 0)} %`;
         row.classList.toggle('missing', miss);
-        row.title = miss ? 'No design has this metric yet. Run the full study to include it.' : '';
+        row.title = miss ? 'Not available: no design has this metric in this study (run the full study; criteria that need an offline validation sweep, e.g. transition robustness, are only available from scripts/trade-study.js). It is excluded from the score and the remaining weights are renormalised.' : '';
       }
     }
     const setAll = (w, key) => {
@@ -835,7 +893,7 @@ export function createAnalysisView(root, ctx) {
     const m = r.metrics || {};
     const extra = [];
     const add = (label, v, d, u) => { if (Number.isFinite(v)) extra.push(`${label} ${fmt(v, d)}${u ? ` ${u}` : ''}`); };
-    add('cruise endurance (−10 °C)', m.enduranceColdMin, 0, 'min'); add('(40 °C)', m.enduranceHotMin, 0, 'min');
+    add('cruise endurance (−10 °C cold-soaked)', m.enduranceColdMin, 0, 'min'); add('(pre-warmed)', m.enduranceColdWarmMin, 0, 'min'); add('(40 °C)', m.enduranceHotMin, 0, 'min');
     add('max endurance at V_be', m.enduranceAtVbeMin, 0, 'min');
     add('cruise energy', Number.isFinite(m.cruisePowerW) && m.cruiseV > 0 ? m.cruisePowerW / (3.6 * m.cruiseV) : NaN, 1, 'Wh/km');
     add('mission energy', m.missionEnergyWh, 1, 'Wh'); add('battery margin', m.batteryMarginPct, 0, '%');
@@ -860,7 +918,7 @@ export function createAnalysisView(root, ctx) {
       return;
     }
     const results = data.results.filter((r) => r && !r.error);
-    const eff = effectiveWeights(weights, results, criteria);
+    const eff = effectiveWeightsFor(tradeMod, weights, results, criteria);
     let scores = [];
     try { scores = scoreFn ? scoreFn(results, eff.weights) : []; } catch (e) { scores = []; }
     const byId = new Map(scores.map((s) => [s.id, s]));
@@ -911,7 +969,8 @@ export function createAnalysisView(root, ctx) {
       el('tbody', {}, rows)),
     errs.length ? el('p', { class: 'muted small' }, `Errors: ${errs.map((e) => `${e.id}: ${String(e.error).split('\n')[0]}`).join('; ')}`) : null,
     data.partial ? el('p', { class: 'muted small' }, 'Partial results; still evaluating…') : null,
-    !data.full ? el('p', { class: 'muted small' }, 'Quick study: transition energy, peak power and gust hold need the full study (flown missions).') : null].filter(Boolean));
+    !data.full ? el('p', { class: 'muted small' }, 'Quick study: transition energy, peak power and gust hold need the full study (flown missions).')
+      : el('p', { class: 'muted small' }, `Gust hold: ${data.gustSeeds === 4 ? 'worst of 4 turbulence seeds (0, 5, 9, 13) per direction' : 'one turbulence seed per direction (a single draw: use "gust seeds: 4" for the worst case)'}.`)].filter(Boolean));
   }
 
   // ---------------------------------------------------------------- requirements

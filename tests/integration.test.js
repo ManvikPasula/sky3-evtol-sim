@@ -99,7 +99,7 @@ test('tailsitter-quad: nose-up hover → pitch-over front transition to wing-bor
   assert.ok(!sim.events.some((e) => /abort/.test(e.type)), 'no abort');
 });
 
-test('sensor model (realistic): pitot reads body-x flow only (0 in reverse flow); nav air velocity uses a lagged wind estimate', () => {
+test('sensor model (realistic): pitot reads 0 in reverse flow; nav air velocity uses a lagged wind estimate', () => {
   const model = buildVehicle(getPreset('tilt-2p2'));
   const cfg = resolveSensorConfig({ profile: 'realistic', airspeedNoise: 0, gyroNoiseDensity: 0, accelNoiseDensity: 0, vibration: 0, delaySteps: 0 });
   const sm = new SensorModel(model, cfg, 250, 1);

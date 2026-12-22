@@ -13,6 +13,8 @@ Treat [M] numbers as ±10–20 % targets until someone checks them against the p
 
 ## 0. Recommended defaults (quick table)
 
+> Correction (current code): this note records the research-stage defaults. `src/physics/rotor.js` uses Clα 6.2/rad, cd0 0.0257 (carbon 0.0213), cd2 0.07 (carbon 0.05), Cl,max 1.35, flat-plate coefficient 1.6, stall blend M = 15, and the Prandtl local-angle tip loss everywhere. The battery model uses an Arrhenius B of 2000 K, not 2200 K (×2.44 at −10 °C).
+
 | Item | Default | Range / note |
 |---|---|---|
 | Air density | ρ = p/(287.05·T); 1.341 kg/m³ at −10 °C, 1.225 at 15 °C, 1.127 at 40 °C (sea level) | Thrust at fixed RPM scales with ρ, so ±9 % over the SKY3-008 envelope |
@@ -172,6 +174,8 @@ What the check shows:
 
 ### 2.4 Descent / vortex ring state (VRS)
 
+> Correction (current code): the Leishman curve is implemented. The VRS thrust-fluctuation noise suggested below is not.
+
 Momentum theory is invalid for −2 ≤ V_c/v_h ≤ 0 at low μ. Here v_h = √(T/(2ρA)) and V_c is the climb velocity (negative in descent).
 
 **Leishman empirical curve** (*PHA* 2nd ed., eq. 2.135 region [M]; the coefficients match the values used in the project brief):
@@ -202,6 +206,11 @@ Self-check values: v_i/v_h = 1.15 at x = 0; 1.97 at x = −1; 1.18 at x = −2. 
 
 ### 2.5 Windmilling and stopped propellers
 
+> Correction (current code): the broadside figure below (≈ 1–2.7 N per 18″ rotor at 20 m/s) is about 10× what the simulator computes. Two separate cases:
+>
+> - **Stopped lift rotor, edgewise flow** (2+2 rear pair, quadplane lift rotors; non-folding): a blade-strip model averaged over parking azimuth gives ≈ 0.17 N (CdA ≈ 6.9·10⁻⁴ m²) for the 18×6.1 and ≈ 0.20 N (8.0·10⁻⁴ m²) for the 20×6.5 at 20 m/s. Motor hubs are separate drag bodies. Parking angle is not modelled, so "aligned vs broadside" cannot be studied.
+> - **Folding prop, stopped, axial flow:** folded-blade drag area `foldedCdA` from blade geometry (`foldedBladeCdA`): 16×10 2.9·10⁻⁴, 18×8 3.7·10⁻⁴, 18×11 3.5·10⁻⁴, 20×10 4.3·10⁻⁴, 26×12 6.6·10⁻⁴ m².
+
 **Windmilling / zero thrust (APC E props):**
 
 - C_T = 0 at J ≈ 1.15–1.35 × (P/D) [M].
@@ -228,6 +237,8 @@ Example, 18″ prop at 20 m/s (q = 245 Pa):
 Two broadside props therefore add **≈ 25–60 % of a 10 kg airframe's ~8 N cruise drag**. The sim should model blade parking angle. Default: aligned, which requires an ESC with position hold or a mechanical detent; broadside is the worst case. A broadside parked rotor also makes lift and pitching moment, because its high-twist root sections act as small wings.
 
 ### 2.6 Table precomputation (for real-time JavaScript)
+
+> Correction (current code): tables are gridded in axial inflow ratio λc (−0.30 to 3.0) and advance ratio μ (0 to 0.9), not in incidence and J, with 16 radial stations. A stopped-blade strip model takes over outside the grid and near Ω = 0.
 
 **Grid.** Precompute per prop at a reference RPM (hover RPM):
 
@@ -369,6 +380,8 @@ Computed with the motor model plus the §3 C_T0/C_P0 (static):
 
 ### 4.5 ESC model
 
+> Correction (current code): only the RPM-command mode exists (`escGovernor`), with a constant ESC efficiency (`escEff`, 0.95 in the presets) instead of the loss model. There is no duty/THR_MDL_FAC mode. Active braking with regeneration is modelled.
+
 **Loss model** [M]:
 
 P_loss = P_fix + R_esc·I_ph² + k_sw·V_bus·I_ph
@@ -431,6 +444,8 @@ Sources and notes:
 - Silicon-anode cells (Amprius): shift the Li-ion curve down ~0.1–0.2 V in the mid-range (3.4 V nominal).
 
 ### 5.3 Equivalent circuit and temperature
+
+> Correction (current code): `src/physics/battery.js` has no RC branch (resistance is the 10 s DCR) and no entropic term. B = 2000 K by default. The thermal model is one lumped node for the whole pack with h ≈ 15 W/(m²·K) on the cell-block surface.
 
 **Thevenin 1-RC per cell:**
 

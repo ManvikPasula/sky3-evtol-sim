@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   corridorAt, splitByMode, effectiveWeights, scheduleToTiltDeg, rampColor, FALLBACK_CRITERIA, FALLBACK_WEIGHTS, handleRequest,
-  estimateTransitionWh, emptiestCorner,
+  estimateTransitionWh, emptiestCorner, effectiveWeightsFor,
 } from '../src/ui/analysisView.js';
 import { fallbackSchemaFor, adaptRealParams, isRealParams, realWingArea, mockBuildVehicle, MOCK_PRESETS } from '../src/ui/mock.js';
 import { getPath } from '../src/ui/format.js';
@@ -57,6 +57,24 @@ test('splitByMode: contiguous runs share boundary points and break at infeasible
   assert.deepEqual(runs[2].points, [[10, 300], [12, 250]], 'no bridge across the infeasible gap');
   assert.equal(runs[1].src.length, runs[1].points.length);
   assert.deepEqual(splitByMode([]), []);
+});
+
+test('effectiveWeightsFor: every CRITERIA / WEIGHT_PROFILES criterion is handled, an absent one is unavailable and scores stay finite', async () => {
+  const trade = await import('../src/analysis/tradestudy.js');
+  const ids = ['tilt-2p2', 'quadplane'];
+  const results = ids.map((id, i) => ({ id, name: id, metrics: { mtow: 8 + i, hoverPowerW: 900 + 50 * i, transitionEnergyWh: 3 + i, enduranceMin: 60 - 5 * i, complexityIndex: 4 + i, transportScore: 1, missionEnergyWh: 180 + 4 * i, enduranceColdMin: 50 - i, tw: 1.9, twBalancedWorst: 1.5, windMarginWorst: 0.3, gustHoldErrM: 1 + i } }));
+  // a criterion of a (future) profile that no browser result carries
+  const criteria = { ...trade.CRITERIA, transitionRobustness: { label: 'Transition robustness', key: 'transitionRobustness', better: 'high', unit: '', norm: 'relative' } };
+  for (const [name, prof] of Object.entries(trade.WEIGHT_PROFILES)) {
+    const w = { ...prof.weights, transitionRobustness: 0.3 };
+    const e = effectiveWeightsFor(trade, w, results, criteria);
+    assert.ok(e.missing.includes('transitionRobustness'), name);
+    assert.equal(e.weights.transitionRobustness, 0);
+    const sum = Object.values(e.weights).reduce((a, b) => a + b, 0);
+    close(sum, 1, 1e-9, `${name} weights sum`);
+    const scores = trade.scoreDesigns(results, e.weights, { criteria });
+    assert.ok(scores.every((x) => Number.isFinite(x.score)), name);
+  }
 });
 
 test('effectiveWeights zeroes criteria without data and renormalises to 1', () => {

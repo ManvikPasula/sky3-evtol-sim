@@ -741,7 +741,7 @@ function exportCSV() {
   const sim = app.sim;
   if (!sim || !sim.log.length) { P.toast('No telemetry yet', 'warn'); return; }
   const type = P.missionForSim(app.mission).missionType;
-  const comment = `Sky 3-1 eVTOL telemetry; design ${app.model.name || app.model.id} (${app.presetId}); mission ${type}; ${app.simKind === 'real' ? '6-DOF simulator' : 'MOCK kinematics'}; 50 Hz; SI units except euler/omega/alpha/beta/servos/tiltDeg in deg (deg/s); vz positive up; pos NED m; exported ${new Date().toISOString()}`;
+  const comment = `Sky 3-1 eVTOL telemetry; design ${app.model.name || app.model.id} (${app.presetId}); mission ${type}; ${app.simKind === 'real' ? '6-DOF simulator' : 'MOCK kinematics'}; 50 Hz; SI units except euler/omega/alpha/beta/servos/tiltDeg in deg (deg/s); vz positive up; pos NED m; exported ${new Date().toISOString()}; battTempC pack temperature degC, battIcell per-cell current A, battCurrentRatio = battIcell / rated cell current, battOverCurrent / battPowerLimited 0/1 flags (columns present when the telemetry carries them)`;
   P.downloadText(`sky3-${app.presetId}-${type}-telemetry.csv`, framesToCSV(sim.log, { comment }), 'text/csv');
 }
 
