@@ -95,7 +95,9 @@ const control = (o = {}) => ({
   rateMaxDeg: [200, 200, 90], posKp: [0.9, 1.2], velKp: [1.8, 3.0], velKi: [0.4, 0.8],
   velMaxH: 6, velUp: 2.5, velDown: 1.5, accMaxH: 3.5, accMaxV: 4, tiltMaxDeg: 30, indiCutoffHz: 10, indiForceCutoffHz: 3,
   cruiseSpeed: 17, rollMaxDeg: 30, pitchMinDeg: -15, pitchMaxDeg: 20, landDescent: 1.0, landFinalDescent: 0.6,
-  takeoffClimb: 2.0, yawWeight: 0.4, ...o,
+  takeoffClimb: 2.0, yawWeight: 0.4,
+  cruiseTiltDeg: 0, // opt-in partial-conversion cruise (tilt designs only; 0 = airplane mode, see controller._cruiseChi)
+  ...o,
 });
 
 /** Transition parameters (research 05 §6, PX4 VT_* equivalents). */

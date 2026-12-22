@@ -69,7 +69,7 @@ test('partial-conversion cruise (opt-in control.cruiseTiltDeg): off by default; 
   const { Simulator } = await import('../src/sim/simulator.js');
   const { PRESETS } = await import('../src/vehicle/presets.js');
   // OFF in every preset (custom flight software beyond stock PX4/ArduPilot FW mode, SKY3-005)
-  for (const p of PRESETS) assert.equal(buildVehicle(p).control.cruiseTiltDeg, undefined, p.id);
+  for (const p of PRESETS) assert.ok(!(buildVehicle(p).control.cruiseTiltDeg > 0), p.id); // 0 (schema-editable) = airplane mode
   const mk = (id, deg) => { const m = buildVehicle(getPreset(id)); if (deg != null) m.control.cruiseTiltDeg = deg; return new Simulator(m, { env: CALM, sensors: 'ideal' }).ctrl; };
   assert.equal(mk('osprey')._cruiseChi(), 1);
   assert.ok(Math.abs(mk('osprey', 60)._cruiseChi() - 1 / 3) < 1e-9);          // nacelles 30° from vertical

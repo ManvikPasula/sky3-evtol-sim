@@ -254,7 +254,7 @@ export function factualSummary(designs, scores, rob, sens, eff = null, exposure 
   }
   const g = by('gustHoldErrM', 'low');
   const nS = Math.max(0, ...g.map((d) => d.metrics.gustSeeds ?? 0));
-  if (g.length) out.push(`Hover gust hold, worse of side / head-on${nS > 1 ? `, mean over ${nS} turbulence seeds (worst single run in brackets)` : ''} (target ${REQ.gustHoldTargetM} m, fail ${REQ.gustHoldFailM} m): ${g.map((d) => `${d.id} ${f(d.metrics.gustHoldErrM, 2)} m${nS > 1 ? ` (${f(d.metrics.gustHoldMaxM, 2)})` : ''}`).join(', ')}.`);
+  if (g.length) out.push(`Hover gust hold, controller error on its navigation estimate (scored), worse of side / head-on${nS > 1 ? `, mean over ${nS} turbulence seeds` : ''}; true drift incl. GNSS/EKF position error (graded by SKY3-009b: target ${REQ.gustHoldTargetM} m, fail ${REQ.gustHoldFailM} m)${nS > 1 ? ', worst single run' : ''} in brackets: ${g.map((d) => `${d.id} ${f(d.metrics.gustHoldErrM, 2)} m (${f(d.metrics.gustHoldMaxM, 2)})`).join(', ')}.`);
   const wm = by('windMarginWorst', 'high');
   if (wm.length) out.push(`Steady ${REQ.windHoverMs} m/s wind hover thrust margin, worst orientation: ${wm.map((d) => `${d.id} ${p2(d.metrics.windMarginWorst)}`).join(', ')}.`);
   const trr = by('transitionRobustness', 'high');
@@ -580,16 +580,16 @@ export function buildMarkdown(study) {
   L.push('## Endurance, authority and gust metrics');
   L.push('');
   L.push(table(
-    ['Design', 'Endur. 15 °C min', 'self-heat min', `${COLD} °C soaked`, 'pre-warmed', 'isothermal', `${REQ.hotC} °C`, 'pack max °C (40 °C)', 'T/W', 'T/W worst', 'bal. T/W worst', 'wind margin worst', 'head face', 'gust side m', 'gust head m', 'gust worst run m', 'complexity', 'transport'],
+    ['Design', 'Endur. 15 °C min', 'self-heat min', `${COLD} °C soaked`, 'pre-warmed', 'isothermal', `${REQ.hotC} °C`, 'pack max °C (40 °C)', 'T/W', 'T/W worst', 'bal. T/W worst', 'wind margin worst', 'head face', 'gust ctrl side m', 'gust ctrl head m', 'gust true side m', 'gust true head m', 'gust true worst run m', 'complexity', 'transport'],
     ok.map((d) => { const m = d.metrics; return [
       d.id, fm(m.enduranceMin), fm(m.enduranceNominalThermalMin), fm(m.enduranceColdMin), fm(m.enduranceColdWarmMin), fm(m.enduranceColdIsoMin), fm(m.enduranceHotMin), f(m.packTempHotMaxC, 0),
-      p2(m.tw), p2(m.twWorst), p2(m.twBalancedWorst), p2(m.windMarginWorst), m.windHeadFace ?? '—', f(m.gustHoldSideM, 2), f(m.gustHoldHeadM, 2), f(m.gustHoldMaxM, 2), f(m.complexityIndex, 2), yn(m.transportOk),
+      p2(m.tw), p2(m.twWorst), p2(m.twBalancedWorst), p2(m.windMarginWorst), m.windHeadFace ?? '—', f(m.gustHoldCtrlSideM, 2), f(m.gustHoldCtrlHeadM, 2), f(m.gustHoldSideM, 2), f(m.gustHoldHeadM, 2), f(m.gustHoldMaxM, 2), f(m.complexityIndex, 2), yn(m.transportOk),
     ]; }),
   ));
   L.push('');
   if (!meta.quick) {
     const nS = meta.gustSeeds?.length ?? 1;
-    L.push(`Gust side / head: hover-gust max horizontal hold error (40 s in 6.5 m/s mean wind + Dryden + 3.5 m/s gust from 90° / 0°)${nS > 1 ? `, MEAN over ${nS} turbulence seed offsets (${meta.gustSeeds.join(', ')}; = validate.js --seeds); "worst run" = worst single run over both directions and seeds (graded by SKY3-009b)` : ''}.`);
+    L.push(`Gust side / head: hover-gust max horizontal hold error (40 s in 6.5 m/s mean wind + Dryden + 3.5 m/s gust from 90° / 0°)${nS > 1 ? `, MEAN over ${nS} turbulence seed offsets (${meta.gustSeeds.join(', ')}; = validate.js --seeds)` : ''}. "ctrl" = the controller's hold error on its own navigation estimate (design-dependent part; SCORED). "true" = real position error, which adds the GNSS/EKF position drift of the realistic sensor profile (≈ 0.4–0.5 m, the same statistics for every design); "true worst run" = worst single run over both directions and seeds (GRADED by SKY3-009b, > 4 m = hard fail).`);
     L.push('');
   }
   L.push(`Endurance = minutes of cruise at the design speed after 90 s hover (stand-in for take-off, climb and landing) and both transitions, with the ${100 * REFERENCE_MISSION.reserveFrac} % reserve (isothermal pack at the field temperature: the SKY3-001 figure). "self-heat": the same with the lumped pack thermal model. ${COLD} °C: cold-soaked pack (starts at ${COLD} °C) and pre-warmed pack (+${REQ.prewarmC} °C at take-off) with self-heating; "isothermal" = pack held at ${COLD} °C (lower bound). Thermal model: ${[...new Set(ok.map((d) => d.metrics.thermalModel).filter(Boolean))].join(', ') || '—'}.`);
@@ -711,7 +711,7 @@ export function buildMarkdown(study) {
   L.push('## Notes');
   L.push('');
   L.push(`- Cold-weather policy (tradestudy.js header): pre-warmed pack below ${REQ.enduranceMin} min at ${COLD} °C → hard fail SKY3-008; cold-soaked only → warn (keep packs in an insulated, heated box until take-off).`);
-  L.push(`- Gust criterion: worse of the side (90°) and head-on (0°) hover-gust hold errors${meta.quick ? ' (not flown in --quick: the steady 10 m/s wind hover margin stands in)' : (meta.gustSeeds?.length ?? 0) > 1 ? `, each the mean over ${meta.gustSeeds.length} turbulence seeds (SKY3-009b grades the worst run)` : ''}; log scale from ${REQ.gustHoldFailM} m (score 0) to ${REQ.gustHoldGoalM} m (score 1).`);
+  L.push(`- Gust criterion: worse of the side (90°) and head-on (0°) hover-gust CONTROLLER hold errors (on the navigation estimate, so the GNSS drift common to all designs does not mask the differences; SKY3-009b grades the true drift)${meta.quick ? ' (not flown in --quick: the steady 10 m/s wind hover margin stands in)' : (meta.gustSeeds?.length ?? 0) > 1 ? `, each the mean over ${meta.gustSeeds.length} turbulence seeds (SKY3-009b grades the worst run)` : ''}; log scale from ${REQ.gustHoldFailM} m (score 0) to ${REQ.gustHoldGoalM} m (score 1).`);
   L.push(`- Sensitivity cases: ${SENSITIVITY_CASES.map((c) => c.id).join(', ')}.`);
   L.push(`- Unscored sections (information for the decision, no weight in any profile): hover / transition exposure (already inside the mission energy — scoring it again would double-count it), the conversion-cruise variant (not flown by the presets: endurance, mission energy and scores use airplane-mode cruise; its flown check uses the opt-in control.cruiseTiltDeg) and the prop-pitch matching check (the presets' hand-picked props are what is scored).`);
   L.push(`- transitionRobustness comes from the closed-loop validation sweep file, not from this study's missions; it is ${meta.transitionRobustnessScored ? 'scored (robustness profile only)' : `not scored in this run (${meta.transitionRobustnessNote || '—'})`}.`);

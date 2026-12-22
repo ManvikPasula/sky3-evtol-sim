@@ -1,6 +1,6 @@
 # Configuration trade study — results
 
-Generated 2026-12-22T06:22:08.313Z by `node scripts/trade-study.js` (FULL: flown transition-test mission and hover-gust missions from 90° and 0°); field temperature 15 °C, 7 presets, 425 s wall time on 4 worker(s). Method: header of `src/analysis/tradestudy.js`; requirement grading: `src/analysis/requirements.js`. All numbers: `results.json`.
+Generated 2026-12-22T08:24:11.109Z by `node scripts/trade-study.js` (FULL: flown transition-test mission and hover-gust missions from 90° and 0°); field temperature 15 °C, 7 presets, 412 s wall time on 4 worker(s). Method: header of `src/analysis/tradestudy.js`; requirement grading: `src/analysis/requirements.js`. All numbers: `results.json`.
 
 ## Summary (factual)
 
@@ -8,14 +8,14 @@ Generated 2026-12-22T06:22:08.313Z by `node scripts/trade-study.js` (FULL: flown
 - Segment energies: flown (flown = transition-test mission segments with the cruise extended to 45 min at the trimmed cruise power; estimated = momentum theory and the power curve).
 - Battery margin over the reference mission (energy above the 20 % reserve / mission energy − 1): tilt-2p2 +49 %, quadplane +47 %, tailsitter-quad +45 %, tilt-quad +30 %, tilt-tri +25 %, tiltwing-tandem +10 %, osprey +9 %; positive for all.
 - Hard requirement failures: osprey (SKY3-008: endurance at −10 °C 42.9 min < 45 min even with a pre-warmed (+20 °C) pack); tilt-tri (SKY3-008: moment-balanced T/W at the worst temperature corner 1.19 < 1.3 (< 30 % control headroom in hover); SKY3-009: T/W 1.72 < 1.8); tiltwing-tandem (SKY3-008: endurance at −10 °C 44.98 min < 45 min even with a pre-warmed (+20 °C) pack); tilt-quad (SKY3-009: T/W 1.65 < 1.8).
-- Rank 1 per weight profile (hard fails ranked last): balanced tailsitter-quad (73.5), efficiency tilt-2p2 (82.4), robustness quadplane (55.8), simplicity tailsitter-quad (100.0).
+- Rank 1 per weight profile (hard fails ranked last): balanced quadplane (74.1), efficiency tilt-2p2 (82.4), robustness quadplane (60.7), simplicity tailsitter-quad (100.0).
 - Hover / transition exposure (unscored; both are already inside the mission energy): quadplane (+3.9 Wh) catches up with tilt-2p2 after 4.3 min of extra hover / never on extra transitions; tailsitter-quad (+8.7 Wh) catches up with tilt-2p2 after 3.8 min of extra hover / 21.5 extra transition pairs; tailsitter-quad (+4.7 Wh) catches up with quadplane after 3.5 min of extra hover / 9.8 extra transition pairs.
 - Unscored conversion-cruise variant (cheapest trimmed configuration at the design speed instead of airplane mode; every preset cruises in airplane mode, the controller's partial-conversion cruise control.cruiseTiltDeg is opt-in): osprey −83.8 W (−28.7 %; −23.6 % with the tilted-nacelle drag the physics omits) by partial conversion (tilt servo 34°, 56° short of airplane mode; rotors carry 19 % of the weight) → mission energy 244 → 182 Wh (193 Wh nacelle-corrected); its hard failure SKY3-008 disappears (−10 °C pre-warmed endurance 42.9 → 57.6 min, nacelle-corrected 54.5 min); tiltwing-tandem −4.9 W (−1.7 %) by re-trimming the airplane-mode configuration (pitch / flaps; no conversion) → mission energy 248 → 244 Wh; its hard failure SKY3-008 disappears (−10 °C pre-warmed endurance 44.98 → 45.7 min, nacelle-corrected 45.7 min); no gain: tilt-2p2, tilt-tri, tilt-quad; not applicable: quadplane, tailsitter-quad. Flown check: osprey flown with control.cruiseTiltDeg 56° (tilt servo 34°): mean cruise power 292 → 209 W (trim 292 → 208 W), flown reference-mission energy 244.6 → 182.7 Wh (trim estimate 244.4 → 181.6 Wh). Mission-energy order of the designs without a hard failure: baseline tilt-2p2 < quadplane < tailsitter-quad; variant osprey < tilt-2p2 < quadplane < tailsitter-quad < tiltwing-tandem; nacelle-corrected tilt-2p2 < quadplane < tailsitter-quad < osprey < tiltwing-tandem.
 - Prop-pitch matching (unscored; only the pitch of the airplane-mode thrust props changed, T/W ≥ 1.8 kept; first-order mission energy): tilt-2p2 184 → 173 Wh (pitch ×1.33), osprey 244 → 244 Wh (pitch ×1.00), quadplane 188 → 183 Wh (pitch ×1.33), tilt-tri 217 → — (no pitch with T/W ≥ 1.8), tailsitter-quad 192 → 182 Wh (pitch ×1.17), tiltwing-tandem 248 → 229 Wh (pitch ×1.17), tilt-quad 207 → — (no pitch with T/W ≥ 1.8). Order of the designs without a hard failure at their best such pitch: tilt-2p2 < tailsitter-quad < quadplane.
-- P(rank 1) with weights uniform on the simplex (4000 samples, hard fails last): quadplane 0.68, tilt-2p2 0.17, tailsitter-quad 0.16.
+- P(rank 1) with weights uniform on the simplex (4000 samples, hard fails last): quadplane 0.72, tilt-2p2 0.16, tailsitter-quad 0.12.
 - P(rank 1) with weights sampled around the efficiency profile (4000 samples, hard fails last): tilt-2p2 1.00.
 - Efficiency-profile score order (hard fails ignored): tilt-2p2 > quadplane > tailsitter-quad > tilt-quad > tilt-tri > osprey > tiltwing-tandem. Rank 1 (tilt-2p2) unchanged in 11 of 11 one-at-a-time perturbations; min Kendall τ 0.71.
-- Hover gust hold, worse of side / head-on, mean over 4 turbulence seeds (worst single run in brackets) (target 2 m, fail 4 m): quadplane 0.72 m (0.87), tilt-tri 0.72 m (0.91), tilt-quad 0.73 m (0.90), tilt-2p2 0.76 m (0.93), tiltwing-tandem 0.78 m (0.91), osprey 1.47 m (3.02), tailsitter-quad 1.50 m (2.25).
+- Hover gust hold, controller error on its navigation estimate (scored), worse of side / head-on, mean over 4 turbulence seeds; true drift incl. GNSS/EKF position error (graded by SKY3-009b: target 2 m, fail 4 m), worst single run in brackets: tilt-quad 0.37 m (0.90), tilt-tri 0.37 m (0.91), quadplane 0.42 m (0.87), tilt-2p2 0.45 m (0.93), tiltwing-tandem 0.60 m (0.91), osprey 1.34 m (3.02), tailsitter-quad 1.45 m (2.25).
 - Steady 10 m/s wind hover thrust margin, worst orientation: tilt-tri 0.40, osprey 0.31, tiltwing-tandem 0.23, tilt-2p2 0.14, quadplane 0.10, tilt-quad 0.03, tailsitter-quad 0.00.
 - Wind-transition pass fraction (closed-loop validation sweep, 6.5 m/s + turbulence from 0° / 90° / 180°, all seeds; scored as transitionRobustness in the robustness profile only): tilt-2p2 1.00 (12/12), quadplane 1.00 (12/12), tilt-tri 1.00 (12/12), tilt-quad 1.00 (12/12), osprey 0.75 (9/12), tiltwing-tandem 0.50 (6/12), tailsitter-quad 0.25 (3/12).
 - At −10 °C: below 45 min even with a pre-warmed pack: osprey 42.9 min, tiltwing-tandem 44.98 min; below 45 min only when cold-soaked: none.
@@ -146,17 +146,17 @@ Reference-mission energy by segment (Wh; source per segment in results.json):
 
 ## Endurance, authority and gust metrics
 
-| Design | Endur. 15 °C min | self-heat min | −10 °C soaked | pre-warmed | isothermal | 40 °C | pack max °C (40 °C) | T/W | T/W worst | bal. T/W worst | wind margin worst | head face | gust side m | gust head m | gust worst run m | complexity | transport |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| tilt-2p2 | 67.2 | 68.7 | 58.4 | 60.7 | 46.0 | 74.8 | 43 | 1.89 | 1.52 | 1.40 | 0.14 | nose | 0.76 | 0.72 | 0.93 | 8.00 | yes |
-| osprey | 46.8 | 48.7 | 40.1 | 42.9 | 19.6 | 53.7 | 44 | 1.88 | 1.54 | 1.54 | 0.31 | nose | 1.47 | 0.76 | 3.02 | 6.50 | yes |
-| quadplane | 66.1 | 67.6 | 57.7 | 59.9 | 47.8 | 73.4 | 43 | 1.81 | 1.50 | 1.48 | 0.10 | nose | 0.72 | 0.72 | 0.87 | 6.00 | yes |
-| tilt-tri | 55.0 | 56.7 | 48.0 | 50.2 | 32.5 | 62.1 | 44 | 1.72 | 1.41 | 1.19 | 0.40 | nose | 0.72 | 0.71 | 0.91 | 8.50 | yes |
-| tailsitter-quad | 64.8 | 66.2 | 56.5 | 58.7 | 50.0 | 72.0 | 43 | 1.84 | 1.54 | 1.47 | 0.00 | belly | 0.83 | 1.50 | 2.25 | 4.50 | yes |
-| tiltwing-tandem | 47.8 | 49.4 | 42.9 | 44.98 | 31.0 | 52.9 | 44 | 1.85 | 1.48 | 1.47 | 0.23 | nose | 0.78 | 0.78 | 0.91 | 9.00 | yes |
-| tilt-quad | 57.4 | 59.2 | 49.4 | 52.6 | 28.7 | 64.3 | 44 | 1.65 | 1.34 | 1.32 | 0.03 | nose | 0.73 | 0.71 | 0.90 | 11.00 | yes |
+| Design | Endur. 15 °C min | self-heat min | −10 °C soaked | pre-warmed | isothermal | 40 °C | pack max °C (40 °C) | T/W | T/W worst | bal. T/W worst | wind margin worst | head face | gust ctrl side m | gust ctrl head m | gust true side m | gust true head m | gust true worst run m | complexity | transport |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tilt-2p2 | 67.2 | 68.7 | 58.4 | 60.7 | 46.0 | 74.8 | 43 | 1.89 | 1.52 | 1.40 | 0.14 | nose | 0.45 | 0.32 | 0.76 | 0.72 | 0.93 | 8.00 | yes |
+| osprey | 46.8 | 48.7 | 40.1 | 42.9 | 19.6 | 53.7 | 44 | 1.88 | 1.54 | 1.54 | 0.31 | nose | 1.34 | 0.47 | 1.47 | 0.76 | 3.02 | 6.50 | yes |
+| quadplane | 66.1 | 67.6 | 57.7 | 59.9 | 47.8 | 73.4 | 43 | 1.81 | 1.50 | 1.48 | 0.10 | nose | 0.42 | 0.32 | 0.72 | 0.72 | 0.87 | 6.00 | yes |
+| tilt-tri | 55.0 | 56.7 | 48.0 | 50.2 | 32.5 | 62.1 | 44 | 1.72 | 1.41 | 1.19 | 0.40 | nose | 0.37 | 0.34 | 0.72 | 0.71 | 0.91 | 8.50 | yes |
+| tailsitter-quad | 64.8 | 66.2 | 56.5 | 58.7 | 50.0 | 72.0 | 43 | 1.84 | 1.54 | 1.47 | 0.00 | belly | 0.50 | 1.45 | 0.83 | 1.50 | 2.25 | 4.50 | yes |
+| tiltwing-tandem | 47.8 | 49.4 | 42.9 | 44.98 | 31.0 | 52.9 | 44 | 1.85 | 1.48 | 1.47 | 0.23 | nose | 0.37 | 0.60 | 0.78 | 0.78 | 0.91 | 9.00 | yes |
+| tilt-quad | 57.4 | 59.2 | 49.4 | 52.6 | 28.7 | 64.3 | 44 | 1.65 | 1.34 | 1.32 | 0.03 | nose | 0.37 | 0.30 | 0.73 | 0.71 | 0.90 | 11.00 | yes |
 
-Gust side / head: hover-gust max horizontal hold error (40 s in 6.5 m/s mean wind + Dryden + 3.5 m/s gust from 90° / 0°), MEAN over 4 turbulence seed offsets (0, 5, 9, 13; = validate.js --seeds); "worst run" = worst single run over both directions and seeds (graded by SKY3-009b).
+Gust side / head: hover-gust max horizontal hold error (40 s in 6.5 m/s mean wind + Dryden + 3.5 m/s gust from 90° / 0°), MEAN over 4 turbulence seed offsets (0, 5, 9, 13; = validate.js --seeds). "ctrl" = the controller's hold error on its own navigation estimate (design-dependent part; SCORED). "true" = real position error, which adds the GNSS/EKF position drift of the realistic sensor profile (≈ 0.4–0.5 m, the same statistics for every design); "true worst run" = worst single run over both directions and seeds (GRADED by SKY3-009b, > 4 m = hard fail).
 
 Endurance = minutes of cruise at the design speed after 90 s hover (stand-in for take-off, climb and landing) and both transitions, with the 20 % reserve (isothermal pack at the field temperature: the SKY3-001 figure). "self-heat": the same with the lumped pack thermal model. −10 °C: cold-soaked pack (starts at −10 °C) and pre-warmed pack (+20 °C at take-off) with self-heating; "isothermal" = pack held at −10 °C (lower bound). Thermal model: physics/battery.js packThermal/packTempRate.
 
@@ -213,10 +213,10 @@ Cold corner (−10 °C) vs pack cooling — cruise minutes cold-soaked / pre-war
 Non-passing items (value / target):
 
 - **tilt-2p2**: SKY3-008 WARN — T/W −10 °C 1.52 / 40 °C 2.01; endurance −10 °C 58.4 min cold-soaked / 60.7 min pre-warmed; peak pack temperature at 40 °C 42.9 °C; 10 m/s wind hover all orientations (target T/W ≥ 1.8 and hover authority across the envelope)
-- **osprey**: SKY3-001 WARN — 46.8 min (−10 °C 40.1, 40 °C 53.7) (target ≥ 45 min); SKY3-008 FAIL — T/W −10 °C 1.54 / 40 °C 1.88; endurance −10 °C 40.1 min cold-soaked / 42.9 min pre-warmed; peak pack temperature at 40 °C 44.5 °C; 10 m/s wind hover all orientations (target T/W ≥ 1.8 and hover authority across the envelope); SKY3-009b WARN — 3.02 m max drift (worst of 4 seeds × 2 directions; seed mean side 1.47 m / head-on 0.76 m, worst side 3.02 m / head-on 0.81 m); steady 10 m/s trim in all orientations (target < 2 m (fail > 4 m))
+- **osprey**: SKY3-001 WARN — 46.8 min (−10 °C 40.1, 40 °C 53.7) (target ≥ 45 min); SKY3-008 FAIL — T/W −10 °C 1.54 / 40 °C 1.88; endurance −10 °C 40.1 min cold-soaked / 42.9 min pre-warmed; peak pack temperature at 40 °C 44.5 °C; 10 m/s wind hover all orientations (target T/W ≥ 1.8 and hover authority across the envelope); SKY3-009b WARN — 3.02 m max drift (worst of 4 seeds × 2 directions; seed mean side 1.47 m / head-on 0.76 m, worst side 3.02 m / head-on 0.81 m); controller hold error on its nav estimate 1.34 m (seed mean, worse direction; scored); steady 10 m/s trim in all orientations (target < 2 m (fail > 4 m))
 - **quadplane**: SKY3-008 WARN — T/W −10 °C 1.50 / 40 °C 1.95; endurance −10 °C 57.7 min cold-soaked / 59.9 min pre-warmed; peak pack temperature at 40 °C 42.8 °C; 10 m/s wind hover all orientations (target T/W ≥ 1.8 and hover authority across the envelope)
 - **tilt-tri**: SKY3-008 FAIL — T/W −10 °C 1.41 / 40 °C 1.87; endurance −10 °C 48.0 min cold-soaked / 50.2 min pre-warmed; peak pack temperature at 40 °C 43.6 °C; 10 m/s wind hover all orientations (target T/W ≥ 1.8 and hover authority across the envelope); SKY3-009a FAIL — 1.72 (moment-balanced 1.45, full-throttle cell current 35.9 A of 45 A) (target ≥ 1.8)
-- **tailsitter-quad**: SKY3-008 WARN — T/W −10 °C 1.54 / 40 °C 1.96; endurance −10 °C 56.5 min cold-soaked / 58.7 min pre-warmed; peak pack temperature at 40 °C 42.7 °C; 10 m/s wind hover weathervaned only (target T/W ≥ 1.8 and hover authority across the envelope); SKY3-009b WARN — 2.25 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.83 m / head-on 1.50 m, worst side 1.05 m / head-on 2.25 m); steady 10 m/s trim only when weathervaned (target < 2 m (fail > 4 m))
+- **tailsitter-quad**: SKY3-008 WARN — T/W −10 °C 1.54 / 40 °C 1.96; endurance −10 °C 56.5 min cold-soaked / 58.7 min pre-warmed; peak pack temperature at 40 °C 42.7 °C; 10 m/s wind hover weathervaned only (target T/W ≥ 1.8 and hover authority across the envelope); SKY3-009b WARN — 2.25 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.83 m / head-on 1.50 m, worst side 1.05 m / head-on 2.25 m); controller hold error on its nav estimate 1.45 m (seed mean, worse direction; scored); steady 10 m/s trim only when weathervaned (target < 2 m (fail > 4 m))
 - **tiltwing-tandem**: SKY3-001 WARN — 47.8 min (−10 °C 42.9, 40 °C 52.9) (target ≥ 45 min); SKY3-008 FAIL — T/W −10 °C 1.48 / 40 °C 2.05; endurance −10 °C 42.9 min cold-soaked / 44.98 min pre-warmed; peak pack temperature at 40 °C 44.1 °C; 10 m/s wind hover all orientations (target T/W ≥ 1.8 and hover authority across the envelope)
 - **tilt-quad**: SKY3-008 WARN — T/W −10 °C 1.34 / 40 °C 1.80; endurance −10 °C 49.4 min cold-soaked / 52.6 min pre-warmed; peak pack temperature at 40 °C 43.7 °C; 10 m/s wind hover all orientations (target T/W ≥ 1.8 and hover authority across the envelope); SKY3-009a FAIL — 1.65 (moment-balanced 1.62, full-throttle cell current 37.1 A of 45 A) (target ≥ 1.8)
 
@@ -234,13 +234,13 @@ Hard failures used for ranking (tradestudy.js hardFailures; designs with any ran
 
 | Design | balanced score (rank) | efficiency score (rank) | robustness score (rank) | simplicity score (rank) | balanced rank, score only | efficiency rank, score only | robustness rank, score only | simplicity rank, score only |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| tilt-2p2 | 68.6 (3) | 82.4 (1) | 53.7 (2) | 75.6 (3) | 3 | 1 | 3 | 4 |
-| osprey | 49.5 (7, HF) | 56.4 (6, HF) | 48.9 (5, HF) | 82.3 (4, HF) | 7 | 6 | 4 | 3 |
-| quadplane | 71.1 (2) | 80.5 (2) | 55.8 (1) | 84.9 (2) | 2 | 2 | 2 | 2 |
-| tilt-tri | 58.8 (4, HF) | 65.1 (5, HF) | 56.3 (4, HF) | 74.1 (5, HF) | 4 | 5 | 1 | 5 |
-| tailsitter-quad | 73.5 (1) | 78.0 (3) | 25.6 (3) | 100.0 (1) | 1 | 3 | 7 | 1 |
-| tiltwing-tandem | 50.0 (6, HF) | 55.6 (7, HF) | 42.6 (7, HF) | 71.6 (6, HF) | 6 | 7 | 6 | 6 |
-| tilt-quad | 55.6 (5, HF) | 69.1 (4, HF) | 43.9 (6, HF) | 66.7 (7, HF) | 5 | 4 | 5 | 7 |
+| tilt-2p2 | 71.4 (3) | 82.4 (1) | 58.4 (2) | 75.6 (3) | 3 | 1 | 3 | 4 |
+| osprey | 50.0 (7, HF) | 56.4 (6, HF) | 49.8 (6, HF) | 82.3 (4, HF) | 7 | 6 | 5 | 3 |
+| quadplane | 74.1 (1) | 80.5 (2) | 60.7 (1) | 84.9 (2) | 1 | 2 | 2 | 2 |
+| tilt-tri | 62.4 (4, HF) | 65.1 (5, HF) | 62.3 (4, HF) | 74.1 (5, HF) | 4 | 5 | 1 | 5 |
+| tailsitter-quad | 73.7 (2) | 78.0 (3) | 25.8 (3) | 100.0 (1) | 2 | 3 | 7 | 1 |
+| tiltwing-tandem | 51.5 (6, HF) | 55.6 (7, HF) | 45.0 (7, HF) | 71.6 (6, HF) | 6 | 7 | 6 | 6 |
+| tilt-quad | 59.3 (5, HF) | 69.1 (4, HF) | 49.9 (5, HF) | 66.7 (7, HF) | 5 | 4 | 4 | 7 |
 
 HF = hard requirement failure (ranked last in the first set of columns). Profiles: **balanced** endurance 0.3, hoverPower 0.1, transitionEnergy 0.1, gustHold 0.15, complexity 0.15, mass 0.1, transport 0.1; **efficiency** missionEnergy 0.75, enduranceCold 0.25; **robustness** gustHold 0.25, transitionRobustness 0.25, twMargin 0.2, windMargin 0.15, enduranceCold 0.15; **simplicity** complexity 0.5, mass 0.25, transport 0.25.
 
@@ -248,15 +248,15 @@ Per-criterion normalised scores (0…1) used by the profiles:
 
 | Design | endurance | hoverPower | transitionEnergy | gustHold | complexity | mass | transport | missionEnergy | enduranceCold | transitionRobustness | twMargin | windMargin |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| tilt-2p2 | 0.49 | 0.88 | 0.86 | 0.60 | 0.56 | 0.90 | 1.00 | 1.00 | 0.30 | 1.00 | 0.20 | 0.35 |
-| osprey | 0.04 | 0.70 | 0.65 | 0.36 | 0.69 | 0.91 | 1.00 | 0.75 | 0.00 | 0.75 | 0.48 | 0.78 |
-| quadplane | 0.47 | 0.92 | 0.84 | 0.62 | 0.75 | 0.90 | 1.00 | 0.98 | 0.28 | 1.00 | 0.36 | 0.26 |
-| tilt-tri | 0.22 | 0.82 | 0.76 | 0.62 | 0.53 | 0.91 | 1.00 | 0.85 | 0.07 | 1.00 | 0.00 | 0.99 |
-| tailsitter-quad | 0.44 | 1.00 | 1.00 | 0.35 | 1.00 | 1.00 | 1.00 | 0.96 | 0.26 | 0.25 | 0.33 | 0.00 |
-| tiltwing-tandem | 0.06 | 0.85 | 0.47 | 0.59 | 0.50 | 0.86 | 1.00 | 0.74 | 0.00 | 0.50 | 0.35 | 0.57 |
-| tilt-quad | 0.28 | 0.76 | 0.59 | 0.62 | 0.41 | 0.85 | 1.00 | 0.89 | 0.10 | 1.00 | 0.04 | 0.08 |
+| tilt-2p2 | 0.49 | 0.88 | 0.86 | 0.79 | 0.56 | 0.90 | 1.00 | 1.00 | 0.30 | 1.00 | 0.20 | 0.35 |
+| osprey | 0.04 | 0.70 | 0.65 | 0.40 | 0.69 | 0.91 | 1.00 | 0.75 | 0.00 | 0.75 | 0.48 | 0.78 |
+| quadplane | 0.47 | 0.92 | 0.84 | 0.82 | 0.75 | 0.90 | 1.00 | 0.98 | 0.28 | 1.00 | 0.36 | 0.26 |
+| tilt-tri | 0.22 | 0.82 | 0.76 | 0.86 | 0.53 | 0.91 | 1.00 | 0.85 | 0.07 | 1.00 | 0.00 | 0.99 |
+| tailsitter-quad | 0.44 | 1.00 | 1.00 | 0.36 | 1.00 | 1.00 | 1.00 | 0.96 | 0.26 | 0.25 | 0.33 | 0.00 |
+| tiltwing-tandem | 0.06 | 0.85 | 0.47 | 0.68 | 0.50 | 0.86 | 1.00 | 0.74 | 0.00 | 0.50 | 0.35 | 0.57 |
+| tilt-quad | 0.28 | 0.76 | 0.59 | 0.86 | 0.41 | 0.85 | 1.00 | 0.89 | 0.10 | 1.00 | 0.04 | 0.08 |
 
-Criteria: endurance = Cruise endurance (enduranceMin, threshold 45 → 90); hoverPower = Hover power (hoverPowerW, relative); transitionEnergy = Transition energy (both ways) (transitionEnergyWh, relative); gustHold = Hover gust hold (worst of side / head-on) (gustHoldErrM, logTolerance 4 → 0.25 m); complexity = Mechanical complexity (complexityIndex, relative); mass = Takeoff mass (mtow, relative); transport = Sedan-trunk transport (transportScore, passfail); missionEnergy = Reference-mission energy (missionEnergyWh, relative); enduranceCold = Endurance at −10 °C (cold-soaked pack) (enduranceColdMin, threshold 45 → 90); transitionRobustness = Wind-transition pass fraction (closed-loop validation sweep) (transitionRobustness, threshold 0 → 1; from the closed-loop validation sweep, docs/validation/robustness-seeds.json generated 2026-12-22T05:46:46.136Z); twMargin = Moment-balanced T/W, worst temperature corner (twBalancedWorst, threshold 1.3 → 1.8); windMargin = 10 m/s wind hover thrust margin (worst orientation) (windMarginWorst, threshold 0 → 0.4).
+Criteria: endurance = Cruise endurance (enduranceMin, threshold 45 → 90); hoverPower = Hover power (hoverPowerW, relative); transitionEnergy = Transition energy (both ways) (transitionEnergyWh, relative); gustHold = Hover gust hold, controller error (worst of side / head-on) (gustHoldErrM, logTolerance 4 → 0.25 m); complexity = Mechanical complexity (complexityIndex, relative); mass = Takeoff mass (mtow, relative); transport = Sedan-trunk transport (transportScore, passfail); missionEnergy = Reference-mission energy (missionEnergyWh, relative); enduranceCold = Endurance at −10 °C (cold-soaked pack) (enduranceColdMin, threshold 45 → 90); transitionRobustness = Wind-transition pass fraction (closed-loop validation sweep) (transitionRobustness, threshold 0 → 1; from the closed-loop validation sweep, docs/validation/robustness-seeds.json generated 2026-12-22T05:46:46.136Z); twMargin = Moment-balanced T/W, worst temperature corner (twBalancedWorst, threshold 1.3 → 1.8); windMargin = 10 m/s wind hover thrust margin (worst orientation) (windMarginWorst, threshold 0 → 0.4).
 
 ## Rank robustness (Monte-Carlo over weights)
 
@@ -266,25 +266,25 @@ Hard fails ranked last:
 
 | Design | uniform P1 / P3 / R̄ | balanced P1 / P3 / R̄ | efficiency P1 / P3 / R̄ | robustness P1 / P3 / R̄ | simplicity P1 / P3 / R̄ |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| tilt-2p2 | 0.17 / 1.00 / 2.1 | 0.00 / 1.00 / 2.9 | 1.00 / 1.00 / 1.0 | 0.04 / 1.00 / 2.0 | 0.00 / 1.00 / 3.0 |
-| osprey (HF) | 0.00 / 0.00 / 5.3 | 0.00 / 0.00 / 6.6 | 0.00 / 0.00 / 6.0 | 0.00 / 0.00 / 5.2 | 0.00 / 0.00 / 4.0 |
-| quadplane | 0.68 / 1.00 / 1.3 | 0.16 / 1.00 / 1.8 | 0.00 / 1.00 / 2.0 | 0.96 / 1.00 / 1.0 | 0.00 / 1.00 / 2.0 |
-| tilt-tri (HF) | 0.00 / 0.00 / 4.2 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 5.0 | 0.00 / 0.00 / 4.1 | 0.00 / 0.00 / 5.0 |
-| tailsitter-quad | 0.16 / 1.00 / 2.5 | 0.84 / 1.00 / 1.2 | 0.00 / 1.00 / 3.0 | 0.00 / 1.00 / 3.0 | 1.00 / 1.00 / 1.0 |
-| tiltwing-tandem (HF) | 0.00 / 0.00 / 6.4 | 0.00 / 0.00 / 6.4 | 0.00 / 0.00 / 7.0 | 0.00 / 0.00 / 6.6 | 0.00 / 0.00 / 6.0 |
-| tilt-quad (HF) | 0.00 / 0.00 / 6.1 | 0.00 / 0.00 / 5.0 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 6.2 | 0.00 / 0.00 / 7.0 |
+| tilt-2p2 | 0.16 / 1.00 / 2.1 | 0.00 / 1.00 / 2.7 | 1.00 / 1.00 / 1.0 | 0.03 / 1.00 / 2.0 | 0.00 / 1.00 / 3.0 |
+| osprey (HF) | 0.00 / 0.00 / 5.4 | 0.00 / 0.00 / 6.7 | 0.00 / 0.00 / 6.0 | 0.00 / 0.00 / 5.6 | 0.00 / 0.00 / 4.0 |
+| quadplane | 0.72 / 1.00 / 1.3 | 0.54 / 1.00 / 1.5 | 0.00 / 1.00 / 2.0 | 0.97 / 1.00 / 1.0 | 0.00 / 1.00 / 2.0 |
+| tilt-tri (HF) | 0.00 / 0.00 / 4.2 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 5.0 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 5.0 |
+| tailsitter-quad | 0.12 / 1.00 / 2.6 | 0.46 / 1.00 / 1.8 | 0.00 / 1.00 / 3.0 | 0.00 / 1.00 / 3.0 | 1.00 / 1.00 / 1.0 |
+| tiltwing-tandem (HF) | 0.00 / 0.00 / 6.5 | 0.00 / 0.00 / 6.3 | 0.00 / 0.00 / 7.0 | 0.00 / 0.00 / 6.7 | 0.00 / 0.00 / 6.0 |
+| tilt-quad (HF) | 0.00 / 0.00 / 5.9 | 0.00 / 0.00 / 5.0 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 5.7 | 0.00 / 0.00 / 7.0 |
 
 Score only (hard fails ignored):
 
 | Design | uniform P1 / P3 / R̄ | balanced P1 / P3 / R̄ | efficiency P1 / P3 / R̄ | robustness P1 / P3 / R̄ | simplicity P1 / P3 / R̄ |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| tilt-2p2 | 0.07 / 0.92 / 2.5 | 0.00 / 1.00 / 2.9 | 1.00 / 1.00 / 1.0 | 0.00 / 0.87 / 2.8 | 0.00 / 0.00 / 4.0 |
-| osprey (HF) | 0.01 / 0.12 / 4.8 | 0.00 / 0.00 / 6.6 | 0.00 / 0.00 / 6.0 | 0.01 / 0.18 / 3.9 | 0.00 / 1.00 / 3.0 |
-| quadplane | 0.58 / 0.96 / 1.6 | 0.16 / 1.00 / 1.8 | 0.00 / 1.00 / 2.0 | 0.48 / 0.99 / 1.6 | 0.00 / 1.00 / 2.0 |
-| tilt-tri (HF) | 0.19 / 0.48 / 3.3 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 5.0 | 0.51 / 0.96 / 1.8 | 0.00 / 0.00 / 5.0 |
-| tailsitter-quad | 0.15 / 0.51 / 3.6 | 0.84 / 1.00 / 1.2 | 0.00 / 1.00 / 3.0 | 0.00 / 0.00 / 7.0 | 1.00 / 1.00 / 1.0 |
-| tiltwing-tandem (HF) | 0.00 / 0.00 / 6.3 | 0.00 / 0.00 / 6.4 | 0.00 / 0.00 / 7.0 | 0.00 / 0.00 / 5.6 | 0.00 / 0.00 / 6.0 |
-| tilt-quad (HF) | 0.00 / 0.00 / 5.9 | 0.00 / 0.00 / 5.0 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 5.2 | 0.00 / 0.00 / 7.0 |
+| tilt-2p2 | 0.07 / 0.93 / 2.4 | 0.00 / 1.00 / 2.7 | 1.00 / 1.00 / 1.0 | 0.00 / 0.96 / 2.8 | 0.00 / 0.00 / 4.0 |
+| osprey (HF) | 0.01 / 0.10 / 5.0 | 0.00 / 0.00 / 6.7 | 0.00 / 0.00 / 6.0 | 0.00 / 0.05 / 4.5 | 0.00 / 1.00 / 3.0 |
+| quadplane | 0.60 / 0.97 / 1.6 | 0.54 / 1.00 / 1.5 | 0.00 / 1.00 / 2.0 | 0.40 / 1.00 / 1.6 | 0.00 / 1.00 / 2.0 |
+| tilt-tri (HF) | 0.20 / 0.55 / 3.1 | 0.00 / 0.01 / 4.0 | 0.00 / 0.00 / 5.0 | 0.60 / 0.99 / 1.6 | 0.00 / 0.00 / 5.0 |
+| tailsitter-quad | 0.12 / 0.44 / 3.9 | 0.46 / 0.99 / 1.8 | 0.00 / 1.00 / 3.0 | 0.00 / 0.00 / 7.0 | 1.00 / 1.00 / 1.0 |
+| tiltwing-tandem (HF) | 0.00 / 0.00 / 6.3 | 0.00 / 0.00 / 6.3 | 0.00 / 0.00 / 7.0 | 0.00 / 0.00 / 5.7 | 0.00 / 0.00 / 6.0 |
+| tilt-quad (HF) | 0.00 / 0.00 / 5.7 | 0.00 / 0.00 / 5.0 | 0.00 / 0.00 / 4.0 | 0.00 / 0.00 / 4.7 | 0.00 / 0.00 / 7.0 |
 
 ## Sensitivity of the efficiency ranking to physical assumptions
 
@@ -339,7 +339,7 @@ From `docs/validation/robustness-seeds.json` (generated 2026-12-22T05:46:46.136Z
 ## Notes
 
 - Cold-weather policy (tradestudy.js header): pre-warmed pack below 45 min at −10 °C → hard fail SKY3-008; cold-soaked only → warn (keep packs in an insulated, heated box until take-off).
-- Gust criterion: worse of the side (90°) and head-on (0°) hover-gust hold errors, each the mean over 4 turbulence seeds (SKY3-009b grades the worst run); log scale from 4 m (score 0) to 0.25 m (score 1).
+- Gust criterion: worse of the side (90°) and head-on (0°) hover-gust CONTROLLER hold errors (on the navigation estimate, so the GNSS drift common to all designs does not mask the differences; SKY3-009b grades the true drift), each the mean over 4 turbulence seeds (SKY3-009b grades the worst run); log scale from 4 m (score 0) to 0.25 m (score 1).
 - Sensitivity cases: cd0+15, cd0-15, batt+10, batt-10, etaCr+05, etaCr-05, fm+05, fm-05, hotel+15, vbe, bestConfig.
 - Unscored sections (information for the decision, no weight in any profile): hover / transition exposure (already inside the mission energy — scoring it again would double-count it), the conversion-cruise variant (not flown by the presets: endurance, mission energy and scores use airplane-mode cruise; its flown check uses the opt-in control.cruiseTiltDeg) and the prop-pitch matching check (the presets' hand-picked props are what is scored).
 - transitionRobustness comes from the closed-loop validation sweep file, not from this study's missions; it is scored (robustness profile only).

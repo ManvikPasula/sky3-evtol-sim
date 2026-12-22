@@ -143,7 +143,7 @@ export const FALLBACK_CRITERIA = {
   endurance: { label: 'Cruise endurance', key: 'enduranceMin', better: 'high', unit: 'min' },
   hoverPower: { label: 'Hover power', key: 'hoverPowerW', better: 'low', unit: 'W' },
   transitionEnergy: { label: 'Transition energy (both ways)', key: 'transitionEnergyWh', better: 'low', unit: 'Wh' },
-  gustHold: { label: 'Hover gust hold (max error)', key: 'gustHoldErrM', better: 'low', unit: 'm' },
+  gustHold: { label: 'Hover gust hold (controller error)', key: 'gustHoldErrM', better: 'low', unit: 'm' },
   complexity: { label: 'Mechanical complexity', key: 'complexityIndex', better: 'low', unit: '' },
   mass: { label: 'Takeoff mass', key: 'mtow', better: 'low', unit: 'kg' },
   transport: { label: 'Sedan-trunk transport', key: 'transportScore', better: 'high', unit: '' },
@@ -993,7 +993,7 @@ export function createAnalysisView(root, ctx) {
     const tr = trade.data?.results?.find((r) => r && r.id === ctx.currentPresetId());
     if (tr && ctx.isUnmodifiedPreset && ctx.isUnmodifiedPreset()) {
       const fresh = trade.data.key === tradeKey(false) || trade.data.key === tradeKey(true);
-      const missionKeys = ['gustHoldErrM', 'gustHoldRmsM', 'gustOk', 'missionOk', 'touchdownVz', 'maxNz', 'minNz', 'maxLoadG', 'maxNzWithGround', 'missionEnergyWh', 'batteryMarginPct', 'transitionEnergyFlownWh', 'peakPowerW'];
+      const missionKeys = ['gustHoldErrM', 'gustHoldMaxM', 'gustHoldTrueErrM', 'gustHoldCtrlMaxM', 'gustHoldSideM', 'gustHoldHeadM', 'gustHoldSideMaxM', 'gustHoldHeadMaxM', 'gustSeeds', 'gustHoldRmsM', 'gustOk', 'missionOk', 'touchdownVz', 'maxNz', 'minNz', 'maxLoadG', 'maxNzWithGround', 'missionEnergyWh', 'batteryMarginPct', 'transitionEnergyFlownWh', 'peakPowerW'];
       for (const [k, v] of Object.entries(tr.metrics || {})) {
         if (v == null) continue;
         if (missionKeys.includes(k) || (fresh && metrics[k] == null)) metrics[k] = v;
@@ -1001,7 +1001,7 @@ export function createAnalysisView(root, ctx) {
     }
     const ms = ctx.getMissions() || {};
     const gs = ms['hover-gust']?.summary;
-    if (gs && gs.gustHold) { metrics.gustHoldErrM = gs.gustHold.maxM; metrics.gustOk = !gs.crashed; }
+    if (gs && gs.gustHold) { metrics.gustHoldErrM = Number.isFinite(gs.gustHold.ctrlMaxM) ? gs.gustHold.ctrlMaxM : gs.gustHold.maxM; metrics.gustHoldMaxM = gs.gustHold.maxM; metrics.gustOk = !gs.crashed; }
     const mission = ms['transition-test']?.summary || null;
     let list = [];
     try { list = reqFn(model, metrics, mission); } catch (e) { list = [{ id: 'error', title: 'Requirement check failed', status: 'fail', value: String(e.message || e), target: '', note: '' }]; }

@@ -1,6 +1,6 @@
 {
  "meta": {
-  "generatedAt": "2026-12-22T06:22:08.313Z",
+  "generatedAt": "2026-12-22T08:24:11.109Z",
   "quick": false,
   "env": {},
   "presets": [
@@ -13,7 +13,7 @@
    "tilt-quad"
   ],
   "workers": 4,
-  "wallS": 425.315,
+  "wallS": 412.318,
   "node": "v22.23.5",
   "gustSeeds": [
    0,
@@ -281,7 +281,7 @@
     "norm": "relative"
    },
    "gustHold": {
-    "label": "Hover gust hold (worst of side / head-on)",
+    "label": "Hover gust hold, controller error (worst of side / head-on)",
     "key": "gustHoldErrM",
     "better": "low",
     "unit": "m",
@@ -507,14 +507,14 @@
   "Segment energies: flown (flown = transition-test mission segments with the cruise extended to 45 min at the trimmed cruise power; estimated = momentum theory and the power curve).",
   "Battery margin over the reference mission (energy above the 20 % reserve / mission energy − 1): tilt-2p2 +49 %, quadplane +47 %, tailsitter-quad +45 %, tilt-quad +30 %, tilt-tri +25 %, tiltwing-tandem +10 %, osprey +9 %; positive for all.",
   "Hard requirement failures: osprey (SKY3-008: endurance at −10 °C 42.9 min < 45 min even with a pre-warmed (+20 °C) pack); tilt-tri (SKY3-008: moment-balanced T/W at the worst temperature corner 1.19 < 1.3 (< 30 % control headroom in hover); SKY3-009: T/W 1.72 < 1.8); tiltwing-tandem (SKY3-008: endurance at −10 °C 44.98 min < 45 min even with a pre-warmed (+20 °C) pack); tilt-quad (SKY3-009: T/W 1.65 < 1.8).",
-  "Rank 1 per weight profile (hard fails ranked last): balanced tailsitter-quad (73.5), efficiency tilt-2p2 (82.4), robustness quadplane (55.8), simplicity tailsitter-quad (100.0).",
+  "Rank 1 per weight profile (hard fails ranked last): balanced quadplane (74.1), efficiency tilt-2p2 (82.4), robustness quadplane (60.7), simplicity tailsitter-quad (100.0).",
   "Hover / transition exposure (unscored; both are already inside the mission energy): quadplane (+3.9 Wh) catches up with tilt-2p2 after 4.3 min of extra hover / never on extra transitions; tailsitter-quad (+8.7 Wh) catches up with tilt-2p2 after 3.8 min of extra hover / 21.5 extra transition pairs; tailsitter-quad (+4.7 Wh) catches up with quadplane after 3.5 min of extra hover / 9.8 extra transition pairs.",
   "Unscored conversion-cruise variant (cheapest trimmed configuration at the design speed instead of airplane mode; every preset cruises in airplane mode, the controller's partial-conversion cruise control.cruiseTiltDeg is opt-in): osprey −83.8 W (−28.7 %; −23.6 % with the tilted-nacelle drag the physics omits) by partial conversion (tilt servo 34°, 56° short of airplane mode; rotors carry 19 % of the weight) → mission energy 244 → 182 Wh (193 Wh nacelle-corrected); its hard failure SKY3-008 disappears (−10 °C pre-warmed endurance 42.9 → 57.6 min, nacelle-corrected 54.5 min); tiltwing-tandem −4.9 W (−1.7 %) by re-trimming the airplane-mode configuration (pitch / flaps; no conversion) → mission energy 248 → 244 Wh; its hard failure SKY3-008 disappears (−10 °C pre-warmed endurance 44.98 → 45.7 min, nacelle-corrected 45.7 min); no gain: tilt-2p2, tilt-tri, tilt-quad; not applicable: quadplane, tailsitter-quad. Flown check: osprey flown with control.cruiseTiltDeg 56° (tilt servo 34°): mean cruise power 292 → 209 W (trim 292 → 208 W), flown reference-mission energy 244.6 → 182.7 Wh (trim estimate 244.4 → 181.6 Wh). Mission-energy order of the designs without a hard failure: baseline tilt-2p2 < quadplane < tailsitter-quad; variant osprey < tilt-2p2 < quadplane < tailsitter-quad < tiltwing-tandem; nacelle-corrected tilt-2p2 < quadplane < tailsitter-quad < osprey < tiltwing-tandem.",
   "Prop-pitch matching (unscored; only the pitch of the airplane-mode thrust props changed, T/W ≥ 1.8 kept; first-order mission energy): tilt-2p2 184 → 173 Wh (pitch ×1.33), osprey 244 → 244 Wh (pitch ×1.00), quadplane 188 → 183 Wh (pitch ×1.33), tilt-tri 217 → — (no pitch with T/W ≥ 1.8), tailsitter-quad 192 → 182 Wh (pitch ×1.17), tiltwing-tandem 248 → 229 Wh (pitch ×1.17), tilt-quad 207 → — (no pitch with T/W ≥ 1.8). Order of the designs without a hard failure at their best such pitch: tilt-2p2 < tailsitter-quad < quadplane.",
-  "P(rank 1) with weights uniform on the simplex (4000 samples, hard fails last): quadplane 0.68, tilt-2p2 0.17, tailsitter-quad 0.16.",
+  "P(rank 1) with weights uniform on the simplex (4000 samples, hard fails last): quadplane 0.72, tilt-2p2 0.16, tailsitter-quad 0.12.",
   "P(rank 1) with weights sampled around the efficiency profile (4000 samples, hard fails last): tilt-2p2 1.00.",
   "Efficiency-profile score order (hard fails ignored): tilt-2p2 > quadplane > tailsitter-quad > tilt-quad > tilt-tri > osprey > tiltwing-tandem. Rank 1 (tilt-2p2) unchanged in 11 of 11 one-at-a-time perturbations; min Kendall τ 0.71.",
-  "Hover gust hold, worse of side / head-on, mean over 4 turbulence seeds (worst single run in brackets) (target 2 m, fail 4 m): quadplane 0.72 m (0.87), tilt-tri 0.72 m (0.91), tilt-quad 0.73 m (0.90), tilt-2p2 0.76 m (0.93), tiltwing-tandem 0.78 m (0.91), osprey 1.47 m (3.02), tailsitter-quad 1.50 m (2.25).",
+  "Hover gust hold, controller error on its navigation estimate (scored), worse of side / head-on, mean over 4 turbulence seeds; true drift incl. GNSS/EKF position error (graded by SKY3-009b: target 2 m, fail 4 m), worst single run in brackets: tilt-quad 0.37 m (0.90), tilt-tri 0.37 m (0.91), quadplane 0.42 m (0.87), tilt-2p2 0.45 m (0.93), tiltwing-tandem 0.60 m (0.91), osprey 1.34 m (3.02), tailsitter-quad 1.45 m (2.25).",
   "Steady 10 m/s wind hover thrust margin, worst orientation: tilt-tri 0.40, osprey 0.31, tiltwing-tandem 0.23, tilt-2p2 0.14, quadplane 0.10, tilt-quad 0.03, tailsitter-quad 0.00.",
   "Wind-transition pass fraction (closed-loop validation sweep, 6.5 m/s + turbulence from 0° / 90° / 180°, all seeds; scored as transitionRobustness in the robustness profile only): tilt-2p2 1.00 (12/12), quadplane 1.00 (12/12), tilt-tri 1.00 (12/12), tilt-quad 1.00 (12/12), osprey 0.75 (9/12), tiltwing-tandem 0.50 (6/12), tailsitter-quad 0.25 (3/12).",
   "At −10 °C: below 45 min even with a pre-warmed pack: osprey 42.9 min, tiltwing-tandem 44.98 min; below 45 min only when cold-soaked: none.",
@@ -527,7 +527,7 @@
    "config": "tilt-2p2",
    "recommended": true,
    "quick": false,
-   "ms": 68597,
+   "ms": 60311,
    "metrics": {
     "mtow": 8.142953529821416,
     "emptyMass": 6.6429535298214155,
@@ -613,7 +613,11 @@
     "gustHoldHeadM": 0.723382249200668,
     "gustHoldSideMaxM": 0.9288293220046269,
     "gustHoldHeadMaxM": 0.8075041080189502,
-    "gustHoldErrM": 0.7613742718412834,
+    "gustHoldTrueErrM": 0.7613742718412834,
+    "gustHoldCtrlSideM": 0.4499955122069551,
+    "gustHoldCtrlHeadM": 0.3207093186997273,
+    "gustHoldCtrlMaxM": 0.5793802506801292,
+    "gustHoldErrM": 0.4499955122069551,
     "gustHoldWorstDirDeg": 90,
     "gustHoldMaxM": 0.9288293220046269,
     "gustHoldRmsM": 0.41984635382614377,
@@ -1381,14 +1385,18 @@
      "rmsM": 0.28404555140202564,
      "maxM": 0.5912619839962935,
      "altMaxM": 1.0469970710736725,
-     "altRmsM": 0.626947762563423
+     "altRmsM": 0.626947762563423,
+     "ctrlMaxM": 0.3708210668491455,
+     "ctrlRmsM": 0.21730083830276145
     },
     "head": {
      "crashed": false,
      "rmsM": 0.2946148448347524,
      "maxM": 0.6483853842112166,
      "altMaxM": 1.1874805764417715,
-     "altRmsM": 0.6663979462681471
+     "altRmsM": 0.6663979462681471,
+     "ctrlMaxM": 0.3048740983943534,
+     "ctrlRmsM": 0.1727194021170739
     },
     "runs": [
      {
@@ -1396,6 +1404,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.5912619839962935,
+      "ctrlMaxM": 0.3708210668491455,
       "rmsM": 0.28404555140202564,
       "altMaxM": 1.0469970710736725
      },
@@ -1404,6 +1413,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.6483853842112166,
+      "ctrlMaxM": 0.3048740983943534,
       "rmsM": 0.2946148448347524,
       "altMaxM": 1.1874805764417715
      },
@@ -1412,6 +1422,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.9288293220046269,
+      "ctrlMaxM": 0.5057469195755728,
       "rmsM": 0.5374854318076452,
       "altMaxM": 0.28010329532709477
      },
@@ -1420,6 +1431,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.7410242522470072,
+      "ctrlMaxM": 0.22736977039161183,
       "rmsM": 0.5111952777698254,
       "altMaxM": 0.3129960653880701
      },
@@ -1428,6 +1440,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.7497439332131911,
+      "ctrlMaxM": 0.34403381172297304,
       "rmsM": 0.49077663990671777,
       "altMaxM": 0.5774471687208163
      },
@@ -1436,6 +1449,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.8075041080189502,
+      "ctrlMaxM": 0.3993286825406042,
       "rmsM": 0.480728191121733,
       "altMaxM": 0.6323442768008753
      },
@@ -1444,6 +1458,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7756618481510219,
+      "ctrlMaxM": 0.5793802506801292,
       "rmsM": 0.3670777921881865,
       "altMaxM": 0.9398774065778142
      },
@@ -1452,6 +1467,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.6966152523254978,
+      "ctrlMaxM": 0.35126472347233995,
       "rmsM": 0.3397448356569964,
       "altMaxM": 0.9553954793754684
      }
@@ -1534,7 +1550,7 @@
      "id": "SKY3-009b",
      "title": "Hold hover in gusts (10 m/s)",
      "status": "pass",
-     "value": "0.93 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.76 m / head-on 0.72 m, worst side 0.93 m / head-on 0.81 m); steady 10 m/s trim in all orientations",
+     "value": "0.93 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.76 m / head-on 0.72 m, worst side 0.93 m / head-on 0.81 m); controller hold error on its nav estimate 0.45 m (seed mean, worse direction; scored); steady 10 m/s trim in all orientations",
      "target": "< 2 m (fail > 4 m)",
      "note": "Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak), from the side (90°) and head-on (0°); the worse direction is graded, over 4 turbulence realisations (the worst run is graded)."
     },
@@ -1664,7 +1680,7 @@
     "applicable": true,
     "vtolType": "tiltrotor",
     "cruiseV": 17,
-    "flownByController": false,
+    "flownByController": true,
     "nacelleCorrection": true,
     "rows": [
      {
@@ -2079,7 +2095,7 @@
      "savingNacellePct": 0.26561304151234466,
      "tiltNacelleDeg": 90.95781209235082
     },
-    "ms": 639
+    "ms": 530
    },
    "conversionFlown": null,
    "propMatch": {
@@ -2138,7 +2154,7 @@
      }
     ]
    },
-   "wallS": 70.043,
+   "wallS": 61.568,
    "hardFails": []
   },
   {
@@ -2147,7 +2163,7 @@
    "config": "osprey",
    "recommended": false,
    "quick": false,
-   "ms": 62972,
+   "ms": 54238,
    "metrics": {
     "mtow": 8.076650453978074,
     "emptyMass": 6.576650453978074,
@@ -2233,7 +2249,11 @@
     "gustHoldHeadM": 0.7620476660122243,
     "gustHoldSideMaxM": 3.0220809921983456,
     "gustHoldHeadMaxM": 0.8141074281253057,
-    "gustHoldErrM": 1.4657298893291082,
+    "gustHoldTrueErrM": 1.4657298893291082,
+    "gustHoldCtrlSideM": 1.337783188841371,
+    "gustHoldCtrlHeadM": 0.46888815143193957,
+    "gustHoldCtrlMaxM": 2.8768435268398065,
+    "gustHoldErrM": 1.337783188841371,
     "gustHoldWorstDirDeg": 90,
     "gustHoldMaxM": 3.0220809921983456,
     "gustHoldRmsM": 0.6366366816124444,
@@ -2997,14 +3017,18 @@
      "rmsM": 1.0182964257739002,
      "maxM": 3.0220809921983456,
      "altMaxM": 1.0977078889121685,
-     "altRmsM": 0.665577882445849
+     "altRmsM": 0.665577882445849,
+     "ctrlMaxM": 2.8768435268398065,
+     "ctrlRmsM": 0.923476524905009
     },
     "head": {
      "crashed": false,
      "rmsM": 0.3148837823747031,
      "maxM": 0.7849845250095278,
      "altMaxM": 1.187210526742355,
-     "altRmsM": 0.6669832644416684
+     "altRmsM": 0.6669832644416684,
+     "ctrlMaxM": 0.4822075485161904,
+     "ctrlRmsM": 0.23121592079628087
     },
     "runs": [
      {
@@ -3012,6 +3036,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 3.0220809921983456,
+      "ctrlMaxM": 2.8768435268398065,
       "rmsM": 1.0182964257739002,
       "altMaxM": 1.0977078889121685
      },
@@ -3020,6 +3045,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.7849845250095278,
+      "ctrlMaxM": 0.4822075485161904,
       "rmsM": 0.3148837823747031,
       "altMaxM": 1.187210526742355
      },
@@ -3028,6 +3054,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 1.086975728524587,
+      "ctrlMaxM": 1.077648992386396,
       "rmsM": 0.5619850064494659,
       "altMaxM": 0.28019097141249105
      },
@@ -3036,6 +3063,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.7367554008749385,
+      "ctrlMaxM": 0.31743792895368417,
       "rmsM": 0.5207321923900777,
       "altMaxM": 0.4372569195841791
      },
@@ -3044,6 +3072,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.9517870430151936,
+      "ctrlMaxM": 0.5425023765389699,
       "rmsM": 0.5258258389405821,
       "altMaxM": 0.5783419640216856
      },
@@ -3052,6 +3081,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.8141074281253057,
+      "ctrlMaxM": 0.5768736316070042,
       "rmsM": 0.49891501963864254,
       "altMaxM": 0.7004741219208874
      },
@@ -3060,6 +3090,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.8020757935783062,
+      "ctrlMaxM": 0.8541378596003119,
       "rmsM": 0.44043945528582923,
       "altMaxM": 0.8890425004375473
      },
@@ -3068,6 +3099,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7123433100391251,
+      "ctrlMaxM": 0.49903349665087965,
       "rmsM": 0.36000098093923766,
       "altMaxM": 1.009908730346801
      }
@@ -3150,7 +3182,7 @@
      "id": "SKY3-009b",
      "title": "Hold hover in gusts (10 m/s)",
      "status": "warn",
-     "value": "3.02 m max drift (worst of 4 seeds × 2 directions; seed mean side 1.47 m / head-on 0.76 m, worst side 3.02 m / head-on 0.81 m); steady 10 m/s trim in all orientations",
+     "value": "3.02 m max drift (worst of 4 seeds × 2 directions; seed mean side 1.47 m / head-on 0.76 m, worst side 3.02 m / head-on 0.81 m); controller hold error on its nav estimate 1.34 m (seed mean, worse direction; scored); steady 10 m/s trim in all orientations",
      "target": "< 2 m (fail > 4 m)",
      "note": "Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak), from the side (90°) and head-on (0°); the worse direction is graded, over 4 turbulence realisations (the worst run is graded)."
     },
@@ -3280,7 +3312,7 @@
     "applicable": true,
     "vtolType": "tiltrotor",
     "cruiseV": 17,
-    "flownByController": false,
+    "flownByController": true,
     "nacelleCorrection": true,
     "rows": [
      {
@@ -3641,7 +3673,7 @@
      "savingNacellePct": 26.63553223980367,
      "tiltNacelleDeg": 30.204482538194092
     },
-    "ms": 547
+    "ms": 410
    },
    "conversionFlown": {
     "tiltDeg": 55.9877348037603,
@@ -3743,7 +3775,7 @@
      }
     ]
    },
-   "wallS": 425.253,
+   "wallS": 412.245,
    "hardFails": [
     {
      "id": "SKY3-008",
@@ -3760,7 +3792,7 @@
    "config": "quadplane",
    "recommended": false,
    "quick": false,
-   "ms": 59136,
+   "ms": 51481,
    "metrics": {
     "mtow": 8.159832278721401,
     "emptyMass": 6.659832278721401,
@@ -3846,8 +3878,12 @@
     "gustHoldHeadM": 0.7213380348998226,
     "gustHoldSideMaxM": 0.8734990493952253,
     "gustHoldHeadMaxM": 0.8225117703070086,
-    "gustHoldErrM": 0.7213380348998226,
-    "gustHoldWorstDirDeg": 0,
+    "gustHoldTrueErrM": 0.7213380348998226,
+    "gustHoldCtrlSideM": 0.41648394674909733,
+    "gustHoldCtrlHeadM": 0.316026548076491,
+    "gustHoldCtrlMaxM": 0.571382807837388,
+    "gustHoldErrM": 0.41648394674909733,
+    "gustHoldWorstDirDeg": 90,
     "gustHoldMaxM": 0.8734990493952253,
     "gustHoldRmsM": 0.41037814582423204,
     "gustSeeds": 4,
@@ -4626,14 +4662,18 @@
      "rmsM": 0.3080996083491494,
      "maxM": 0.5332783566140752,
      "altMaxM": 1.02093408474013,
-     "altRmsM": 0.6073424526540142
+     "altRmsM": 0.6073424526540142,
+     "ctrlMaxM": 0.571382807837388,
+     "ctrlRmsM": 0.2135857120602311
     },
     "head": {
      "crashed": false,
      "rmsM": 0.29493497383491074,
      "maxM": 0.6181690241707087,
      "altMaxM": 1.1446493287829256,
-     "altRmsM": 0.6367512276835204
+     "altRmsM": 0.6367512276835204,
+     "ctrlMaxM": 0.2989974641223357,
+     "ctrlRmsM": 0.1741463231845139
     },
     "runs": [
      {
@@ -4641,6 +4681,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.5332783566140752,
+      "ctrlMaxM": 0.571382807837388,
       "rmsM": 0.3080996083491494,
       "altMaxM": 1.02093408474013
      },
@@ -4649,6 +4690,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.6181690241707087,
+      "ctrlMaxM": 0.2989974641223357,
       "rmsM": 0.29493497383491074,
       "altMaxM": 1.1446493287829256
      },
@@ -4657,6 +4699,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.8734990493952253,
+      "ctrlMaxM": 0.3339482393640936,
       "rmsM": 0.506853225576664,
       "altMaxM": 0.25617802825631486
      },
@@ -4665,6 +4708,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.7419998267582866,
+      "ctrlMaxM": 0.237902208196114,
       "rmsM": 0.5147069782439075,
       "altMaxM": 0.29478341147520126
      },
@@ -4673,6 +4717,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.723714372129563,
+      "ctrlMaxM": 0.3068902954766756,
       "rmsM": 0.4831145991604908,
       "altMaxM": 0.5857700181263468
      },
@@ -4681,6 +4726,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.8225117703070086,
+      "ctrlMaxM": 0.3850153801887682,
       "rmsM": 0.4823932901196923,
       "altMaxM": 0.6123675118393734
      },
@@ -4689,6 +4735,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7527087027331043,
+      "ctrlMaxM": 0.45371444431823194,
       "rmsM": 0.34344515021062405,
       "altMaxM": 0.9648842016821426
      },
@@ -4697,6 +4744,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7026715183632865,
+      "ctrlMaxM": 0.342191139798746,
       "rmsM": 0.336704723429732,
       "altMaxM": 0.9397915915646919
      }
@@ -4779,7 +4827,7 @@
      "id": "SKY3-009b",
      "title": "Hold hover in gusts (10 m/s)",
      "status": "pass",
-     "value": "0.87 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.72 m / head-on 0.72 m, worst side 0.87 m / head-on 0.82 m); steady 10 m/s trim in all orientations",
+     "value": "0.87 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.72 m / head-on 0.72 m, worst side 0.87 m / head-on 0.82 m); controller hold error on its nav estimate 0.42 m (seed mean, worse direction; scored); steady 10 m/s trim in all orientations",
      "target": "< 2 m (fail > 4 m)",
      "note": "Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak), from the side (90°) and head-on (0°); the worse direction is graded, over 4 turbulence realisations (the worst run is graded)."
     },
@@ -4909,7 +4957,7 @@
     "applicable": false,
     "vtolType": "standard",
     "cruiseV": 17,
-    "flownByController": false,
+    "flownByController": true,
     "nacelleCorrection": true,
     "rows": [],
     "design": null,
@@ -4974,7 +5022,7 @@
      }
     ]
    },
-   "wallS": 60,
+   "wallS": 52.138,
    "hardFails": []
   },
   {
@@ -4983,7 +5031,7 @@
    "config": "tilt-tri",
    "recommended": false,
    "quick": false,
-   "ms": 55871,
+   "ms": 53224,
    "metrics": {
     "mtow": 8.069368416542336,
     "emptyMass": 6.569368416542336,
@@ -5069,7 +5117,11 @@
     "gustHoldHeadM": 0.7117954364297344,
     "gustHoldSideMaxM": 0.9148520925606951,
     "gustHoldHeadMaxM": 0.8086013745528402,
-    "gustHoldErrM": 0.7234355156001938,
+    "gustHoldTrueErrM": 0.7234355156001938,
+    "gustHoldCtrlSideM": 0.37313550479217883,
+    "gustHoldCtrlHeadM": 0.33651602693013777,
+    "gustHoldCtrlMaxM": 0.40971522310007225,
+    "gustHoldErrM": 0.37313550479217883,
     "gustHoldWorstDirDeg": 90,
     "gustHoldMaxM": 0.9148520925606951,
     "gustHoldRmsM": 0.4133829187303161,
@@ -5835,14 +5887,18 @@
      "rmsM": 0.2898471599219087,
      "maxM": 0.5635286913455732,
      "altMaxM": 1.0516678805398918,
-     "altRmsM": 0.6163861037462682
+     "altRmsM": 0.6163861037462682,
+     "ctrlMaxM": 0.3807050900877798,
+     "ctrlRmsM": 0.20374266391186727
     },
     "head": {
      "crashed": false,
      "rmsM": 0.3071060887418808,
      "maxM": 0.6289137486933868,
      "altMaxM": 1.218534452470255,
-     "altRmsM": 0.7013981706125781
+     "altRmsM": 0.7013981706125781,
+     "ctrlMaxM": 0.3235013504742164,
+     "ctrlRmsM": 0.17621074157996064
     },
     "runs": [
      {
@@ -5850,6 +5906,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.5635286913455732,
+      "ctrlMaxM": 0.3807050900877798,
       "rmsM": 0.2898471599219087,
       "altMaxM": 1.0516678805398918
      },
@@ -5858,6 +5915,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.6289137486933868,
+      "ctrlMaxM": 0.3235013504742164,
       "rmsM": 0.3071060887418808,
       "altMaxM": 1.218534452470255
      },
@@ -5866,6 +5924,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.9148520925606951,
+      "ctrlMaxM": 0.35645791812151334,
       "rmsM": 0.506574058016146,
       "altMaxM": 0.23441948900241982
      },
@@ -5874,6 +5933,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.7165055975276433,
+      "ctrlMaxM": 0.26611585873319277,
       "rmsM": 0.5121900521297265,
       "altMaxM": 0.3044467852542674
      },
@@ -5882,6 +5942,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.7231086762626373,
+      "ctrlMaxM": 0.34566378785934987,
       "rmsM": 0.487444999241221,
       "altMaxM": 0.5933091490618949
      },
@@ -5890,6 +5951,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.8086013745528402,
+      "ctrlMaxM": 0.3787754713756727,
       "rmsM": 0.48991568487665627,
       "altMaxM": 0.6353465039509345
      },
@@ -5898,6 +5960,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.6922526022318696,
+      "ctrlMaxM": 0.40971522310007225,
       "rmsM": 0.34692349054576505,
       "altMaxM": 0.9568934262521722
      },
@@ -5906,6 +5969,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.6931610249450673,
+      "ctrlMaxM": 0.3776714271374691,
       "rmsM": 0.34431984917300096,
       "altMaxM": 0.9647917663618841
      }
@@ -5988,7 +6052,7 @@
      "id": "SKY3-009b",
      "title": "Hold hover in gusts (10 m/s)",
      "status": "pass",
-     "value": "0.91 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.72 m / head-on 0.71 m, worst side 0.91 m / head-on 0.81 m); steady 10 m/s trim in all orientations",
+     "value": "0.91 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.72 m / head-on 0.71 m, worst side 0.91 m / head-on 0.81 m); controller hold error on its nav estimate 0.37 m (seed mean, worse direction; scored); steady 10 m/s trim in all orientations",
      "target": "< 2 m (fail > 4 m)",
      "note": "Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak), from the side (90°) and head-on (0°); the worse direction is graded, over 4 turbulence realisations (the worst run is graded)."
     },
@@ -6118,7 +6182,7 @@
     "applicable": true,
     "vtolType": "tiltrotor",
     "cruiseV": 17,
-    "flownByController": false,
+    "flownByController": true,
     "nacelleCorrection": true,
     "rows": [
      {
@@ -6489,7 +6553,7 @@
      "savingNacellePct": null,
      "tiltNacelleDeg": null
     },
-    "ms": 527
+    "ms": 540
    },
    "conversionFlown": null,
    "propMatch": {
@@ -6548,7 +6612,7 @@
      }
     ]
    },
-   "wallS": 57.233,
+   "wallS": 54.454,
    "hardFails": [
     {
      "id": "SKY3-008",
@@ -6572,7 +6636,7 @@
    "config": "tailsitter-quad",
    "recommended": false,
    "quick": false,
-   "ms": 59836,
+   "ms": 55756,
    "metrics": {
     "mtow": 7.317667721861794,
     "emptyMass": 5.817667721861794,
@@ -6658,7 +6722,11 @@
     "gustHoldHeadM": 1.495098426950824,
     "gustHoldSideMaxM": 1.0510135654857358,
     "gustHoldHeadMaxM": 2.2468798182023435,
-    "gustHoldErrM": 1.495098426950824,
+    "gustHoldTrueErrM": 1.495098426950824,
+    "gustHoldCtrlSideM": 0.4994738207855727,
+    "gustHoldCtrlHeadM": 1.4549414433139582,
+    "gustHoldCtrlMaxM": 2.541680712780323,
+    "gustHoldErrM": 1.4549414433139582,
     "gustHoldWorstDirDeg": 0,
     "gustHoldMaxM": 2.2468798182023435,
     "gustHoldRmsM": 0.5846052166735398,
@@ -7426,14 +7494,18 @@
      "rmsM": 0.3177849905248611,
      "maxM": 0.621461115817206,
      "altMaxM": 0.99141795656546,
-     "altRmsM": 0.575999577343588
+     "altRmsM": 0.575999577343588,
+     "ctrlMaxM": 0.5299058224180208,
+     "ctrlRmsM": 0.22309660970667447
     },
     "head": {
      "crashed": false,
      "rmsM": 0.3159684942134627,
      "maxM": 0.6704599017620708,
      "altMaxM": 1.0708070891212849,
-     "altRmsM": 0.624097482882969
+     "altRmsM": 0.624097482882969,
+     "ctrlMaxM": 0.3651502020151228,
+     "ctrlRmsM": 0.20574036001956977
     },
     "runs": [
      {
@@ -7441,6 +7513,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.621461115817206,
+      "ctrlMaxM": 0.5299058224180208,
       "rmsM": 0.3177849905248611,
       "altMaxM": 0.99141795656546
      },
@@ -7449,6 +7522,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.6704599017620708,
+      "ctrlMaxM": 0.3651502020151228,
       "rmsM": 0.3159684942134627,
       "altMaxM": 1.0708070891212849
      },
@@ -7457,6 +7531,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 1.0510135654857358,
+      "ctrlMaxM": 0.48572306580909974,
       "rmsM": 0.5222887454145884,
       "altMaxM": 0.2507574230024652
      },
@@ -7465,6 +7540,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 1.6255144681597191,
+      "ctrlMaxM": 1.5001908807484587,
       "rmsM": 0.6442314583238015,
       "altMaxM": 0.8056811690198877
      },
@@ -7473,6 +7549,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.7789268487523217,
+      "ctrlMaxM": 0.4043015762446992,
       "rmsM": 0.4888732367085911,
       "altMaxM": 0.6057501269025032
      },
@@ -7481,6 +7558,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 1.4375395196791625,
+      "ctrlMaxM": 1.4127439777119282,
       "rmsM": 0.6484029266639828,
       "altMaxM": 1.138731678405314
      },
@@ -7489,6 +7567,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.8785114193358173,
+      "ctrlMaxM": 0.577964818670471,
       "rmsM": 0.3631985577522153,
       "altMaxM": 0.9760103315158588
      },
@@ -7497,6 +7576,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 2.2468798182023435,
+      "ctrlMaxM": 2.541680712780323,
       "rmsM": 0.7298179874929125,
       "altMaxM": 1.7957596003865497
      }
@@ -7579,7 +7659,7 @@
      "id": "SKY3-009b",
      "title": "Hold hover in gusts (10 m/s)",
      "status": "warn",
-     "value": "2.25 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.83 m / head-on 1.50 m, worst side 1.05 m / head-on 2.25 m); steady 10 m/s trim only when weathervaned",
+     "value": "2.25 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.83 m / head-on 1.50 m, worst side 1.05 m / head-on 2.25 m); controller hold error on its nav estimate 1.45 m (seed mean, worse direction; scored); steady 10 m/s trim only when weathervaned",
      "target": "< 2 m (fail > 4 m)",
      "note": "Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak), from the side (90°) and head-on (0°); the worse direction is graded, over 4 turbulence realisations (the worst run is graded)."
     },
@@ -7709,7 +7789,7 @@
     "applicable": false,
     "vtolType": "tailsitter",
     "cruiseV": 18,
-    "flownByController": false,
+    "flownByController": true,
     "nacelleCorrection": true,
     "rows": [],
     "design": null,
@@ -7774,7 +7854,7 @@
      }
     ]
    },
-   "wallS": 60.645,
+   "wallS": 56.567,
    "hardFails": []
   },
   {
@@ -7783,7 +7863,7 @@
    "config": "tiltwing-tandem",
    "recommended": false,
    "quick": false,
-   "ms": 88774,
+   "ms": 81135,
    "metrics": {
     "mtow": 8.470494959553324,
     "emptyMass": 6.970494959553324,
@@ -7869,7 +7949,11 @@
     "gustHoldHeadM": 0.7835380843867787,
     "gustHoldSideMaxM": 0.8783516848290338,
     "gustHoldHeadMaxM": 0.9067547235034368,
-    "gustHoldErrM": 0.7835380843867787,
+    "gustHoldTrueErrM": 0.7835380843867787,
+    "gustHoldCtrlSideM": 0.3707062952123572,
+    "gustHoldCtrlHeadM": 0.6003276724824811,
+    "gustHoldCtrlMaxM": 0.7725439006124446,
+    "gustHoldErrM": 0.6003276724824811,
     "gustHoldWorstDirDeg": 0,
     "gustHoldMaxM": 0.9067547235034368,
     "gustHoldRmsM": 0.43288393219328203,
@@ -8627,14 +8711,18 @@
      "rmsM": 0.30395464307507375,
      "maxM": 0.6089806512283413,
      "altMaxM": 1.0056243684332706,
-     "altRmsM": 0.5905101521536508
+     "altRmsM": 0.5905101521536508,
+     "ctrlMaxM": 0.3780762448800643,
+     "ctrlRmsM": 0.19608981612991663
     },
     "head": {
      "crashed": false,
      "rmsM": 0.32489653472012964,
      "maxM": 0.6718088663299134,
      "altMaxM": 1.0365312932828665,
-     "altRmsM": 0.6027680444595235
+     "altRmsM": 0.6027680444595235,
+     "ctrlMaxM": 0.5968630009450436,
+     "ctrlRmsM": 0.21869389813326742
     },
     "runs": [
      {
@@ -8642,6 +8730,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.6089806512283413,
+      "ctrlMaxM": 0.3780762448800643,
       "rmsM": 0.30395464307507375,
       "altMaxM": 1.0056243684332706
      },
@@ -8650,6 +8739,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.6718088663299134,
+      "ctrlMaxM": 0.5968630009450436,
       "rmsM": 0.32489653472012964,
       "altMaxM": 1.0365312932828665
      },
@@ -8658,6 +8748,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.8783516848290338,
+      "ctrlMaxM": 0.34876254632932696,
       "rmsM": 0.512526374948945,
       "altMaxM": 0.27023720456342204
      },
@@ -8666,6 +8757,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.8294567335229747,
+      "ctrlMaxM": 0.5598995005391938,
       "rmsM": 0.5309877558774558,
       "altMaxM": 0.25390315752809656
      },
@@ -8674,6 +8766,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.8706350367382426,
+      "ctrlMaxM": 0.32555425318220516,
       "rmsM": 0.4856569843417276,
       "altMaxM": 0.6082705518355453
      },
@@ -8682,6 +8775,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.9067547235034368,
+      "ctrlMaxM": 0.4720042878332425,
       "rmsM": 0.5010386931531735,
       "altMaxM": 0.6238080822988117
      },
@@ -8690,6 +8784,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7512992192237279,
+      "ctrlMaxM": 0.4304321364578325,
       "rmsM": 0.3569154012632217,
       "altMaxM": 0.9795407166248999
      },
@@ -8698,6 +8793,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7261320141907903,
+      "ctrlMaxM": 0.7725439006124446,
       "rmsM": 0.374612745022369,
       "altMaxM": 0.9785353913921035
      }
@@ -8780,7 +8876,7 @@
      "id": "SKY3-009b",
      "title": "Hold hover in gusts (10 m/s)",
      "status": "pass",
-     "value": "0.91 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.78 m / head-on 0.78 m, worst side 0.88 m / head-on 0.91 m); steady 10 m/s trim in all orientations",
+     "value": "0.91 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.78 m / head-on 0.78 m, worst side 0.88 m / head-on 0.91 m); controller hold error on its nav estimate 0.60 m (seed mean, worse direction; scored); steady 10 m/s trim in all orientations",
      "target": "< 2 m (fail > 4 m)",
      "note": "Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak), from the side (90°) and head-on (0°); the worse direction is graded, over 4 turbulence realisations (the worst run is graded)."
     },
@@ -8910,7 +9006,7 @@
     "applicable": true,
     "vtolType": "tiltwing",
     "cruiseV": 17,
-    "flownByController": false,
+    "flownByController": true,
     "nacelleCorrection": true,
     "rows": [
      {
@@ -9361,7 +9457,7 @@
      "savingNacellePct": 2.9818057798613906,
      "tiltNacelleDeg": 0
     },
-    "ms": 440
+    "ms": 399
    },
    "conversionFlown": null,
    "propMatch": {
@@ -9420,7 +9516,7 @@
      }
     ]
    },
-   "wallS": 89.971,
+   "wallS": 81.703,
    "hardFails": [
     {
      "id": "SKY3-008",
@@ -9437,7 +9533,7 @@
    "config": "tilt-quad",
    "recommended": false,
    "quick": false,
-   "ms": 65307,
+   "ms": 61039,
    "metrics": {
     "mtow": 8.627974611814148,
     "emptyMass": 7.127974611814148,
@@ -9523,7 +9619,11 @@
     "gustHoldHeadM": 0.7091634756711267,
     "gustHoldSideMaxM": 0.9007791735224665,
     "gustHoldHeadMaxM": 0.7971875949656319,
-    "gustHoldErrM": 0.7258199970218824,
+    "gustHoldTrueErrM": 0.7258199970218824,
+    "gustHoldCtrlSideM": 0.3712885258738967,
+    "gustHoldCtrlHeadM": 0.3021830390343598,
+    "gustHoldCtrlMaxM": 0.4486775802659392,
+    "gustHoldErrM": 0.3712885258738967,
     "gustHoldWorstDirDeg": 90,
     "gustHoldMaxM": 0.9007791735224665,
     "gustHoldRmsM": 0.40836573637095475,
@@ -10291,14 +10391,18 @@
      "rmsM": 0.29281600333370017,
      "maxM": 0.5487104825476153,
      "altMaxM": 1.0300262673699407,
-     "altRmsM": 0.6111929522202563
+     "altRmsM": 0.6111929522202563,
+     "ctrlMaxM": 0.3695177093326657,
+     "ctrlRmsM": 0.18773719412984693
     },
     "head": {
      "crashed": false,
      "rmsM": 0.29317540410455956,
      "maxM": 0.6094130984016436,
      "altMaxM": 1.1711843460571991,
-     "altRmsM": 0.6606217519042151
+     "altRmsM": 0.6606217519042151,
+     "ctrlMaxM": 0.2859423308451142,
+     "ctrlRmsM": 0.1732009103139903
     },
     "runs": [
      {
@@ -10306,6 +10410,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.5487104825476153,
+      "ctrlMaxM": 0.3695177093326657,
       "rmsM": 0.29281600333370017,
       "altMaxM": 1.0300262673699407
      },
@@ -10314,6 +10419,7 @@
       "seed": 0,
       "crashed": false,
       "maxM": 0.6094130984016436,
+      "ctrlMaxM": 0.2859423308451142,
       "rmsM": 0.29317540410455956,
       "altMaxM": 1.1711843460571991
      },
@@ -10322,6 +10428,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.9007791735224665,
+      "ctrlMaxM": 0.34945315238379104,
       "rmsM": 0.5088992938364378,
       "altMaxM": 0.26801100384176735
      },
@@ -10330,6 +10437,7 @@
       "seed": 5,
       "crashed": false,
       "maxM": 0.7299702586050605,
+      "ctrlMaxM": 0.22587522228472215,
       "rmsM": 0.5080862331198273,
       "altMaxM": 0.30276986732315336
      },
@@ -10338,6 +10446,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.7099144455215849,
+      "ctrlMaxM": 0.317505661513191,
       "rmsM": 0.4812011777860419,
       "altMaxM": 0.5948370976837722
      },
@@ -10346,6 +10455,7 @@
       "seed": 9,
       "crashed": false,
       "maxM": 0.7971875949656319,
+      "ctrlMaxM": 0.3474637107335853,
       "rmsM": 0.47989558581790137,
       "altMaxM": 0.6406238213137563
      },
@@ -10354,6 +10464,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7438758864958627,
+      "ctrlMaxM": 0.4486775802659392,
       "rmsM": 0.35054647052763915,
       "altMaxM": 0.9494227608791839
      },
@@ -10362,6 +10473,7 @@
       "seed": 13,
       "crashed": false,
       "maxM": 0.7000829507121709,
+      "ctrlMaxM": 0.3494508922740175,
       "rmsM": 0.339611226232364,
       "altMaxM": 0.9087626569931828
      }
@@ -10444,7 +10556,7 @@
      "id": "SKY3-009b",
      "title": "Hold hover in gusts (10 m/s)",
      "status": "pass",
-     "value": "0.90 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.73 m / head-on 0.71 m, worst side 0.90 m / head-on 0.80 m); steady 10 m/s trim in all orientations",
+     "value": "0.90 m max drift (worst of 4 seeds × 2 directions; seed mean side 0.73 m / head-on 0.71 m, worst side 0.90 m / head-on 0.80 m); controller hold error on its nav estimate 0.37 m (seed mean, worse direction; scored); steady 10 m/s trim in all orientations",
      "target": "< 2 m (fail > 4 m)",
      "note": "Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak), from the side (90°) and head-on (0°); the worse direction is graded, over 4 turbulence realisations (the worst run is graded)."
     },
@@ -10574,7 +10686,7 @@
     "applicable": true,
     "vtolType": "tiltrotor",
     "cruiseV": 17,
-    "flownByController": false,
+    "flownByController": true,
     "nacelleCorrection": true,
     "rows": [
      {
@@ -10985,7 +11097,7 @@
      "thrustMargin": 0.8680247391708324,
      "fwThrustMargin": 0.8680026868448666
     },
-    "ms": 544
+    "ms": 558
    },
    "conversionFlown": null,
    "propMatch": {
@@ -11044,7 +11156,7 @@
      }
     ]
    },
-   "wallS": 66.649,
+   "wallS": 62.42,
    "hardFails": [
     {
      "id": "SKY3-009",
@@ -11070,34 +11182,34 @@
    },
    "rank": [
     {
-     "id": "tailsitter-quad",
-     "name": "Quad tailsitter flying wing",
-     "score": 73.53774424246731,
+     "id": "quadplane",
+     "name": "Quadplane (4+1 lift + cruise)",
+     "score": 74.10768049661937,
      "breakdown": {
-      "endurance": 0.44045486616021584,
-      "hoverPower": 1,
-      "transitionEnergy": 1,
-      "gustHold": 0.3549398838440564,
-      "complexity": 1,
-      "mass": 1,
+      "endurance": 0.469200264547587,
+      "hoverPower": 0.9214535207863657,
+      "transitionEnergy": 0.8360470949513851,
+      "gustHold": 0.8159168016199383,
+      "complexity": 0.75,
+      "mass": 0.8967914378515179,
       "transport": 1
      },
      "raw": {
-      "endurance": 64.82046897720971,
-      "hoverPower": 957.9955876990167,
-      "transitionEnergy": 2.463400421254617,
-      "gustHold": 1.495098426950824,
-      "complexity": 4.5,
-      "mass": 7.317667721861794,
+      "endurance": 66.11401190464142,
+      "hoverPower": 1039.65698332941,
+      "transitionEnergy": 2.946485235258021,
+      "gustHold": 0.41648394674909733,
+      "complexity": 6,
+      "mass": 8.159832278721401,
       "transport": 1
      },
      "contributions": {
-      "endurance": 13.213645984806476,
-      "hoverPower": 10,
-      "transitionEnergy": 10,
-      "gustHold": 5.324098257660846,
-      "complexity": 15,
-      "mass": 10,
+      "endurance": 14.07600793642761,
+      "hoverPower": 9.214535207863657,
+      "transitionEnergy": 8.36047094951385,
+      "gustHold": 12.238752024299075,
+      "complexity": 11.25,
+      "mass": 8.967914378515179,
       "transport": 10
      },
      "hardFails": [],
@@ -11108,34 +11220,34 @@
      "rank": 1
     },
     {
-     "id": "quadplane",
-     "name": "Quadplane (4+1 lift + cruise)",
-     "score": 71.13612571582962,
+     "id": "tailsitter-quad",
+     "name": "Quad tailsitter flying wing",
+     "score": 73.68504189545395,
      "breakdown": {
-      "endurance": 0.469200264547587,
-      "hoverPower": 0.9214535207863657,
-      "transitionEnergy": 0.8360470949513851,
-      "gustHold": 0.6178131495672886,
-      "complexity": 0.75,
-      "mass": 0.8967914378515179,
+      "endurance": 0.44045486616021584,
+      "hoverPower": 1,
+      "transitionEnergy": 1,
+      "gustHold": 0.36475972737649903,
+      "complexity": 1,
+      "mass": 1,
       "transport": 1
      },
      "raw": {
-      "endurance": 66.11401190464142,
-      "hoverPower": 1039.65698332941,
-      "transitionEnergy": 2.946485235258021,
-      "gustHold": 0.7213380348998226,
-      "complexity": 6,
-      "mass": 8.159832278721401,
+      "endurance": 64.82046897720971,
+      "hoverPower": 957.9955876990167,
+      "transitionEnergy": 2.463400421254617,
+      "gustHold": 1.4549414433139582,
+      "complexity": 4.5,
+      "mass": 7.317667721861794,
       "transport": 1
      },
      "contributions": {
-      "endurance": 14.07600793642761,
-      "hoverPower": 9.214535207863657,
-      "transitionEnergy": 8.36047094951385,
-      "gustHold": 9.26719724350933,
-      "complexity": 11.25,
-      "mass": 8.967914378515179,
+      "endurance": 13.213645984806476,
+      "hoverPower": 10,
+      "transitionEnergy": 10,
+      "gustHold": 5.471395910647486,
+      "complexity": 15,
+      "mass": 10,
       "transport": 10
      },
      "hardFails": [],
@@ -11148,12 +11260,12 @@
     {
      "id": "tilt-2p2",
      "name": "2+2 tilt-rotor (MAIN)",
-     "score": 68.55166155699953,
+     "score": 71.39676857949114,
      "breakdown": {
       "endurance": 0.4933744016175366,
       "hoverPower": 0.8755003352634338,
       "transitionEnergy": 0.8596464513546018,
-      "gustHold": 0.5983305688335198,
+      "gustHold": 0.78800437033296,
       "complexity": 0.5625,
       "mass": 0.8986503109790286,
       "transport": 1
@@ -11162,7 +11274,7 @@
       "endurance": 67.20184807278915,
       "hoverPower": 1094.2264087320543,
       "transitionEnergy": 2.865597150285299,
-      "gustHold": 0.7613742718412834,
+      "gustHold": 0.4499955122069551,
       "complexity": 8,
       "mass": 8.142953529821416,
       "transport": 1
@@ -11171,7 +11283,7 @@
       "endurance": 14.801232048526098,
       "hoverPower": 8.755003352634338,
       "transitionEnergy": 8.596464513546017,
-      "gustHold": 8.974958532502797,
+      "gustHold": 11.8200655549944,
       "complexity": 8.4375,
       "mass": 8.986503109790286,
       "transport": 10
@@ -11186,12 +11298,12 @@
     {
      "id": "tilt-tri",
      "name": "Tri tilt-rotor (2 tilt + 1 yaw-tilt lift)",
-     "score": 58.77537028060254,
+     "score": 62.35723821735025,
      "breakdown": {
       "endurance": 0.22325248485125843,
       "hoverPower": 0.8195241833660317,
       "transitionEnergy": 0.7621437036174862,
-      "gustHold": 0.616765917241619,
+      "gustHold": 0.8555571130248002,
       "complexity": 0.5294117647058824,
       "mass": 0.9068451636017085,
       "transport": 1
@@ -11200,7 +11312,7 @@
       "endurance": 55.04636181830663,
       "hoverPower": 1168.9656109527377,
       "transitionEnergy": 3.2321993996173957,
-      "gustHold": 0.7234355156001938,
+      "gustHold": 0.37313550479217883,
       "complexity": 8.5,
       "mass": 8.069368416542336,
       "transport": 1
@@ -11209,7 +11321,7 @@
       "endurance": 6.697574545537753,
       "hoverPower": 8.195241833660317,
       "transitionEnergy": 7.621437036174862,
-      "gustHold": 9.251488758624285,
+      "gustHold": 12.833356695372004,
       "complexity": 7.9411764705882355,
       "mass": 9.068451636017086,
       "transport": 10
@@ -11239,12 +11351,12 @@
     {
      "id": "tilt-quad",
      "name": "Quad tilt-rotor, all tilt (Wingcopter-style)",
-     "score": 55.647666616639135,
+     "score": 59.27418314209412,
      "breakdown": {
       "endurance": 0.2755534584977476,
       "hoverPower": 0.7579777473650423,
       "transitionEnergy": 0.594990829498007,
-      "gustHold": 0.6155790724801626,
+      "gustHold": 0.8573468408438285,
       "complexity": 0.4090909090909091,
       "mass": 0.8481327369510138,
       "transport": 1
@@ -11253,7 +11365,7 @@
       "endurance": 57.39990563239864,
       "hoverPower": 1263.883525643459,
       "transitionEnergy": 4.140232587001358,
-      "gustHold": 0.7258199970218824,
+      "gustHold": 0.3712885258738967,
       "complexity": 11,
       "mass": 8.627974611814148,
       "transport": 1
@@ -11262,7 +11374,7 @@
       "endurance": 8.266603754932428,
       "hoverPower": 7.579777473650423,
       "transitionEnergy": 5.9499082949800695,
-      "gustHold": 9.23368608720244,
+      "gustHold": 12.860202612657428,
       "complexity": 6.136363636363637,
       "mass": 8.481327369510138,
       "transport": 10
@@ -11285,12 +11397,12 @@
     {
      "id": "tiltwing-tandem",
      "name": "Tandem tilt-wing (Vahana-style)",
-     "score": 50.01983968681641,
+     "score": 51.46078929224309,
      "breakdown": {
       "endurance": 0.06206340100076615,
       "hoverPower": 0.8505564779955829,
       "transitionEnergy": 0.4693646856227504,
-      "gustHold": 0.5879811738346706,
+      "gustHold": 0.6840444808631161,
       "complexity": 0.5,
       "mass": 0.8639008413090039,
       "transport": 1
@@ -11299,7 +11411,7 @@
       "endurance": 47.79285304503448,
       "hoverPower": 1126.3162558665408,
       "transitionEnergy": 5.248371888026027,
-      "gustHold": 0.7835380843867787,
+      "gustHold": 0.6003276724824811,
       "complexity": 9,
       "mass": 8.470494959553324,
       "transport": 1
@@ -11308,7 +11420,7 @@
       "endurance": 1.8619020300229845,
       "hoverPower": 8.50556477995583,
       "transitionEnergy": 4.693646856227504,
-      "gustHold": 8.81971760752006,
+      "gustHold": 10.260667212946741,
       "complexity": 7.5,
       "mass": 8.639008413090039,
       "transport": 10
@@ -11331,12 +11443,12 @@
     {
      "id": "osprey",
      "name": "Wingtip twin tilt-rotor (Osprey)",
-     "score": 49.54244341386871,
+     "score": 50.03659944368935,
      "breakdown": {
       "endurance": 0.040053908270831724,
       "hoverPower": 0.6977156511377298,
       "transitionEnergy": 0.6487351128444714,
-      "gustHold": 0.3620951844372811,
+      "gustHold": 0.3950389197586566,
       "complexity": 0.6923076923076923,
       "mass": 0.9060275374747151,
       "transport": 1
@@ -11345,7 +11457,7 @@
       "endurance": 46.80242587218743,
       "hoverPower": 1373.0458620741292,
       "transitionEnergy": 3.797236148438902,
-      "gustHold": 1.4657298893291082,
+      "gustHold": 1.337783188841371,
       "complexity": 6.5,
       "mass": 8.076650453978074,
       "transport": 1
@@ -11354,7 +11466,7 @@
       "endurance": 1.2016172481249516,
       "hoverPower": 6.977156511377299,
       "transitionEnergy": 6.487351128444714,
-      "gustHold": 5.431427766559216,
+      "gustHold": 5.92558379637985,
       "complexity": 10.384615384615385,
       "mass": 9.060275374747151,
       "transport": 10
@@ -11377,34 +11489,34 @@
    ],
    "ignore": [
     {
-     "id": "tailsitter-quad",
-     "name": "Quad tailsitter flying wing",
-     "score": 73.53774424246731,
+     "id": "quadplane",
+     "name": "Quadplane (4+1 lift + cruise)",
+     "score": 74.10768049661937,
      "breakdown": {
-      "endurance": 0.44045486616021584,
-      "hoverPower": 1,
-      "transitionEnergy": 1,
-      "gustHold": 0.3549398838440564,
-      "complexity": 1,
-      "mass": 1,
+      "endurance": 0.469200264547587,
+      "hoverPower": 0.9214535207863657,
+      "transitionEnergy": 0.8360470949513851,
+      "gustHold": 0.8159168016199383,
+      "complexity": 0.75,
+      "mass": 0.8967914378515179,
       "transport": 1
      },
      "raw": {
-      "endurance": 64.82046897720971,
-      "hoverPower": 957.9955876990167,
-      "transitionEnergy": 2.463400421254617,
-      "gustHold": 1.495098426950824,
-      "complexity": 4.5,
-      "mass": 7.317667721861794,
+      "endurance": 66.11401190464142,
+      "hoverPower": 1039.65698332941,
+      "transitionEnergy": 2.946485235258021,
+      "gustHold": 0.41648394674909733,
+      "complexity": 6,
+      "mass": 8.159832278721401,
       "transport": 1
      },
      "contributions": {
-      "endurance": 13.213645984806476,
-      "hoverPower": 10,
-      "transitionEnergy": 10,
-      "gustHold": 5.324098257660846,
-      "complexity": 15,
-      "mass": 10,
+      "endurance": 14.07600793642761,
+      "hoverPower": 9.214535207863657,
+      "transitionEnergy": 8.36047094951385,
+      "gustHold": 12.238752024299075,
+      "complexity": 11.25,
+      "mass": 8.967914378515179,
       "transport": 10
      },
      "hardFails": [],
@@ -11415,34 +11527,34 @@
      "rank": 1
     },
     {
-     "id": "quadplane",
-     "name": "Quadplane (4+1 lift + cruise)",
-     "score": 71.13612571582962,
+     "id": "tailsitter-quad",
+     "name": "Quad tailsitter flying wing",
+     "score": 73.68504189545395,
      "breakdown": {
-      "endurance": 0.469200264547587,
-      "hoverPower": 0.9214535207863657,
-      "transitionEnergy": 0.8360470949513851,
-      "gustHold": 0.6178131495672886,
-      "complexity": 0.75,
-      "mass": 0.8967914378515179,
+      "endurance": 0.44045486616021584,
+      "hoverPower": 1,
+      "transitionEnergy": 1,
+      "gustHold": 0.36475972737649903,
+      "complexity": 1,
+      "mass": 1,
       "transport": 1
      },
      "raw": {
-      "endurance": 66.11401190464142,
-      "hoverPower": 1039.65698332941,
-      "transitionEnergy": 2.946485235258021,
-      "gustHold": 0.7213380348998226,
-      "complexity": 6,
-      "mass": 8.159832278721401,
+      "endurance": 64.82046897720971,
+      "hoverPower": 957.9955876990167,
+      "transitionEnergy": 2.463400421254617,
+      "gustHold": 1.4549414433139582,
+      "complexity": 4.5,
+      "mass": 7.317667721861794,
       "transport": 1
      },
      "contributions": {
-      "endurance": 14.07600793642761,
-      "hoverPower": 9.214535207863657,
-      "transitionEnergy": 8.36047094951385,
-      "gustHold": 9.26719724350933,
-      "complexity": 11.25,
-      "mass": 8.967914378515179,
+      "endurance": 13.213645984806476,
+      "hoverPower": 10,
+      "transitionEnergy": 10,
+      "gustHold": 5.471395910647486,
+      "complexity": 15,
+      "mass": 10,
       "transport": 10
      },
      "hardFails": [],
@@ -11455,12 +11567,12 @@
     {
      "id": "tilt-2p2",
      "name": "2+2 tilt-rotor (MAIN)",
-     "score": 68.55166155699953,
+     "score": 71.39676857949114,
      "breakdown": {
       "endurance": 0.4933744016175366,
       "hoverPower": 0.8755003352634338,
       "transitionEnergy": 0.8596464513546018,
-      "gustHold": 0.5983305688335198,
+      "gustHold": 0.78800437033296,
       "complexity": 0.5625,
       "mass": 0.8986503109790286,
       "transport": 1
@@ -11469,7 +11581,7 @@
       "endurance": 67.20184807278915,
       "hoverPower": 1094.2264087320543,
       "transitionEnergy": 2.865597150285299,
-      "gustHold": 0.7613742718412834,
+      "gustHold": 0.4499955122069551,
       "complexity": 8,
       "mass": 8.142953529821416,
       "transport": 1
@@ -11478,7 +11590,7 @@
       "endurance": 14.801232048526098,
       "hoverPower": 8.755003352634338,
       "transitionEnergy": 8.596464513546017,
-      "gustHold": 8.974958532502797,
+      "gustHold": 11.8200655549944,
       "complexity": 8.4375,
       "mass": 8.986503109790286,
       "transport": 10
@@ -11493,12 +11605,12 @@
     {
      "id": "tilt-tri",
      "name": "Tri tilt-rotor (2 tilt + 1 yaw-tilt lift)",
-     "score": 58.77537028060254,
+     "score": 62.35723821735025,
      "breakdown": {
       "endurance": 0.22325248485125843,
       "hoverPower": 0.8195241833660317,
       "transitionEnergy": 0.7621437036174862,
-      "gustHold": 0.616765917241619,
+      "gustHold": 0.8555571130248002,
       "complexity": 0.5294117647058824,
       "mass": 0.9068451636017085,
       "transport": 1
@@ -11507,7 +11619,7 @@
       "endurance": 55.04636181830663,
       "hoverPower": 1168.9656109527377,
       "transitionEnergy": 3.2321993996173957,
-      "gustHold": 0.7234355156001938,
+      "gustHold": 0.37313550479217883,
       "complexity": 8.5,
       "mass": 8.069368416542336,
       "transport": 1
@@ -11516,7 +11628,7 @@
       "endurance": 6.697574545537753,
       "hoverPower": 8.195241833660317,
       "transitionEnergy": 7.621437036174862,
-      "gustHold": 9.251488758624285,
+      "gustHold": 12.833356695372004,
       "complexity": 7.9411764705882355,
       "mass": 9.068451636017086,
       "transport": 10
@@ -11546,12 +11658,12 @@
     {
      "id": "tilt-quad",
      "name": "Quad tilt-rotor, all tilt (Wingcopter-style)",
-     "score": 55.647666616639135,
+     "score": 59.27418314209412,
      "breakdown": {
       "endurance": 0.2755534584977476,
       "hoverPower": 0.7579777473650423,
       "transitionEnergy": 0.594990829498007,
-      "gustHold": 0.6155790724801626,
+      "gustHold": 0.8573468408438285,
       "complexity": 0.4090909090909091,
       "mass": 0.8481327369510138,
       "transport": 1
@@ -11560,7 +11672,7 @@
       "endurance": 57.39990563239864,
       "hoverPower": 1263.883525643459,
       "transitionEnergy": 4.140232587001358,
-      "gustHold": 0.7258199970218824,
+      "gustHold": 0.3712885258738967,
       "complexity": 11,
       "mass": 8.627974611814148,
       "transport": 1
@@ -11569,7 +11681,7 @@
       "endurance": 8.266603754932428,
       "hoverPower": 7.579777473650423,
       "transitionEnergy": 5.9499082949800695,
-      "gustHold": 9.23368608720244,
+      "gustHold": 12.860202612657428,
       "complexity": 6.136363636363637,
       "mass": 8.481327369510138,
       "transport": 10
@@ -11592,12 +11704,12 @@
     {
      "id": "tiltwing-tandem",
      "name": "Tandem tilt-wing (Vahana-style)",
-     "score": 50.01983968681641,
+     "score": 51.46078929224309,
      "breakdown": {
       "endurance": 0.06206340100076615,
       "hoverPower": 0.8505564779955829,
       "transitionEnergy": 0.4693646856227504,
-      "gustHold": 0.5879811738346706,
+      "gustHold": 0.6840444808631161,
       "complexity": 0.5,
       "mass": 0.8639008413090039,
       "transport": 1
@@ -11606,7 +11718,7 @@
       "endurance": 47.79285304503448,
       "hoverPower": 1126.3162558665408,
       "transitionEnergy": 5.248371888026027,
-      "gustHold": 0.7835380843867787,
+      "gustHold": 0.6003276724824811,
       "complexity": 9,
       "mass": 8.470494959553324,
       "transport": 1
@@ -11615,7 +11727,7 @@
       "endurance": 1.8619020300229845,
       "hoverPower": 8.50556477995583,
       "transitionEnergy": 4.693646856227504,
-      "gustHold": 8.81971760752006,
+      "gustHold": 10.260667212946741,
       "complexity": 7.5,
       "mass": 8.639008413090039,
       "transport": 10
@@ -11638,12 +11750,12 @@
     {
      "id": "osprey",
      "name": "Wingtip twin tilt-rotor (Osprey)",
-     "score": 49.54244341386871,
+     "score": 50.03659944368935,
      "breakdown": {
       "endurance": 0.040053908270831724,
       "hoverPower": 0.6977156511377298,
       "transitionEnergy": 0.6487351128444714,
-      "gustHold": 0.3620951844372811,
+      "gustHold": 0.3950389197586566,
       "complexity": 0.6923076923076923,
       "mass": 0.9060275374747151,
       "transport": 1
@@ -11652,7 +11764,7 @@
       "endurance": 46.80242587218743,
       "hoverPower": 1373.0458620741292,
       "transitionEnergy": 3.797236148438902,
-      "gustHold": 1.4657298893291082,
+      "gustHold": 1.337783188841371,
       "complexity": 6.5,
       "mass": 8.076650453978074,
       "transport": 1
@@ -11661,7 +11773,7 @@
       "endurance": 1.2016172481249516,
       "hoverPower": 6.977156511377299,
       "transitionEnergy": 6.487351128444714,
-      "gustHold": 5.431427766559216,
+      "gustHold": 5.92558379637985,
       "complexity": 10.384615384615385,
       "mass": 9.060275374747151,
       "transport": 10
@@ -12107,23 +12219,23 @@
     {
      "id": "quadplane",
      "name": "Quadplane (4+1 lift + cruise)",
-     "score": 55.78882578646165,
+     "score": 60.74141708777789,
      "breakdown": {
-      "gustHold": 0.6178131495672886,
+      "gustHold": 0.8159168016199383,
       "transitionRobustness": 1,
       "twMargin": 0.3632986702650882,
       "windMargin": 0.2573887144985443,
       "enduranceCold": 0.2811128616333008
      },
      "raw": {
-      "gustHold": 0.7213380348998226,
+      "gustHold": 0.41648394674909733,
       "transitionRobustness": 1,
       "twMargin": 1.4816493351325442,
       "windMargin": 0.10295548579941771,
       "enduranceCold": 57.650078773498535
      },
      "contributions": {
-      "gustHold": 15.445328739182216,
+      "gustHold": 20.39792004049846,
       "transitionRobustness": 25,
       "twMargin": 7.265973405301764,
       "windMargin": 3.860830717478164,
@@ -12139,23 +12251,23 @@
     {
      "id": "tilt-2p2",
      "name": "2+2 tilt-rotor (MAIN)",
-     "score": 53.655247113578554,
+     "score": 58.397092151064555,
      "breakdown": {
-      "gustHold": 0.5983305688335198,
+      "gustHold": 0.78800437033296,
       "transitionRobustness": 1,
       "twMargin": 0.19735034247043037,
       "windMargin": 0.352659754693177,
       "enduranceCold": 0.2973386481956199
      },
      "raw": {
-      "gustHold": 0.7613742718412834,
+      "gustHold": 0.4499955122069551,
       "transitionRobustness": 1,
       "twMargin": 1.3986751712352152,
       "windMargin": 0.1410639018772708,
       "enduranceCold": 58.380239168802895
      },
      "contributions": {
-      "gustHold": 14.958264220837995,
+      "gustHold": 19.700109258324,
       "transitionRobustness": 25,
       "twMargin": 3.9470068494086075,
       "windMargin": 5.289896320397655,
@@ -12171,23 +12283,23 @@
     {
      "id": "tailsitter-quad",
      "name": "Quad tailsitter flying wing",
-     "score": 25.579081513511127,
+     "score": 25.82457760182219,
      "breakdown": {
-      "gustHold": 0.3549398838440564,
+      "gustHold": 0.36475972737649903,
       "transitionRobustness": 0.25,
       "twMargin": 0.33032392382424813,
       "windMargin": 0,
       "enduranceCold": 0.25660706272831674
      },
      "raw": {
-      "gustHold": 1.495098426950824,
+      "gustHold": 1.4549414433139582,
       "transitionRobustness": 0.25,
       "twMargin": 1.4651619619121241,
       "windMargin": 0,
       "enduranceCold": 56.547317822774254
      },
      "contributions": {
-      "gustHold": 8.87349709610141,
+      "gustHold": 9.118993184412476,
       "transitionRobustness": 6.25,
       "twMargin": 6.606478476484963,
       "windMargin": 0,
@@ -12203,23 +12315,23 @@
     {
      "id": "tilt-tri",
      "name": "Tri tilt-rotor (2 tilt + 1 yaw-tilt lift)",
-     "score": 56.299102158007194,
+     "score": 62.268882052586726,
      "breakdown": {
-      "gustHold": 0.616765917241619,
+      "gustHold": 0.8555571130248002,
       "transitionRobustness": 1,
       "twMargin": 0,
       "windMargin": 0.9927385679984108,
       "enduranceCold": 0.06592504713270399
      },
      "raw": {
-      "gustHold": 0.7234355156001938,
+      "gustHold": 0.37313550479217883,
       "transitionRobustness": 1,
       "twMargin": 1.1927140016713496,
       "windMargin": 0.3970954271993643,
       "enduranceCold": 47.96662712097168
      },
      "contributions": {
-      "gustHold": 15.419147931040476,
+      "gustHold": 21.388927825620005,
       "transitionRobustness": 25,
       "twMargin": 0,
       "windMargin": 14.891078519976162,
@@ -12248,65 +12360,25 @@
      "rank": 4
     },
     {
-     "id": "osprey",
-     "name": "Wingtip twin tilt-rotor (Osprey)",
-     "score": 48.93607520016379,
-     "breakdown": {
-      "gustHold": 0.3620951844372811,
-      "transitionRobustness": 0.75,
-      "twMargin": 0.475350267764731,
-      "windMargin": 0.7751126822624765,
-      "enduranceCold": 0
-     },
-     "raw": {
-      "gustHold": 1.4657298893291082,
-      "transitionRobustness": 0.75,
-      "twMargin": 1.5376751338823655,
-      "windMargin": 0.3100450729049906,
-      "enduranceCold": 40.09753863016764
-     },
-     "contributions": {
-      "gustHold": 9.052379610932029,
-      "transitionRobustness": 18.75,
-      "twMargin": 9.50700535529462,
-      "windMargin": 11.626690233937149,
-      "enduranceCold": 0
-     },
-     "hardFails": [
-      {
-       "id": "SKY3-008",
-       "metric": "enduranceColdWarmMin",
-       "value": 42.880611737569176,
-       "limit": 45,
-       "text": "endurance at −10 °C 42.9 min < 45 min even with a pre-warmed (+20 °C) pack"
-      }
-     ],
-     "feasible": false,
-     "missing": [],
-     "excluded": [],
-     "substituted": [],
-     "rank": 5
-    },
-    {
      "id": "tilt-quad",
      "name": "Quad tilt-rotor, all tilt (Wingcopter-style)",
-     "score": 43.88623678637394,
+     "score": 49.930430995465585,
      "breakdown": {
-      "gustHold": 0.6155790724801626,
+      "gustHold": 0.8573468408438285,
       "transitionRobustness": 1,
       "twMargin": 0.04069486518239751,
       "windMargin": 0.08102474686187633,
       "enduranceCold": 0.0978327645195855
      },
      "raw": {
-      "gustHold": 0.7258199970218824,
+      "gustHold": 0.3712885258738967,
       "transitionRobustness": 1,
       "twMargin": 1.3203474325911988,
       "windMargin": 0.03240989874475053,
       "enduranceCold": 49.40247440338135
      },
      "contributions": {
-      "gustHold": 15.389476812004066,
+      "gustHold": 21.433671021095712,
       "transitionRobustness": 25,
       "twMargin": 0.8138973036479502,
       "windMargin": 1.215371202928145,
@@ -12325,28 +12397,68 @@
      "missing": [],
      "excluded": [],
      "substituted": [],
+     "rank": 5
+    },
+    {
+     "id": "osprey",
+     "name": "Wingtip twin tilt-rotor (Osprey)",
+     "score": 49.759668583198184,
+     "breakdown": {
+      "gustHold": 0.3950389197586566,
+      "transitionRobustness": 0.75,
+      "twMargin": 0.475350267764731,
+      "windMargin": 0.7751126822624765,
+      "enduranceCold": 0
+     },
+     "raw": {
+      "gustHold": 1.337783188841371,
+      "transitionRobustness": 0.75,
+      "twMargin": 1.5376751338823655,
+      "windMargin": 0.3100450729049906,
+      "enduranceCold": 40.09753863016764
+     },
+     "contributions": {
+      "gustHold": 9.875972993966416,
+      "transitionRobustness": 18.75,
+      "twMargin": 9.50700535529462,
+      "windMargin": 11.626690233937149,
+      "enduranceCold": 0
+     },
+     "hardFails": [
+      {
+       "id": "SKY3-008",
+       "metric": "enduranceColdWarmMin",
+       "value": 42.880611737569176,
+       "limit": 45,
+       "text": "endurance at −10 °C 42.9 min < 45 min even with a pre-warmed (+20 °C) pack"
+      }
+     ],
+     "feasible": false,
+     "missing": [],
+     "excluded": [],
+     "substituted": [],
      "rank": 6
     },
     {
      "id": "tiltwing-tandem",
      "name": "Tandem tilt-wing (Vahana-style)",
-     "score": 42.64795214473865,
+     "score": 45.049534820449786,
      "breakdown": {
-      "gustHold": 0.5879811738346706,
+      "gustHold": 0.6840444808631161,
       "transitionRobustness": 0.5,
       "twMargin": 0.34818117341947863,
       "windMargin": 0.5656532886988208,
       "enduranceCold": 0
      },
      "raw": {
-      "gustHold": 0.7835380843867787,
+      "gustHold": 0.6003276724824811,
       "transitionRobustness": 0.5,
       "twMargin": 1.4740905867097394,
       "windMargin": 0.22626131547952832,
       "enduranceCold": 42.92593288421631
      },
      "contributions": {
-      "gustHold": 14.699529345866766,
+      "gustHold": 17.1011120215779,
       "transitionRobustness": 12.5,
       "twMargin": 6.963623468389573,
       "windMargin": 8.484799330482312,
@@ -12372,23 +12484,23 @@
     {
      "id": "tilt-tri",
      "name": "Tri tilt-rotor (2 tilt + 1 yaw-tilt lift)",
-     "score": 56.299102158007194,
+     "score": 62.268882052586726,
      "breakdown": {
-      "gustHold": 0.616765917241619,
+      "gustHold": 0.8555571130248002,
       "transitionRobustness": 1,
       "twMargin": 0,
       "windMargin": 0.9927385679984108,
       "enduranceCold": 0.06592504713270399
      },
      "raw": {
-      "gustHold": 0.7234355156001938,
+      "gustHold": 0.37313550479217883,
       "transitionRobustness": 1,
       "twMargin": 1.1927140016713496,
       "windMargin": 0.3970954271993643,
       "enduranceCold": 47.96662712097168
      },
      "contributions": {
-      "gustHold": 15.419147931040476,
+      "gustHold": 21.388927825620005,
       "transitionRobustness": 25,
       "twMargin": 0,
       "windMargin": 14.891078519976162,
@@ -12419,23 +12531,23 @@
     {
      "id": "quadplane",
      "name": "Quadplane (4+1 lift + cruise)",
-     "score": 55.78882578646165,
+     "score": 60.74141708777789,
      "breakdown": {
-      "gustHold": 0.6178131495672886,
+      "gustHold": 0.8159168016199383,
       "transitionRobustness": 1,
       "twMargin": 0.3632986702650882,
       "windMargin": 0.2573887144985443,
       "enduranceCold": 0.2811128616333008
      },
      "raw": {
-      "gustHold": 0.7213380348998226,
+      "gustHold": 0.41648394674909733,
       "transitionRobustness": 1,
       "twMargin": 1.4816493351325442,
       "windMargin": 0.10295548579941771,
       "enduranceCold": 57.650078773498535
      },
      "contributions": {
-      "gustHold": 15.445328739182216,
+      "gustHold": 20.39792004049846,
       "transitionRobustness": 25,
       "twMargin": 7.265973405301764,
       "windMargin": 3.860830717478164,
@@ -12451,23 +12563,23 @@
     {
      "id": "tilt-2p2",
      "name": "2+2 tilt-rotor (MAIN)",
-     "score": 53.655247113578554,
+     "score": 58.397092151064555,
      "breakdown": {
-      "gustHold": 0.5983305688335198,
+      "gustHold": 0.78800437033296,
       "transitionRobustness": 1,
       "twMargin": 0.19735034247043037,
       "windMargin": 0.352659754693177,
       "enduranceCold": 0.2973386481956199
      },
      "raw": {
-      "gustHold": 0.7613742718412834,
+      "gustHold": 0.4499955122069551,
       "transitionRobustness": 1,
       "twMargin": 1.3986751712352152,
       "windMargin": 0.1410639018772708,
       "enduranceCold": 58.380239168802895
      },
      "contributions": {
-      "gustHold": 14.958264220837995,
+      "gustHold": 19.700109258324,
       "transitionRobustness": 25,
       "twMargin": 3.9470068494086075,
       "windMargin": 5.289896320397655,
@@ -12481,65 +12593,25 @@
      "rank": 3
     },
     {
-     "id": "osprey",
-     "name": "Wingtip twin tilt-rotor (Osprey)",
-     "score": 48.93607520016379,
-     "breakdown": {
-      "gustHold": 0.3620951844372811,
-      "transitionRobustness": 0.75,
-      "twMargin": 0.475350267764731,
-      "windMargin": 0.7751126822624765,
-      "enduranceCold": 0
-     },
-     "raw": {
-      "gustHold": 1.4657298893291082,
-      "transitionRobustness": 0.75,
-      "twMargin": 1.5376751338823655,
-      "windMargin": 0.3100450729049906,
-      "enduranceCold": 40.09753863016764
-     },
-     "contributions": {
-      "gustHold": 9.052379610932029,
-      "transitionRobustness": 18.75,
-      "twMargin": 9.50700535529462,
-      "windMargin": 11.626690233937149,
-      "enduranceCold": 0
-     },
-     "hardFails": [
-      {
-       "id": "SKY3-008",
-       "metric": "enduranceColdWarmMin",
-       "value": 42.880611737569176,
-       "limit": 45,
-       "text": "endurance at −10 °C 42.9 min < 45 min even with a pre-warmed (+20 °C) pack"
-      }
-     ],
-     "feasible": false,
-     "missing": [],
-     "excluded": [],
-     "substituted": [],
-     "rank": 4
-    },
-    {
      "id": "tilt-quad",
      "name": "Quad tilt-rotor, all tilt (Wingcopter-style)",
-     "score": 43.88623678637394,
+     "score": 49.930430995465585,
      "breakdown": {
-      "gustHold": 0.6155790724801626,
+      "gustHold": 0.8573468408438285,
       "transitionRobustness": 1,
       "twMargin": 0.04069486518239751,
       "windMargin": 0.08102474686187633,
       "enduranceCold": 0.0978327645195855
      },
      "raw": {
-      "gustHold": 0.7258199970218824,
+      "gustHold": 0.3712885258738967,
       "transitionRobustness": 1,
       "twMargin": 1.3203474325911988,
       "windMargin": 0.03240989874475053,
       "enduranceCold": 49.40247440338135
      },
      "contributions": {
-      "gustHold": 15.389476812004066,
+      "gustHold": 21.433671021095712,
       "transitionRobustness": 25,
       "twMargin": 0.8138973036479502,
       "windMargin": 1.215371202928145,
@@ -12558,28 +12630,68 @@
      "missing": [],
      "excluded": [],
      "substituted": [],
+     "rank": 4
+    },
+    {
+     "id": "osprey",
+     "name": "Wingtip twin tilt-rotor (Osprey)",
+     "score": 49.759668583198184,
+     "breakdown": {
+      "gustHold": 0.3950389197586566,
+      "transitionRobustness": 0.75,
+      "twMargin": 0.475350267764731,
+      "windMargin": 0.7751126822624765,
+      "enduranceCold": 0
+     },
+     "raw": {
+      "gustHold": 1.337783188841371,
+      "transitionRobustness": 0.75,
+      "twMargin": 1.5376751338823655,
+      "windMargin": 0.3100450729049906,
+      "enduranceCold": 40.09753863016764
+     },
+     "contributions": {
+      "gustHold": 9.875972993966416,
+      "transitionRobustness": 18.75,
+      "twMargin": 9.50700535529462,
+      "windMargin": 11.626690233937149,
+      "enduranceCold": 0
+     },
+     "hardFails": [
+      {
+       "id": "SKY3-008",
+       "metric": "enduranceColdWarmMin",
+       "value": 42.880611737569176,
+       "limit": 45,
+       "text": "endurance at −10 °C 42.9 min < 45 min even with a pre-warmed (+20 °C) pack"
+      }
+     ],
+     "feasible": false,
+     "missing": [],
+     "excluded": [],
+     "substituted": [],
      "rank": 5
     },
     {
      "id": "tiltwing-tandem",
      "name": "Tandem tilt-wing (Vahana-style)",
-     "score": 42.64795214473865,
+     "score": 45.049534820449786,
      "breakdown": {
-      "gustHold": 0.5879811738346706,
+      "gustHold": 0.6840444808631161,
       "transitionRobustness": 0.5,
       "twMargin": 0.34818117341947863,
       "windMargin": 0.5656532886988208,
       "enduranceCold": 0
      },
      "raw": {
-      "gustHold": 0.7835380843867787,
+      "gustHold": 0.6003276724824811,
       "transitionRobustness": 0.5,
       "twMargin": 1.4740905867097394,
       "windMargin": 0.22626131547952832,
       "enduranceCold": 42.92593288421631
      },
      "contributions": {
-      "gustHold": 14.699529345866766,
+      "gustHold": 17.1011120215779,
       "transitionRobustness": 12.5,
       "twMargin": 6.963623468389573,
       "windMargin": 8.484799330482312,
@@ -12603,23 +12715,23 @@
     {
      "id": "tailsitter-quad",
      "name": "Quad tailsitter flying wing",
-     "score": 25.579081513511127,
+     "score": 25.82457760182219,
      "breakdown": {
-      "gustHold": 0.3549398838440564,
+      "gustHold": 0.36475972737649903,
       "transitionRobustness": 0.25,
       "twMargin": 0.33032392382424813,
       "windMargin": 0,
       "enduranceCold": 0.25660706272831674
      },
      "raw": {
-      "gustHold": 1.495098426950824,
+      "gustHold": 1.4549414433139582,
       "transitionRobustness": 0.25,
       "twMargin": 1.4651619619121241,
       "windMargin": 0,
       "enduranceCold": 56.547317822774254
      },
      "contributions": {
-      "gustHold": 8.87349709610141,
+      "gustHold": 9.118993184412476,
       "transitionRobustness": 6.25,
       "twMargin": 6.606478476484963,
       "windMargin": 0,
@@ -13155,11 +13267,11 @@
     "modes": {
      "rank": {
       "pFirst": {
-       "tilt-2p2": 0.166,
+       "tilt-2p2": 0.16125,
        "osprey": 0,
-       "quadplane": 0.6765,
+       "quadplane": 0.71725,
        "tilt-tri": 0,
-       "tailsitter-quad": 0.1575,
+       "tailsitter-quad": 0.1215,
        "tiltwing-tandem": 0,
        "tilt-quad": 0
       },
@@ -13173,42 +13285,42 @@
        "tilt-quad": 0
       },
       "meanRank": {
-       "tilt-2p2": 2.12225,
-       "osprey": 5.25975,
-       "quadplane": 1.33275,
-       "tilt-tri": 4.20775,
-       "tailsitter-quad": 2.545,
-       "tiltwing-tandem": 6.42425,
-       "tilt-quad": 6.10825
+       "tilt-2p2": 2.07425,
+       "osprey": 5.4315,
+       "quadplane": 1.2905,
+       "tilt-tri": 4.1615,
+       "tailsitter-quad": 2.63525,
+       "tiltwing-tandem": 6.47825,
+       "tilt-quad": 5.92875
       }
      },
      "ignore": {
       "pFirst": {
-       "tilt-2p2": 0.071,
-       "osprey": 0.00725,
-       "quadplane": 0.58,
-       "tilt-tri": 0.18775,
-       "tailsitter-quad": 0.154,
+       "tilt-2p2": 0.067,
+       "osprey": 0.0055,
+       "quadplane": 0.60475,
+       "tilt-tri": 0.2035,
+       "tailsitter-quad": 0.11925,
        "tiltwing-tandem": 0,
        "tilt-quad": 0
       },
       "pTop3": {
-       "tilt-2p2": 0.91675,
-       "osprey": 0.1225,
-       "quadplane": 0.96375,
-       "tilt-tri": 0.47775,
-       "tailsitter-quad": 0.514,
-       "tiltwing-tandem": 0.0045,
-       "tilt-quad": 0.00075
+       "tilt-2p2": 0.93325,
+       "osprey": 0.0995,
+       "quadplane": 0.971,
+       "tilt-tri": 0.548,
+       "tailsitter-quad": 0.44375,
+       "tiltwing-tandem": 0.00275,
+       "tilt-quad": 0.00175
       },
       "meanRank": {
-       "tilt-2p2": 2.47325,
-       "osprey": 4.804,
-       "quadplane": 1.5945,
-       "tilt-tri": 3.293,
-       "tailsitter-quad": 3.61925,
-       "tiltwing-tandem": 6.2695,
-       "tilt-quad": 5.9465
+       "tilt-2p2": 2.424,
+       "osprey": 5.00025,
+       "quadplane": 1.55425,
+       "tilt-tri": 3.14025,
+       "tailsitter-quad": 3.88225,
+       "tiltwing-tandem": 6.30175,
+       "tilt-quad": 5.69725
       }
      }
     }
@@ -13228,11 +13340,11 @@
     "modes": {
      "rank": {
       "pFirst": {
-       "tilt-2p2": 0.00125,
+       "tilt-2p2": 0.001,
        "osprey": 0,
-       "quadplane": 0.16,
+       "quadplane": 0.541,
        "tilt-tri": 0,
-       "tailsitter-quad": 0.83875,
+       "tailsitter-quad": 0.458,
        "tiltwing-tandem": 0,
        "tilt-quad": 0
       },
@@ -13246,22 +13358,22 @@
        "tilt-quad": 0
       },
       "meanRank": {
-       "tilt-2p2": 2.944,
-       "osprey": 6.574,
-       "quadplane": 1.841,
-       "tilt-tri": 4.00175,
-       "tailsitter-quad": 1.215,
-       "tiltwing-tandem": 6.4035,
-       "tilt-quad": 5.02075
+       "tilt-2p2": 2.7195,
+       "osprey": 6.72925,
+       "quadplane": 1.4595,
+       "tilt-tri": 4.00225,
+       "tailsitter-quad": 1.821,
+       "tiltwing-tandem": 6.26625,
+       "tilt-quad": 5.00225
       }
      },
      "ignore": {
       "pFirst": {
-       "tilt-2p2": 0.00125,
+       "tilt-2p2": 0.001,
        "osprey": 0,
-       "quadplane": 0.16,
+       "quadplane": 0.541,
        "tilt-tri": 0,
-       "tailsitter-quad": 0.83875,
+       "tailsitter-quad": 0.458,
        "tiltwing-tandem": 0,
        "tilt-quad": 0
       },
@@ -13269,19 +13381,19 @@
        "tilt-2p2": 1,
        "osprey": 0,
        "quadplane": 1,
-       "tilt-tri": 0,
-       "tailsitter-quad": 1,
+       "tilt-tri": 0.01175,
+       "tailsitter-quad": 0.98825,
        "tiltwing-tandem": 0,
        "tilt-quad": 0
       },
       "meanRank": {
-       "tilt-2p2": 2.944,
-       "osprey": 6.574,
-       "quadplane": 1.841,
-       "tilt-tri": 4.00175,
-       "tailsitter-quad": 1.215,
-       "tiltwing-tandem": 6.4035,
-       "tilt-quad": 5.02075
+       "tilt-2p2": 2.7195,
+       "osprey": 6.72925,
+       "quadplane": 1.4595,
+       "tilt-tri": 3.9905,
+       "tailsitter-quad": 1.83725,
+       "tiltwing-tandem": 6.26625,
+       "tilt-quad": 4.99775
       }
      }
     }
@@ -13367,9 +13479,9 @@
     "modes": {
      "rank": {
       "pFirst": {
-       "tilt-2p2": 0.04125,
+       "tilt-2p2": 0.0265,
        "osprey": 0,
-       "quadplane": 0.95875,
+       "quadplane": 0.9735,
        "tilt-tri": 0,
        "tailsitter-quad": 0,
        "tiltwing-tandem": 0,
@@ -13385,42 +13497,42 @@
        "tilt-quad": 0
       },
       "meanRank": {
-       "tilt-2p2": 1.95875,
-       "osprey": 5.159,
-       "quadplane": 1.04125,
-       "tilt-tri": 4.05575,
+       "tilt-2p2": 1.9735,
+       "osprey": 5.5945,
+       "quadplane": 1.0265,
+       "tilt-tri": 4.0095,
        "tailsitter-quad": 3,
-       "tiltwing-tandem": 6.579,
-       "tilt-quad": 6.20625
+       "tiltwing-tandem": 6.7295,
+       "tilt-quad": 5.6665
       }
      },
      "ignore": {
       "pFirst": {
        "tilt-2p2": 0,
-       "osprey": 0.00675,
-       "quadplane": 0.4805,
-       "tilt-tri": 0.51275,
+       "osprey": 0.0015,
+       "quadplane": 0.402,
+       "tilt-tri": 0.5965,
        "tailsitter-quad": 0,
        "tiltwing-tandem": 0,
        "tilt-quad": 0
       },
       "pTop3": {
-       "tilt-2p2": 0.8745,
-       "osprey": 0.1785,
-       "quadplane": 0.98575,
-       "tilt-tri": 0.96075,
+       "tilt-2p2": 0.96075,
+       "osprey": 0.05025,
+       "quadplane": 0.9955,
+       "tilt-tri": 0.99325,
        "tailsitter-quad": 0,
-       "tiltwing-tandem": 0.0005,
-       "tilt-quad": 0
+       "tiltwing-tandem": 0,
+       "tilt-quad": 0.00025
       },
       "meanRank": {
-       "tilt-2p2": 2.82475,
-       "osprey": 3.93,
-       "quadplane": 1.6325,
-       "tilt-tri": 1.8305,
+       "tilt-2p2": 2.8275,
+       "osprey": 4.52625,
+       "quadplane": 1.648,
+       "tilt-tri": 1.60275,
        "tailsitter-quad": 7,
-       "tiltwing-tandem": 5.576,
-       "tilt-quad": 5.20625
+       "tiltwing-tandem": 5.729,
+       "tilt-quad": 4.6665
       }
      }
     }
@@ -14586,7 +14698,7 @@
     "applicable": true,
     "reason": null,
     "kind": "retrim",
-    "flownByController": false,
+    "flownByController": true,
     "cruiseV": 17,
     "tiltDeg": 90.7808886925621,
     "shortOfCruiseDeg": 0.7808886925621074,
@@ -14672,7 +14784,7 @@
     "applicable": true,
     "reason": null,
     "kind": "conversion",
-    "flownByController": false,
+    "flownByController": true,
     "cruiseV": 17,
     "tiltDeg": 34.0122651962397,
     "shortOfCruiseDeg": 55.9877348037603,
@@ -14786,7 +14898,7 @@
     "applicable": false,
     "reason": "lift + cruise rotors: no tilting rotors",
     "kind": null,
-    "flownByController": false,
+    "flownByController": true,
     "cruiseV": 17,
     "tiltDeg": null,
     "shortOfCruiseDeg": null,
@@ -14829,7 +14941,7 @@
     "applicable": true,
     "reason": null,
     "kind": "retrim",
-    "flownByController": false,
+    "flownByController": true,
     "cruiseV": 17,
     "tiltDeg": 89.91423453018831,
     "shortOfCruiseDeg": 0.08576546981169524,
@@ -14921,7 +15033,7 @@
     "applicable": false,
     "reason": "tailsitter: no tilting rotors (body pitch is the transition variable)",
     "kind": null,
-    "flownByController": false,
+    "flownByController": true,
     "cruiseV": 18,
     "tiltDeg": null,
     "shortOfCruiseDeg": null,
@@ -14964,7 +15076,7 @@
     "applicable": true,
     "reason": null,
     "kind": "retrim",
-    "flownByController": false,
+    "flownByController": true,
     "cruiseV": 17,
     "tiltDeg": 0,
     "shortOfCruiseDeg": 0,
@@ -15050,7 +15162,7 @@
     "applicable": true,
     "reason": null,
     "kind": "conversion",
-    "flownByController": false,
+    "flownByController": true,
     "cruiseV": 17,
     "tiltDeg": 45.00873681914203,
     "shortOfCruiseDeg": 44.99126318085797,

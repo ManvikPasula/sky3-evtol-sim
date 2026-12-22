@@ -271,6 +271,10 @@ add(
   num('control.accMaxV', 'Max vertical acceleration', 'm/s²', 1, 8, 0.1, C),
   num('control.tiltMaxDeg', 'Max commanded hover tilt', 'deg', 5, 45, 1, C),
   num('control.indiCutoffHz', 'INDI filter cut-off', 'Hz', 5, 60, 1, C, { help: 'Matches the actuator-feedback filter to the gyro filter.' }),
+  num('control.cruiseTiltDeg', 'Partial-conversion cruise tilt (advanced)', 'deg', 0, 75, 1, C, {
+    configs: ['tilt-2p2', 'osprey', 'tilt-tri', 'tilt-quad', 'tiltwing-tandem'],
+    help: 'Opt-in, unscored. In fixed-wing cruise, hold the tilt this many degrees back from the cruise position toward hover so the rotors carry part of the weight (0 = airplane mode, the default). Helps big hover-pitched props (Osprey: about 210 W vs 290 W at 17 m/s near 56-60 deg); the other tilt designs gain nothing. Needs flight software beyond stock PX4/ArduPilot fixed-wing mode (SKY3-005).',
+  }),
   num('control.rollMaxDeg', 'Max cruise bank angle', 'deg', 10, 50, 1, C),
   num('control.pitchMinDeg', 'Min cruise pitch', 'deg', -30, 0, 1, C),
   num('control.pitchMaxDeg', 'Max cruise pitch', 'deg', 5, 35, 1, C),

@@ -765,6 +765,23 @@ test('multi-seed gust metrics: the seed mean is scored, the worst run is graded 
   assert.deepEqual([one.gustHoldErrM, one.gustHoldMaxM, one.gustHoldSideMaxM, one.gustSeeds], [0.6, 0.6, 0.6, 1]);
 });
 
+test('gust metrics: the CONTROLLER hold error (nav estimate) is scored, the TRUE drift is graded', () => {
+  // true = controller error + a GNSS/EKF drift common to all designs; the score must follow the controller error
+  const run = (dir, seed, ctrl, drift) => ({ dir, seed, s: { crashed: false, gustHold: { maxM: ctrl + drift, rmsM: (ctrl + drift) / 3, ctrlMaxM: ctrl, ctrlRmsM: ctrl / 3 } } });
+  const g = gustMetrics([run(90, 0, 0.30, 0.45), run(90, 5, 0.40, 0.40), run(0, 0, 0.20, 0.50), run(0, 5, 0.60, 0.10)]);
+  assert.ok(Math.abs(g.gustHoldCtrlSideM - 0.35) < 1e-12 && Math.abs(g.gustHoldCtrlHeadM - 0.40) < 1e-12);
+  assert.ok(Math.abs(g.gustHoldErrM - 0.40) < 1e-12, 'scored: worse direction of the controller seed means (head-on)');
+  assert.equal(g.gustHoldWorstDirDeg, 0);
+  assert.ok(Math.abs(g.gustHoldSideM - 0.775) < 1e-12 && Math.abs(g.gustHoldTrueErrM - 0.775) < 1e-12, 'true seed means reported (side is worse)');
+  assert.ok(Math.abs(g.gustHoldMaxM - 0.80) < 1e-12, 'graded: worst TRUE run');
+  assert.ok(Math.abs(g.gustHoldCtrlMaxM - 0.60) < 1e-12);
+  const r = checkRequirements(M('quadplane'), g, null).find((x) => x.id === 'SKY3-009b');
+  assert.equal(r.status, 'pass'); assert.match(r.value, /controller hold error/);
+  // summaries without ctrlMaxM (older runs / ideal profile) fall back to the true error
+  const old = gustMetrics([{ dir: 90, s: { crashed: false, gustHold: { maxM: 0.7, rmsM: 0.2 } } }]);
+  assert.equal(old.gustHoldErrM, 0.7);
+});
+
 test('flown transition energy is booked to steady cruise speed (acceleration flown in the first cruise phase)', () => {
   const ph = (name, energyWh, duration) => ({ name, energyWh, duration });
   const s = { front: { energyWh: 2.0 }, back: { energyWh: 0.7 }, phases: [ph('takeoff', 5.6, 17), ph('hover', 1.3, 4.5), ph('front', 2.0, 6), ph('cruise', 2.0, 30), ph('back', 0.7, 7), ph('hover', 1.2, 4), ph('land', 9.3, 32)] };

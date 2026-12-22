@@ -50,8 +50,10 @@
 //   'tolerance'  lower is better with a tolerance L and a goal g: s = clamp((L − x)/(L − g), 0, 1).
 //   'logTolerance' the same on a logarithmic scale: s = clamp(ln(L/x) / ln(L/g), 0, 1). Gust hold: L = 4 m (the
 //                SKY3-009b fail limit), g = 0.25 m: 0.25 m → 1, 0.5 m → 0.75, 1 m → 0.5, 2 m → 0.25, 4 m → 0.
-//                x = gustHoldErrM: the worse direction of the seed-MEAN max hold error (gustMetrics); the worst
-//                single run (gustHoldMaxM) is what SKY3-009b grades and the > 4 m hard fail uses.
+//                x = gustHoldErrM: the worse direction of the seed-MEAN max CONTROLLER hold error (on the
+//                navigation estimate: the design-dependent part, without the GNSS drift common to all designs;
+//                gustMetrics); the worst single TRUE run (gustHoldMaxM) is what SKY3-009b grades and the > 4 m hard
+//                fail uses.
 //                Hold errors spread over an order of magnitude (0.15–0.6 m for most designs, 36 m for the
 //                tilt-wing head-on), and halving the error is worth the same at any level; the old linear
 //                scale with g = 0.5 m saturated at 1.0 for every design.
@@ -158,7 +160,7 @@ export const CRITERIA = {
   endurance: { label: 'Cruise endurance', key: 'enduranceMin', better: 'high', unit: 'min', norm: 'threshold', threshold: REQ.enduranceMin, goal: 90, req: 'SKY3-001' },
   hoverPower: { label: 'Hover power', key: 'hoverPowerW', better: 'low', unit: 'W', norm: 'relative' },
   transitionEnergy: { label: 'Transition energy (both ways)', key: 'transitionEnergyWh', better: 'low', unit: 'Wh', norm: 'relative' },
-  gustHold: { label: 'Hover gust hold (worst of side / head-on)', key: 'gustHoldErrM', better: 'low', unit: 'm', norm: 'logTolerance', limit: REQ.gustHoldFailM, goal: REQ.gustHoldGoalM, req: 'SKY3-009', proxy: 'windMargin' },
+  gustHold: { label: 'Hover gust hold, controller error (worst of side / head-on)', key: 'gustHoldErrM', better: 'low', unit: 'm', norm: 'logTolerance', limit: REQ.gustHoldFailM, goal: REQ.gustHoldGoalM, req: 'SKY3-009', proxy: 'windMargin' },
   complexity: { label: 'Mechanical complexity', key: 'complexityIndex', better: 'low', unit: '', norm: 'relative' },
   mass: { label: 'Takeoff mass', key: 'mtow', better: 'low', unit: 'kg', norm: 'relative' },
   transport: { label: 'Sedan-trunk transport', key: 'transportScore', better: 'high', unit: '', norm: 'passfail', req: 'SKY3-014' },
@@ -252,29 +254,50 @@ export const MISSION_SENSORS = Object.freeze({ airspeedScaleSigma: 0 });
  * (Simulator.summary()) }], any number of turbulence realisations (seeds) per direction. The max horizontal hold
  * error of ONE run is a single sample of a random variable: over the validation seeds it spreads up to 6× (e.g.
  * tailsitter head-on 0.37 … 2.35 m, Osprey side 0.72 … 3.07 m), so a ranking on one realisation is luck.
- *   gustHoldSideM / gustHoldHeadM   mean over the seeds of the max error, gust from 90° / 0°
- *   gustHoldSideMaxM / …HeadMaxM    worst seed of that direction
- *   gustHoldErrM      worse direction of the seed means — the SCORED figure (expected hold error, worst direction)
- *   gustHoldMaxM      worst single run over all directions and seeds — GRADED (SKY3-009b) and hard-failed (> 4 m)
- *   gustHoldWorstDirDeg (direction of gustHoldErrM), gustHoldRmsM (worse direction, seed-mean RMS), gustSeeds (runs
- *   per direction), gustOk = no run crashed. All null unless every run produced a hold record. With one run per
- *   direction mean = max and the figures are those of that run.
+ * Two error measures per run (Simulator.summary().gustHold):
+ *   TRUE error (maxM)        the aircraft's real horizontal drift; with the realistic sensor profile it includes the
+ *                            GNSS/EKF position drift (Gauss–Markov, ≈ 0.4–0.5 m over the hold, the same statistics
+ *                            for every design). The requirement is about where the aircraft really is, so SKY3-009b
+ *                            GRADES and the > 4 m hard fail use the worst TRUE run.
+ *   CONTROLLER error (ctrlMaxM) the hold error on the controller's own navigation estimate: the design-dependent part
+ *                            (airframe + control law + wind response). It is the SCORED figure, because a common
+ *                            additive drift only adds noise to a comparison between designs (with it, five designs
+ *                            sat within 0.72–0.78 m). Falls back to the true error for summaries without ctrlMaxM.
+ *   gustHoldSideM / gustHoldHeadM   seed-mean of the TRUE max error, gust from 90° / 0°
+ *   gustHoldSideMaxM / …HeadMaxM    worst TRUE run of that direction
+ *   gustHoldMaxM      worst TRUE run over all directions and seeds — GRADED (SKY3-009b) and hard-failed (> 4 m)
+ *   gustHoldTrueErrM  worse direction of the TRUE seed means (reported)
+ *   gustHoldCtrlSideM / gustHoldCtrlHeadM / gustHoldCtrlMaxM  the same for the CONTROLLER error
+ *   gustHoldErrM      worse direction of the CONTROLLER seed means — the SCORED figure
+ *   gustHoldWorstDirDeg (direction of gustHoldErrM), gustHoldRmsM (worse direction, seed-mean TRUE RMS), gustSeeds
+ *   (runs per direction), gustOk = no run crashed. All null unless every run produced a hold record. With one run
+ *   per direction mean = max and the figures are those of that run.
  */
 export function gustMetrics(runs) {
   const dirs = [...new Set(runs.map((x) => x.dir))];
   const ok = runs.length > 0 && runs.every((x) => Number.isFinite(x.s?.gustHold?.maxM));
+  const ctrl = (x) => { const g = x.s?.gustHold; return Number.isFinite(g?.ctrlMaxM) ? g.ctrlMaxM : g?.maxM; };
+  const mean = (a) => (a.length && a.every(Number.isFinite) ? a.reduce((u, v) => u + v, 0) / a.length : null);
   const per = Object.fromEntries(dirs.map((d) => {
     const rs = runs.filter((x) => x.dir === d);
-    const e = rs.map((x) => x.s?.gustHold?.maxM), r = rs.map((x) => x.s?.gustHold?.rmsM);
-    const mean = (a) => (a.length && a.every(Number.isFinite) ? a.reduce((u, v) => u + v, 0) / a.length : null);
-    return [d, { mean: mean(e), max: e.every(Number.isFinite) ? Math.max(...e) : null, rms: mean(r), n: rs.length }];
+    const e = rs.map((x) => x.s?.gustHold?.maxM), r = rs.map((x) => x.s?.gustHold?.rmsM), ec = rs.map(ctrl);
+    return [d, {
+      mean: mean(e), max: e.every(Number.isFinite) ? Math.max(...e) : null, rms: mean(r), n: rs.length,
+      cMean: mean(ec), cMax: ec.every(Number.isFinite) ? Math.max(...ec) : null,
+    }];
   }));
-  let worstDir = null;
-  if (ok) for (const d of dirs) if (worstDir == null || per[d].mean > per[worstDir].mean) worstDir = d;
+  let worstDir = null, worstTrue = null;
+  if (ok) for (const d of dirs) {
+    if (worstDir == null || per[d].cMean > per[worstDir].cMean) worstDir = d;
+    if (worstTrue == null || per[d].mean > per[worstTrue].mean) worstTrue = d;
+  }
   return {
     gustHoldSideM: per[90]?.mean ?? null, gustHoldHeadM: per[0]?.mean ?? null,
     gustHoldSideMaxM: per[90]?.max ?? null, gustHoldHeadMaxM: per[0]?.max ?? null,
-    gustHoldErrM: ok ? per[worstDir].mean : null, gustHoldWorstDirDeg: ok ? worstDir : null,
+    gustHoldTrueErrM: ok ? per[worstTrue].mean : null,
+    gustHoldCtrlSideM: per[90]?.cMean ?? null, gustHoldCtrlHeadM: per[0]?.cMean ?? null,
+    gustHoldCtrlMaxM: ok ? Math.max(...dirs.map((d) => per[d].cMax)) : null,
+    gustHoldErrM: ok ? per[worstDir].cMean : null, gustHoldWorstDirDeg: ok ? worstDir : null,
     gustHoldMaxM: ok ? Math.max(...dirs.map((d) => per[d].max)) : null,
     gustHoldRmsM: ok ? Math.max(...dirs.map((d) => per[d].rms).filter(Number.isFinite)) : null,
     gustSeeds: dirs.length ? Math.min(...dirs.map((d) => per[d].n)) : 0,
@@ -418,7 +441,7 @@ export function evaluatePreset(params, env = {}, opts = {}) {
     const side = runs.find((x) => x.dir === 90) || runs[0], head = runs.find((x) => x.dir === 0) || null;
     gust = side ? side.s : null;   // seed-offset-0 summaries (UI / back-compat); every run is in gustRuns
     gustHead = head && head !== side ? head.s : null;
-    gustRuns = runs.map((x) => ({ dir: x.dir, seed: x.seed, crashed: !!x.s?.crashed, maxM: x.s?.gustHold?.maxM ?? null, rmsM: x.s?.gustHold?.rmsM ?? null, altMaxM: x.s?.gustHold?.altMaxM ?? null }));
+    gustRuns = runs.map((x) => ({ dir: x.dir, seed: x.seed, crashed: !!x.s?.crashed, maxM: x.s?.gustHold?.maxM ?? null, ctrlMaxM: x.s?.gustHold?.ctrlMaxM ?? null, rmsM: x.s?.gustHold?.rmsM ?? null, altMaxM: x.s?.gustHold?.altMaxM ?? null }));
     Object.assign(metrics, gustMetrics(runs));
   }
   // transition energy for the budget and the criterion: flown when available, else the curve estimate

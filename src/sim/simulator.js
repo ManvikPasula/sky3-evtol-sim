@@ -482,7 +482,7 @@ export class Simulator {
       const pos = nav.pos;
       switch (it.type) {
         case 'takeoff': c.command('takeoff', { alt: it.alt }); break;
-        case 'hover': c.command('hover'); it._hoverPos = [...this.state.pos]; break; // gust-hold metric: TRUE position
+        case 'hover': c.command('hover'); it._hoverPos = [...this.state.pos]; it._hoverPosNav = [...pos]; break; // gust-hold metrics: TRUE position, and the controller's own hold error against its NAV estimate
         case 'front-transition': {
           // transitionHeading 'track' (default): accelerate along the mission heading. 'into-wind': accelerate into
           // the measured wind (upwind direction of the hover drag estimate, ≥ 2 m/s of wind ≈ 0.25 m/s² of drag
@@ -559,11 +559,17 @@ export class Simulator {
 
   _gustTick(it) {
     const p = this.state.pos, h = it._hoverPos;
-    if (!this.gustStats) this.gustStats = { n: 0, sumSq: 0, max: 0, altMax: 0, sumSqAlt: 0, yawMax: 0 };
+    if (!this.gustStats) this.gustStats = { n: 0, sumSq: 0, max: 0, altMax: 0, sumSqAlt: 0, yawMax: 0, navSumSq: 0, navMax: 0 };
     const g = this.gustStats;
     const e = Math.hypot(p[0] - h[0], p[1] - h[1]);
     const ea = Math.abs(p[2] - h[2]);
     g.n++; g.sumSq += e * e; g.max = Math.max(g.max, e); g.altMax = Math.max(g.altMax, ea); g.sumSqAlt += ea * ea;
+    // controller hold error: the navigation estimate against the estimate at the start of the hold. The true error
+    // above adds the GNSS/EKF position drift (Gauss–Markov, the same statistics for every design); this one is the
+    // design-dependent part (airframe + control law + wind response). With the 'ideal' profile both coincide.
+    const pn = (this.lastSensors || this.state).pos, hn = it._hoverPosNav || h;
+    const en = Math.hypot(pn[0] - hn[0], pn[1] - hn[1]);
+    g.navSumSq += en * en; g.navMax = Math.max(g.navMax, en);
   }
 
   // ------------------------------------------------------------------------------------------ stepping
@@ -910,7 +916,9 @@ export class Simulator {
       touchdownVz: this.touchdownVz, touchdown: this.touchdown, touchdownWorst: this.touchdownWorst,
       maxNz: this.maxNz, minNz: this.minNz,
       maxNzAir: this.maxNzAir, minNzAir: this.minNzAir, maxLoadG: this.maxLoadG,
-      gustHold: g ? { rmsM: Math.sqrt(g.sumSq / g.n), maxM: g.max, altMaxM: g.altMax, altRmsM: Math.sqrt(g.sumSqAlt / g.n) } : null,
+      // maxM / rmsM: TRUE horizontal position error (includes the GNSS/EKF drift); ctrlMaxM / ctrlRmsM: the controller's hold
+      // error measured on its navigation estimate (design-dependent part; equals the true error with ideal sensors)
+      gustHold: g ? { rmsM: Math.sqrt(g.sumSq / g.n), maxM: g.max, altMaxM: g.altMax, altRmsM: Math.sqrt(g.sumSqAlt / g.n), ctrlMaxM: g.navMax, ctrlRmsM: Math.sqrt(g.navSumSq / g.n) } : null,
       // peaks of the attitude / rate quad-chute metrics per mode (controller._qcMonitor): pitch / bank error and |bank| (deg),
       // |ω| (deg/s) — margins to the quad-chute thresholds in normal flight
       qcPeaks: Object.fromEntries(Object.entries(this.ctrl.qcPeak || {}).map(([m, p]) => [m, { pitchErrDeg: p.pitchErr / DEG, rollErrDeg: p.rollErr / DEG, rollDeg: p.roll / DEG, rateDeg: p.rate / DEG }])),

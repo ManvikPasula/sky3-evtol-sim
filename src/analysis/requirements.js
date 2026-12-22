@@ -28,7 +28,8 @@
 //       temperature (performance.staticThrustToWeight); fallback: the builder's estimate (flagged).
 //   009b hold hover in gusts: flown hover-gust max horizontal error, the worse of the side (90°) and head-on
 //       (0°) gust when both were flown, graded on the WORST run when several turbulence seeds were flown
-//       (gustHoldMaxM; the seed-mean gustHoldErrM is reported and scored; pass < 2 m, warn 2–4 m, fail > 4 m or
+//       (gustHoldMaxM, TRUE position incl. GNSS drift; the scored gustHoldErrM is the controller's seed-mean hold error
+//       on its navigation estimate — see tradestudy.gustMetrics; pass < 2 m, warn 2–4 m, fail > 4 m or
 //       crash) and the steady 10 m/s wind trim (no trim in any orientation → fail).
 //   014 transport, 012 prop clearance, 019 payload footprint ≥ 300 × 200 mm: from the builder's geometry.
 //   017 payload 1.5 kg carried (all performance numbers are computed at that MTOW).
@@ -207,7 +208,8 @@ export function checkRequirements(model, metrics = {}, mission = null) {
       const dirs = !both ? '' : multi
         ? ` (worst of ${m.gustSeeds} seeds × 2 directions; seed mean side ${fmt(m.gustHoldSideM, 2)} m / head-on ${fmt(m.gustHoldHeadM, 2)} m, worst side ${fmt(m.gustHoldSideMaxM, 2)} m / head-on ${fmt(m.gustHoldHeadMaxM, 2)} m)`
         : ` (side ${fmt(m.gustHoldSideM, 2)} m, head-on ${fmt(m.gustHoldHeadM, 2)} m)`;
-      add('SKY3-009b', t, m.windOk === false ? 'fail' : st, `${m.gustOk === false ? 'crashed' : `${fmt(g, 2)} m max drift${dirs}`}${steady ? `; ${steady}` : ''}`, '< 2 m (fail > 4 m)',
+      const ctrl = Number.isFinite(m.gustHoldTrueErrM) && Number.isFinite(m.gustHoldErrM) ? `; controller hold error on its nav estimate ${fmt(m.gustHoldErrM, 2)} m (seed mean, worse direction; scored)` : '';
+      add('SKY3-009b', t, m.windOk === false ? 'fail' : st, `${m.gustOk === false ? 'crashed' : `${fmt(g, 2)} m max drift${dirs}${ctrl}`}${steady ? `; ${steady}` : ''}`, '< 2 m (fail > 4 m)',
         `Flown: 40 s hover in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust (≈ 10 m/s peak)${both ? ', from the side (90°) and head-on (0°); the worse direction is graded' : ''}${multi ? `, over ${m.gustSeeds} turbulence realisations (the worst run is graded)` : ''}.`);
     } else if (steady) {
       add('SKY3-009b', t, m.windOk ? 'n/a' : 'fail', steady, '< 2 m (fail > 4 m)',
