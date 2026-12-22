@@ -291,4 +291,4 @@ Common baseline for all presets:
 
 Hover thrust check (all presets): at T/W 1.8, each rotor of a 4-rotor preset needs ≥ 44 N static thrust.
 
-**Reproduction.** The section 5 results were produced by `/tmp/claude-0/s/457721941625/scratchpad/cfg_est.py`. The equations and inputs above fully specify the calculation, so the simulator's BEM and strip models should reproduce these values within about ±20%.
+**Reproduction.** The section 5 results were produced by a temporary research script (`cfg_est.py`, not kept in this repository). The equations and inputs above fully specify the calculation, so the simulator's BEM and strip models should reproduce these values within about ±20%.

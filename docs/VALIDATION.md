@@ -6,14 +6,14 @@ What has been checked, how, what passed, what failed, and what none of it proves
 
 | Result set | File | Headline |
 |---|---|---|
-| Unit / property / integration tests | `tests/*.test.js` | 346/346 pass |
+| Unit / property / integration tests | `tests/*.test.js` | 347/347 pass |
 | Mission matrix, seed 0 | [`validation/mission-matrix.md`](validation/mission-matrix.md) / `.json` | 97/105 runs pass |
 | Seed sweep (0, 5, 9, 13) | [`validation/robustness-seeds.md`](validation/robustness-seeds.md) / `.json` | 391/420 runs pass |
-| Trade study | [`trade-study/results.md`](trade-study/results.md) / `.json` | see that file |
+| Trade study (scores, ranks, requirement grades) | [`trade-study/results.md`](trade-study/results.md) / `.json` | see that file and [`TRADE_STUDY.md`](TRADE_STUDY.md) |
 
 ## 1. Test suite
 
-`npm test` runs `node --test` over 28 files (346 tests; about 110 s wall on the 4-core build machine).
+`npm test` runs `node --test` over 28 files (347 tests; about 51 s wall on an otherwise idle 4-core machine).
 
 | File (`tests/`) | Tests | What it verifies |
 |---|---:|---|
@@ -36,7 +36,7 @@ What has been checked, how, what passed, what failed, and what none of it proves
 | `control-navigation.test.js` | 4 | Navigation-error magnitudes, reproducibility, `ideal` = truth |
 | `control-quadchute.test.js` | 8 | Attitude/rate abort logic: persistence, recovering errors, manual roll reversals do not trigger it, Osprey departure is caught |
 | `control-turbulence.test.js` | 2 | Turbulence estimate from wing lift response vs Dryden sigma_w |
-| `analysis.test.js` | 40 | **Trim vs theory** (equilibrium; momentum theory bounds hover power), power curve shape, energy balance, endurance closed forms, thermal analytic decay, scoring invariants, sensitivity and Monte-Carlo plumbing |
+| `analysis.test.js` | 41 | **Trim vs theory** (equilibrium; momentum theory bounds hover power), power curve shape, energy balance, endurance closed forms, thermal analytic decay, scoring invariants, sensitivity and Monte-Carlo plumbing |
 | `ui-aircraftMesh.test.js` | 14 | Mesh geometry, hinge rotations, prop visuals |
 | `ui-analysis.test.js` | 13 | Analysis tab data handling |
 | `ui-bundle.test.js` | 3 | Single-file bundle is self-contained and parses |
@@ -64,9 +64,10 @@ The trade study uses trimmed (steady-state) powers; the matrix flies them closed
 
 Trim values: `trade-study/results.md`. Flown values: calm case of `mission-matrix.md`.
 
-- Flown cruise reads 3-6 % low, mainly because the seed-0 sensor set draws a pitot scale of 1.026 (reads 2.6 % high), so the aircraft flies slower than the 17 or 18 m/s setpoint. Every preset gets the same draw. The trade study flies its energy missions without this scale error.
+- Flown cruise reads 3.2-5.3 % below trim because the seed-0 sensor set draws a pitot scale of 1.026 (reads 2.6 % high), so the aircraft flies slower than the 17 or 18 m/s setpoint. Every preset gets the same draw. Check: the same calm run with the scale error switched off (`airspeedScaleSigma: 0`) gives 217.5 W for tilt-2p2 and 223.7 W for quadplane, within 0.2 % of trim. The trade study flies its energy missions without this scale error.
 - The trade study also records full 45-minute flown checks (`FLOWN_SPOT_CHECKS` in `scripts/trade-study.js`, a dated record that the script does not re-run): tilt-2p2, quadplane and osprey are within +-0.13 % of the study's mission energy.
-- The Osprey partial-conversion check *is* re-flown by the script: airplane mode 292.0 W flown vs 291.8 W trim; conversion 209.5 vs 208.0 W.
+- The Osprey partial-conversion check *is* re-flown by the script (mean power over a 45-minute cruise): airplane mode 292.0 W flown vs 291.8 W trim; conversion 209.5 vs 208.0 W.
+- These agreements show that the controller flies the trimmed operating point (internal consistency). They say nothing about how close the trimmed power is to a real aircraft.
 
 ## 2. Closed-loop mission matrix
 
@@ -90,7 +91,7 @@ Trim values: `trade-study/results.md`. Flown values: calm case of `mission-matri
 | `mismatch-thrust` | " | " | plant rotor thrust -8 % |
 | `mismatch-cg-fwd` / `-aft` | " | " | plant CG 3 cm forward / aft |
 | `mismatch-inertia-hi` / `-lo` | " | " | plant inertia +20 / -20 % |
-| `mismatch-bias` | " | " | gyro bias 0.5 deg/s and accelerometer bias 0.1 m/s2 on each axis, navigation attitude bias 1 deg roll/pitch and 2 deg heading |
+| `mismatch-bias` | " | " | gyro bias 0.5 deg/s and accelerometer bias 0.1 m/s2 on each axis; navigation attitude bias 1 deg of tilt about north and about east, 2 deg heading (on top of the `realistic` random errors) |
 
 In mismatch cases only the simulated aircraft is changed. The controller keeps the nominal model.
 
@@ -109,8 +110,10 @@ The 6.5 m/s is defined at 6 m height and grows as (h/6)^(1/7): the mean is about
 | No transition abort | - | transition |
 | Back-transition stall load: max over V >= 1.1 Vs of (stalled wing fraction x share of weight on the wing) | <= 0.25 | transition |
 | Steady-cruise minimum airspeed (0.5 s filtered) | >= 1.15 Vs | transition |
-| Maximum horizontal hold error | < 4 m (2 m target, reported only) | gust, gust0 |
+| Maximum horizontal hold error (true position, so it includes navigation drift) | < 4 m (2 m target, reported only) | gust, gust0 |
 | Last 2 s of steady hover and cruise: bus power std dev / RPM ripple / servo ripple | < 5 % / < 3 % / < 1 deg | calm, mismatch |
+
+The mission matrix and the trade study use different gust numbers. The matrix pass check uses the true error of one seed-0 run. The trade study **scores** the controller's own error (section 4) and **grades** SKY3-009b on the worst true run.
 
 A fully stalled wing while the rotors carry the weight (tailsitter or tilt-wing pitch-up) passes the stall check by design. The raw stalled fraction is still in the tables.
 
@@ -168,7 +171,7 @@ The causes below are engineering diagnoses from the run data and reviews, not pr
 
 | Failure group | Cause | What would change it |
 |---|---|---|
-| Osprey `wind180` (departure) | The front transition pitches away in reverse flow when accelerating downwind. The quad-chute (30 deg attitude error for 0.25 s, or 120 deg/s while diverging) detects it, but in s5 and s9 there is no pitch authority left (nacelles at the aft limit, elevator saturated). Weak pitch authority is structural: nacelle tilt x pivot height only, no cyclic. | Into-wind transition heading, cyclic or a tail fan. Not demonstrated here. |
+| Osprey `wind180` (departure) | The front transition pitches away in reverse flow when accelerating downwind. The quad-chute detects it (pitch or bank error > 30 deg for 0.25 s while not recovering, \|bank\| > 60 deg, or \|omega\| > 120 deg/s for 0.1 s while the attitude error grows; `DEFAULT_TRANSITION` in `src/control/vtol.js`), but in s5 and s9 there is no pitch authority left (nacelles at the aft limit, elevator saturated). Weak hover pitch authority is structural: with both rotors on one lateral line, the hover pitch moment comes from tilting the nacelles (plus the elevator once there is airspeed); there is no cyclic. | An into-wind transition heading (the mission option `transitionHeading: 'into-wind'` exists but the matrix flies `'track'`), cyclic or a tail fan. None of these was evaluated here. |
 | Osprey `cg-fwd` | A 3 cm forward CG shift exceeds pitch authority during front transition; nose-down departure, caught by the quad-chute on every seed. | Tighter CG limit or more pitch authority |
 | Osprey `cg-aft` | Lands with 16-19 deg thrust-axis tilt: the aft CG has to be trimmed with little pitch authority. | Same |
 | Tailsitter, wind cases | It must decelerate close to stall before pitching up. A gust or about 1 deg of angle-of-attack error either stalls the wing or makes it sink. The turbulence margin is not applied to tailsitters (rotor lift depends on wing attitude). | Different back-transition strategy; more wing |
@@ -192,7 +195,7 @@ These are reported as properties of the design plus this controller. A better co
 | Modelled (`realistic`, `src/sim/simulator.js`) | Value |
 |---|---|
 | Gyro / accelerometer noise density | 0.003 deg/s/sqrt(Hz) / 100 ug/sqrt(Hz) |
-| Vibration (scales with rotor speed squared) | 0.3 deg/s, 0.4 m/s2 RMS near hover |
+| Vibration (scales with mean rotor speed squared, capped at 2.5x) | 0.3 deg/s, 0.4 m/s2 RMS at the reference speed (55 % of no-load speed at nominal pack voltage, roughly hover) |
 | ESC RPM telemetry noise | 0.3 % |
 | Pitot | 0.3 m/s noise, 2 % scale error (1 sigma, per seed), flow-angle roll-off, zero in reverse flow |
 | Transport delay | 1 controller sample (4 ms) |
@@ -210,7 +213,26 @@ These are reported as properties of the design plus this controller. A better co
 | tilt-2p2 side / head | 0.59 / 0.65 | 0.42 / 0.24 | 0.48 / 0.18 |
 | quadplane side / head | 0.53 / 0.62 | 0.66 / 0.22 | 0.59 / 0.17 |
 
-Much of the reported head-on hold error is navigation drift common to all designs, so it compresses differences between them.
+Much of the reported head-on hold error is navigation drift common to all designs, so it compresses differences between them. For this reason the simulator reports two errors (`summary.gustHold`):
+
+| Field | Meaning | Used for |
+|---|---|---|
+| `maxM` | True horizontal position error | `validate.js` gust check; SKY3-009b grade and > 4 m hard fail (worst run) |
+| `ctrlMaxM` | Error on the controller's navigation estimate | Trade-study score `gustHoldErrM` (worse of side / head-on, each a 4-seed mean) |
+
+Trade-study values (`trade-study/results.md`, seeds 0, 5, 9, 13; metres):
+
+| Preset | Controller error side / head | True error side / head | Worst true run |
+|---|---:|---:|---:|
+| tilt-2p2 | 0.45 / 0.32 | 0.76 / 0.72 | 0.93 |
+| osprey | 1.34 / 0.47 | 1.47 / 0.76 | 3.02 |
+| quadplane | 0.42 / 0.32 | 0.72 / 0.72 | 0.87 |
+| tilt-tri | 0.37 / 0.34 | 0.72 / 0.71 | 0.91 |
+| tailsitter-quad | 0.50 / 1.45 | 0.83 / 1.50 | 2.25 |
+| tiltwing-tandem | 0.37 / 0.60 | 0.78 / 0.78 | 0.91 |
+| tilt-quad | 0.37 / 0.30 | 0.73 / 0.71 | 0.90 |
+
+The controller error is not what an observer would see: a real aircraft would also drift with its GNSS/EKF solution.
 
 **Not modelled:**
 
@@ -227,12 +249,14 @@ Results are only as good as these approximations.
 
 - Strip-theory aerodynamics with flat-plate post-stall. No unsteady aerodynamics or dynamic stall.
 - Rotor wash reaches the surfaces, but there is no rotor-rotor or wing-on-rotor interference and no propwash swirl.
-- Uniform-inflow blade-element tables with assumed blade geometry. Converted rotors at high incidence are the least certain (about 20 % of blade elements stalled or reversed in the Osprey conversion case).
+- Rotor loads come from precomputed blade-element/momentum tables: Glauert momentum per annulus with Prandtl tip loss, inflow uniform around the azimuth, quasi-steady (no dynamic inflow, dynamic stall, compressibility or blade flexibility), with assumed blade geometry and section data. Converted rotors at high incidence are the least certain (about 20 % of blade elements stalled or reversed in the Osprey conversion case).
 - Stopped lift rotors are averaged over parking azimuth; parking orientation cannot be studied.
 - Nacelle drag does not rotate with tilt.
 - Rigid airframe: no bending, flutter, whirl flutter or blade loads.
-- No structural, hinge-moment or thermal limits on motors and ESCs.
-- Section data, drag areas, motor constants and masses are partly from memory or retailer listings (see `research/`).
+- No structural or hinge-moment limits; servos are a lag plus rate limit, independent of load. No motor or ESC thermal model (motor resistance does not change with temperature); only the battery has a thermal state.
+- Section data, drag areas, motor constants and masses are partly from memory or retailer listings (see `research/`). The rotor and motor models are checked against published static data only to the +-15 % tolerance of `rotor.test.js` and `motor.test.js`.
+
+**What this means for the configuration decision.** The mission-energy gap between the two lowest-energy designs (tilt-2p2 183.7 Wh, quadplane 187.6 Wh: 2.1 %) is far below what anything in this document can resolve. The trade study's sensitivity cases perturb all designs together; an error that affects one design only (for example its prop data, the drag of stopped lift rotors, or the omitted tilted-nacelle drag) is not bounded by any test here. See `TRADE_STUDY.md` for how this enters the comparison.
 
 ## 6. How to reproduce
 
@@ -240,12 +264,12 @@ Node 22, no dependencies. Run from the repository root.
 
 | Numbers | Command | Wall time |
 |---|---|---|
-| Test count and results | `npm test` | about 110 s (4 cores) |
+| Test count and results | `npm test` | about 51 s (4 cores, idle) |
 | Mission matrix | `node scripts/validate.js --workers 2` | recorded run: 223 s (worker count not recorded) |
 | Seed sweep | `node scripts/validate.js --seeds 0,5,9,13 --workers 2` | recorded run: 762 s |
-| One cell | `node scripts/validate.js osprey --cases wind180 --seed 5 --no-write` | 5-10 s |
+| One cell | `node scripts/validate.js osprey --cases wind180 --seed 5 --no-write` | 4-15 s |
 | Ideal sensors | add `--sensors ideal` (and `--no-write`) | |
-| Trade study | `node scripts/trade-study.js --workers 4` | recorded run: 425 s on 4 workers |
+| Trade study | `node scripts/trade-study.js --workers 4` | recorded run: 412 s on 4 workers |
 | Quick trade study (trim only) | `node scripts/trade-study.js --quick --no-write` | |
 | One mission with printout | `node scripts/run-mission.js tilt-2p2 transition-test --wind 6.5 --winddir 180` | seconds |
 

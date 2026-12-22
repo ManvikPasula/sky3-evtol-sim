@@ -392,7 +392,7 @@ transition = { vTrans, vBlend, tiltP1 /*0..1 fraction of hover→cruise*/, tiltR
 ---------------------------------------------------------------------------------------------
 ## 5. Simulation (`src/sim/`) (integration wave)
 
-> Correction (current code): the constructor option is `missionType` (plus `missionOpts`, `sensors`, `plant`). `SensorModel` adds noise, delay, pitot errors and navigation-estimate errors (profiles `realistic` default, `ideal`); `plant` perturbs the simulated aircraft only. See `docs/VALIDATION.md` §4.
+> Correction (current code): the constructor option is `missionType` (plus `missionOpts`, `sensors`, `plant`). `SensorModel` adds noise, delay, pitot errors and navigation-estimate errors (profiles `realistic` default, `ideal`); `plant` perturbs the simulated aircraft only. See `docs/VALIDATION.md` §4. The summary object also differs from the sketch below: it has `totalWh`, `front`, `back`, `touchdownWorst`, `gustHold` and steady-power fields, and no `totals`, `landedVz` or `maxTiltErr` (see `Simulator.summary()`). `runMission` returns `{ sim, log, summary }`.
 ```js
 export class Simulator {
   constructor(model, { env: { tempC, elevation, wind: {...} }, mission, seed, realtime })
@@ -424,6 +424,8 @@ export function scoreDesigns(results, weights) -> [{ id, score /*0..100*/, rank,
 // requirements.js
 export function checkRequirements(model, metrics, missionSummary) -> [{ id: 'SKY3-001', title, status: 'pass'|'fail'|'warn'|'n/a', value, target, note }]
 ```
+> Correction (current code): `gustHoldErrM` (scored) is the controller's hold error on its navigation estimate (`summary.gustHold.ctrlMaxM`); SKY3-009b grades the worst true-position run (`gustHoldMaxM`, from `gustHold.maxM`). `scoreDesigns` also has weight profiles (`WEIGHT_PROFILES`) and more criteria than listed here. See `src/analysis/tradestudy.js`.
+
 `trim.js` (hover trim, level-flight trim at V, tilt-rotor transition trim at (V, tilt)),
 `performance.js` (power-required curve 0→Vmax incl. transition corridor, best endurance/range speed,
 endurance & range estimate, T/W, disk loading, stall speed), `tradestudy.js` (score every preset;

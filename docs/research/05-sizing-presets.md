@@ -270,6 +270,8 @@ FRD axes with origin at the wing-root quarter chord. The tilt-wing uses the fron
 - Rotors on 4 pylon-fins at (+0.05, ±0.48, ±0.30), 18×8 folding, MN501-S KV300. Thrust along +x.
   - Hover: T_h 18.2 N at 3330 rpm, 19 A.
   - Lower pair folds in cruise.
+
+  > Correction (current code): the **upper** pair folds in cruise; the **lower** pair (18×11) keeps running.
 - Hover-frame authority: tilt 17 N·m (45 rad/s²) and 28 N·m (30 rad/s²). Hover yaw from torque plus elevons in the slipstream (v_s ≈ 13 m/s) gives 7 N·m.
 - **Broadside wing in hover**: C_D·A ≈ 0.80 m². A 10 m/s gust gives 49 N (0.69 W), which needs 35° of lean.
 - The payload rotates 90° between hover and cruise.
@@ -335,7 +337,7 @@ Common settings:
 
 ## 7. Sanity-check targets and decision guidance
 
-> Correction (current code): the targets and recommendation below predate the simulator. In particular the Osprey, tailsitter and tilt-wing findings are now measured in closed loop (`docs/VALIDATION.md`).
+> Correction (current code): the targets and recommendation below predate the simulator and are not current. The simulated energy, endurance, T/W and requirement grades are in `docs/trade-study/results.md`, and several differ from the tables below (e.g. quadplane endurance is 66.1 min vs 67.2 min for the 2+2, 1.6 % less rather than about 4 %). The Osprey, tailsitter and tilt-wing findings are now measured in closed loop (`docs/VALIDATION.md`). The configuration decision is left to the team (`docs/TRADE_STUDY.md`).
 
 **Sim validation targets (±15 %):**
 - MAIN at 8.2 kg: hover 1.15 kW / 57 A. Cruise 17 m/s: 190 W electrical, 4220 rpm front props, α_fuse ≈ +2°. P_el(V) curve flat between 15 and 18 m/s, rising about 35 % by 22 m/s.

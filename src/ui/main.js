@@ -179,6 +179,9 @@ function loadPreset(id, { keepParams = null } = {}) {
 }
 
 function onParamsChanged(params) {
+  // the number inputs commit on Enter AND on the blur 'change' that follows: a commit without a change must not
+  // rebuild the model (that would reset a mission the user has just started)
+  if (app.params && JSON.stringify(params) === JSON.stringify(app.params)) return;
   app.params = JSON.parse(JSON.stringify(params));
   const { model, kind } = buildModel(app.params);
   if (!model) return; // keep the previous model; the toast explains the builder error
@@ -259,7 +262,7 @@ function buildSidebar() {
     if (!p) return;
     host.replaceChildren(
       P.h('div', { class: 'brief-head' },
-        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec' }, 'Recommended') : null),
+        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null),
           P.h('div', { class: 'muted small' }, `${p.vtolType || ''} · ${app.model?.rotors?.length ?? '?'} motors · ${app.model?.servos?.length ?? '?'} servos`)),
         P.h('button', { class: 'btn small', onclick: () => ui.gallery.open(app.presetId) }, 'All presets')),
       p.summary ? P.h('p', { class: 'brief-summary' }, p.summary) : null,
@@ -441,7 +444,16 @@ function createFallbackHud(el) {
 // ------------------------------------------------------------------------------------------
 // Controls
 
+/** Apply debounced parameter / environment / mission edits now (a click on Run blurs the edited input; its debounced
+ *  commit would otherwise rebuild the sim ~0.2 s after the mission started and silently stop it). */
+function flushPendingEdits() {
+  ui.editor?.flush?.();
+  ui.envPanel?.flush?.();
+  ui.missionPanel?.flush?.();
+}
+
 function runMission() {
+  flushPendingEdits();
   const sim = app.sim;
   if (!sim) return;
   if (sim.finished || sim.crashed) createSim();
@@ -455,6 +467,7 @@ function runMission() {
 }
 
 function stepOnce() {
+  flushPendingEdits();
   if (!app.sim) return;
   if (app.sim.finished || app.sim.crashed) return;
   if (app.mission.type !== 'manual' && !app.sim.missionStarted && app.uiMode === 'auto') app.sim.start();
@@ -668,7 +681,12 @@ function renderResult(s) {
     kv('Energy', `${fmt(s.totalWh, 2)} Wh`),
   ];
   if (Number.isFinite(td)) items.push(kv('Touchdown', `${fmt(Math.abs(td), 2)} m/s`, Math.abs(td) <= 1.5 ? 'good' : 'bad'));
-  if (Number.isFinite(s.maxNz)) items.push(kv('Load factor', `${fmt(s.minNz, 2)} … ${fmt(s.maxNz, 2)} g`));
+  if (Number.isFinite(s.maxNzAir)) {
+    // airborne body-z load factor (gear contact excluded, like the live read-out and the SKY3-004 check); the
+    // all-phase peak incl. the touchdown impulse is reported separately so it is not mistaken for a flight load
+    items.push(kv('Load factor (airborne)', `${fmt(s.minNzAir, 2)} … ${fmt(s.maxNzAir, 2)} g`));
+    if (Number.isFinite(s.maxNz) && s.maxNz > s.maxNzAir + 0.05) items.push(kv('Peak n_z incl. touchdown', `${fmt(s.maxNz, 2)} g`));
+  } else if (Number.isFinite(s.maxNz)) items.push(kv('Load factor', `${fmt(s.minNz, 2)} … ${fmt(s.maxNz, 2)} g`));
   if (s.front) items.push(kv('Front transition', `${fmt(s.front.duration, 1)} s · ${fmt(s.front.energyWh, 2)} Wh · alt. loss ${fmt(Math.max(0, s.front.altLoss), 1)} m`));
   if (s.back) items.push(kv('Back transition', `${fmt(s.back.duration, 1)} s · ${fmt(s.back.energyWh, 2)} Wh`));
   if (Number.isFinite(s.cruiseAvgPowerW)) items.push(kv('Cruise power', `${fmt(s.cruiseAvgPowerW, 0)} W avg`));

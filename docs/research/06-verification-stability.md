@@ -193,7 +193,7 @@ Design rule: place the rotors so that the hover centroid coincides with the crui
 
 ## 5. Hover-mode dynamics and closed-loop verification
 
-> Correction (current code): the closed-loop runs no longer assume a perfect state estimate. The `realistic` sensor profile includes navigation errors (0.7 m horizontal position, 1 σ), so hold errors are not "control-only". Use `--sensors ideal` for that.
+> Correction (current code): the closed-loop runs no longer assume a perfect state estimate. The `realistic` sensor profile includes navigation errors (0.7 m horizontal position, 1 σ), so the true hold error (`summary.gustHold.maxM`) is not "control-only". The controller's hold error on its own estimate is `summary.gustHold.ctrlMaxM` (the figure the trade study scores); `--sensors ideal` gives a run with perfect sensing.
 
 **Open-loop hover derivatives** (per rotor; sum over rotors and divide by m or I):
 - **Heave damping** (BEMT plus momentum theory, uniform inflow, fixed pitch, constant Ω; derived here, matches Padfield's form): ∂T/∂w = −ρAΩR·2aσλ_i/(16λ_i + aσ). The pure-momentum limit is −T/v_h.

@@ -1241,7 +1241,7 @@ function createAnalysisView(root, ctx) {
   const tradeProgress = el('div', { class: 'progress', hidden: true }, el('span'));
   const tradeInfo = el('span', { class: 'muted small' });
   let gustSeeds = Number(lsGet('gustSeeds', 1)) === 4 ? 4 : 1;
-  const seedSel = el('select', { class: 'select', 'aria-label': 'Gust seeds in the full study', title: 'Full study: number of Dryden turbulence seeds flown per gust direction. 1 is fast; 4 (seeds 0, 5, 9, 13 = tradestudy.GUST_SEEDS) takes about 4 times longer for the gust-hold part and reports the worst case.', onchange: () => { gustSeeds = Number(seedSel.value) === 4 ? 4 : 1; lsSet('gustSeeds', gustSeeds); } },
+  const seedSel = el('select', { class: 'select', 'aria-label': 'Gust seeds in the full study', title: 'Full study: number of Dryden turbulence seeds flown per gust direction. 1 is fast; 4 (seeds 0, 5, 9, 13 = tradestudy.GUST_SEEDS) takes about 4 times longer for the gust-hold part; the score uses the seed mean, SKY3-009b the worst true run.', onchange: () => { gustSeeds = Number(seedSel.value) === 4 ? 4 : 1; lsSet('gustSeeds', gustSeeds); } },
     el('option', { value: '1' }, 'gust seeds: 1'), el('option', { value: '4' }, 'gust seeds: 4'));
   seedSel.value = String(gustSeeds);
   const quickBtn = el('button', { class: 'btn', onclick: () => runTrade(false) }, 'Quick study (static)');
@@ -1648,7 +1648,7 @@ function createAnalysisView(root, ctx) {
     const cell = (v, d, cls = 'num', title) => el('td', { class: cls, title: title || '' }, Number.isFinite(v) ? fmt(v, d) : DASH);
     // per-column best value highlighting
     const bestOf = (key, better) => { const xs = results.map((r) => m(r, key)).filter(Number.isFinite); return xs.length ? (better === 'high' ? Math.max(...xs) : Math.min(...xs)) : NaN; };
-    const bests = { mtow: bestOf('mtow', 'low'), hoverPowerW: bestOf('hoverPowerW', 'low'), cruisePowerW: bestOf('cruisePowerW', 'low'), enduranceMin: bestOf('enduranceMin', 'high'), transitionEnergyWh: bestOf('transitionEnergyWh', 'low'), peakPowerW: bestOf('peakPowerW', 'low'), gustHoldErrM: bestOf('gustHoldErrM', 'low') };
+    const bests = { mtow: bestOf('mtow', 'low'), missionEnergyWh: bestOf('missionEnergyWh', 'low'), hoverPowerW: bestOf('hoverPowerW', 'low'), cruisePowerW: bestOf('cruisePowerW', 'low'), enduranceMin: bestOf('enduranceMin', 'high'), transitionEnergyWh: bestOf('transitionEnergyWh', 'low'), peakPowerW: bestOf('peakPowerW', 'low'), gustHoldErrM: bestOf('gustHoldErrM', 'low') };
     const hl = (key, v, d) => { const td = cell(v, d); if (Number.isFinite(v) && Math.abs(v - bests[key]) < 1e-9) td.classList.add('best-val'); return td; };
     // per-row "mock" badges only when real and mock results are mixed (the status line covers all-mock)
     const mixed = data.results.some((r) => r && r.mock) && data.results.some((r) => r && !r.mock);
@@ -1666,10 +1666,10 @@ function createAnalysisView(root, ctx) {
       const tr = el('tr', { class: `trade-row${r.id === best ? ' best' : ''}${r.id === curId ? ' current' : ''}${fails.length ? ' infeasible' : ''}${open ? ' open' : ''}`, tabindex: 0, role: 'button', 'aria-expanded': open ? 'true' : 'false', title: 'Click for the per-criterion breakdown', onclick: (e) => { if (e.target.closest('a')) return; toggle(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
         el('td', { class: 'num rank' }, s ? String(s.rank) : DASH),
         el('td', {}, el('div', { class: 'dn' }, el('span', { class: 'caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), el('a', { href: '#', class: 'preset-link', onclick: (e) => { e.preventDefault(); ctx.loadPreset(r.id); }, title: 'Load this preset into the simulator' }, r.name || r.id),
-          r.recommended ? el('span', { class: 'badge badge-rec' }, 'Rec.') : null, r.id === best ? el('span', { class: 'badge badge-best' }, 'Best') : null,
+          r.recommended ? el('span', { class: 'badge badge-rec', title: "Team's main design (preset flag), not a result of these weights" }, 'Rec.') : null, r.id === best ? el('span', { class: 'badge badge-best', title: 'Rank 1 under the current weights (hard fails ranked last)' }, 'Best') : null,
           fails.length ? el('span', { class: 'badge badge-fail', title: fails.map((f) => `${f.id}: ${f.text}`).join('\n') }, `${fails.length} hard fail${fails.length > 1 ? 's' : ''}`) : null,
           r.mock && mixed ? el('span', { class: 'badge' }, 'mock') : null)),
-        hl('mtow', m(r, 'mtow'), 2), cell(m(r, 'emptyMass'), 2),
+        hl('mtow', m(r, 'mtow'), 2), hl('missionEnergyWh', m(r, 'missionEnergyWh'), 1),
         hl('hoverPowerW', m(r, 'hoverPowerW'), 0), hl('cruisePowerW', m(r, 'cruisePowerW'), 0),
         hl('enduranceMin', m(r, 'enduranceMin'), 0), hl('transitionEnergyWh', m(r, 'transitionEnergyWh'), 2),
         hl('peakPowerW', m(r, 'peakPowerW'), 0), hl('gustHoldErrM', m(r, 'gustHoldErrM'), 2),
@@ -1682,14 +1682,14 @@ function createAnalysisView(root, ctx) {
     const errs = data.results.filter((r) => r && r.error);
     // (replaceChildren would turn null into the text "null": filter the optional notes)
     tradeTable.replaceChildren(...[el('table', { class: 'data-table trade-table' },
-      el('thead', {}, el('tr', {}, col('#', 'Rank (feasible designs first)', 'num'), col('Design', '', ''), col('MTOW kg'), col('Empty kg', 'MTOW − payload'), col('Hover W', 'Electrical hover power'), col('Cruise W', 'Electrical power in level flight at the design cruise speed (not at V_be)'),
-        col('Endur. min', 'Cruise endurance at the design cruise speed (SKY3-001 definition)'), col('Trans. Wh', 'Front + back transition energy (flown in the full study, else estimated from the power curve)'), col('Peak W', 'Peak bus power in the flown mission'), col('Gust m', 'Max horizontal hover drift in the gust test'),
+      el('thead', {}, el('tr', {}, col('#', 'Rank (feasible designs first)', 'num'), col('Design', '', ''), col('MTOW kg'), col('Mission Wh', "Reference-mission energy: take-off and climb to 30 m, holds, both transitions, 45 min cruise at the design speed, landing. The efficiency profile's main criterion (VTOL segments flown in the full study, estimated in the quick study)."), col('Hover W', 'Electrical hover power'), col('Cruise W', 'Electrical power in level flight at the design cruise speed (not at V_be)'),
+        col('Endur. min', 'Cruise endurance at the design cruise speed (SKY3-001 definition)'), col('Trans. Wh', 'Front + back transition energy (flown in the full study, else estimated from the power curve)'), col('Peak W', 'Peak bus power in the flown mission'), col('Gust m', 'Hover gust hold (scored): the controller\'s max hold error on its own navigation estimate, worse of side / head-on, mean over the gust seeds. The true drift incl. the GNSS/EKF error (graded by SKY3-009b) is in the row breakdown.'),
         col('Actuators', 'Motors + servos'), col('Transport', 'SKY3-014', 'center'), col('Score', 'Weighted score 0–100 (hard fails keep their score but rank last)', 'score'))),
       el('tbody', {}, rows)),
     errs.length ? el('p', { class: 'muted small' }, `Errors: ${errs.map((e) => `${e.id}: ${String(e.error).split('\n')[0]}`).join('; ')}`) : null,
     data.partial ? el('p', { class: 'muted small' }, 'Partial results; still evaluating…') : null,
     !data.full ? el('p', { class: 'muted small' }, 'Quick study: transition energy, peak power and gust hold need the full study (flown missions).')
-      : el('p', { class: 'muted small' }, `Gust hold: ${data.gustSeeds === 4 ? 'worst of 4 turbulence seeds (0, 5, 9, 13) per direction' : 'one turbulence seed per direction (a single draw: use "gust seeds: 4" for the worst case)'}.`)].filter(Boolean));
+      : el('p', { class: 'muted small' }, `Gust hold (controller error, worse direction): ${data.gustSeeds === 4 ? 'mean of 4 turbulence seeds (0, 5, 9, 13) per direction; SKY3-009b grades the worst true run' : 'one turbulence seed per direction (a single draw: use "gust seeds: 4" for the 4-seed mean the trade study scores)'}.`)].filter(Boolean));
   }
 
   // ---------------------------------------------------------------- requirements
@@ -17602,6 +17602,9 @@ function loadPreset(id, { keepParams = null } = {}) {
 }
 
 function onParamsChanged(params) {
+  // the number inputs commit on Enter AND on the blur 'change' that follows: a commit without a change must not
+  // rebuild the model (that would reset a mission the user has just started)
+  if (app.params && JSON.stringify(params) === JSON.stringify(app.params)) return;
   app.params = JSON.parse(JSON.stringify(params));
   const { model, kind } = buildModel(app.params);
   if (!model) return; // keep the previous model; the toast explains the builder error
@@ -17682,7 +17685,7 @@ function buildSidebar() {
     if (!p) return;
     host.replaceChildren(
       P.h('div', { class: 'brief-head' },
-        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec' }, 'Recommended') : null),
+        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null),
           P.h('div', { class: 'muted small' }, `${p.vtolType || ''} · ${app.model?.rotors?.length ?? '?'} motors · ${app.model?.servos?.length ?? '?'} servos`)),
         P.h('button', { class: 'btn small', onclick: () => ui.gallery.open(app.presetId) }, 'All presets')),
       p.summary ? P.h('p', { class: 'brief-summary' }, p.summary) : null,
@@ -17864,7 +17867,16 @@ function createFallbackHud(el) {
 // ------------------------------------------------------------------------------------------
 // Controls
 
+/** Apply debounced parameter / environment / mission edits now (a click on Run blurs the edited input; its debounced
+ *  commit would otherwise rebuild the sim ~0.2 s after the mission started and silently stop it). */
+function flushPendingEdits() {
+  ui.editor?.flush?.();
+  ui.envPanel?.flush?.();
+  ui.missionPanel?.flush?.();
+}
+
 function runMission() {
+  flushPendingEdits();
   const sim = app.sim;
   if (!sim) return;
   if (sim.finished || sim.crashed) createSim();
@@ -17878,6 +17890,7 @@ function runMission() {
 }
 
 function stepOnce() {
+  flushPendingEdits();
   if (!app.sim) return;
   if (app.sim.finished || app.sim.crashed) return;
   if (app.mission.type !== 'manual' && !app.sim.missionStarted && app.uiMode === 'auto') app.sim.start();
@@ -18091,7 +18104,12 @@ function renderResult(s) {
     kv('Energy', `${fmt(s.totalWh, 2)} Wh`),
   ];
   if (Number.isFinite(td)) items.push(kv('Touchdown', `${fmt(Math.abs(td), 2)} m/s`, Math.abs(td) <= 1.5 ? 'good' : 'bad'));
-  if (Number.isFinite(s.maxNz)) items.push(kv('Load factor', `${fmt(s.minNz, 2)} … ${fmt(s.maxNz, 2)} g`));
+  if (Number.isFinite(s.maxNzAir)) {
+    // airborne body-z load factor (gear contact excluded, like the live read-out and the SKY3-004 check); the
+    // all-phase peak incl. the touchdown impulse is reported separately so it is not mistaken for a flight load
+    items.push(kv('Load factor (airborne)', `${fmt(s.minNzAir, 2)} … ${fmt(s.maxNzAir, 2)} g`));
+    if (Number.isFinite(s.maxNz) && s.maxNz > s.maxNzAir + 0.05) items.push(kv('Peak n_z incl. touchdown', `${fmt(s.maxNz, 2)} g`));
+  } else if (Number.isFinite(s.maxNz)) items.push(kv('Load factor', `${fmt(s.minNz, 2)} … ${fmt(s.maxNz, 2)} g`));
   if (s.front) items.push(kv('Front transition', `${fmt(s.front.duration, 1)} s · ${fmt(s.front.energyWh, 2)} Wh · alt. loss ${fmt(Math.max(0, s.front.altLoss), 1)} m`));
   if (s.back) items.push(kv('Back transition', `${fmt(s.back.duration, 1)} s · ${fmt(s.back.energyWh, 2)} Wh`));
   if (Number.isFinite(s.cruiseAvgPowerW)) items.push(kv('Cruise power', `${fmt(s.cruiseAvgPowerW, 0)} W avg`));
@@ -19232,7 +19250,7 @@ function presetCard(p, { current = false, onSelect } = {}) {
     onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect && onSelect(p.id); } } },
   h('header', {},
     h('div', { class: 'preset-title' }, h('span', { class: 'preset-name' }, p.name || p.id),
-      p.recommended ? h('span', { class: 'badge badge-rec', title: 'Recommended configuration for Sky 3-1' }, 'Recommended') : null,
+      p.recommended ? h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null,
       current ? h('span', { class: 'badge badge-cur' }, 'Loaded') : null),
     h('div', { class: 'preset-meta' }, `${p.vtolType || ''}${ACTUATOR_HINT[p.config || p.id] ? ' · ' + ACTUATOR_HINT[p.config || p.id] : ''}`)),
   p.summary ? h('p', { class: 'preset-summary' }, p.summary) : null,
@@ -19489,6 +19507,8 @@ function createParamEditor(el, { schema = [], onChange, onImport } = {}) {
     },
     setSchema(s) { schema = s || []; render(); },
     getParams: () => params,
+    /** Apply a pending (debounced) edit now, so an action taken right after an edit (Run, Step) sees it. */
+    flush() { if (timer) { clearTimeout(timer); timer = null; updateModified(); onChange && onChange(params, pendingKey); } },
     get modifiedCount() { let n = 0; for (const [k] of rows) if (!sameValue(getPath(params, k), getPath(preset, k))) n++; return n; },
   };
 }
@@ -19542,7 +19562,7 @@ function createDerivedPanel(el) {
         tile('Static margin', finite(sm) ? `${fmt(sm * 100, 1)} % MAC` : DASH, finite(sm) ? (sm >= 0.05 && sm <= 0.25 ? 'ok' : sm > 0 ? 'warn' : 'bad') : null, 'SKY3-007 target 5–25 % MAC'),
         tile('Wing loading', finite(wl) ? `${fmt(wl, 0)} N/m²` : DASH, null, finite(wl) ? fmtLoading(wl) : ''),
         tile('Static T/W (ideal)', finite(tw) ? fmt(tw, 2) : DASH, null, 'Design-time estimate: all lift-capable rotors at full throttle, mid-charge open-circuit voltage, no pack sag, nominal figure of merit. An upper bound: the requirement is graded on the sagged-pack value (next tile / Analysis tab).'),
-        ...(finite(twSag) ? [tile('T/W (pack sag)', fmt(twSag, 2), twSag >= 1.8 ? 'ok' : twSag >= 1.6 ? 'warn' : 'bad', 'Same, with the pack voltage sag at the full-throttle current (design-time estimate). SKY3-009 requires >= 1.8; the graded value is the BEMT-based "T/W (sagged pack)" in the Analysis tab, at the environment temperature.')] : []),
+        ...(finite(twSag) ? [tile('T/W est. (pack sag)', fmt(twSag, 2), null, 'Same, with the pack voltage sag at the full-throttle current (design-time estimate at a nominal figure of merit; it can differ from the graded value by several per cent either way, so it is not coloured pass/fail). SKY3-009 requires >= 1.8; the graded value is the BEMT-based "T/W (sagged pack)" in the Analysis tab, at the environment temperature.')] : []),
         tile('Disk loading', finite(dl) ? `${fmt(dl, 0)} N/m²` : DASH, null, finite(dl) ? fmtLoading(dl) : ''),
         tile('Battery', finite(wh) ? `${fmt(wh, 0)} Wh` : DASH, null, model.battery ? `${model.battery.S}S${model.battery.P}P ${model.battery.chemistry || ''}` : ''),
         tile('Span', model.ref ? `${fmt(model.ref.b, 2)} m` : DASH, null, model.ref ? `AR ${fmt(model.ref.AR, 1)}` : ''),
@@ -19632,7 +19652,7 @@ function numSlider(value, min, max, step, onInput, dec = null, label = '') {
 function createEnvironmentPanel(el, { env, onChange } = {}) {
   const st = JSON.parse(JSON.stringify(env || DEFAULT_UI_ENV));
   let timer = null;
-  const emit = () => { clearTimeout(timer); timer = setTimeout(() => onChange && onChange(st), 200); refreshInfo(); };
+  const emit = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; onChange && onChange(st); }, 200); refreshInfo(); };
   const info = h('div', { class: 'env-info' });
   const ctl = {};
   const block = (label, key, min, max, step, unit, getset, title) => {
@@ -19705,6 +19725,7 @@ function createEnvironmentPanel(el, { env, onChange } = {}) {
 
   return {
     get: () => JSON.parse(JSON.stringify(st)),
+    flush() { if (timer) { clearTimeout(timer); timer = null; onChange && onChange(st); } },
     set(e) {
       Object.assign(st, JSON.parse(JSON.stringify(e)));
       ctl.temp.set(st.tempC); ctl.elev.set(st.elevation); ctl.ws.set(st.wind.meanSpeed); ctl.wd.set(st.wind.meanDirDeg);
@@ -19742,7 +19763,7 @@ function createMissionPanel(el, { mission, types, onChange } = {}) {
   const allTypes = { ...(types || {}), manual: MISSION_FALLBACK_TYPES.manual };
   for (const k of Object.keys(MISSION_FALLBACK_TYPES)) if (!allTypes[k]) allTypes[k] = MISSION_FALLBACK_TYPES[k];
   let timer = null;
-  const emit = () => { clearTimeout(timer); timer = setTimeout(() => onChange && onChange({ ...st }), 200); };
+  const emit = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; onChange && onChange({ ...st }); }, 200); };
   const radios = h('div', { class: 'mission-types', role: 'radiogroup' });
   const ctl = {};
   const block = (label, key, min, max, step, unit, title) => {
@@ -19784,6 +19805,7 @@ function createMissionPanel(el, { mission, types, onChange } = {}) {
     h('p', { class: 'muted small pad-t' }, 'Changing the mission or environment resets the simulation. Press Run Mission (or Space) to fly it.'));
   return {
     get: () => ({ ...st }),
+    flush() { if (timer) { clearTimeout(timer); timer = null; onChange && onChange({ ...st }); } },
     set(m) { Object.assign(st, m); renderRadios(); for (const k of Object.keys(ctl)) ctl[k].set(st[k]); updateExtra(); },
   };
 }
@@ -21395,7 +21417,7 @@ function createAnalysisView(root, ctx) {
   const tradeProgress = el('div', { class: 'progress', hidden: true }, el('span'));
   const tradeInfo = el('span', { class: 'muted small' });
   let gustSeeds = Number(lsGet('gustSeeds', 1)) === 4 ? 4 : 1;
-  const seedSel = el('select', { class: 'select', 'aria-label': 'Gust seeds in the full study', title: 'Full study: number of Dryden turbulence seeds flown per gust direction. 1 is fast; 4 (seeds 0, 5, 9, 13 = tradestudy.GUST_SEEDS) takes about 4 times longer for the gust-hold part and reports the worst case.', onchange: () => { gustSeeds = Number(seedSel.value) === 4 ? 4 : 1; lsSet('gustSeeds', gustSeeds); } },
+  const seedSel = el('select', { class: 'select', 'aria-label': 'Gust seeds in the full study', title: 'Full study: number of Dryden turbulence seeds flown per gust direction. 1 is fast; 4 (seeds 0, 5, 9, 13 = tradestudy.GUST_SEEDS) takes about 4 times longer for the gust-hold part; the score uses the seed mean, SKY3-009b the worst true run.', onchange: () => { gustSeeds = Number(seedSel.value) === 4 ? 4 : 1; lsSet('gustSeeds', gustSeeds); } },
     el('option', { value: '1' }, 'gust seeds: 1'), el('option', { value: '4' }, 'gust seeds: 4'));
   seedSel.value = String(gustSeeds);
   const quickBtn = el('button', { class: 'btn', onclick: () => runTrade(false) }, 'Quick study (static)');
@@ -21802,7 +21824,7 @@ function createAnalysisView(root, ctx) {
     const cell = (v, d, cls = 'num', title) => el('td', { class: cls, title: title || '' }, Number.isFinite(v) ? fmt(v, d) : DASH);
     // per-column best value highlighting
     const bestOf = (key, better) => { const xs = results.map((r) => m(r, key)).filter(Number.isFinite); return xs.length ? (better === 'high' ? Math.max(...xs) : Math.min(...xs)) : NaN; };
-    const bests = { mtow: bestOf('mtow', 'low'), hoverPowerW: bestOf('hoverPowerW', 'low'), cruisePowerW: bestOf('cruisePowerW', 'low'), enduranceMin: bestOf('enduranceMin', 'high'), transitionEnergyWh: bestOf('transitionEnergyWh', 'low'), peakPowerW: bestOf('peakPowerW', 'low'), gustHoldErrM: bestOf('gustHoldErrM', 'low') };
+    const bests = { mtow: bestOf('mtow', 'low'), missionEnergyWh: bestOf('missionEnergyWh', 'low'), hoverPowerW: bestOf('hoverPowerW', 'low'), cruisePowerW: bestOf('cruisePowerW', 'low'), enduranceMin: bestOf('enduranceMin', 'high'), transitionEnergyWh: bestOf('transitionEnergyWh', 'low'), peakPowerW: bestOf('peakPowerW', 'low'), gustHoldErrM: bestOf('gustHoldErrM', 'low') };
     const hl = (key, v, d) => { const td = cell(v, d); if (Number.isFinite(v) && Math.abs(v - bests[key]) < 1e-9) td.classList.add('best-val'); return td; };
     // per-row "mock" badges only when real and mock results are mixed (the status line covers all-mock)
     const mixed = data.results.some((r) => r && r.mock) && data.results.some((r) => r && !r.mock);
@@ -21820,10 +21842,10 @@ function createAnalysisView(root, ctx) {
       const tr = el('tr', { class: `trade-row${r.id === best ? ' best' : ''}${r.id === curId ? ' current' : ''}${fails.length ? ' infeasible' : ''}${open ? ' open' : ''}`, tabindex: 0, role: 'button', 'aria-expanded': open ? 'true' : 'false', title: 'Click for the per-criterion breakdown', onclick: (e) => { if (e.target.closest('a')) return; toggle(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
         el('td', { class: 'num rank' }, s ? String(s.rank) : DASH),
         el('td', {}, el('div', { class: 'dn' }, el('span', { class: 'caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), el('a', { href: '#', class: 'preset-link', onclick: (e) => { e.preventDefault(); ctx.loadPreset(r.id); }, title: 'Load this preset into the simulator' }, r.name || r.id),
-          r.recommended ? el('span', { class: 'badge badge-rec' }, 'Rec.') : null, r.id === best ? el('span', { class: 'badge badge-best' }, 'Best') : null,
+          r.recommended ? el('span', { class: 'badge badge-rec', title: "Team's main design (preset flag), not a result of these weights" }, 'Rec.') : null, r.id === best ? el('span', { class: 'badge badge-best', title: 'Rank 1 under the current weights (hard fails ranked last)' }, 'Best') : null,
           fails.length ? el('span', { class: 'badge badge-fail', title: fails.map((f) => `${f.id}: ${f.text}`).join('\n') }, `${fails.length} hard fail${fails.length > 1 ? 's' : ''}`) : null,
           r.mock && mixed ? el('span', { class: 'badge' }, 'mock') : null)),
-        hl('mtow', m(r, 'mtow'), 2), cell(m(r, 'emptyMass'), 2),
+        hl('mtow', m(r, 'mtow'), 2), hl('missionEnergyWh', m(r, 'missionEnergyWh'), 1),
         hl('hoverPowerW', m(r, 'hoverPowerW'), 0), hl('cruisePowerW', m(r, 'cruisePowerW'), 0),
         hl('enduranceMin', m(r, 'enduranceMin'), 0), hl('transitionEnergyWh', m(r, 'transitionEnergyWh'), 2),
         hl('peakPowerW', m(r, 'peakPowerW'), 0), hl('gustHoldErrM', m(r, 'gustHoldErrM'), 2),
@@ -21836,14 +21858,14 @@ function createAnalysisView(root, ctx) {
     const errs = data.results.filter((r) => r && r.error);
     // (replaceChildren would turn null into the text "null": filter the optional notes)
     tradeTable.replaceChildren(...[el('table', { class: 'data-table trade-table' },
-      el('thead', {}, el('tr', {}, col('#', 'Rank (feasible designs first)', 'num'), col('Design', '', ''), col('MTOW kg'), col('Empty kg', 'MTOW − payload'), col('Hover W', 'Electrical hover power'), col('Cruise W', 'Electrical power in level flight at the design cruise speed (not at V_be)'),
-        col('Endur. min', 'Cruise endurance at the design cruise speed (SKY3-001 definition)'), col('Trans. Wh', 'Front + back transition energy (flown in the full study, else estimated from the power curve)'), col('Peak W', 'Peak bus power in the flown mission'), col('Gust m', 'Max horizontal hover drift in the gust test'),
+      el('thead', {}, el('tr', {}, col('#', 'Rank (feasible designs first)', 'num'), col('Design', '', ''), col('MTOW kg'), col('Mission Wh', "Reference-mission energy: take-off and climb to 30 m, holds, both transitions, 45 min cruise at the design speed, landing. The efficiency profile's main criterion (VTOL segments flown in the full study, estimated in the quick study)."), col('Hover W', 'Electrical hover power'), col('Cruise W', 'Electrical power in level flight at the design cruise speed (not at V_be)'),
+        col('Endur. min', 'Cruise endurance at the design cruise speed (SKY3-001 definition)'), col('Trans. Wh', 'Front + back transition energy (flown in the full study, else estimated from the power curve)'), col('Peak W', 'Peak bus power in the flown mission'), col('Gust m', 'Hover gust hold (scored): the controller\'s max hold error on its own navigation estimate, worse of side / head-on, mean over the gust seeds. The true drift incl. the GNSS/EKF error (graded by SKY3-009b) is in the row breakdown.'),
         col('Actuators', 'Motors + servos'), col('Transport', 'SKY3-014', 'center'), col('Score', 'Weighted score 0–100 (hard fails keep their score but rank last)', 'score'))),
       el('tbody', {}, rows)),
     errs.length ? el('p', { class: 'muted small' }, `Errors: ${errs.map((e) => `${e.id}: ${String(e.error).split('\n')[0]}`).join('; ')}`) : null,
     data.partial ? el('p', { class: 'muted small' }, 'Partial results; still evaluating…') : null,
     !data.full ? el('p', { class: 'muted small' }, 'Quick study: transition energy, peak power and gust hold need the full study (flown missions).')
-      : el('p', { class: 'muted small' }, `Gust hold: ${data.gustSeeds === 4 ? 'worst of 4 turbulence seeds (0, 5, 9, 13) per direction' : 'one turbulence seed per direction (a single draw: use "gust seeds: 4" for the worst case)'}.`)].filter(Boolean));
+      : el('p', { class: 'muted small' }, `Gust hold (controller error, worse direction): ${data.gustSeeds === 4 ? 'mean of 4 turbulence seeds (0, 5, 9, 13) per direction; SKY3-009b grades the worst true run' : 'one turbulence seed per direction (a single draw: use "gust seeds: 4" for the 4-seed mean the trade study scores)'}.`)].filter(Boolean));
   }
 
   // ---------------------------------------------------------------- requirements

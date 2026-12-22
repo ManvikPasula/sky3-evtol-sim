@@ -5,7 +5,7 @@ Scope: propulsion and energy models for the Sky 3-1 browser 6-DOF sim (7 presets
 **Provenance tags used throughout:**
 - **[S]** found in a source located during this research (cited inline).
 - **[M]** from domain knowledge or memory of a standard reference, *not re-verified online*. The UIUC, APC and T-Motor data sites could not be fetched from this container (DNS blocked), so many reference numbers are [M].
-- **[B]** computed during this research with a stand-alone BEMT/motor script (`/tmp/claude-0/s/457721941625/scratchpad/bemt_check.py`, `run3.py`, `motor.py`), using the equations below.
+- **[B]** computed during this research with stand-alone BEMT/motor scripts (`bemt_check.py`, `run3.py`, `motor.py`; temporary research scripts, not kept in this repository), using the equations below. `tests/rotor.test.js` and `tests/motor.test.js` re-check the simulator's models against the same equations and published static data.
 
 Treat [M] numbers as ±10–20 % targets until someone checks them against the primary data.
 
@@ -206,9 +206,9 @@ Self-check values: v_i/v_h = 1.15 at x = 0; 1.97 at x = −1; 1.18 at x = −2. 
 
 ### 2.5 Windmilling and stopped propellers
 
-> Correction (current code): the broadside figure below (≈ 1–2.7 N per 18″ rotor at 20 m/s) is about 10× what the simulator computes. Two separate cases:
+> Correction (current code): the broadside figure below (≈ 1–2.7 N per 18″ rotor at 20 m/s) is 6–16× the value the simulator uses. Its upper end is Raymer's stopped-prop formula 0.8σA·q, which is for flow *through* the disk (axial), not edgewise flow. Two separate cases:
 >
-> - **Stopped lift rotor, edgewise flow** (2+2 rear pair, quadplane lift rotors; non-folding): a blade-strip model averaged over parking azimuth gives ≈ 0.17 N (CdA ≈ 6.9·10⁻⁴ m²) for the 18×6.1 and ≈ 0.20 N (8.0·10⁻⁴ m²) for the 20×6.5 at 20 m/s. Motor hubs are separate drag bodies. Parking angle is not modelled, so "aligned vs broadside" cannot be studied.
+> - **Stopped lift rotor, edgewise flow** (2+2 rear pair, quadplane lift rotors; non-folding): a blade-strip model (section drag at α = θ(x), drag ∝ |sin ψ_b|³) averaged over a random parking azimuth gives ≈ 0.17 N (CdA ≈ 6.9·10⁻⁴ m²) for the 18×6.1 and ≈ 0.20 N (8.0·10⁻⁴ m²) for the 20×6.5 at 20 m/s. The same model gives ≈ 0.40 N / 0.46 N broadside and ≈ 0 aligned (radial flow ignored). Motor hubs are separate drag bodies. Parking angle is not a simulator input, so "aligned vs broadside" cannot be studied; the spread matters most for the quadplane (four stopped lift rotors) and the 2+2 (two).
 > - **Folding prop, stopped, axial flow:** folded-blade drag area `foldedCdA` from blade geometry (`foldedBladeCdA`): 16×10 2.9·10⁻⁴, 18×8 3.7·10⁻⁴, 18×11 3.5·10⁻⁴, 20×10 4.3·10⁻⁴, 26×12 6.6·10⁻⁴ m².
 
 **Windmilling / zero thrust (APC E props):**

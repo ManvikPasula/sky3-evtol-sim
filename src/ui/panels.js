@@ -107,7 +107,7 @@ export function presetCard(p, { current = false, onSelect } = {}) {
     onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect && onSelect(p.id); } } },
   h('header', {},
     h('div', { class: 'preset-title' }, h('span', { class: 'preset-name' }, p.name || p.id),
-      p.recommended ? h('span', { class: 'badge badge-rec', title: 'Recommended configuration for Sky 3-1' }, 'Recommended') : null,
+      p.recommended ? h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null,
       current ? h('span', { class: 'badge badge-cur' }, 'Loaded') : null),
     h('div', { class: 'preset-meta' }, `${p.vtolType || ''}${ACTUATOR_HINT[p.config || p.id] ? ' · ' + ACTUATOR_HINT[p.config || p.id] : ''}`)),
   p.summary ? h('p', { class: 'preset-summary' }, p.summary) : null,
@@ -364,6 +364,8 @@ export function createParamEditor(el, { schema = [], onChange, onImport } = {}) 
     },
     setSchema(s) { schema = s || []; render(); },
     getParams: () => params,
+    /** Apply a pending (debounced) edit now, so an action taken right after an edit (Run, Step) sees it. */
+    flush() { if (timer) { clearTimeout(timer); timer = null; updateModified(); onChange && onChange(params, pendingKey); } },
     get modifiedCount() { let n = 0; for (const [k] of rows) if (!sameValue(getPath(params, k), getPath(preset, k))) n++; return n; },
   };
 }
@@ -417,7 +419,7 @@ export function createDerivedPanel(el) {
         tile('Static margin', finite(sm) ? `${fmt(sm * 100, 1)} % MAC` : DASH, finite(sm) ? (sm >= 0.05 && sm <= 0.25 ? 'ok' : sm > 0 ? 'warn' : 'bad') : null, 'SKY3-007 target 5–25 % MAC'),
         tile('Wing loading', finite(wl) ? `${fmt(wl, 0)} N/m²` : DASH, null, finite(wl) ? fmtLoading(wl) : ''),
         tile('Static T/W (ideal)', finite(tw) ? fmt(tw, 2) : DASH, null, 'Design-time estimate: all lift-capable rotors at full throttle, mid-charge open-circuit voltage, no pack sag, nominal figure of merit. An upper bound: the requirement is graded on the sagged-pack value (next tile / Analysis tab).'),
-        ...(finite(twSag) ? [tile('T/W (pack sag)', fmt(twSag, 2), twSag >= 1.8 ? 'ok' : twSag >= 1.6 ? 'warn' : 'bad', 'Same, with the pack voltage sag at the full-throttle current (design-time estimate). SKY3-009 requires >= 1.8; the graded value is the BEMT-based "T/W (sagged pack)" in the Analysis tab, at the environment temperature.')] : []),
+        ...(finite(twSag) ? [tile('T/W est. (pack sag)', fmt(twSag, 2), null, 'Same, with the pack voltage sag at the full-throttle current (design-time estimate at a nominal figure of merit; it can differ from the graded value by several per cent either way, so it is not coloured pass/fail). SKY3-009 requires >= 1.8; the graded value is the BEMT-based "T/W (sagged pack)" in the Analysis tab, at the environment temperature.')] : []),
         tile('Disk loading', finite(dl) ? `${fmt(dl, 0)} N/m²` : DASH, null, finite(dl) ? fmtLoading(dl) : ''),
         tile('Battery', finite(wh) ? `${fmt(wh, 0)} Wh` : DASH, null, model.battery ? `${model.battery.S}S${model.battery.P}P ${model.battery.chemistry || ''}` : ''),
         tile('Span', model.ref ? `${fmt(model.ref.b, 2)} m` : DASH, null, model.ref ? `AR ${fmt(model.ref.AR, 1)}` : ''),
@@ -507,7 +509,7 @@ function numSlider(value, min, max, step, onInput, dec = null, label = '') {
 export function createEnvironmentPanel(el, { env, onChange } = {}) {
   const st = JSON.parse(JSON.stringify(env || DEFAULT_UI_ENV));
   let timer = null;
-  const emit = () => { clearTimeout(timer); timer = setTimeout(() => onChange && onChange(st), 200); refreshInfo(); };
+  const emit = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; onChange && onChange(st); }, 200); refreshInfo(); };
   const info = h('div', { class: 'env-info' });
   const ctl = {};
   const block = (label, key, min, max, step, unit, getset, title) => {
@@ -580,6 +582,7 @@ export function createEnvironmentPanel(el, { env, onChange } = {}) {
 
   return {
     get: () => JSON.parse(JSON.stringify(st)),
+    flush() { if (timer) { clearTimeout(timer); timer = null; onChange && onChange(st); } },
     set(e) {
       Object.assign(st, JSON.parse(JSON.stringify(e)));
       ctl.temp.set(st.tempC); ctl.elev.set(st.elevation); ctl.ws.set(st.wind.meanSpeed); ctl.wd.set(st.wind.meanDirDeg);
@@ -617,7 +620,7 @@ export function createMissionPanel(el, { mission, types, onChange } = {}) {
   const allTypes = { ...(types || {}), manual: MISSION_FALLBACK_TYPES.manual };
   for (const k of Object.keys(MISSION_FALLBACK_TYPES)) if (!allTypes[k]) allTypes[k] = MISSION_FALLBACK_TYPES[k];
   let timer = null;
-  const emit = () => { clearTimeout(timer); timer = setTimeout(() => onChange && onChange({ ...st }), 200); };
+  const emit = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; onChange && onChange({ ...st }); }, 200); };
   const radios = h('div', { class: 'mission-types', role: 'radiogroup' });
   const ctl = {};
   const block = (label, key, min, max, step, unit, title) => {
@@ -659,6 +662,7 @@ export function createMissionPanel(el, { mission, types, onChange } = {}) {
     h('p', { class: 'muted small pad-t' }, 'Changing the mission or environment resets the simulation. Press Run Mission (or Space) to fly it.'));
   return {
     get: () => ({ ...st }),
+    flush() { if (timer) { clearTimeout(timer); timer = null; onChange && onChange({ ...st }); } },
     set(m) { Object.assign(st, m); renderRadios(); for (const k of Object.keys(ctl)) ctl[k].set(st[k]); updateExtra(); },
   };
 }

@@ -6,17 +6,18 @@
 //                                        bundle inside a sandboxed iframe, and with Web Workers blocked by a CSP
 //                                        (the analysis then runs on the main thread in chunks).
 // Without --bundle it starts scripts/serve.js on a free port, drives the app, fails on any console error / page
-// error, saves screenshots to $SMOKE_OUT (default /tmp/claude-0/s/457721941625/scratchpad/ui3-*.png), kills the server.
+// error, saves screenshots to $SMOKE_OUT (default <os tmpdir>/sky3-ui-smoke/ui3-*.png), kills the server.
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE = process.argv.includes('--bundle');
-const OUT = process.env.SMOKE_OUT || '/tmp/claude-0/s/457721941625/scratchpad';
+const OUT = process.env.SMOKE_OUT || path.join(os.tmpdir(), 'sky3-ui-smoke');
 const require = createRequire(import.meta.url);
 
 function loadPlaywright() {
@@ -218,6 +219,14 @@ async function main() {
     const spanNow = await page.evaluate(() => sky3.params.wing.span);
     check(m0 && m1 && m0 !== m1, `wing span ${v0} -> ${spanNow}: derived mass ${m0} -> ${m1}`);
     await shot('03-param-edit');
+    // regression: the first Run click right after typing a value must start the mission (the input's blur commit used
+    // to rebuild the model ~0.2 s later and silently stop the run)
+    await span.fill(String((v0 + 0.2).toFixed(2)));
+    await page.click('#btn-run');
+    await sleep(800);
+    const ra = await page.evaluate(() => ({ running: sky3.running, t: sky3.sim.state.t, span: sky3.params.wing.span }));
+    check(ra.running && ra.t > 0, `Run right after an edit starts the mission (running ${ra.running}, t ${ra.t.toFixed(2)} s, span ${ra.span})`);
+    await page.click('#btn-pause');
 
     // ---- reset-to-preset restores
     await page.fill('.param-search', '');

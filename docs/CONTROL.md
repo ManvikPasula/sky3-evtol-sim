@@ -44,7 +44,7 @@ flowchart TD
 | Controller (all layers) | 250 Hz | every second physics step |
 | Log | 50 Hz | |
 
-The controller sees only measured quantities (section 2). It keeps its own **nominal** vehicle model; in mismatch runs the plant differs from it.
+The controller sees only the sensor and navigation outputs of section 2. Two of them are idealised stand-ins rather than modelled sensors: the wind estimate (a 5 s lag of the true wind in the realistic profile) and the landing detector (the true gear-contact flag). The controller keeps its own **nominal** vehicle model; in mismatch runs the plant differs from it. Its rotor-thrust estimate has no ground effect.
 
 ## 2. Sensors and navigation errors
 
@@ -112,7 +112,7 @@ On the ground (spin-up, lift-off, landed) INDI is off and a collective thrust wi
 
 `effectiveness.js` builds a 6 × m matrix every tick: rows `[Fx, Fy, Fz, L, M, N]` in body axes.
 
-- **Rotor column** (per newton): `[a ; r × a - s k_Q a]`. `k_Q = ∂Q/∂T` at the current operating point for INDI increments, bounded to 0.3–3 × the static ratio (`Q/T` on the ground).
+- **Rotor column** (per newton): `[a ; r × a - s k_Q a]`. For INDI increments `k_Q = ∂Q/∂T` at the current operating point (finite difference through the rotor model), bounded to 0.3–3 × the static ratio `C_Q0 R / C_T0`. The absolute allocation on the ground uses the secant `Q/T` instead.
 - **Servo column** (control surfaces and allocatable tilts): central difference (±0.02 rad) of the same aero and rotor model the plant uses, at the current state. It therefore includes airspeed, slipstream and hub height.
 - For pure control surfaces the force along the airflow (deflection drag) is removed, to stop the allocator using them as air brakes.
 
@@ -176,7 +176,7 @@ stateDiagram-v2
 - Position: P with a square-root braking law (`a_brake` = half the acceleration limit).
 - Velocity: PI to acceleration, with vertical priority, tilt limit and anti-windup.
 - The desired specific force `a_sp - g`, plus wind feed-forward, sets the thrust direction and hence the attitude setpoint.
-- **Take-off:** collective ramps until lift-off is detected (up to 95 % of available thrust), then climbs.
+- **Take-off:** collective thrust ramps at 0.8 W/s to 1.25 W (W = nominal weight), then at 0.4 W/s up to the larger of 1.25 W and 95 % of available thrust, until lift-off is detected; then it climbs.
 - **Landing:** `landDescent` 1.0 m/s, `landFinalDescent` 0.6 m/s below 4 m. The position setpoint is dragged to within 2 m of the vehicle, and the final descent waits (at most 10 s) while ground speed exceeds 0.8 m/s.
 - **Manual:** sticks command velocity in the heading frame and yaw rate (60 °/s).
 
@@ -215,24 +215,24 @@ The aircraft follows a straight track at hold altitude. The airspeed target is `
 
 ### 7.3 Back transition
 
-- Lift rotors return in about 0.3 s; the pusher stops.
-- Tilt-rotors tilt back over `btTiltDur`. The tilt-wing instead follows the airspeed schedule down at up to `tiltRate` (or `btTiltRate` if set).
+- Lift rotors return in about 0.3 s; the pusher's availability ramps to zero over 0.5 s.
+- Tilt-rotors tilt back over `btTiltDur`. The tilt-wing instead follows the airspeed schedule down at up to `btTiltRate` if set, otherwise `tiltRate`; its `btTiltDur` does not apply here.
 - Velocity setpoint ramps down at `decelBack`, never more than 3 m/s below actual speed.
 - Non-tailsitters: an integrator pitches up (to `pitchBackMax`, 17°) when more deceleration is needed, subject to the balloon guard and angle-of-attack ceiling.
 - **Hover when:** tilt `χ ≤ 0.02` and ground speed `< vHover` (tailsitter: near nose-up and slow), or after `backTimeout`.
 
 ### 7.4 Partial-conversion cruise (opt-in)
 
-`control.cruiseTiltDeg > 0` holds the tilts that many degrees short of airplane mode (tilt-rotor and tilt-wing only), so the rotors carry part of the weight. It is **off in every preset**, is not in the UI parameter schema, and is not scored. The trade study flies it for the osprey at 56°: mean cruise power 292 → 209 W and reference-mission energy 244.6 → 182.7 Wh (`trade-study/results.md`, which also gives nacelle-drag-corrected figures).
+`control.cruiseTiltDeg > 0` holds the tilts that many degrees short of airplane mode (tilt-rotor and tilt-wing only), so the rotors carry part of the weight. It is **off in every preset** (default 0) and is not scored. It is in the parameter editor as an advanced option for the tilt designs (`control.cruiseTiltDeg`, 0–75°). After fixed-wing entry the tilt slews to the target at `cruiseTiltRateDeg` (10 °/s). The trade study flies it for the osprey at 56°: mean cruise power 292 → 209 W and reference-mission energy 244.6 → 182.7 Wh (`trade-study/results.md`, which also gives nacelle-drag-corrected figures).
 
 ## 8. Wind handling
 
 | Feature | Behaviour |
 |---|---|
 | Wind feed-forward (hover) | The estimated external force, perpendicular to the current thrust axis, is subtracted from the desired specific force, so steady drag is cancelled directly. Off in ground contact. |
-| Lean limit | `tiltMaxDeg` 30° (osprey 20°); `tiltMaxWindDeg` 50° on the tailsitter |
+| Lean limit | `tiltMaxDeg` 30° (osprey 20°); `tiltMaxWindDeg` 50° on the tailsitter. On the tilt-wing the wing tilt adds up to 45° forward / 10° aft of thrust lean along the heading, with the fuselage still within `tiltMaxDeg` (section 10). |
 | Weathervane | After a back transition, a quad-chute or for landing: yaw into the wind (inferred from measured drag) at up to 20 °/s. The tailsitter turns its wing edge-on instead. |
-| Crab (front transition) | Non-tailsitters point the nose along the air-relative velocity, wings level |
+| Crab (front transition) | Non-tailsitters point the nose along the air-relative velocity of the track (slewed at 20 °/s). Bank is used only for track corrections, limited to ±20°. |
 | Fixed-wing | L1 steers ground track, so crab arises naturally |
 | Into-wind transition | Optional mission setting `transitionHeading: 'into-wind'` (default `'track'`) |
 
@@ -337,17 +337,17 @@ Per-preset differences:
 
 `tiltRate` is a fraction of tilt travel per second, not rad/s. Other preset values: `minTime` 3 s, `frontTimeout` and `backTimeout` 20 s, `vHover` 4 m/s, `pitchBackMax` 17°, `decelI` 0.15, `altLossAbort` 15 m, `minAltitude` 8 m, tailsitter pitch rates 40 °/s (front) and 30 °/s (back), `pitchFront` 0° (quadplane 2°).
 
-`tiltSchedule` is a list of `[airspeed, χ]` points. If absent it is built from `vBlend`, `vTrans` and `tiltP1`; only the tilt-wing preset gives its own.
+`tiltSchedule` is a list of `[airspeed, χ]` points. If absent it is built from `vBlend`, `vTrans` and `tiltP1`; only the tilt-wing preset gives its own. `vBlend` therefore has no effect on the quadplane, the tailsitter or the tilt-wing. The tilt-wing's `btTiltDur` (3.0 s) only sets how fast χ returns to hover in multicopter mode; see section 7.3.
 
 ## 12. Tuning
 
 ### Tools
 
 ```bash
-node scripts/run-mission.js tilt-2p2 transition-test --wind 6.5 --winddir 180 --trace
+node scripts/run-mission.js tilt-2p2 transition-test --wind 6.5 --winddir 180 --trace   # wind from 180°
 node scripts/run-mission.js tilt-2p2 hover-gust --wind 6.5
 node scripts/validate.js tilt-2p2 --no-write --workers 2
-node scripts/validate.js tilt-2p2 --seeds 0,5,9,13 --cases wind0,wind90,wind180 --no-write
+node scripts/validate.js tilt-2p2 --seeds 0,5,9,13 --cases wind0,wind90,wind180 --no-write --workers 2
 npm test
 ```
 
@@ -356,10 +356,10 @@ Most parameters are also editable in the browser UI. For scripted overrides, `ru
 ### Order of work
 
 1. Fix the vehicle first: hover thrust-to-weight, CG position and actuator rates limit what any gain can do.
-2. Hover rate loop, then attitude (roughly rate bandwidth / 3), then velocity and position. If rotor or servo ripple appears, lower `mcRateBW` or `indiCutoffHz`.
+2. Hover rate loop, then attitude (the presets use `mcAttBW` = 0.38–0.5 × `mcRateBW`, mostly about 0.4), then velocity and position. If rotor or servo ripple appears, lower `mcRateBW` or `indiCutoffHz`.
 3. Cruise: speed and bank limits, then TECS / L1 (`control.tecs`, `control.lateral` objects).
 4. Front transition: stall speed sets `vTrans` (about 1.2–1.3 × `V_s`); then `tiltRate` and `accelFront`.
-5. Back transition: `decelBack` and `btTiltDur`; check altitude loss, balloon and stall load.
+5. Back transition: `transition.decelBack` and `transition.btTiltDur` (tilt-wing: `btTiltRate` / `tiltRate`); check altitude loss, balloon and stall load.
 6. Re-run all cases **and several seeds**. A single seed can pass by luck.
 
 | Symptom | Look at |
@@ -367,8 +367,8 @@ Most parameters are also editable in the browser UI. For scripted overrides, `ru
 | Hover oscillation, servo or RPM ripple | `mcRateBW`, `indiCutoffHz`, sensor profile `ideal` to isolate noise |
 | Drift or lean saturation in wind | `tiltMaxDeg`, `accMaxH`, weathervane |
 | Front-transition abort | `vTrans`, `tiltRate`, rotor saturation in the trace |
-| Altitude loss or stall in back transition | `decelBack`, `btTiltDur`, `turbAlphaK` |
-| Balloon in back transition | `balloonTau`, `pitchBackMax` |
+| Altitude loss or stall in back transition | `transition.decelBack`, `btTiltDur` (tilt-wing: `btTiltRate`), `turbAlphaK` (quadplane and tilt-rotors only) |
+| Balloon in back transition | `control.balloonTau`, `transition.pitchBackMax` |
 
 Do not tune quad-chute thresholds or pass criteria to make a failing case pass.
 

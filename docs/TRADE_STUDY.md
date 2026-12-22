@@ -26,7 +26,7 @@ Short names used below: tilt-2p2, quadplane, tailsitter (`tailsitter-quad`), til
 | Avionics | 30 W hotel load |
 
 - **Trim** is solved against the full simulation model, not a separate simplified formula set.
-- **Flown missions**: a transition-test mission (take-off to 30 m, 4 s hold, front transition, 30 s cruise, back transition, 4 s hold, landing) and hover-gust missions (40 s position hold in 6.5 m/s mean wind + Dryden turbulence + 3.5 m/s discrete gust, from 90° and 0°, turbulence seeds 0, 5, 9, 13).
+- **Flown missions**: a transition-test mission (take-off to 30 m, 4 s hold, front transition, 30 s cruise, back transition, 4 s hold, landing) and hover-gust missions (40 s position hold in 6.5 m/s mean wind + Dryden turbulence + a 3.5 m/s, 3 s discrete gust, from 90° and 0°, turbulence seeds 0, 5, 9, 13). These are the same scenarios as the `gust` / `gust0` cases of `scripts/validate.js`.
 - Flown energy missions use the realistic sensor model **without** the pitot scale error. One random draw of a zero-mean calibration error would make every design fly about 2.6 % slow. The validation matrix keeps the draws.
 
 ### Reference mission
@@ -37,7 +37,7 @@ VTOL segments are flown. Cruise is the trimmed cruise power extended to 45 min.
 
 `battery margin = (energy available above the 20 % reserve / E_mission) − 1`
 
-**Endurance** is a different figure: cruise minutes at design speed after 90 s of hover and both transitions, keeping a 20 % reserve.
+**Endurance** is a different figure: cruise minutes at design speed after 90 s of hover and both transitions, keeping a 20 % reserve. The SKY3-001 figure holds the pack at the field temperature; the −10 °C figures use the lumped pack thermal model (self-heating).
 
 ### Criteria and normalisation
 
@@ -50,11 +50,13 @@ Each criterion gives a score `s` from 0 to 1. Then `score = 100 · Σ w·s / Σ 
 | endurance, enduranceCold | threshold | 45 min | 90 min |
 | twMargin (moment-balanced T/W, worst temperature) | threshold | 1.3 | 1.8 |
 | windMargin (10 m/s wind hover thrust margin, worst orientation) | threshold | 0 | 0.4 |
-| gustHold (worse direction, mean of 4 seeds) | log scale | 4 m | 0.25 m |
+| gustHold (controller hold error on its own navigation estimate; worse of side / head-on, mean of 4 seeds) | log scale | 4 m | 0.25 m |
 | transitionRobustness (pass fraction, wind 0°/90°/180°) | threshold | 0 | 1 |
 | transport | pass / fail | does not fit | fits |
 
 Relative scoring keeps proportions: 5 % more energy scores about 0.95, not 0.
+
+Log scale for gust hold: `s = ln(4 m / x) / ln(4 m / 0.25 m)`, so 0.5 m scores 0.75, 1 m 0.5 and 2 m 0.25. The scored value excludes the GNSS/EKF position drift of the realistic sensor model (about 0.4 to 0.5 m, with the same statistics for every design), which would otherwise hide the differences between designs. SKY3-009b grading and the > 4 m hard fail use the worst **true** position error of any single run, drift included.
 
 Complexity index = `rotors + 1.5·tilt servos + 0.5·tilting wings + 0.25·surface servos`.
 
@@ -82,7 +84,7 @@ A design with any hard failure ranks behind all designs without one. Its score i
 | SKY3-004 | flight load > 2.5 g |
 | SKY3-007 | static margin ≤ 0, or CG outside the hover thrust polygon |
 | SKY3-008 | −10 °C endurance < 45 min even with a pre-warmed (+20 °C) pack, or moment-balanced T/W at the worst temperature < 1.3 |
-| SKY3-009 | static T/W < 1.8; gust hold > 4 m or crash; no steady trim in 10 m/s wind |
+| SKY3-009 | static T/W < 1.8; true gust-hold error > 4 m in any run, or a crash; no steady hover trim in 10 m/s wind in any orientation |
 | SKY3-012, 014, 017, 019 | prop clearance, trunk transport, payload, payload footprint not met |
 | SKY3-020 | touchdown > 1.5 m/s |
 
@@ -106,31 +108,32 @@ Full 45-minute flown missions (a dated spot check recorded in the study, not re-
 
 ### Endurance, authority and disturbance rejection
 
-| Design | Endurance 15 °C min | −10 °C soaked / pre-warmed | Static T/W | Balanced T/W worst | 10 m/s wind margin | Gust hold mean (worst run) m | Wind transitions | Complexity |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| tilt-2p2 | 67.2 | 58.4 / 60.7 | 1.89 | 1.40 | 0.14 | 0.76 (0.93) | 12/12 | 8.0 |
-| quadplane | 66.1 | 57.7 / 59.9 | 1.81 | 1.48 | 0.10 | 0.72 (0.87) | 12/12 | 6.0 |
-| tailsitter | 64.8 | 56.5 / 58.7 | 1.84 | 1.47 | 0.00 | 1.50 (2.25) | 3/12 | 4.5 |
-| tilt-quad | 57.4 | 49.4 / 52.6 | 1.65 | 1.32 | 0.03 | 0.73 (0.90) | 12/12 | 11.0 |
-| tilt-tri | 55.0 | 48.0 / 50.2 | 1.72 | 1.19 | 0.40 | 0.72 (0.91) | 12/12 | 8.5 |
-| Osprey | 46.8 | 40.1 / 42.9 | 1.88 | 1.54 | 0.31 | 1.47 (3.02) | 9/12 | 6.5 |
-| tilt-wing | 47.8 | 42.9 / 44.98 | 1.85 | 1.47 | 0.23 | 0.78 (0.91) | 6/12 | 9.0 |
+| Design | Endurance 15 °C min | −10 °C soaked / pre-warmed | Static T/W | Balanced T/W worst | 10 m/s wind margin | Gust hold, controller m (scored) | True drift, worst run m (graded) | Wind transitions | Complexity |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| tilt-2p2 | 67.2 | 58.4 / 60.7 | 1.89 | 1.40 | 0.14 | 0.45 | 0.93 | 12/12 | 8.0 |
+| quadplane | 66.1 | 57.7 / 59.9 | 1.81 | 1.48 | 0.10 | 0.42 | 0.87 | 12/12 | 6.0 |
+| tailsitter | 64.8 | 56.5 / 58.7 | 1.84 | 1.47 | 0.00 | 1.45 | 2.25 | 3/12 | 4.5 |
+| tilt-quad | 57.4 | 49.4 / 52.6 | 1.65 | 1.32 | 0.03 | 0.37 | 0.90 | 12/12 | 11.0 |
+| tilt-tri | 55.0 | 48.0 / 50.2 | 1.72 | 1.19 | 0.40 | 0.37 | 0.91 | 12/12 | 8.5 |
+| Osprey | 46.8 | 40.1 / 42.9 | 1.88 | 1.54 | 0.31 | 1.34 | 3.02 | 9/12 | 6.5 |
+| tilt-wing | 47.8 | 42.9 / 44.98 | 1.85 | 1.47 | 0.23 | 0.60 | 0.91 | 6/12 | 9.0 |
 
-**Reading gust hold.** It includes the simulated navigation position error, which is common to all designs and hides small differences. In a seed-0 check with ideal sensors (`node scripts/validate.js all --cases gust,gust0 --sensors ideal --no-write`), the worse-direction error was 0.35 to 0.59 m for every design except the Osprey (3.04 m). Do not read anything into a few centimetres between the designs near 0.7 to 0.8 m.
+**Reading gust hold.** "Controller" is the scored value: the maximum hold error measured on the aircraft's own navigation estimate, in the worse of the side-on and head-on directions, averaged over the four turbulence seeds. "True drift" is the real position error, which adds the simulated GNSS/EKF drift. SKY3-009b grades the worst single true run against a 2 m target and a 4 m fail limit. Five designs are within 0.37 to 0.60 m on the controller metric. Do not read much into differences of a few centimetres between them: there are only four seeds. The tailsitter (1.45 m, head-on, wing broadside to the wind) and the Osprey (1.34 m, side-on) stand apart.
 
 ### Scores and ranks (HF ranked last)
 
 | Design | balanced | efficiency | robustness | simplicity |
 |---|---:|---:|---:|---:|
-| tilt-2p2 | 68.6 (3) | **82.4 (1)** | 53.7 (2) | 75.6 (3) |
-| quadplane | 71.1 (2) | 80.5 (2) | **55.8 (1)** | 84.9 (2) |
-| tailsitter | **73.5 (1)** | 78.0 (3) | 25.6 (3) | **100.0 (1)** |
-| tilt-quad (HF) | 55.6 (5) | 69.1 (4) | 43.9 (6) | 66.7 (7) |
-| tilt-tri (HF) | 58.8 (4) | 65.1 (5) | 56.3 (4) | 74.1 (5) |
-| Osprey (HF) | 49.5 (7) | 56.4 (6) | 48.9 (5) | 82.3 (4) |
-| tilt-wing (HF) | 50.0 (6) | 55.6 (7) | 42.6 (7) | 71.6 (6) |
+| tilt-2p2 | 71.4 (3) | **82.4 (1)** | 58.4 (2) | 75.6 (3) |
+| quadplane | **74.1 (1)** | 80.5 (2) | **60.7 (1)** | 84.9 (2) |
+| tailsitter | 73.7 (2) | 78.0 (3) | 25.8 (3) | **100.0 (1)** |
+| tilt-quad (HF) | 59.3 (5) | 69.1 (4) | 49.9 (5) | 66.7 (7) |
+| tilt-tri (HF) | 62.4 (4) | 65.1 (5) | 62.3 (4) | 74.1 (5) |
+| Osprey (HF) | 50.0 (7) | 56.4 (6) | 49.8 (6) | 82.3 (4) |
+| tilt-wing (HF) | 51.5 (6) | 55.6 (7) | 45.0 (7) | 71.6 (6) |
 
-On score alone, tilt-tri would lead the robustness profile (56.3), but it fails SKY3-008 and SKY3-009.
+- **Balanced is a near tie:** quadplane 74.1 against tailsitter 73.7.
+- On score alone, tilt-tri would lead the robustness profile (62.3), but it fails SKY3-008 and SKY3-009.
 
 ## Compliance matrix
 
@@ -175,8 +178,8 @@ Mission energy (Wh), first-order recomputation applied to every design.
 | C_D0 +15 % | 197 | 202 | 206 | 261 | tilt-2p2 |
 | C_D0 −15 % | 170 | 173 | 179 | 227 | tilt-2p2 |
 | battery specific energy +10 % / −10 % | 184 | 188 | 192 | 244 | tilt-2p2 (margin changes, energy does not) |
-| cruise propulsive efficiency +0.05 | 172 | 176 | 180 | 221 | tilt-2p2 |
-| cruise propulsive efficiency −0.05 | 197 | 202 | 207 | 274 | tilt-2p2 |
+| cruise efficiency η +0.05 | 172 | 176 | 180 | 221 | tilt-2p2 |
+| cruise efficiency η −0.05 | 197 | 202 | 207 | 274 | tilt-2p2 |
 | hover figure of merit +0.05 | 182 | 186 | 191 | 242 | tilt-2p2 |
 | hover figure of merit −0.05 | 186 | 189 | 194 | 247 | tilt-2p2 |
 | hotel power +15 W | 195 | 199 | 204 | 256 | tilt-2p2 |
@@ -185,7 +188,17 @@ Mission energy (Wh), first-order recomputation applied to every design.
 
 tilt-2p2 keeps efficiency rank 1 in 11 of 11 perturbations (minimum Kendall τ 0.71, in the last row).
 
-These shift all designs together. They do **not** cover an error that affects one design only, such as wrong data for one prop.
+Here η is the cruise electrical-to-thrust efficiency `η = D·V / (P_cruise − P_avionics)`, i.e. prop × motor × ESC (tilt-2p2 0.564, quadplane 0.555), not the prop alone. The ±0.05 is an absolute change in η.
+
+These cases shift all designs together. They do **not** cover an error that affects one design only, such as wrong data for one prop. The scale of such an error, derived from the rows above:
+
+| An error on one design only that would close the 3.9 Wh tilt-2p2 / quadplane gap | Size |
+|---|---|
+| C_D0 of tilt-2p2 too low (13.7 Wh per 15 %) | about +4 % |
+| C_D0 of quadplane too high (14.5 Wh per 15 %) | about −4 % |
+| cruise η of tilt-2p2 too high (13.7 Wh per 0.05) | about −0.014 (2.5 % of 0.564) |
+
+None of the props has measured data in this model, and the airframe drag is not measured either. Errors of this size are plausible. **The top two are not separated by more than the likely design-specific model error.**
 
 ### Prop-pitch matching (unscored)
 
@@ -208,13 +221,14 @@ Prop selection moves energy by more than the 2 % between the top two. With match
 
 | Design | uniform over all 12 criteria | around balanced | around efficiency | around robustness | around simplicity |
 |---|---:|---:|---:|---:|---:|
-| tilt-2p2 | 0.17 | 0.00 | 1.00 | 0.04 | 0.00 |
-| quadplane | 0.68 | 0.16 | 0.00 | 0.96 | 0.00 |
-| tailsitter | 0.16 | 0.84 | 0.00 | 0.00 | 1.00 |
+| tilt-2p2 | 0.16 | 0.00 | 1.00 | 0.03 | 0.00 |
+| quadplane | 0.72 | 0.54 | 0.00 | 0.97 | 0.00 |
+| tailsitter | 0.12 | 0.46 | 0.00 | 0.00 | 1.00 |
 
-The four HF designs have probability 0 in this table. tilt-2p2 and quadplane are in the top three in every sample.
+- The four HF designs have probability 0 in this table. With them ranked last, only these three compete, so each of them is in the top three in every sample.
+- On score alone (hard fails ignored), the top-three probability under uniform weights is: quadplane 0.97, tilt-2p2 0.93, tilt-tri 0.55, tailsitter 0.44.
 
-**Read this as:** tilt-2p2 wins if efficiency is what matters. It does not win under most other priorities.
+**Read this as:** tilt-2p2 wins if efficiency is what matters. Under uniform weights and around the robustness profile the quadplane wins most often. Around the balanced profile, quadplane and tailsitter split about evenly.
 
 ## Extra hover and transition exposure (unscored)
 
@@ -239,7 +253,7 @@ Break-even against tilt-2p2:
 | quadplane | 4.3 min | never |
 | tailsitter | 3.8 min | 21.5 |
 
-If your missions routinely hover for more than about 4 minutes in total beyond the reference profile, the efficiency order changes.
+The tailsitter also catches the quadplane after 3.5 min of extra hover (9.8 extra transition pairs). So if your missions routinely add more than about 3.5 to 4.3 minutes of hover to the reference profile, the energy order changes.
 
 ## Partial-conversion cruise variant (unscored)
 
@@ -254,17 +268,17 @@ Every preset cruises in airplane mode. For tilting designs the study also search
 
 | Osprey | airplane mode | converted (trim) | converted, nacelle-corrected | converted (flown, 45 min) |
 |---|---:|---:|---:|---:|
-| cruise W | 292 | 208 | — | 209 |
+| cruise W | 292 | 208 | — | 209.5 |
 | mission Wh | 244 | 182 | 193 | 182.7 |
 | −10 °C pre-warmed min | 42.9 | 57.6 | 54.5 | — |
 
-**Cause.** The Osprey's props are pitched for hover, so in airplane mode they run near zero thrust (propulsive efficiency 0.46). Tilting them loads the rotors more and turns them slower. A cruise-biased or variable-pitch prop would recover the same loss, but more fixed pitch with this motor drops T/W below 1.8 above 12 in.
+**Cause.** The Osprey's 26×12 props are pitched for hover, so in airplane mode they run near zero thrust (prop efficiency `F·v / P_shaft` = 0.46). Partly tilted, they carry more load at lower rpm (1756 against 2694 rpm), and the rotor profile loss drops by 63 W. A cruise-biased or variable-pitch prop would recover the same loss. More fixed pitch is not an option with this motor: the next pitch step tested (14 in) already drops static T/W to 1.72, below 1.8.
 
-**Uncertainty.** The study attributes about 10 W of the saving to post-stall blade section data (about 20 % of blade elements are stalled or reversed). Over 45 minutes that is about 7.5 Wh, on top of the 11 Wh nacelle correction. So the advantage over tilt-2p2 is not established.
+**Uncertainty.** The study attributes about 10 W of the saving to post-stall blade section data (about 20 % of the converted rotor's blade elements are stalled or in reverse flow). Over 45 minutes that is about 7.5 Wh, on top of the 11 Wh nacelle correction. So the advantage over tilt-2p2 (1.0 Wh flown, before either correction) is not established.
 
 **What flying it would take:**
 
-- Custom flight software: partial-conversion cruise is not stock PX4 or ArduPilot fixed-wing mode (SKY3-005). The simulator's opt-in `control.cruiseTiltDeg` is not in the parameter editor.
+- Custom flight software: partial-conversion cruise is not stock PX4 or ArduPilot fixed-wing mode (SKY3-005). In the simulator it is the opt-in `control.cruiseTiltDeg`, an advanced, unscored parameter shown in the editor for the tilt designs (default 0 = airplane mode).
 - Rotor hub moment 1.27 N·m against 0.07 N·m in airplane mode; blade fatigue and vibration are not modelled.
 - Hover power stays at 1373 W.
 - It was flown in calm air only. The Osprey's airplane-mode configuration already fails some tailwind and CG-mismatch transitions.
@@ -296,7 +310,7 @@ Cruise minutes, cold-soaked / pre-warmed:
 | Osprey | 40.1 / **42.9** | 41.8 / 45.2 | 42.6 / 46.9 |
 | tilt-wing | 42.9 / **44.98** | 43.9 / 47.1 | 44.5 / 48.7 |
 
-The Osprey and tilt-wing hard fails therefore depend on an unmeasured number. The default is on the pessimistic side and was not changed to move a verdict. A measured cool-down curve would settle it. At +40 °C the direction reverses (less cooling, hotter pack); with the default the peak pack temperatures are 43 to 44 °C.
+The Osprey and tilt-wing hard fails therefore depend on an unmeasured number. The default is on the pessimistic side and was not changed to move a verdict. A measured cool-down curve would settle it. At +40 °C the direction reverses (less cooling, hotter pack); with the default the peak pack temperatures are 42.7 to 44.5 °C, below the cells' 60 °C discharge limit.
 
 ## Decision guide
 
@@ -304,17 +318,17 @@ The study does not choose for you. Work through these.
 
 | If the team's priority is... | Look at | Because |
 |---|---|---|
-| lowest energy on the reference mission | tilt-2p2 | 183.7 Wh, first in every perturbation |
-| fewest mechanisms to build and repair, with good wind results | quadplane | +2.1 % energy, 60/60 runs, no tilts |
-| fewest actuators, mass and hover power | tailsitter | +4.7 % energy, but 3/12 wind transitions |
-| long hover per mission | quadplane or tailsitter | cheaper hover overtakes after about 4 minutes extra |
-| Osprey-style airframe | only with a cruise-matched or variable-pitch prop, or custom partial-conversion software | as configured it fails SKY3-008 |
+| lowest energy on the reference mission | tilt-2p2 | 183.7 Wh, first in every all-design perturbation; the 2.1 % lead is within plausible design-specific model error |
+| fewest mechanisms to build and repair, with good wind results | quadplane | +2.1 % energy, 60/60 runs, no tilts; T/W only 0.5 % above 1.8 |
+| fewest actuators, mass and hover power | tailsitter | +4.7 % energy, but 3/12 wind transitions and the largest gust-hold error |
+| long hover per mission | quadplane or tailsitter | cheaper hover overtakes after 3.5 to 4.3 minutes extra |
+| Osprey-style airframe | only with a variable-pitch prop, a different motor and prop, or custom partial-conversion software | as configured it fails SKY3-008; more fixed pitch breaks T/W ≥ 1.8 |
 
 Questions to answer before committing:
 
-1. Is a 2 % energy gap (3.9 Wh) worth two tilt mechanisms? It is smaller than the prop-selection effect.
+1. Is a 2 % energy gap (3.9 Wh) worth two tilt mechanisms? It is smaller than the prop-selection effect and about the size of a 4 % drag error on one design.
 2. How much hover do real missions have?
-3. Can you hold the mass budget? To first order, T/W ≥ 1.8 allows about 0.4 kg of growth for tilt-2p2, 0.14 kg for the tailsitter and 0.04 kg for the quadplane.
+3. Can you hold the mass budget? To first order (static thrust fixed, `Δm = m·(T/W ÷ 1.8 − 1)`), T/W ≥ 1.8 allows about 0.43 kg of growth for tilt-2p2, 0.14 kg for the tailsitter and 0.04 kg for the quadplane.
 4. Do you accept T/W below 1.8 at −10 °C (all designs), or must the requirement be met across the temperature range?
 5. How much custom flight software will the team maintain?
 
@@ -325,9 +339,9 @@ Measure first: thrust and current on the real motor/prop/pack; forward-flight pr
 - No bench or flight data from team hardware. Prop performance comes from blade-element tables with assumed geometry and section data.
 - Presets are hand-sized; none was optimised. The comparison is between these seven builds, not the best possible version of each concept.
 - Wind-transition and gust results reflect this simulator's controller, with four turbulence seeds.
-- Sensitivities are first-order and one at a time.
+- Sensitivities are first-order, one at a time and applied to all designs together. A drag or prop error on one design alone is not tested; about 4 % in C_D0 on one design would close the gap between the top two.
 
-See the [README limitations](../README.md#known-limitations) for model simplifications.
+See the [README limitations](../README.md#known-limitations) and [PHYSICS.md §10](PHYSICS.md#10-fidelity-and-limitations) for model simplifications.
 
 ## Reproducing
 
@@ -337,4 +351,4 @@ node scripts/validate.js --seeds 0,5,9,13     # rewrites docs/validation/robustn
 node scripts/trade-study.js                   # reads robustness-seeds.json, rewrites docs/trade-study/results.*
 ```
 
-Run them in that order after any change to the controller or physics, then update the numbers in this file and the README by hand.
+Run them in that order after any change to the controller or physics, then update the numbers in this file and the README by hand. The full trade study took 412 s on 4 workers; on a shared machine add `--workers 2`.

@@ -86,7 +86,7 @@ Run-time outputs: thrust along the axis, H-force opposing the in-plane velocity,
 ### 3.2 Stopped, windmilling and folding props
 
 - Outside the table, or as `Ω → 0`, loads blend smoothly into a stopped-blade strip model using the same section polar.
-- **Folding props** facing forward axial flow with `Ω < 40 rad/s` blend into the drag of two folded blades, `F = -½ρ|V| V · CdA_f`, with no torque. `CdA_f` comes from blade planform and a flat-plate skin friction (about 3.6e-4 m² for an 18″ folding prop, per the source header).
+- **Folding props** blend into the drag of two folded blades, `F = -½ρ|V| V · CdA_f`, with no torque. The blend weight is `smoothstep(0, 0.5, V_ax/|V|) · (1 - smoothstep(0, 40 rad/s, Ω))`: full fold needs forward axial flow within 60° of the axis and a nearly stopped rotor, and there is no fold in edgewise or reverse flow. `CdA_f` comes from blade planform and turbulent flat-plate skin friction. Computed from the module: 3.5–3.7e-4 m² for the 18″ folding props, 2.9e-4 m² for the 16″ and 6.6e-4 m² for the 26″.
 - Nacelle and hub drag is a separate drag body (section 6).
 
 ### 3.3 Oblique flow and wake
@@ -173,7 +173,7 @@ tilt-2p2 pack (6S4P Molicel P45B), computed from the module:
 | Heat capacity / cooling `hA` | 1.78 kJ/K / 0.93 W/K |
 | Continuous current rating | 180 A (reported when exceeded, not enforced) |
 
-The cooling coefficient (`h = 15 W/m²K`) is an assumption, and the trade study shows the -10 °C endurance verdict for two designs depends on it.
+The cooling coefficient (`h = 15 W/m²K`) is an assumption. The trade study shows that two designs' -10 °C pre-warmed endurance verdict (SKY3-008, 45 min) depends on it: osprey 42.9 / 45.2 / 46.9 min and tiltwing-tandem 44.98 / 47.1 / 48.7 min at `hA` ×1 / ×0.5 / ×0.25 (`trade-study/results.md`).
 
 Tests: `tests/battery.test.js` (OCV tables, label energy, cold derate and resistance, sag, worked example, thermal), `tests/physics-model.test.js` (temperature as a state, regeneration charges the pack).
 
@@ -205,8 +205,8 @@ CN   = cd90 sin α / (0.56 + 0.44 |sin α|)      cd90 = 2.0 - 0.82(1 - e^(-17/AR
 x_cp = 0.325 + 0.35 |α|/π
 ```
 
-- **3-D lift slope:** Helmbold/DATCOM. **Oswald `e`:** builder values or Raymer fit. **Stall angle:** chosen so the blended curve peaks at `clmaxFactor × 2-D clmax × cos(sweep)` (`clmaxFactor` 0.92 on the main wing preset, 0.9 by default).
-- **Airfoils** (2-D data at Re ≈ 3e5): SD7062 (`cl0 0.42, clmax 1.35`), MH45, NACA 0009.
+- **3-D lift slope:** Helmbold/DATCOM. **Oswald `e`:** the preset value (wings 0.80, tailsitter wing 0.78) or the builder's fixed tail values (0.75–0.80). `aero.js` also exports a Raymer fit (`oswaldEfficiency`), but the builder does not use it. **Stall angle:** chosen so the blended curve peaks at `clmaxFactor × 2-D clmax × cos(sweep)` (`clmaxFactor` 0.92 on the SD7062 wings, 0.90 on the tailsitter wing and on tails).
+- **Airfoils** (2-D data at Re ≈ 3e5): SD7062 (`cl0 0.42, clmax 1.35`; main and tandem wings), MH45 (tailsitter flying wing), NACA 0009 (tails and fins).
 
 ### 6.2 Flaps
 
@@ -214,7 +214,7 @@ x_cp = 0.325 + 0.35 |α|/π
 
 ### 6.3 Downwash
 
-Aft surfaces see the free stream rotated by `ε = (1 - σ_wing)(ε0 + (dε/dα) α_wing)`. The gradient is the DATCOM near-field formula, capped at the elliptic far-field value (0.247–0.310 across the presets that have it; the tailsitter flying wing has no aft surface with downwash). No time lag.
+Aft surfaces see the free stream rotated by `ε = (1 - σ_wing)(ε0 + (dε/dα) α_wing)`. The gradient is the DATCOM near-field formula, capped at the elliptic far-field value `2 CLα/(π AR)`. The resulting `dε/dα` is 0.247 (tilt-wing rear wing) to 0.310 (tilt-2p2 tail), below the cap in every preset (for example, 0.33 for the main 2.5 m wing). The tailsitter flying wing has no aft surface with downwash. No time lag.
 
 ### 6.4 Drag bodies and Munk moment
 
@@ -232,7 +232,7 @@ M_pitch = +½ρ K_pitch Vx Vz          M_yaw = -½ρ K_yaw Vx Vy
 
 The pitch coefficient is the same Gilruth term used in the builder's neutral-point estimate. The yaw coefficient is Raymer eq. 16.48. Drag build-up is from research 06 §4 with 1.10 interference.
 
-Tests: `tests/aero.test.js` (limits of every formula, continuity over ±180°, rectangular-wing lift and induced drag within 2 %, roll and pitch damping signs and magnitudes, weathercock stability, flap increments, downwash, rotor wash download, tilt-wing pose, lift does no work), `tests/physics-model.test.js` (Munk moment shifts the neutral point as predicted; simulated static margin agrees with the builder within 2.5 % MAC), `tests/vehicle.test.js`.
+Tests: `tests/aero.test.js` (formula limits, continuity over ±180°, rectangular-wing lift and induced drag within 2 %, roll and pitch damping signs and magnitudes, weathercock stability, flap increments, downwash, rotor wash download, tilt-wing pose, lift does no work), `tests/physics-model.test.js` (Munk moment shifts the neutral point as predicted; simulated static margin agrees with the builder within 2.5 % MAC), `tests/vehicle.test.js`.
 
 ## 7. Ground contact
 
@@ -256,7 +256,7 @@ Troposphere with lapse 6.5 K/km and an offset so the field temperature equals th
 
 ### 8.2 Mean wind, Dryden turbulence, gusts (`core/wind.js`, research 02 §8)
 
-- **Mean wind:** `U(h) = U_ref (h/6)^(1/7)`, direction given as "from".
+- **Mean wind:** `U(h) = U_ref (h/6)^(1/7)`, direction given as "from". `U_ref` is the speed at 6 m. A "6.5 m/s" case in the validation matrix therefore has a mean wind of 8.2 m/s at the 30 m transition altitude and 7.7 m/s at the 20 m hover-gust altitude.
 - **Turbulence:** Dryden low-altitude model (MIL-F-8785C). `W20` defaults to the mean wind speed (`'auto'`); named levels are 15, 30 and 45 kt.
 
 ```
@@ -295,12 +295,33 @@ Tests: `tests/core.test.js` (ISA, Dryden variance and autocorrelation at two spe
 | Mass properties | CG/inertia change as nacelles or wings tilt; nacelle's own angular momentum | small errors during tilt |
 | Wing aero | spanwise flow, lifting-line load distribution (roll damping and aileron power about 19 % high at AR 8), dynamic stall, downwash lag | transition and stall behaviour is smoother than reality |
 | Flaps | stall angle does not move with deflection; do not use a flap to model an all-moving surface | |
-| Fuselage and nacelles | fuselage lift and side force; tilting nacelle drag (nacelle drag areas stay fixed as they tilt) | cruise power of tilted configurations is optimistic; see the conversion-cruise audit in `trade-study/results.md` |
+| Fuselage and nacelles | fuselage potential lift and side force (only per-axis cross-flow drag and the Munk couple are modelled); tilting nacelle drag (nacelle drag areas stay fixed as they tilt) | cruise power of tilted configurations is optimistic; see the conversion-cruise audit in `trade-study/results.md` |
 | Rotors | rotor-rotor and wing-to-rotor interference, blade flapping, compressibility, dynamic inflow, Reynolds variation within a table, swirl in the wake | multi-rotor losses are optimistic |
 | Vortex ring state | only a mean empirical curve; no thrust fluctuation | fast vertical descent looks safer than it is |
 | Stopped rotors | parking azimuth averaged (no "aligned" drag benefit) | |
-| Electrical | winding inductance, motor/ESC temperature, battery RC transients, ageing, cell imbalance; current limit not enforced | high-current sag timing and overheating are not captured |
+| Electrical | winding inductance, motor/ESC temperature, battery RC transients, ageing, cell imbalance; the battery's continuous current rating is reported but not enforced (the ESC phase-current limit `Imax` is enforced) | high-current sag timing and overheating are not captured |
 | Environment | uniform wind over the whole airframe (no rotational gusts), no terrain or building wake, no wing ground effect, no rain or icing | gust response is optimistic for large spans |
 | Failures | no motor-out, servo jam or sensor-loss injection | redundancy claims cannot be tested here |
 
 Rotor section data are calibrated defaults, not measured blades. Changing only prop pitch moves reference-mission energy noticeably (see "Prop-pitch matching" in `trade-study/results.md`), so bench-test the chosen props before fixing the power budget.
+
+### What these limits mean for the configuration comparison
+
+The three lowest-energy designs are close (`trade-study/results.json`):
+
+| Design | Reference-mission energy | vs tilt-2p2 | Trimmed cruise power (design speed) |
+|---|---:|---:|---:|
+| tilt-2p2 | 183.7 Wh | | 217.7 W (17 m/s) |
+| quadplane | 187.6 Wh | +2.1 % | 224.0 W (17 m/s) |
+| tailsitter-quad | 192.4 Wh | +4.7 % | 233.1 W (18 m/s) |
+
+Cruise is about 89 % of the mission energy (163 of 184 Wh for tilt-2p2), so a cruise-power error of about 2.5 % (5 W, i.e. 3.9 Wh over 45 min) on one design would close the tilt-2p2–quadplane gap.
+
+The sensitivity study in `trade-study/results.md` applies each perturbation (C_D0, battery specific energy, cruise propulsive efficiency, figure of merit, hotel power) to all designs at once, so it does not test errors that affect one design more than another. Several effects in the table above do exactly that:
+
+- **Stopped-rotor drag:** the parking azimuth is averaged, so a rotor that stops aligned with the flow gets no drag credit. In cruise the quadplane carries four stopped, non-folding lift rotors, tilt-2p2 two, and the tailsitter two folded props.
+- **Interference:** rotors do not see each other's wakes or the wing's upwash (rotor wakes on the wing are modelled, §3.3). The designs differ in rotor count and placement, so this error is design-specific.
+- **Rotor data:** checked against published static data only to ±15 %.
+- **Prop selection:** changing only the pitch already moves mission energy by about 3–6 %: tilt-2p2 184 → 173 Wh, quadplane 188 → 183 Wh, tailsitter 192 → 182 Wh (`trade-study/results.md`, prop-pitch matching).
+
+The flown 45-min missions reproduce the trim-based energies within 0.13 %. That confirms the method against this model, not the model itself. The model is not precise enough to settle the order of these three designs at a 2–5 % gap. Bench data for the chosen props, and flight data, would settle it. Until then, choosing between them is a decision for the team, which should weigh this uncertainty; the model's ranking alone does not settle it.
