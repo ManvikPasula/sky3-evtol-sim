@@ -67,9 +67,9 @@
 //   table grid; the H-force is included. Mechanism check (tradestudy.propMatchingCheck): with only the prop pitch
 //   raised 12 → 18 in, the airplane-mode power falls 292 → 211 W while the cheapest converted trim stays 202–209 W —
 //   partial conversion recovers the loss of a prop pitched for hover (what a cruise-biased or variable-pitch prop
-//   would also do); with this motor more pitch costs T/W (1.88 → 1.72 at 14 in, < 1.8). NOT modelled, estimated here: the nacelle drag bodies
-//   keep their cruise-orientation CdA when the nacelle tilts — re-trimming with the CdA rotated with the rotor axis
-//   (opts.nacelleCorrection) lowers the Osprey saving from 28 % to ≈ 24 % at 17 m/s. Not modelled at all: 1P blade
+//   would also do); with this motor more pitch costs T/W (1.88 → 1.72 at 14 in, < 1.8). The nacelle drag bodies are attached to their tilt
+//   assembly in the plant (drag tensor and position rotate with the tilt; audit F05), which replaced the earlier
+//   analysis-only re-trim (it had lowered the Osprey saving from 28 % to ≈ 24 % at 17 m/s). Not modelled at all: 1P blade
 //   and hub loads of rigid fixed-pitch props at μ ≈ 0.24 / 58° incidence (loads, fatigue, noise — not power) and
 //   rotor–wing interference on the rotor inflow. The other tilting designs gain nothing (tilt-2p2, tilt-tri,
 //   tilt-quad ≤ 0.3 %: their cruise props are sized for cruise) or 1–3 % (tiltwing-tandem at 14–17 m/s: a few degrees
@@ -445,119 +445,374 @@ export function transitionEnergyEstimate(model, pc) {
   return { frontWh: frontJ / 3600, backWh: backJ / 3600, totalWh: (frontJ + backJ) / 3600, frontS: vT / aF + (tr.p2Dur ?? 1), backS: vC / aB, vTrans: vT, etaPropulsive: eta, accelToCruiseWh: accelJ / 3600, etaCruise: etaC, method: 'power-curve integral' };
 }
 
-/** Pack current (A) that delivers bus power P at state of charge soc (P = (OCV − I·R)·I); NaN if impossible. */
-function packCurrent(bat, soc, P) {
-  const E = bat.packOCV(soc), R = bat.packR(soc);
-  const disc = E * E - 4 * R * P;
-  if (disc < 0) return NaN;
-  return R > 1e-12 ? (E - Math.sqrt(disc)) / (2 * R) : P / E;
+// ------------------------------------------------------------------------------------------ pack budget engine (F20)
+//
+// Every endurance budget in this file (enduranceBudget / enduranceEstimate = isothermal pack, enduranceThermal = self-
+// heating pack) integrates the SAME pack model and operating limits as the simulator's plant (physics audit F02/F19/F20):
+//   state  q = conserved charge drawn (Ah; the plant's usedAh) and the pack temperature T (°C; fixed when isothermal);
+//   pack   E = battery.ocvQ(q) (OCV from the electrochemical SoC), R = battery.packRQ(q, T), limits = battery.limitsAt(q, T);
+//   load   a constant BUS power P (trimmed electrical power incl. avionics); the pack current is the upper (stable) root
+//          of P = (E − I·R)·I — the plant's solveBus at an unsaturated point, where the governor ESCs draw constant power.
+// FEASIBILITY AT EVERY INTEGRATION STAGE (classical RK4 on (q, T); 1 s steps in hover, 5 s in cruise): the power must be
+//   deliverable (E² ≥ 4RP), the deliverable charge not exhausted, the loaded voltage ≥ the OPERATING cutoff V_cut and the
+//   pack current ≤ the ENFORCED discharge limit I_dis,max(q, T) (temperature-derated above 60 °C, battery.limitsAt). A
+//   stage that violates one ends the segment: the crossing is located by bisection of the failing step (event-handled
+//   cutoff, |Δt| ≤ 1e-7 s), not at a step boundary. Operation above the CONTINUOUS rating (possible only below an
+//   explicit pulse rating) and pack temperatures above 60 °C (start of the derating) are flagged (limitsOk = false).
+// RESERVE (reserveFrac, default 0.2 = SKY3-001) is a CHARGE reserve: at touchdown the charge still deliverable above the
+//   operating cutoff while hovering at the landing-hover power P_h at the touchdown pack temperature T_td (frozen),
+//       Q_res = q_cut − q_td,   q_cut = battery.chargeAtCutoff(P_h / V_cut, T_td)
+//   (at the cutoff point V = V_cut, so the constant-power hover current there is P_h / V_cut), must be ≥ reserveFrac × the
+//   mission's usable charge Q_use = q_cut − q_0 (q_0 = charge drawn at take-off). The same reserve is reported as energy
+//   (reserveWh = P_h × the hover time it buys, bus side) and as hover minutes (reserve.hoverMinutes, integrated at T_td
+//   to the cutoff event). It is neither a 20 % energy nor a 20 % time reserve (those differ: the loaded voltage is lowest
+//   at the end); reserve.energyFracOfUsable gives the energy share for requirements phrased that way.
+// STATUS: 'complete' (all segments flown within the limits, reserve met, cruise > 0) | 'infeasible' (reason names the
+//   segment — take-off, cruise, landing, reserve — and the violated limit) | 'partial' (cruise stopped at the 6 h cap, or
+//   the transition energy was not available and is missing from the budget). feasible ⇔ status 'complete'.
+// LANDING STATE (landing): charge drawn, SoC (electrochemical / deliverable), pack temperature, hover current and loaded
+//   voltage at touchdown; enduranceEstimate / enduranceThermal add the static T/W at that state (staticThrustToWeight,
+//   same pack state and limits) — the propulsion capability left for a go-around or a gusty landing.
+const BUDGET_DT_HOVER = 1, BUDGET_DT_CRUISE = 5, BUDGET_MAX_CRUISE_S = 6 * 3600, BUDGET_DERATE_C = 60;
+const RK4_W = [1 / 6, 1 / 3, 1 / 3, 1 / 6];
+
+/**
+ * Pack view in conserved-charge form (battery.js API). A helper without that API (tests' ideal pack, legacy one-SoC
+ * objects) is read as SoC = 1 − q / capacityAh with the cutoff voltage (and the reported maxCurrent) as its only limits.
+ * heat(T, I, T_amb, q, socDel) → dT/dt, or null (isothermal).
+ */
+function packView(bat, heat = null) {
+  if (bat && typeof bat.ocvQ === 'function' && typeof bat.limitsAt === 'function') {
+    const buf = {};
+    return {
+      qApi: true, cutoffV: bat.cutoffV, capAt: (T) => bat.capacityAhAt(T), nominalAh: bat.nominalAh,
+      E: (q) => bat.ocvQ(q), R: (q, T) => bat.packRQ(q, T), limits: (q, T) => bat.limitsAt(q, T, buf),
+      qCut: (I, T) => bat.chargeAtCutoff(I, T), heat,
+    };
+  }
+  const cap = bat.capacityAh, sOf = (q) => clamp(1 - q / cap, 0, 1);
+  const L = { IdisCont: bat.maxCurrent > 0 ? bat.maxCurrent : Infinity, IdisMax: Infinity, Vcut: bat.cutoffV, exhausted: false, socDel: 1 };
+  return {
+    qApi: false, cutoffV: bat.cutoffV, capAt: () => cap, nominalAh: cap,
+    E: (q) => bat.packOCV(sOf(q)), R: (q) => bat.packR(sOf(q)),
+    limits: (q) => { L.exhausted = q >= cap; L.socDel = 1 - q / cap; return L; },
+    qCut: (I) => (1 - bat.socAtCutoff(I)) * cap, heat: null,
+  };
+}
+
+/** Constant-power operating point at (q, T) into pt { I, V, L }; returns null (feasible) or the violated limit. */
+function packPoint(pv, q, T, P, pt) {
+  const L = pv.limits(q, T), E = pv.E(q), R = pv.R(q, T);
+  pt.L = L; pt.I = NaN; pt.V = NaN;
+  if (L.exhausted) return 'exhausted';
+  let I;
+  if (R > 1e-12) {
+    const d = E * E - 4 * R * P;
+    if (!(d >= 0)) return 'power';
+    I = (E - Math.sqrt(d)) / (2 * R);
+  } else if (E > 0) I = P / E;
+  else return 'power';
+  pt.I = I; pt.V = E - I * R;
+  if (pt.V < L.Vcut - 1e-9) return 'cutoff';
+  if (I > L.IdisMax * (1 + 1e-9)) return 'current-limit';
+  return null;
+}
+
+const budgetState = (q, T, t = 0) => ({ q, T, t, Imax: 0, Vmin: Infinity, Tmax: T, Tmin: T, tAboveCont: 0, tDerated: 0 });
+
+/**
+ * One classical RK4 step of (q, T) at constant bus power P over h. Every stage is checked (packPoint); returns the new
+ * state (path statistics carried forward) or the name of the first violated limit.
+ */
+function budgetRk4(pv, s, P, h, Ta, heatOn, pt) {
+  const k = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  const c = [0, 0.5, 0.5, 1];
+  let q = s.q, T = s.T;
+  for (let j = 0; j < 4; j++) {
+    if (j > 0) { q = s.q + c[j] * h * k[j - 1][0]; T = s.T + c[j] * h * k[j - 1][1]; }
+    const why = packPoint(pv, q, T, P, pt);
+    if (why) return why;
+    k[j][0] = pt.I / 3600;
+    k[j][1] = heatOn && pv.heat ? pv.heat(T, pt.I, Ta, q, pt.L.socDel) : 0;
+    k[j][2] = pt.I; k[j][3] = pt.V;
+    k[j].above = pt.I > pt.L.IdisCont * (1 + 1e-9);
+  }
+  const n = { q: s.q + (h / 6) * (k[0][0] + 2 * k[1][0] + 2 * k[2][0] + k[3][0]), T: s.T + (h / 6) * (k[0][1] + 2 * k[1][1] + 2 * k[2][1] + k[3][1]), t: s.t + h,
+    Imax: s.Imax, Vmin: s.Vmin, Tmax: s.Tmax, Tmin: s.Tmin, tAboveCont: s.tAboveCont, tDerated: s.tDerated };
+  for (let j = 0; j < 4; j++) {
+    if (k[j][2] > n.Imax) n.Imax = k[j][2];
+    if (k[j][3] < n.Vmin) n.Vmin = k[j][3];
+    if (k[j].above) n.tAboveCont += RK4_W[j] * h;
+  }
+  if (n.T > n.Tmax) n.Tmax = n.T;
+  if (n.T < n.Tmin) n.Tmin = n.T;
+  if (Math.max(s.T, n.T) > BUDGET_DERATE_C) n.tDerated += h;
+  return n;
 }
 
 /**
- * Endurance & range estimate — CHARGE-BASED to the cutoff voltage, at the battery temperature of the ctx.
- * Mission: hover hoverTimeS/2 → front transition → cruise at cruiseV → back transition → hover hoverTimeS/2,
- * landing with a reserve. Transition energy is flown as an equivalent time at hover power (similar current).
- *   1. Landing cutoff: at the cutoff point the terminal voltage equals V_cut, so the landing-hover current is
- *      exactly I_cut = P_hover / V_cut and the end-of-discharge state of charge is s_cut = socAtCutoff(I_cut)
- *      (the high hover current at low SoC and, when cold, high resistance is what ends the flight — not the
- *      1C rating the battery's nominal usableWh refers to).
- *   2. Reserve: reserveFrac of the usable charge between soc0 and s_cut stays in the pack after landing.
- *   3. Each phase draws I(s) = packCurrent(P, s) (pack OCV(s) and R(s, T) with sag) and is integrated in SoC.
+ * Constant bus power P for duration t (steps ≤ dt) from state s. Returns { s, ok, why }: on a violated limit the segment
+ * ends at the located event (largest feasible partial step, bisection to 1e-7 s), s = the state there.
+ */
+function budgetSegment(pv, s, P, t, dt, Ta, heatOn, pt) {
+  if (!(t > 0)) return { s, ok: true, why: null };
+  const n = Math.max(1, Math.ceil(t / dt - 1e-9)), h = t / n;
+  for (let i = 0; i < n; i++) {
+    const r = budgetRk4(pv, s, P, h, Ta, heatOn, pt);
+    if (typeof r === 'string') {
+      let a = 0, b = h, sa = s;
+      for (let it = 0; it < 48 && b - a > 1e-7; it++) {
+        const m = 0.5 * (a + b), rm = budgetRk4(pv, s, P, m, Ta, heatOn, pt);
+        if (typeof rm === 'string') b = m; else { a = m; sa = rm; }
+      }
+      return { s: sa, ok: false, why: r };
+    }
+    s = r;
+  }
+  return { s, ok: true, why: null };
+}
+
+/**
+ * Reduced-order mission budget on a pack view (header above): take-off segment (hover hoverTimeS/2 + half the transition
+ * energy as equivalent hover time at P_h) → cruise at P_c → landing segment (same as take-off), cruise as long as the
+ * landing still ends with the charge reserve. o: { pHover, pCruise, hoverTimeS = 90, transitionEnergyWh = 0,
+ * reserveFrac = 0.2, q0 = 0, T0, Ta, heatOn, dtCruise = 5 }.
+ */
+function packMissionBudget(pv, o) {
+  const ph = o.pHover, pc = o.pCruise, hoverTimeS = o.hoverTimeS ?? 90, reserveFrac = o.reserveFrac ?? 0.2;
+  const trOk = Number.isFinite(o.transitionEnergyWh);
+  const tTr = trOk && o.transitionEnergyWh > 0 ? (o.transitionEnergyWh * 3600) / ph : 0;
+  const tSeg = hoverTimeS / 2 + tTr / 2, dtC = o.dtCruise ?? BUDGET_DT_CRUISE;
+  const q0 = o.q0 ?? 0, Ta = o.Ta, heatOn = !!o.heatOn, pt = {};
+  const Vcut = pv.cutoffV;
+  const out = { status: 'infeasible', reason: null, segment: null, limit: null, tTr, tSeg, q0, tCr: 0, sC0: null, sEnd: null, sTd: null, cruiseEndedBy: null };
+  const s0 = budgetState(q0, o.T0);
+  const fail = (segment, limit, reason, extra = {}) => Object.assign(out, { status: 'infeasible', segment, limit, reason, ...extra });
+  {
+    const p0 = packPoint(pv, q0, o.T0, ph, pt);
+    if (p0) return fail('take-off', p0, `take-off: the pack cannot deliver the hover power within its limits (${p0})`);
+  }
+  const A = budgetSegment(pv, s0, ph, tSeg, BUDGET_DT_HOVER, Ta, heatOn, pt);
+  if (!A.ok) return fail('take-off', A.why, `take-off segment: ${A.why} after ${A.s.t.toFixed(1)} s`, { sTd: A.s });
+  const sC0 = A.s;
+  out.sC0 = sC0;
+  // landing from a cruise-end state: touchdown state and the reserve margin (Ah; ≥ 0 ⇔ reserve met)
+  const land = (s) => {
+    const L = budgetSegment(pv, s, ph, tSeg, BUDGET_DT_HOVER, Ta, heatOn, pt);
+    if (!L.ok) return { ok: false, margin: -Infinity, why: L.why, s: L.s };
+    const qc = pv.qCut(ph / Vcut, L.s.T);
+    const need = reserveFrac * (qc - q0);
+    return { ok: true, margin: qc - L.s.q - need, s: L.s, qCut: qc, need };
+  };
+  const L0 = land(sC0);
+  if (!L0.ok) return fail('landing', L0.why, `landing segment: ${L0.why} even without cruise`, { sTd: L0.s });
+  if (L0.margin < 0) return fail('reserve', 'reserve', 'no energy left for cruise after hover, transitions and reserve', { sTd: L0.s, qCut: L0.qCut, needQ: L0.need });
+  // cruise states every dtC until a limit event, the 6 h cap or (checked once a minute) well past the end
+  const states = [sC0];
+  let cruiseWhy = null;
+  for (let s = sC0; s.t - sC0.t < BUDGET_MAX_CRUISE_S;) {
+    const r = budgetSegment(pv, s, pc, dtC, dtC, Ta, heatOn, pt);
+    if (r.s !== s) states.push(r.s);
+    if (!r.ok) { cruiseWhy = r.why; break; }
+    s = r.s;
+    if (states.length % 12 === 0 && land(s).margin < 0) break;
+  }
+  let lo = 0, hi = states.length - 1, Lend;
+  if ((Lend = land(states[hi])).margin >= 0) lo = hi;
+  else {
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (land(states[m]).margin >= 0) lo = m; else hi = m; }
+    Lend = null;
+  }
+  let sEnd = states[lo];
+  if (lo < states.length - 1) {
+    // refine inside the last cruise step: largest partial step whose landing still meets the reserve
+    // (Illinois regula falsi on the smooth margin, bisection while the landing itself is infeasible; |Δt| ≤ 1e-9 s)
+    const hMax = states[lo + 1].t - states[lo].t;
+    const mAt = (h) => { const r = budgetRk4(pv, states[lo], pc, h, Ta, heatOn, pt); return typeof r === 'string' ? { m: -Infinity, s: null } : { m: land(r).margin, s: r }; };
+    let a = 0, b = hMax, fa = land(sEnd).margin, fb = mAt(hMax).m, sa = sEnd, side = 0;
+    for (let it = 0; it < 60 && b - a > 1e-9; it++) {
+      let m = Number.isFinite(fb) && fa - fb > 0 ? a + (fa * (b - a)) / (fa - fb) : 0.5 * (a + b);
+      if (!(m > a && m < b)) m = 0.5 * (a + b);
+      const r = mAt(m);
+      if (r.m >= 0) { a = m; fa = r.m; sa = r.s; if (side === 1) fb *= 0.5; side = 1; if (fa <= 1e-12) break; } else { b = m; fb = r.m; if (side === -1) fa *= 0.5; side = -1; }
+    }
+    sEnd = sa;
+    out.cruiseEndedBy = 'reserve';
+  } else out.cruiseEndedBy = cruiseWhy ? `cruise ${cruiseWhy}` : 'cruise cap';
+  const L = Lend && sEnd === states[hi] ? Lend : land(sEnd);
+  out.sEnd = sEnd; out.sTd = L.s; out.qCut = L.qCut; out.needQ = L.need; out.reserveQ = L.qCut - L.s.q;
+  out.tCr = sEnd.t - sC0.t;
+  // reserve as hover time at the frozen touchdown temperature, to the first limit event (normally the cutoff)
+  const R = budgetSegment(pv, budgetState(L.s.q, L.s.T), ph, 4 * 3600, BUDGET_DT_HOVER, Ta, false, pt);
+  out.tRes = R.s.t; out.reserveEndedBy = R.ok ? 'cap' : R.why;
+  const pTd = {}; packPoint(pv, L.s.q, L.s.T, ph, pTd);
+  out.hoverAtTd = { I: pTd.I, V: pTd.V };
+  if (!(out.tCr > 0)) return fail('reserve', 'reserve', 'no energy left for cruise after hover, transitions and reserve');
+  if (out.cruiseEndedBy === 'cruise cap') { out.status = 'partial'; out.reason = `cruise stopped at the ${BUDGET_MAX_CRUISE_S / 3600} h integration cap`; }
+  else if (!trOk) { out.status = 'partial'; out.reason = 'transition energy not available: missing from the budget'; }
+  else { out.status = 'complete'; out.reason = null; }
+  if (cruiseWhy && out.cruiseEndedBy !== 'reserve') out.reason = (out.reason ? out.reason + '; ' : '') + `cruise ended by the ${cruiseWhy} limit before the reserve`;
+  return out;
+}
+
+/** Plain-data result fields shared by the isothermal and thermal budgets (pack state at touchdown, reserve, extrema). */
+function budgetReport(pv, bat, core, ph, pc, hoverTimeS, reserveFrac) {
+  const td = core.sTd, capTd = pv.capAt(td.T);
+  const nomAh = pv.nominalAh || capTd;
+  const P = bat && bat.P > 0 ? bat.P : 1, S = bat && bat.S > 0 ? bat.S : 1;
+  const stats = td;
+  const L = pv.limits(td.q, td.T);
+  const IdisCont = L.IdisCont;
+  const violations = [];
+  if (stats.tAboveCont > 0) violations.push({ name: 'above-continuous-rating', timeS: stats.tAboveCont, peakA: stats.Imax, limitA: IdisCont });
+  if (stats.tDerated > 0) violations.push({ name: 'pack-temperature-derating', timeS: stats.tDerated, maxC: stats.Tmax, limitC: BUDGET_DERATE_C });
+  const reserveWh = (ph * (core.tRes || 0)) / 3600;
+  const usableQ = core.qCut - core.q0;
+  return {
+    status: core.status, limitsOk: violations.length === 0, violations, cruiseEndedBy: core.cruiseEndedBy,
+    reserve: {
+      definition: 'charge deliverable above the operating cutoff at the landing-hover power and the touchdown pack temperature, ≥ reserveFrac × the usable charge',
+      fraction: reserveFrac, chargeAh: core.reserveQ, requiredAh: core.needQ, usableChargeAh: usableQ, hoverMinutes: (core.tRes || 0) / 60, energyWh: reserveWh,
+      energyFracOfUsable: null, endedBy: core.reserveEndedBy,
+    },
+    landing: {
+      usedAh: td.q, socEc: 1 - td.q / nomAh, socDeliverable: 1 - td.q / capTd, packTempC: td.T,
+      hoverCurrentA: core.hoverAtTd?.I ?? null, hoverCellCurrentA: Number.isFinite(core.hoverAtTd?.I) ? core.hoverAtTd.I / P : null,
+      hoverLoadedV: core.hoverAtTd?.V ?? null, hoverLoadedCellV: Number.isFinite(core.hoverAtTd?.V) ? core.hoverAtTd.V / S : null,
+      tw: null, twBalanced: null,
+    },
+    peaks: { peakCurrentA: stats.Imax, peakCellCurrentA: stats.Imax / P, minLoadedV: Number.isFinite(stats.Vmin) ? stats.Vmin : null,
+      minLoadedCellV: Number.isFinite(stats.Vmin) ? stats.Vmin / S : null, continuousLimitA: IdisCont, timeAboveContinuousS: stats.tAboveCont,
+      packTempMaxC: stats.Tmax, packTempMinC: stats.Tmin, timeDeratedS: stats.tDerated },
+  };
+}
+
+/** Static T/W at a budget's touchdown state (opts.model with rotors only; null otherwise). */
+function landingThrustToWeight(model, env, res, opts) {
+  if (!res || !res.landing || !model || !Array.isArray(model.rotors) || !model.rotors.length || opts.landingTW === false) return;
+  try {
+    const t = staticThrustToWeight(model, env, { ctx: opts.ctx, battery: opts.battery, usedAh: res.landing.usedAh, packTempC: res.landing.packTempC });
+    res.landing.tw = t.tw; res.landing.twBalanced = t.twBalanced; res.landing.twLimit = t.limit; res.landing.twVbus = t.Vbus; res.landing.twCellCurrentA = t.cellCurrentA;
+  } catch { /* T/W at landing is informational */ }
+}
+
+/**
+ * Endurance & range estimate — conserved-charge budget to the operating cutoff with the plant's pack model and limits
+ * (pack budget engine above), isothermal at the battery temperature of the ctx (pack = ambient for the whole flight:
+ * conservative; enduranceThermal adds self-heating).
+ * Mission: hover hoverTimeS/2 → front transition → cruise at cruiseV → back transition → hover hoverTimeS/2, landing with
+ * the charge reserve (engine header: RESERVE). Transition energy is flown as an equivalent time at hover power (similar
+ * current; flown-vs-budget comparison in the lead's F20 report).
  *   cruiseMinutes = time between the end of the front transition and the start of the back transition.
- *   usableWh = energy delivered along this profile from soc0 to s_cut (incl. the reserve).
- *   availableWh = energy delivered above the reserve (hover + transitions + cruise) = usableWh − reserveWh.
+ *   availableWh = bus energy of hover + transitions + cruise; usableWh = availableWh + reserveWh (bus energy the reserve
+ *   charge delivers at the landing-hover power).
+ *   status / limitsOk / violations / reserve / landing (incl. the static T/W at the touchdown state) / peaks: engine header.
  * opts: { cruiseV, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1, ctx, pHover, pCruise,
- *         battery (a battery.js helper to use instead of the ctx's) }
+ *         battery (a battery.js helper to use instead of the ctx's), landingTW (false: skip the landing T/W) }
  */
 export function enduranceEstimate(model, env = {}, opts = {}) {
   const ctx = getCtx(model, env, opts.ctx);
   const bat = opts.battery || ctx.battery;
-  const fail = (reason, extra = {}) => ({ feasible: false, reason, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, usableWh: bat ? bat.usableWh : 0, availableWh: 0, budget: null, tempC: ctx.tempC, cruiseV: opts.cruiseV, ...extra });
+  const fail = (reason, extra = {}) => ({ feasible: false, status: 'infeasible', reason, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, usableWh: bat ? bat.usableWh : 0, availableWh: 0, budget: null, tempC: ctx.tempC, cruiseV: opts.cruiseV, ...extra });
   if (!bat) return fail('no battery');
   const ph = opts.pHover ?? trimHover(ctx).Pbus;
   let pc = opts.pCruise;
   if (pc == null) { const r = cruiseTrim(model, env, opts.cruiseV, ctx); pc = r ? r.Pbus : null; }
   if (!Number.isFinite(ph)) return fail('no hover trim');
   if (!Number.isFinite(pc)) return fail(`no fixed-wing trim at ${opts.cruiseV} m/s`, { hoverPowerW: ph });
-  return enduranceBudget(bat, { ...opts, pHover: ph, pCruise: pc, tempC: ctx.tempC });
+  const res = enduranceBudget(bat, { ...opts, pHover: ph, pCruise: pc, tempC: ctx.tempC });
+  landingThrustToWeight(model, { ...env, tempC: ctx.tempC }, res, { ...opts, ctx, battery: bat });
+  return res;
 }
 
 /**
- * Core of enduranceEstimate for a given battery helper (createBattery(spec, T)) and given powers — no trim,
- * no model: usable from plain data (sensitivity study, worker results). Same method and result as above.
- * opts: { cruiseV, pHover, pCruise, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1, tempC }
+ * Core of enduranceEstimate for a given battery helper (createBattery(spec, T)) and given powers — no trim, no model:
+ * usable from plain data (sensitivity study, worker results). Isothermal at opts.tempC (default the helper's
+ * construction temperature). Same method and result fields as enduranceEstimate (no landing T/W: it needs the model).
+ * opts: { cruiseV, pHover, pCruise, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1, tempC, dtCruise }
  */
 export function enduranceBudget(bat, opts = {}) {
-  const { cruiseV, hoverTimeS = 90, transitionEnergyWh = 0, reserveFrac = 0.2, soc0 = 1 } = opts;
+  const { cruiseV, hoverTimeS = 90, reserveFrac = 0.2, soc0 = 1 } = opts;
+  const transitionEnergyWh = opts.transitionEnergyWh === undefined ? 0 : opts.transitionEnergyWh;
   const ph = opts.pHover, pc = opts.pCruise;
   const tempC = opts.tempC ?? bat?.tempC;
-  const fail = (reason, extra = {}) => ({ feasible: false, reason, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, usableWh: bat ? bat.usableWh : 0, availableWh: 0, budget: null, tempC, cruiseV, ...extra });
+  const fail = (reason, extra = {}) => ({ feasible: false, status: 'infeasible', reason, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, usableWh: bat ? bat.usableWh : 0, availableWh: 0, budget: null, tempC, cruiseV, ...extra });
   if (!bat) return fail('no battery');
   if (!Number.isFinite(ph)) return fail('no hover power');
   if (!Number.isFinite(pc)) return fail('no cruise power', { hoverPowerW: ph });
-  const cap = bat.capacityAh, Vcut = bat.cutoffV;
-  const Icut = ph / Vcut;
-  const sCut = bat.socAtCutoff(Icut);
-  if (sCut >= soc0) return fail('hover current exceeds what the pack can deliver above cutoff', { hoverPowerW: ph, cruisePowerW: pc });
-  const sRes = sCut + reserveFrac * (soc0 - sCut);
-  // integrate a constant-power phase over time t from soc s; returns { s, ok }
-  const drainTime = (s, P, t) => {
-    const nn = Math.max(4, Math.ceil(t / 5));
-    const dt = t / nn;
-    for (let i = 0; i < nn; i++) {
-      const I1 = packCurrent(bat, s, P);
-      const I2 = packCurrent(bat, s - (I1 * dt) / 3600 / cap, P);
-      if (!Number.isFinite(I1) || !Number.isFinite(I2)) return { s, ok: false };
-      s -= ((0.5 * (I1 + I2)) * dt) / 3600 / cap;
-    }
-    return { s, ok: true };
-  };
-  const tTr = Number.isFinite(transitionEnergyWh) && transitionEnergyWh > 0 ? (transitionEnergyWh * 3600) / ph : 0;   // both ways
-  const tH = hoverTimeS / 2;
-  // take-off segment
-  let a = drainTime(soc0, ph, tH + tTr / 2);
-  if (!a.ok) return fail('take-off segment exceeds the pack', { hoverPowerW: ph, cruisePowerW: pc });
-  const sCruise0 = a.s;
-  // landing segment (back transition + hover) must end at ≥ sRes: find its start SoC by fixed point
-  let sLand = sRes;
-  for (let it = 0; it < 4; it++) {
-    const d = drainTime(sLand, ph, tH + tTr / 2);
-    sLand += sRes - d.s;
+  const pv = packView(bat);
+  const T = Number.isFinite(tempC) ? tempC : 25;
+  const capT = pv.capAt(T);
+  const core = packMissionBudget(pv, { pHover: ph, pCruise: pc, hoverTimeS, transitionEnergyWh, reserveFrac, q0: (1 - soc0) * capT, T0: T, Ta: T, heatOn: false, dtCruise: opts.dtCruise });
+  if (core.status === 'infeasible') {
+    return fail(core.reason, { hoverPowerW: ph, cruisePowerW: pc, segment: core.segment, limit: core.limit, method: 'conserved-charge RK4 budget (plant pack model and limits), isothermal' });
   }
-  const dSoc = sCruise0 - sLand;
-  // cruise: integrate in SoC
-  let tCr = 0;
-  if (dSoc > 0) {
-    const nn = 200, h = dSoc / nn;
-    for (let i = 0; i < nn; i++) {
-      const s = sCruise0 - (i + 0.5) * h;
-      const I = packCurrent(bat, s, pc);
-      if (!Number.isFinite(I)) break;
-      tCr += (h * cap * 3600) / I;
-    }
-  }
-  // energy delivered along the profile (bus side) and the reserve energy left at the landing current
-  const reserveWh = (() => {
-    const nn = 50, h = (sRes - sCut) / nn;
-    let e = 0;
-    for (let i = 0; i < nn; i++) { const s = sCut + (i + 0.5) * h; const I = packCurrent(bat, s, ph); e += Number.isFinite(I) ? bat.terminalVoltage(s, I) * h * cap : 0; }
-    return e;
-  })();
-  const hoverWh = (ph * hoverTimeS) / 3600, transitionWh = (ph * tTr) / 3600, cruiseWh = (pc * tCr) / 3600;
-  const Ih0 = packCurrent(bat, soc0, ph), Ihend = packCurrent(bat, sRes, ph);
+  const tCr = core.tCr, tTr = core.tTr;
+  const rep = budgetReport(pv, bat, core, ph, pc, hoverTimeS, reserveFrac);
+  const hoverWh = (ph * hoverTimeS) / 3600, transitionWh = (ph * tTr) / 3600, cruiseWh = (pc * tCr) / 3600, reserveWh = rep.reserve.energyWh;
+  const usableWh = hoverWh + transitionWh + cruiseWh + reserveWh;
+  rep.reserve.energyFracOfUsable = usableWh > 0 ? reserveWh / usableWh : null;
+  const pI = {}, sMid = 0.5 * (core.sC0.q + core.sEnd.q);
+  packPoint(pv, sMid, T, pc, pI);
+  const pI0 = {}; packPoint(pv, core.q0, T, ph, pI0);
+  const qRes = core.qCut - core.needQ;
   return {
-    feasible: tCr > 0, reason: tCr > 0 ? null : 'no energy left for cruise after hover, transitions and reserve',
-    method: 'charge to cutoff at the landing-hover current, sag and temperature included',
+    feasible: core.status === 'complete', reason: core.reason,
+    method: 'conserved-charge RK4 budget to the loaded cutoff at the landing-hover current (plant pack model and limits), isothermal',
     cruiseMinutes: tCr / 60, totalMinutes: (hoverTimeS + tTr + tCr) / 60, rangeKm: (tCr * cruiseV) / 1000,
-    usableWh: hoverWh + transitionWh + cruiseWh + reserveWh, availableWh: hoverWh + transitionWh + cruiseWh, usableWh1C: bat.usableWh, nominalWh: bat.nominalWh,
+    usableWh, availableWh: hoverWh + transitionWh + cruiseWh, usableWh1C: bat.usableWh, nominalWh: bat.nominalWh,
     cruisePowerW: pc, hoverPowerW: ph, cruiseV, tempC,
     budget: { hoverWh, transitionWh, cruiseWh, reserveWh },
     battery: {
-      capacityAh: cap, capacityFactor: bat.capacityFactorT, resistanceFactor: bat.resistanceFactorT, cutoffV: Vcut,
-      socCut: sCut, socReserve: sRes, socCruiseStart: sCruise0, socCruiseEnd: sLand,
-      hoverCurrentStartA: Ih0, hoverCurrentEndA: Ihend, cruiseCurrentA: packCurrent(bat, 0.5 * (sCruise0 + sLand), pc),
-      maxCurrentA: bat.maxCurrent, hoverCurrentOk: Ihend <= bat.maxCurrent,
+      capacityAh: capT, capacityFactor: bat.capacityFactorT, resistanceFactor: bat.resistanceFactorT, cutoffV: pv.cutoffV,
+      socCut: 1 - core.qCut / capT, socReserve: 1 - qRes / capT, socCruiseStart: 1 - core.sC0.q / capT, socCruiseEnd: 1 - core.sEnd.q / capT,
+      hoverCurrentStartA: pI0.I, hoverCurrentEndA: rep.landing.hoverCurrentA, cruiseCurrentA: pI.I,
+      maxCurrentA: bat.maxCurrent, hoverCurrentOk: !(rep.peaks.peakCurrentA > bat.maxCurrent),
     },
+    ...rep,
+  };
+}
+
+/**
+ * Pack state along an arbitrary constant-power profile (a representative mission power time series: take-off, holds,
+ * transitions, turns, landing …) with the budget engine above — the plant's pack model, limits and event handling, with
+ * or without self-heating. segments: [{ P (bus W, ≥ 0), durationS, label? }]. opts: { tempC (ambient, default the
+ * helper's), packTempC0 (default ambient), heating = true, thermal (override { heatCapJK, hAWK }), q0 = 0, dt = 1 }.
+ * Returns { ok, status ('complete' | 'infeasible'), reason, segments: [{ label, P, durationS, flownS, endUsedAh,
+ * endPackTempC, ok, limit }], usedAh, energyWh (bus), packTempEndC, peaks, landing (state after the last segment) }.
+ * Used to compare the reduced-order budget with a flown mission (F20) and to budget missions that are not the
+ * hover–cruise–hover reference profile.
+ */
+export function missionProfileBudget(bat, segments, opts = {}) {
+  const Ta = opts.tempC ?? bat?.tempC ?? 25;
+  const T0 = opts.packTempC0 ?? Ta;
+  const heating = opts.heating !== false;
+  let heat = null;
+  if (heating && bat && bat.spec) {
+    const th = packThermalModel(bat.spec, opts.thermal || null);
+    heat = !opts.thermal && typeof bat.tempRateQ === 'function' ? (T, I, Tamb, q) => bat.tempRateQ(T, I, Tamb, q) : (T, I, Tamb, q, socDel) => th.rate(T, I, Tamb, clamp(socDel, 0, 1));
+  }
+  const pv = packView(bat, heat);
+  const pt = {};
+  let s = budgetState(opts.q0 ?? 0, T0);
+  const segOut = [];
+  let energyJ = 0, ok = true, reason = null;
+  for (const g of segments || []) {
+    const P = Math.max(0, g.P), d = Math.max(0, g.durationS);
+    const t0 = s.t;
+    const r = budgetSegment(pv, s, P, d, opts.dt ?? BUDGET_DT_HOVER, Ta, !!heat, pt);
+    energyJ += P * (r.s.t - t0);
+    s = r.s;
+    segOut.push({ label: g.label ?? null, P, durationS: d, flownS: s.t - t0, endUsedAh: s.q, endPackTempC: s.T, ok: r.ok, limit: r.why });
+    if (!r.ok) { ok = false; reason = `${g.label ?? 'segment'}: ${r.why} after ${(s.t - t0).toFixed(1)} of ${d.toFixed(1)} s`; break; }
+  }
+  const P0 = bat && bat.P > 0 ? bat.P : 1, S0 = bat && bat.S > 0 ? bat.S : 1;
+  const cap = pv.capAt(s.T);
+  return {
+    ok, status: ok ? 'complete' : 'infeasible', reason, segments: segOut, usedAh: s.q, energyWh: energyJ / 3600, packTempEndC: s.T,
+    peaks: { peakCurrentA: s.Imax, peakCellCurrentA: s.Imax / P0, minLoadedV: Number.isFinite(s.Vmin) ? s.Vmin : null, minLoadedCellV: Number.isFinite(s.Vmin) ? s.Vmin / S0 : null,
+      timeAboveContinuousS: s.tAboveCont, packTempMaxC: s.Tmax, packTempMinC: s.Tmin, timeDeratedS: s.tDerated },
+    landing: { usedAh: s.q, socEc: 1 - s.q / (pv.nominalAh || cap), socDeliverable: 1 - s.q / cap, packTempC: s.T },
   };
 }
 
@@ -766,52 +1021,26 @@ export function packThermalModel(spec, override = null) {
 }
 
 /**
- * Battery helper at an arbitrary pack temperature: createBattery(spec, T) on a 0.5 °C grid (cached), linear
- * interpolation of capacity, OCV and resistance between the two neighbours. SoC is tracked as used charge:
- * SoC = 1 − usedAh / capacityAh(T) (as the simulator does), so capacity "returns" as the pack warms.
- */
-function thermalBattery(spec) {
-  const H = 0.5, cache = new Map();
-  const get = (k) => { let b = cache.get(k); if (!b) { b = createBattery(spec, k * H); cache.set(k, b); } return b; };
-  return (T) => {
-    const x = T / H, k = Math.floor(x), w = x - k, a = get(k), b = get(k + 1);
-    return {
-      tempC: T, capacityAh: a.capacityAh + w * (b.capacityAh - a.capacityAh), cutoffV: a.cutoffV, maxCurrent: a.maxCurrent,
-      packOCV: (s) => a.packOCV(s) + w * (b.packOCV(s) - a.packOCV(s)),
-      packR: (s) => a.packR(s) + w * (b.packR(s) - a.packR(s)),
-    };
-  };
-}
-
-/** SoC at which the loaded voltage at current I reaches the cutoff (bisection on a thermalBattery state). */
-function socAtCutoffOf(b, I) {
-  const Vc = b.cutoffV, v = (s) => b.packOCV(s) - I * b.packR(s);
-  if (v(1) <= Vc) return 1;
-  if (v(0) >= Vc) return 0;
-  let lo = 0, hi = 1;
-  for (let it = 0; it < 50; it++) { const m = 0.5 * (lo + hi); if (v(m) > Vc) hi = m; else lo = m; }
-  return 0.5 * (lo + hi);
-}
-
-/**
- * Endurance with pack self-heating (same mission and reserve rule as enduranceEstimate, transitions as
- * equivalent hover time): time-marches used charge and pack temperature (Heun, 1 s in hover, opts.dtCruise =
- * 5 s in cruise) with the battery's capacity and resistance at the CURRENT pack temperature and the lumped
- * thermal model (packThermalModel), ambient = env.tempC (air density of the powers given / trimmed there).
- * The cruise ends at the latest time from which the landing segment still ends with SoC ≥ s_cut + reserveFrac·
- * (1 − s_cut), s_cut = cutoff SoC at the landing-hover current P_h/V_cut AT THE LANDING PACK TEMPERATURE, and
- * the loaded voltage never drops below the cutoff on the way.
+ * Endurance with pack self-heating (same mission, reserve rule, limits and status as enduranceEstimate — pack budget
+ * engine above): RK4 on the conserved charge drawn and the pack temperature (1 s steps in hover, opts.dtCruise = 5 s in
+ * cruise), the pack at its CURRENT temperature (deliverable capacity, resistance and limits from battery.js; the OCV from
+ * the conserved charge, so warming never changes it) and the lumped thermal model (packThermalModel; battery.tempRateQ
+ * when no override is given — the plant's own heat equation), ambient = env.tempC (air density of the powers given /
+ * trimmed there). The cruise ends at the latest time from which the landing segment still ends with the charge reserve at
+ * the TOUCHDOWN pack temperature, every stage within the limits.
  * opts: { cruiseV, pHover, pCruise, transitionEnergyWh = 0, hoverTimeS = 90, reserveFrac = 0.2,
- *         packTempC0 (default ambient), thermal (override { heatCapJK, hAWK }), dtCruise = 5, ctx, batterySpec }
- * Returns { feasible, reason, cruiseMinutes, totalMinutes, rangeKm, ambientC, packTempStartC, packTempLandC (at
- * the start of the landing segment), packTempEndC, packTempMaxC, packTempMinC, socEnd, socCut, thermal: { source,
- * heatCapJK, hAWK, tauS }, hoverPowerW, cruisePowerW }.
+ *         packTempC0 (default ambient), thermal (override { heatCapJK, hAWK }), dtCruise = 5, ctx, batterySpec, landingTW }
+ * Returns { feasible, status, reason, cruiseMinutes, totalMinutes, rangeKm, ambientC, packTempStartC, packTempLandC (at
+ * the start of the landing segment), packTempEndC (touchdown), packTempMaxC, packTempMinC, socEnd, socCut (deliverable
+ * fractions at the touchdown temperature), thermal: { source, heatCapJK, hAWK, tauS }, hoverPowerW, cruisePowerW,
+ * limitsOk, violations, reserve, landing (incl. T/W at touchdown), peaks }.
  */
 export function enduranceThermal(model, env = {}, opts = {}) {
   const Ta = env.tempC ?? 15;
   const spec = opts.batterySpec || model.battery;
   const cruiseV = opts.cruiseV ?? model.control?.cruiseSpeed ?? 17;
-  const { hoverTimeS = 90, reserveFrac = 0.2, transitionEnergyWh = 0 } = opts;
+  const { hoverTimeS = 90, reserveFrac = 0.2 } = opts;
+  const transitionEnergyWh = opts.transitionEnergyWh === undefined ? 0 : opts.transitionEnergyWh;
   let ph = opts.pHover, pc = opts.pCruise;
   if (!Number.isFinite(ph) || !Number.isFinite(pc)) {
     const ctx = opts.ctx && opts.ctx.model === model && opts.ctx.tempC === Ta ? opts.ctx : makeTrimContext(model, env);
@@ -820,73 +1049,33 @@ export function enduranceThermal(model, env = {}, opts = {}) {
   }
   const T0 = opts.packTempC0 ?? Ta;
   const th = spec ? packThermalModel(spec, opts.thermal || null) : null;
-  const base = { feasible: false, cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, ambientC: Ta, packTempStartC: T0, cruiseV, hoverPowerW: ph, cruisePowerW: pc, thermal: th && { source: th.source, heatCapJK: th.heatCapJK, hAWK: th.hAWK, tauS: th.tauS } };
+  const base = { feasible: false, status: 'infeasible', cruiseMinutes: 0, totalMinutes: 0, rangeKm: 0, ambientC: Ta, packTempStartC: T0, cruiseV, hoverPowerW: ph, cruisePowerW: pc, thermal: th && { source: th.source, heatCapJK: th.heatCapJK, hAWK: th.hAWK, tauS: th.tauS } };
   if (!spec) return { ...base, reason: 'no battery' };
   if (!Number.isFinite(ph) || !Number.isFinite(pc)) return { ...base, reason: !Number.isFinite(ph) ? 'no hover trim' : `no fixed-wing trim at ${cruiseV} m/s` };
-  const batAt = thermalBattery(spec);
-  const Vcut = batAt(T0).cutoffV;
-  const dtC = opts.dtCruise ?? 5;
-  const deriv = (q, T, P) => {
-    const b = batAt(T), soc = 1 - q / b.capacityAh;
-    const I = packCurrent(b, soc, P);
-    return { I, V: b.packOCV(soc) - I * b.packR(soc), dq: I / 3600, dT: Number.isFinite(I) ? th.rate(T, I, Ta, soc) : NaN };
-  };
-  // one Heun step; null if the pack cannot deliver P or the loaded voltage is below the cutoff
-  const step = (s, P, dt) => {
-    const a = deriv(s.q, s.T, P);
-    if (!Number.isFinite(a.I) || a.V < Vcut - 1e-9) return null;
-    const b = deriv(s.q + a.dq * dt, s.T + a.dT * dt, P);
-    if (!Number.isFinite(b.I) || b.V < Vcut - 1e-9) return null;
-    const T = s.T + 0.5 * (a.dT + b.dT) * dt;
-    return { q: s.q + 0.5 * (a.dq + b.dq) * dt, T, t: s.t + dt, Tmax: Math.max(s.Tmax, T), Tmin: Math.min(s.Tmin, T) };
-  };
-  const run = (s, P, t, dt) => {
-    if (!(t > 0)) return s;
-    const n = Math.max(1, Math.ceil(t / dt - 1e-9)), h = t / n;
-    for (let i = 0; i < n && s; i++) s = step(s, P, h);
-    return s;
-  };
-  const tTr = transitionEnergyWh > 0 ? (transitionEnergyWh * 3600) / ph : 0;
-  const tSeg = hoverTimeS / 2 + tTr / 2;
-  const s0 = { q: 0, T: T0, t: 0, Tmax: T0, Tmin: T0 };
-  const sC0 = run(s0, ph, tSeg, 1);
-  if (!sC0) return { ...base, reason: 'take-off segment: the pack cannot deliver the hover power above the cutoff voltage' };
-  const land = (s) => {
-    const e = run(s, ph, tSeg, 1);
-    if (!e) return { margin: -1, e: null };
-    const b = batAt(e.T), sCut = socAtCutoffOf(b, ph / Vcut), soc = 1 - e.q / b.capacityAh;
-    return { margin: soc - (sCut + reserveFrac * (1 - sCut)), e, sCut, soc };
-  };
-  // cruise states every dtC until the cutoff (or 6 h)
-  const states = [sC0];
-  for (let s = sC0; s && s.t - sC0.t < 6 * 3600;) {
-    s = step(s, pc, dtC);
-    if (!s) break;
-    states.push(s);
-    if (states.length % 12 === 0 && land(s).margin < -0.05) break;   // well past the end (margin falls monotonically)
+  const bat = createBattery(spec, Ta);
+  const heat = !opts.thermal && typeof bat.tempRateQ === 'function'
+    ? (T, I, Tamb, q) => bat.tempRateQ(T, I, Tamb, q)
+    : (T, I, Tamb, q, socDel) => th.rate(T, I, Tamb, clamp(socDel, 0, 1));
+  const pv = packView(bat, heat);
+  const core = packMissionBudget(pv, { pHover: ph, pCruise: pc, hoverTimeS, transitionEnergyWh, reserveFrac, q0: 0, T0, Ta, heatOn: true, dtCruise: opts.dtCruise });
+  if (core.status === 'infeasible') {
+    const s = core.sTd || core.sC0;
+    return { ...base, reason: core.reason, segment: core.segment, limit: core.limit, packTempMaxC: s ? s.Tmax : T0 };
   }
-  if (land(sC0).margin < 0) return { ...base, reason: 'no energy left for cruise after hover, transitions and reserve', packTempMaxC: sC0.Tmax };
-  let lo = 0, hi = states.length - 1;
-  if (land(states[hi]).margin >= 0) lo = hi;
-  else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (land(states[m]).margin >= 0) lo = m; else hi = m; }
-  // refine within the last cruise step
-  let sEnd = states[lo];
-  if (lo < states.length - 1) {
-    let a = 0, b = dtC;
-    for (let it = 0; it < 18; it++) {
-      const m = 0.5 * (a + b), s = step(states[lo], pc, m);
-      if (s && land(s).margin >= 0) a = m; else b = m;
-    }
-    if (a > 0) sEnd = step(states[lo], pc, a) || states[lo];
-  }
-  const L = land(sEnd);
-  const tCr = sEnd.t - sC0.t;
-  const fin = L.e || sEnd;
-  return {
-    ...base, feasible: tCr > 0, reason: tCr > 0 ? null : 'no energy left for cruise after hover, transitions and reserve',
+  const rep = budgetReport(pv, bat, core, ph, pc, hoverTimeS, reserveFrac);
+  const reserveWh = rep.reserve.energyWh, tCr = core.tCr, tTr = core.tTr;
+  const usableWh = (ph * (hoverTimeS + tTr) + pc * tCr) / 3600 + reserveWh;
+  rep.reserve.energyFracOfUsable = usableWh > 0 ? reserveWh / usableWh : null;
+  const td = core.sTd, capTd = pv.capAt(td.T);
+  const res = {
+    ...base, feasible: core.status === 'complete', status: core.status, reason: core.reason,
     cruiseMinutes: tCr / 60, totalMinutes: (hoverTimeS + tTr + tCr) / 60, rangeKm: (tCr * cruiseV) / 1000,
-    packTempLandC: sEnd.T, packTempEndC: fin.T, packTempMaxC: fin.Tmax, packTempMinC: fin.Tmin, socEnd: L.soc ?? null, socCut: L.sCut ?? null,
+    packTempLandC: core.sEnd.T, packTempEndC: td.T, packTempMaxC: td.Tmax, packTempMinC: td.Tmin,
+    socEnd: 1 - td.q / capTd, socCut: 1 - core.qCut / capTd, usableWh, availableWh: usableWh - reserveWh,
+    ...rep,
   };
+  landingThrustToWeight(model, env, res, opts);
+  return res;
 }
 
 /**
@@ -923,56 +1112,110 @@ function thermal(model, env, ctx) {
 }
 
 /**
- * Static thrust-to-weight (SKY3-009): every hover-capable rotor (role ≠ 'cruise') at full throttle, from
- * the motor/propeller torque equilibrium at the bus voltage (propulsion.fullThrottleOmega: Kt·(min((V −
- * ΩKt)/Rm, Imax) − I0) = Q_BEMT(Ω), static, ρ of the environment), with the pack sag at the resulting bus
- * current solved as a fixed point V = OCV(soc) − I_bus R_pack(soc, T). Mid-charge (soc 0.5) by default.
+ * Static thrust-to-weight (SKY3-009): every hover-capable rotor (role ≠ 'cruise') at full throttle — the motor/propeller
+ * torque equilibrium at duty 1 (propulsion.fullThrottleOmega: Kt·(min((V − ΩKt)/Rm, k·Imax) − I0) = Q_BEMT(Ω), static,
+ * ρ of the environment) — with the bus voltage solved simultaneously with these loads as the plant does (physics audit
+ * F01/F02; propulsion.solveBus): V is the root of V − E + R·I_bus(V) = 0 on [max(E/2, V_min), E], I_bus = (Σ V_t,i·I_i/η_ESC
+ * + P_avionics)/V, E = ocvQ(q), R = packRQ(q, T_pack). If the pack current at that root exceeds the ENFORCED discharge
+ * limit (battery.limitsAt I_dis,max), or no root exists above the admissible floor, the protection holds the pack at the
+ * limit and sheds load like the plant: V = max(E − R·I_dis,max, E/2, V_min) and the motoring current commands are scaled
+ * by the common factor k ∈ [0, 1] that makes the loads draw what the pack delivers there; tw is the thrust at that limited
+ * point (limit = 'current' | 'voltage' | 'power'; twUnlimited = the unprotected value, null without a root).
+ * Pack state: opts.usedAh (conserved charge drawn), else the deliverable fraction opts.soc (default 0.5, mid-charge) at
+ * the pack temperature opts.packTempC (default the ambient env.tempC): q = (1 − soc)·C_del(T). The OCV follows the
+ * conserved charge (F19). belowCutoff = the loaded full-throttle voltage is below the operating cutoff (warning).
  * twBalanced = min_i T_i / T_hover,i with the builder's moment-balanced hover shares (first rotor to saturate).
- * Returns { tw (with sag), twNoSag, twBalanced, perRotorN, totalN, Vbus, Ibus, cellCurrentA, maxCellA,
- *           currentLimitOk, motorCurrentLimited, soc, tempC, rho }.
+ * opts: { ctx, soc, usedAh, packTempC, battery (helper to use instead of the ctx's), sag (false: stiff bus at the OCV) }
+ * Returns { tw, twNoSag, twBalanced, twUnlimited, perRotorN, totalN, Vbus, VbusNoSag, Ibus, cellCurrentA, maxCellA,
+ *           currentLimitOk (≤ continuous rating), motorCurrentLimited, limit, shedK, IdisCont, IdisMax, belowCutoff,
+ *           usedAh, socEc, soc, packTempC, tempC, rho }.
  */
 export function staticThrustToWeight(model, env = {}, opts = {}) {
   const c = thermal(model, env, opts.ctx);
-  const soc = opts.soc ?? 0.5;
-  const bat = c.battery;
+  const bat = opts.battery || c.battery;
   const W = model.mass * G0;
   const use = model.rotors.map((r) => r.role !== 'cruise');
   const avW = model.avionicsPowerW || 0;
-  const OCV = bat ? bat.packOCV(soc) : 22.2, R = bat ? bat.packR(soc) : 0;
-  const solve = (V) => {
-    let I = 0, Tsum = 0, limited = false;
+  const Tp = Number.isFinite(opts.packTempC) ? opts.packTempC : c.tempC;
+  const qApi = !!(bat && typeof bat.ocvQ === 'function' && typeof bat.limitsAt === 'function');
+  let soc = opts.soc ?? 0.5, usedAh = 0, E = 22.2, R = 0, lim = null, socEc = soc;
+  if (bat && qApi) {
+    const cap = bat.capacityAhAt(Tp);
+    usedAh = Number.isFinite(opts.usedAh) ? opts.usedAh : (1 - soc) * cap;
+    soc = 1 - usedAh / cap; socEc = 1 - usedAh / bat.nominalAh;
+    E = bat.ocvQ(usedAh); R = bat.packRQ(usedAh, Tp); lim = bat.limitsAt(usedAh, Tp, {});
+  } else if (bat) {
+    if (Number.isFinite(opts.usedAh)) soc = clamp(1 - opts.usedAh / bat.capacityAh, 0, 1);
+    usedAh = (1 - soc) * bat.capacityAh; socEc = soc; E = bat.packOCV(soc); R = bat.packR(soc);
+  }
+  if (opts.sag === false) R = 0;
+  const IdisMax = lim ? lim.IdisMax : Infinity, IdisCont = lim ? lim.IdisCont : bat ? bat.maxCurrent : Infinity;
+  const Vfloor = Math.max(0.5 * E, lim ? lim.Vmin : 0);
+  // full-throttle operating points at bus voltage V with the motoring current commands scaled by k (plant ESC semantics:
+  // I = min((V − e)/Rm, k·Imax), V_t = min(V, e + I·Rm), bus power V_t·I/η)
+  const rot = model.rotors.map((r) => ({ ...r, motor: { ...r.motor } }));
+  const solve = (V, k = 1) => {
+    let Pb = avW, Tsum = 0, limited = false;
     const per = model.rotors.map((r, i) => {
       if (!use[i]) return 0;
-      const Om = fullThrottleOmega(r, V, c.rho);
-      const Kt = kvToKt(r.motor.Kv);
-      const Im = Math.min((V - Om * Kt) / r.motor.Rm, r.motor.Imax ?? 1e9);
-      if (r.motor.Imax && (V - Om * Kt) / r.motor.Rm >= r.motor.Imax) limited = true;
-      I += Math.max(0, Im) / Math.min(1, r.escEff > 0 ? r.escEff : 0.95);
+      const Imax = r.motor.Imax ?? 1e9;
+      rot[i].motor.Imax = k * Imax;
+      const Om = fullThrottleOmega(rot[i], V, c.rho);
+      const Kt = kvToKt(r.motor.Kv), e = Om * Kt;
+      const Iv = (V - e) / r.motor.Rm;
+      const Im = Math.min(Iv, k * Imax);
+      if (Iv >= k * Imax) limited = true;
+      const Vt = Math.min(V, e + Im * r.motor.Rm), Pm = Vt * Im;
+      const ee = r.escEff ?? 0.95, eta = ee > 0 && ee < 1 ? ee : 1;
+      Pb += Pm > 0 ? Pm / eta : Pm * eta;
       const T = rotorAero(r, Om, [0, 0, 0], r.axis, c.rho).T;
       Tsum += T;
       return T;
     });
-    return { per, Tsum, I: I + avW / Math.max(1, V), limited };
+    return { per, Tsum, P: Pb, I: Pb / Math.max(1e-9, V), limited, k };
   };
-  const noSag = solve(OCV);
-  let V = OCV, s = noSag;
-  if (opts.sag !== false && R > 0) {
-    for (let it = 0; it < 40; it++) {
-      const Vn = Math.max(0.3 * OCV, OCV - s.I * R);
-      if (Math.abs(Vn - V) < 1e-4) { V = Vn; break; }
-      V = 0.5 * (V + Vn);
-      s = solve(V);
+  // Illinois (regula falsi) root of a monotone increasing f on [a, b] with f(a) ≤ 0 ≤ f(b)
+  const root = (f, a, b, fa, fb, tol) => {
+    let side = 0, x = a, fx = fa;
+    for (let it = 0; it < 80; it++) {
+      x = fb !== fa ? (a * fb - b * fa) / (fb - fa) : 0.5 * (a + b);
+      if (!(x > Math.min(a, b) && x < Math.max(a, b))) x = 0.5 * (a + b);
+      fx = f(x);
+      if (Math.abs(fx) <= tol || Math.abs(b - a) < 1e-12) break;
+      if (fx > 0) { b = x; fb = fx; if (side === -1) fa *= 0.5; side = -1; } else { a = x; fa = fx; if (side === 1) fb *= 0.5; side = 1; }
     }
-    s = solve(V);
+    return x;
+  };
+  const noSag = solve(E);
+  let V = E, s = noSag, limit = null, twUnlimited = null;
+  if (bat && R > 1e-12) {
+    const g = (v) => v - E + R * solve(v).I;
+    const gLo = g(Vfloor), gHi = R * noSag.I;
+    if (gLo <= 0) { V = root(g, Vfloor, E, gLo, gHi, 1e-7 * E); s = solve(V); }
+    else s = null;   // no admissible root: the loads ask for more than the pack can deliver above the floor
+  }
+  if (bat && (!s || s.I > IdisMax * (1 + 1e-9))) {
+    // protection: pack held at its limit, motoring commands shed by a common factor k (plant solveBus semantics)
+    twUnlimited = s ? s.Tsum / W : null;
+    let Vl = R > 1e-12 ? E - R * IdisMax : E;
+    limit = 'current';
+    if (!(Vl >= Vfloor)) { Vl = Vfloor; limit = lim && lim.Vmin >= 0.5 * E ? 'voltage' : 'power'; }
+    const Pa = R > 1e-12 ? (Vl * (E - Vl)) / R : E * IdisMax;
+    const h = (k) => solve(Vl, k).P - Pa;
+    const h0 = h(0), h1 = h(1);
+    const k = h0 >= 0 ? 0 : h1 <= 0 ? 1 : root(h, 0, 1, h0, h1, 1e-9 * Math.max(1, Pa));
+    V = Vl; s = solve(Vl, k);
   }
   const shares = model.derived?.hoverShares;
   let bal = Infinity;
   if (shares) shares.forEach((sh, i) => { if (use[i] && sh > 1e-3 * W) bal = Math.min(bal, s.per[i] / sh); });
   const maxCellA = bat ? bat.maxCurrent / bat.P : null;
   return {
-    tw: s.Tsum / W, twNoSag: noSag.Tsum / W, twBalanced: Number.isFinite(bal) ? bal : null,
-    perRotorN: s.per, totalN: s.Tsum, Vbus: V, VbusNoSag: OCV, Ibus: s.I, cellCurrentA: bat ? s.I / bat.P : null, maxCellA,
-    currentLimitOk: bat ? s.I <= bat.maxCurrent : null, motorCurrentLimited: s.limited, soc, tempC: c.tempC, rho: c.rho,
+    tw: s.Tsum / W, twNoSag: noSag.Tsum / W, twBalanced: Number.isFinite(bal) ? bal : null, twUnlimited: limit ? twUnlimited : s.Tsum / W,
+    perRotorN: s.per, totalN: s.Tsum, Vbus: V, VbusNoSag: E, Ibus: s.I, cellCurrentA: bat ? s.I / bat.P : null, maxCellA,
+    currentLimitOk: bat ? s.I <= IdisCont * (1 + 1e-9) : null, motorCurrentLimited: s.limited, limit, shedK: s.k,
+    IdisCont, IdisMax, belowCutoff: bat ? V < bat.cutoffV : false,
+    usedAh, socEc, soc, packTempC: Tp, tempC: c.tempC, rho: c.rho,
   };
 }
 
@@ -1231,15 +1474,18 @@ export function trimEnergyBreakdown(ctx, tr) {
 }
 
 /**
- * Copy of `model` whose motor-nacelle drag bodies ('nacelle <rotor name>', built in cruise orientation along body x)
- * are rotated with their rotor's thrust axis at servo positions `servo`: CdA_k = CdA_axial·a_k² + CdA_cross,k·(1 − a_k²)
- * (diagonal of the rotated drag tensor; a = rotor axis). The physics keeps the cruise-orientation CdA at every tilt,
- * which under-charges a tilted nacelle's frontal area (Osprey: 0.0015 → 0.0034 m² per nacelle). Returns null when the
- * model has no tilting nacelle bodies.
+ * RETIRED as a correction (audit F05): the builder now attaches every tilting nacelle drag body to its tilt assembly
+ * (body.tiltServo / pivot / hinge, CdA in the local axes of the δ = 0 pose) and the plant (aero.bodyDragForces, used by
+ * the time-domain model, every trim and this file alike) rotates its drag tensor and moves its position with the tilt.
+ * Re-trimming with a rotated CdA on top would count the orientation twice, so this returns null for such models (no
+ * correction needed). Kept for hand-built models whose 'nacelle <rotor name>' bodies are NOT pose-attached (cruise-
+ * orientation CdA along body x): copy of `model` with CdA_k = CdA_axial·a_k² + CdA_cross,k·(1 − a_k²) (diagonal of
+ * the rotated drag tensor; a = rotor axis at servo positions `servo`). Also null when there are no tilting nacelles.
  */
 export function nacelleOrientedModel(model, servo) {
   let n = 0;
   const bodies = model.bodies.map((b) => {
+    if (b.tiltServo >= 0) return b;   // pose-attached: the plant orients it
     const ri = model.rotors.findIndex((r) => r.tiltServo >= 0 && b.name === `nacelle ${r.name}`);
     if (ri < 0) return b;
     n++;
@@ -1275,9 +1521,11 @@ function nacelleCorrectedTrim(model, env, V, tr, o) {
  * thrust margin), the
  * trimEnergyBreakdown of both trims and the decomposition of the bus-power difference
  *   delta = { PbusW, elecLossW, wingInducedW, airframeOtherW, rotorInducedW, rotorProfileOtherW, residualW }
- * (conv − fw; residualW closes the sum: trim residual × V), and — opts.nacelleCorrection (default true) for rows
- * with a saving > 0.5 W — both trims re-done with the nacelle drag rotated with the tilt (nacelleOrientedModel),
- * because the physics omits that drag change. The controller flies airplane mode (unless the model's control block
+ * (conv − fw; residualW closes the sum: trim residual × V). Nacelle drag: the plant orients pose-attached nacelle
+ * bodies with the tilt, so for builder models out.nacelleCorrection = 'plant' and the row's fwNacelleW / convNacelleW /
+ * savingNacelleW / savingNacellePct / tiltNacelleDeg (rows with a saving > 0.5 W) equal the plain values (fields kept
+ * for the trade-study variant API); only a hand-built model with unattached nacelle bodies still gets the legacy
+ * re-trim with the CdA rotated (nacelleOrientedModel; out.nacelleCorrection = true). The controller flies airplane mode (unless the model's control block
  * offers cruiseTiltDeg: flownByController), so nothing here enters endurance, mission energy or the scores: the trade
  * study reports it as an UNSCORED variant. opts: { speeds, cruiseV, scan = true, breakdown = true,
  * nacelleCorrection = true, ctx }. Cost ≈ 0.3–0.6 s per speed.
@@ -1290,7 +1538,8 @@ export function conversionCruiseStudy(model, env = {}, opts = {}) {
   const applicable = type !== 'tailsitter' && type !== 'standard' && ctx.transTilts.length > 0;
   const out = {
     applicable, vtolType: type, cruiseV, flownByController: Number.isFinite(model.control?.cruiseTiltDeg),
-    nacelleCorrection: opts.nacelleCorrection !== false, rows: [], design: null, best: null, ms: 0,
+    nacelleCorrection: opts.nacelleCorrection === false ? false : nacelleOrientedModel(model, model.servos.map(() => 0)) ? true : 'plant',
+    rows: [], design: null, best: null, ms: 0,
   };
   if (!applicable) {
     out.reason = type === 'tailsitter' ? 'tailsitter: no tilting rotors (body pitch is the transition variable)'
@@ -1339,7 +1588,11 @@ export function conversionCruiseStudy(model, env = {}, opts = {}) {
         row.delta = d;
       }
     }
-    if (out.nacelleCorrection && fw && conv && row.savingW > 0.5) {
+    if (out.nacelleCorrection === 'plant' && fw && conv && row.savingW > 0.5) {
+      // the plant already carries the tilted-nacelle drag: the "corrected" values are the trims themselves
+      row.fwNacelleW = row.fwW; row.convNacelleW = row.convW; row.savingNacelleW = row.savingW;
+      row.savingNacellePct = row.savingPct; row.tiltNacelleDeg = row.tiltDeg;
+    } else if (out.nacelleCorrection && fw && conv && row.savingW > 0.5) {
       const o = vtolCandidateOptions(ctx, V, String(conv.key).replace(/\*$/, ''));
       const fc = nacelleCorrectedTrim(model, env, V, fw, null);
       const cc = o ? nacelleCorrectedTrim(model, env, V, conv, o) : null;

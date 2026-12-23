@@ -19,6 +19,8 @@
 // If a child lists the SAME servo as one of its ancestors it is treated as inherited (not applied
 // twice). Optional extension field Part.gain (default +1; for flaps it is looked up from
 // model.surfaces[*].flaps[].gain when absent) supports mixed surfaces driven by one servo.
+// update(state, { surfaceGain }) multiplies the angle of control-surface (flap) joints only — a
+// display-only exaggeration (scene toggle 'surfx'); tilt joints always show the true angle.
 //
 // CONTROL-SURFACE SIGN (SPEC §0): positive deflection moves the trailing edge toward the surface's
 // +zAxis (part.normal). With t̂ = aft chord direction (hinge → TE) and n̂ = normal, the TE velocity
@@ -947,7 +949,8 @@ export function buildAircraftMesh(model, opts = {}) {
 
   /**
    * @param {object} state SimState-like: { t, pos, q, servo, rotorW }
-   * @param {object} [o] { showForces, forces, forceScale, xray, showWash, wash: { airVelBody, rho }, dt }
+   * @param {object} [o] { showForces, forces, forceScale, xray, showWash, wash: { airVelBody, rho }, dt,
+   *   surfaceGain (display factor on flap deflections, default 1) }
    */
   function update(state, o = {}) {
     if (!state) return;
@@ -958,10 +961,11 @@ export function buildAircraftMesh(model, opts = {}) {
     if (typeof o.xray === 'boolean' && o.xray !== xray) setXray(o.xray);
     // servos
     const sv = state.servo;
+    const kSurf = Number.isFinite(o.surfaceGain) ? o.surfaceGain : 1;
     if (sv) {
       for (const j of joints.values()) {
         if (j.servo < 0) continue;
-        const ang = j.gain * (sv[j.servo] ?? 0);
+        const ang = (j.part.type === 'flap' ? kSurf : 1) * j.gain * (sv[j.servo] ?? 0);
         if (ang !== j.angle) {
           j.angle = ang;
           j.pivot.quaternion.setFromAxisAngle(j.axis, ang);

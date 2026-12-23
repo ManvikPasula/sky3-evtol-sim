@@ -634,7 +634,7 @@ const MISSION_FALLBACK_TYPES = {
   'hover-gust': 'Takeoff → position hold in wind and gusts (SKY3-009 gust-hold check) → land',
   circuit: 'Takeoff → transition → cruise out → loiter → cruise back → back transition → land at pad',
   'endurance-sample': 'Takeoff → transition → long cruise (use time acceleration)',
-  manual: 'Fly it yourself: R take-off/climb, WASD, Q/E yaw, T transition, L land',
+  manual: 'Fly it yourself: R take-off/climb, WASD, Q/E yaw, T transition, L land (wing-borne: A/D bank, W/S or R/F climb rate, Q/E rudder yaw)',
 };
 const MISSION_LABELS = {
   'transition-test': 'Transition test', 'hover-gust': 'Hover gust test', circuit: 'Circuit', 'endurance-sample': 'Endurance sample', manual: 'Manual flight',

@@ -26,14 +26,30 @@
 //
 // FEASIBILITY. converged (|ΣF| ≤ 3e-3·W, |ΣM| ≤ 3e-3·W·L_ref) AND every running rotor below 98 % of
 // its full-throttle thrust at the local inflow AND every surface inside 98 % of its travel AND, in
-// fixed-wing mode, the wing on the front side of its lift curve (dL/dα > 0 at the trim point: not stalled).
+// fixed-wing mode, the wing on the front side of its lift curve (dL/dα > 0 at the trim point: not stalled)
+// AND rotor / electrical equilibrium (physics audit F03, below).
 // Full-throttle thrust = thrust at the motor/prop torque equilibrium at duty 1 (propulsion.fullThrottleOmega)
 // evaluated at the rotor's ACTUAL inflow (a fixed-pitch prop unloads with advance ratio, so it spins faster
 // at full throttle in forward flight: +12 % rpm / +50 % thrust for the Osprey props at 17 m/s) and at the
-// SAGGED bus voltage V = OCV(soc) − R_pack·I_bus at the trim's own bus current — the limit the simulator's
-// ESC (duty ≤ 1 at the loaded bus voltage) and the controller's allocator (_rotorLimits: inflow-dependent
-// full-throttle rpm at the measured Vbatt) both apply. (The static, unloaded-bus limit used before was
-// wrong in both directions: e.g. Osprey airplane mode at 26 m/s, static-rpm thrust −1.3 N vs 39.6 N.)
+// LOADED bus voltage of the trim point itself — the voltage of the plant's simultaneous pack/bus/ESC solve
+// (physics.evaluate → propulsion.solveBus, the same solver the simulator integrates), iterated to a fixed point
+// with the thrust limit. That is the limit the simulator's ESC (duty ≤ 1 at the loaded bus voltage) and the
+// controller's allocator (_rotorLimits: inflow-dependent full-throttle rpm at the measured Vbatt) both apply.
+// (The static, unloaded-bus limit used before was wrong in both directions: e.g. Osprey airplane mode at
+// 26 m/s, static-rpm thrust −1.3 N vs 39.6 N.)
+// ROTOR / ELECTRICAL EQUILIBRIUM (F03). Rotor speeds are set by thrust inversion and commanded at that speed, so
+// the plant's ESC governor holds them with Q_motor = Q_aero whenever it is unsaturated; this is now CHECKED, not
+// assumed: every running rotor must have |Ω̇|/Ω ≤ 1e-3 s⁻¹ (≤ 0.1 % speed drift in 1 s with frozen inputs) from the
+// plant's own Ω̇; a stopped rotor is a unilateral constraint (the stop / ESC hold reacts any decelerating torque) and
+// violates only if a windmilling torque would spin it up to > 1 % of its full-throttle speed within 1 s (thrust then
+// < 1e-4 of its maximum: the "stopped" idealisation holds; smaller spin-up rates are reported, not failed). Electrically the point must be served without protection action (bus status
+// 'ok': no load shedding, brownout or dissipated regeneration), within the continuous discharge rating, above the
+// operating cutoff voltage, with a closed power balance (|residual| ≤ 1e-6 relative).
+// STATUS. 'feasible'; 'infeasible' (statusReason names the binding item: either the converged point violates a
+// limit — definite for this solution — or the solver stopped with a residual while an actuator / attitude / tilt
+// bound or an electrical limit is active — strong local evidence, not a proof that no trim exists); 'not-converged'
+// (no solution found and no bound active: a solver failure, NOT evidence of infeasibility). Normalised residuals
+// (force / W, moment / (W·L_ref), rotor |Ω̇|/Ω, power-balance) and the violated constraints are returned.
 // The tight force tolerance matters: cruise drag is only ≈ 8 % of W, so a 2 %·W residual (old code)
 // let the minimum-power search pick candidates with up to 25 % less thrust than drag.
 //
@@ -55,15 +71,23 @@ import { fullThrottleOmega } from '../physics/propulsion.js';
 import { kvToKt } from '../physics/motor.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
 import { wlsAlloc } from '../control/allocator.js';
+import { rotorMirrorGroups, surfaceAuthority, buildEffectivenessPlan, parseFwDiffThrust, FW_POLICY } from '../control/effectiveness.js';
 
 const TILT_TRIM_RANGE = 20 * DEG;   // allocatable tilt authority around the schedule ('all' mode)
 const TOL_CONV = 1e-3, TOL_FEAS = 3e-3;
+const TOL_ROTOR = 1e-3;    // running-rotor |Ω̇|/Ω (1/s): ≤ 0.1 % speed drift over 1 s with frozen inputs (F03)
+const TOL_POWER = 1e-6;    // relative bus power-balance residual of the electrical solve
+const TOL_STOPPED = 1e-2;  // stopped rotor spin-up Ω̇/Ω_max,static (1/s): < 1 % of full speed (< 1e-4 of max thrust) in 1 s
 const ROTOR_SAT = 0.98, SURF_SAT = 0.98;
 const MOVE_SERVO = 8 * DEG, MOVE_ATT = 5 * DEG, MOVE_THRUST = 0.35;   // per-iteration move limits (trust region; thrust × T_static)
 
 /**
  * Trim context for one model and environment: physics instance, battery, rotor full-throttle speeds.
- * env: { tempC = 15, elevation = 0, heightAGL = 30, soc = 0.6 }
+ * env: { tempC = 15, elevation = 0, heightAGL = 30, soc = 0.6, sag = true }
+ * soc is the fraction of the DELIVERABLE charge left at tempC (battery.socDel; the value the simulator displays):
+ * usedAh = (1 − soc)·C_del(tempC); the open-circuit voltage follows the conserved charge (battery.ocvQ, F19), the
+ * pack temperature is tempC. sag = false is a what-if: the full-throttle limit is taken at the open-circuit voltage
+ * (stiff bus) instead of the plant's loaded bus voltage; the plant itself still solves the real bus.
  */
 export function makeTrimContext(model, envIn = {}) {
   const tempC = envIn.tempC ?? 15, elevation = envIn.elevation ?? 0;
@@ -71,8 +95,12 @@ export function makeTrimContext(model, envIn = {}) {
   const physics = createPhysics(model);
   const battery = model.battery ? createBattery(model.battery, tempC) : null;
   const soc = envIn.soc ?? 0.6;
-  const Vbus = battery ? battery.terminalVoltage(soc, 0) : 22.2;   // open-circuit (unloaded) bus voltage
-  const Rpack = battery && envIn.sag !== false ? battery.packR(soc) : 0;
+  const usedAh = battery ? (1 - soc) * battery.capacityAh : 0;
+  const q = battery && battery.ocvQ;
+  // open-circuit (unloaded) bus voltage and pack resistance at the conserved charge drawn (the plant's values)
+  const Vbus = battery ? (q ? battery.ocvQ(usedAh) : battery.terminalVoltage(soc, 0)) : 22.2;
+  const sag = envIn.sag !== false;
+  const Rpack = battery && sag ? (q ? battery.packRQ(usedAh, tempC) : battery.packR(soc)) : 0;
   // static full-throttle speed at the unloaded bus: nominal thrust scale and the solver's first guess only
   const OmMax = model.rotors.map((r) => fullThrottleOmega(r, Vbus, atmo.rho));
   const W = model.mass * G0;
@@ -89,12 +117,14 @@ export function makeTrimContext(model, envIn = {}) {
   const A = model.rotors.map((r) => Math.PI * r.R * r.R);
   return {
     model, physics, battery, rho: atmo.rho, tempC, soc, W, Lref, wing, surfCols, tiltCols, transTilts, A,
-    usedAh: battery ? (1 - soc) * battery.capacityAh : 0,
+    usedAh, socEc: battery && battery.nominalAh ? 1 - usedAh / battery.nominalAh : soc, sag,
     env: { rho: atmo.rho, tempC, windNED: [0, 0, 0], battery, g: G0 }, OmMax, Vbus, Rpack,
   };
 }
 
-/** Loaded bus voltage at bus power P: V = OCV − R·I with P = V·I (upper root); OCV without a pack model. */
+/** Loaded bus voltage at a CONSTANT bus power P: V = OCV − R·I with P = V·I (upper root); OCV without a pack model.
+ *  Equals the plant's bus solve (physics.evaluate().Vbatt) at an unsaturated point, where the governor ESC loads draw
+ *  constant power; kept for analyses that need the voltage without an evaluation. trimAt uses the plant's value. */
 export function saggedBusVoltage(ctx, P) {
   const E = ctx.Vbus, R = ctx.Rpack || 0;
   if (!(R > 0) || !(P > 0)) return E;
@@ -213,6 +243,9 @@ function evalPoint(ctx, S, a, T, servo) {
  *   tiltRange    allocatable tilt authority around the schedule (rad, default 20°; 'fw' mode: none)
  *   iterations   max Gauss–Newton iterations (default 18)
  *   warm         { T, servo, att } previous solution to start from
+ *   fwDiffThrust ('fw' mode) wing-borne effector policy, default model.control.fwDiffThrust ('auto'); see fwPolicyFor
+ *   diffMode     ('fw' mode) 'locked' | 'free' overrides the policy's decision for the mirror pairs' differential thrust
+ *   rotorsOut    ('fw' mode) indices of failed rotors (stopped: thrust 0, stopped-rotor drag) — motor-out trim
  * }
  * @returns { feasible, converged, Pbus, thrust[], rpm[], servo[], theta, phi, psiB, residualN, residualNm,
  *   alphaWing, wingLift, rotorLift, satRotor, satSurface, stalled, rotorPower[], dragN, propPowerW, Tmax[],
@@ -230,6 +263,8 @@ export function trimAt(ctx, opts = {}) {
   const ranges = [opts.thetaRange || defaultThetaRange(model, mode), opts.phiRange || [-35 * DEG, 35 * DEG], opts.psiBRange || [-35 * DEG, 35 * DEG]];
   const freeIdx = [0, 1, 2].filter((k) => free[k]);
   const allowed = allowedRotors(model, mode);
+  if (mode === 'fw' && opts.rotorsOut) for (const i of opts.rotorsOut) allowed[i] = false;
+  const fwp = mode === 'fw' ? fwPolicyFor(ctx, opts, allowed) : null;   // cruise effector policy (mirror pairs)
   const sched = scheduledServos(model, mode === 'fw' ? 1 : chi);
   const tiltCols = mode === 'fw' ? [] : ctx.tiltCols;
   const tiltR = opts.tiltRange ?? TILT_TRIM_RANGE;
@@ -244,6 +279,8 @@ export function trimAt(ctx, opts = {}) {
   for (const j of tiltCols) servo[j] = clamp(servo[j], Math.max(model.servos[j].min, sched[j] - tiltR), Math.min(model.servos[j].max, sched[j] + tiltR));
   const T = new Float64Array(nR);
   if (opts.warm?.T) for (let i = 0; i < nR; i++) T[i] = allowed[i] ? opts.warm.T[i] : 0;
+  // a pair whose differential is locked starts (and stays) symmetric
+  if (fwp && fwp.forced === 'locked') for (const [i, j] of fwp.pairs) T[i] = T[j] = 0.5 * (T[i] + T[j]);
 
   const state = physics.initialState({ pos: [0, 0, -30], vel: velNED, q: attitudeQ(att) });
   state.usedAh = ctx.usedAh;
@@ -288,10 +325,12 @@ export function trimAt(ctx, opts = {}) {
   };
   const merit = (p, Tv, sv, a) => GAMMA * p.J * p.J + prefCost(Tv, sv, a);
   let cur = evalPoint(ctx, S, att, T, servo);
-  // pack sag at the current point's bus power → the full-throttle limit the ESC/controller see (re-evaluated
-  // after every accepted step; the residual changes only where a rotor is clipped at the new limit)
+  // loaded bus voltage of the current point from the plant's simultaneous pack/bus/ESC solve → the full-throttle
+  // limit the ESC/controller see (re-evaluated after every accepted step; the residual changes only where a rotor is
+  // clipped at the new limit). sag = false (what-if): the limit stays at the open-circuit voltage.
   const updateSag = (tolFrac) => {
-    const Vn = saggedBusVoltage(ctx, cur.ev.Pbus);
+    if (ctx.sag === false) return false;
+    const Vn = Number.isFinite(cur.ev.Vbatt) ? cur.ev.Vbatt : saggedBusVoltage(ctx, cur.ev.Pbus);
     if (Math.abs(Vn - S.Vbus) <= tolFrac * ctx.Vbus) return false;
     const sm = cur.stalledMerit;
     S.Vbus = Vn;
@@ -343,6 +382,11 @@ export function trimAt(ctx, opts = {}) {
       const a2 = att.slice(); a2[k] += h;
       pushCol(evalPoint(ctx, S, a2, Tcur, servo), h);
     }
+    // cruise policy: a mirror pair's columns become its COLLECTIVE (T_i, T_j both +1 N; at index i) and DIFFERENTIAL
+    // (T_i +1 N, T_j −1 N; at index j). With weights √2·Wu and preferences −T̄, −ΔT/2 this is the same problem as the two
+    // individual columns; the policy then only decides whether the differential column may move (fwStep below).
+    const diffFree = fwp ? fwDiffFree(ctx, fwp, S, cur, servo) : true;
+    if (fwp) for (const [i, j] of fwp.pairs) for (let row = 0; row < 6; row++) { const a = B[row][i], b = B[row][j]; B[row][i] = a + b; B[row][j] = a - b; }
     const Bn = B.map((row, r) => row.map((x, c) => x * sr[r] * sc[c]));
     const v = cur.r.map((x, r) => -x * sr[r]);
     // Trust region: move limits keep each Gauss–Newton step inside the region where the linearisation holds
@@ -367,6 +411,19 @@ export function trimAt(ctx, opts = {}) {
         umax[i] = Math.max(umin[i], Math.min(cur.Tmax[i] - Tcur[i], moveT * Tnom[i]) / sc[i]);
         ud[i] = -Tcur[i] / sc[i];
       }
+      if (fwp) {
+        for (const [i, j] of fwp.pairs) {
+          const s0 = sc[i], mv = moveT * Tnom[i];
+          umin[i] = Math.max(-Tcur[i], -Tcur[j], -mv) / s0;
+          umax[i] = Math.max(umin[i], Math.min(cur.Tmax[i] - Tcur[i], cur.Tmax[j] - Tcur[j], mv) / s0);
+          ud[i] = -0.5 * (Tcur[i] + Tcur[j]) / s0;
+          if (diffFree) {
+            const hp = Math.min(0.5 * mv, cur.Tmax[i] - Tcur[i], Tcur[j]), hm = Math.min(0.5 * mv, Tcur[i], cur.Tmax[j] - Tcur[j]);
+            umin[j] = -Math.max(0, hm) / s0; umax[j] = Math.max(0, hp) / s0;
+            ud[j] = -0.5 * (Tcur[i] - Tcur[j]) / s0;
+          } else umin[j] = umax[j] = ud[j] = 0;
+        }
+      }
       servoCols.forEach((j, n) => {
         const s = model.servos[j];
         let lo = s.min, hi = s.max, target = 0;
@@ -385,7 +442,10 @@ export function trimAt(ctx, opts = {}) {
         umax[c] = Math.max(umin[c], (hi - att[kk]) / sc[c]);
         ud[c] = (pref[kk] - att[kk]) / sc[c];
       });
-      const res = wlsAlloc({ B: Bn, v, Wv, Wu, ud, umin, umax, gamma: GAMMA, maxIter: 100 });
+      const WuS = fwp && fwp.pairs.length ? Wu.slice() : Wu;
+      if (WuS !== Wu) for (const [i, j] of fwp.pairs) { WuS[i] = Math.SQRT2 * Wu[i]; WuS[j] = Math.SQRT2 * Wu[j]; }
+      const res = wlsAlloc({ B: Bn, v, Wv, Wu: WuS, ud, umin, umax, gamma: GAMMA, maxIter: 100 });
+      if (fwp) for (const [i, j] of fwp.pairs) { const c = res.u[i], d = res.u[j]; res.u[i] = c + d; res.u[j] = c - d; }
       // short backtracking along the step, accept on merit decrease
       let alpha = 1;
       for (let ls = 0; ls < 2 && !next; ls++, alpha *= 0.5) {
@@ -442,16 +502,133 @@ export function trimAt(ctx, opts = {}) {
       propPowerW += (Fw[0] * vdir[0] + Fw[1] * vdir[1] + Fw[2] * vdir[2]) * V;
     }
   }
-  const feasible = converged && !satRotor && !satSurface && !stalled;
+  // rotor and electrical equilibrium of the final point (F03), from the same plant evaluation
+  const eq = equilibriumChecks(ctx, ev, allowed);
+  // active bounds of an unconverged point: attitude / tilt at the edge of its range
+  let attBound = false, tiltBound = false;
+  for (const k of freeIdx) if (att[k] <= ranges[k][0] + 1e-9 || att[k] >= ranges[k][1] - 1e-9) attBound = true;
+  for (const j of tiltCols) {
+    const s = model.servos[j], lo = Math.max(s.min, sched[j] - tiltR), hi = Math.min(s.max, sched[j] + tiltR);
+    if (servo[j] <= lo + 1e-9 || servo[j] >= hi - 1e-9) tiltBound = true;
+  }
+  const feasible = converged && !satRotor && !satSurface && !stalled && eq.violations.length === 0;
+  // control-surface trim deflections (deg, + = trailing edge down / right per SPEC §0) and the cruise-policy report
+  const surfaceDeg = {};
+  for (const j of ctx.surfCols) surfaceDeg[model.servos[j].name] = servo[j] / DEG;
+  let fwPolicy = null;
+  if (fwp) {
+    const df = fwDiffFree(ctx, fwp, S, cur, servo);
+    fwPolicy = {
+      mode: fwp.pol.mode, diff: fwp.pairs.length ? (df ? 'free' : 'locked') : 'none',
+      stage2: !fwp.pairs.length ? 'none' : fwp.forced ? (fwp.forced === 'free' ? (opts.fwBackup ? 'backup' : 'forced') : 'none') : df ? (fwp.pol.mode === 'auto' ? 'structural' : 'policy') : 'none',
+      authRatio: fwp.lastAuth ? fwp.lastAuth.ratio.slice() : null, served: fwp.lastAuth ? fwp.lastAuth.served.slice() : null,
+      pairs: fwp.pairs.map(([i, j]) => ({ idx: [i, j], diffN: ev.rotors[i].T - ev.rotors[j].T })),
+      rotorsOut: opts.rotorsOut ? opts.rotorsOut.slice() : [],
+    };
+  }
+  let status = 'feasible', statusReason = null;
+  if (!feasible) {
+    const lim = [satRotor && 'rotor-saturation', satSurface && 'surface-saturation', stalled && 'wing-stall', ...eq.violations.map((v) => v.name)].filter(Boolean);
+    if (converged) { status = 'infeasible'; statusReason = `limit violated at the converged point: ${lim.join(', ')}`; }
+    else {
+      const b = [...lim, attBound && 'attitude-bound', tiltBound && 'tilt-bound'];
+      const act = b.filter(Boolean);
+      if (act.length) { status = 'infeasible'; statusReason = `residual remains with active bound(s): ${act.join(', ')}`; }
+      else { status = 'not-converged'; statusReason = 'no solution found (residual remains, no bound active)'; }
+    }
+  }
   return {
-    feasible, converged, Pbus: ev.Pbus, thrust: ev.rotors.map((r) => r.T), rpm: ev.rotors.map((r) => (r.Omega * 60) / (2 * Math.PI)),
-    servo: Array.from(servo), theta: att[0], phi: att[1], psiB: att[2], residualN: cur.rN, residualNm: cur.rM,
+    feasible, converged, status, statusReason, Pbus: ev.Pbus, thrust: ev.rotors.map((r) => r.T), rpm: ev.rotors.map((r) => (r.Omega * 60) / (2 * Math.PI)),
+    servo: Array.from(servo), surfaceDeg, fwPolicy, theta: att[0], phi: att[1], psiB: att[2], residualN: cur.rN, residualNm: cur.rM,
     alphaWing: ev.alphaWing, wingLift: ev.wingLift, rotorLift: ev.rotorLift, satRotor, satSurface, stalled,
     rotorPower: ev.rotors.map((r) => r.Pbus), Tmax: Array.from(cur.Tmax), thrustMargin,
     rpmMax: Array.from(cur.OmMax, (w) => (w * 60) / (2 * Math.PI)), VbusLoaded: S.Vbus,
     propPowerW, dragN: V > 0.1 ? propPowerW / V : 0, iterations: it, V, chi, mode, airDir: opts.airDir === 'y' || opts.airDir === '-x' ? opts.airDir : 'x',
+    // F03: normalised residuals, rotor equilibrium, electrical operating point, violated constraints, provenance
+    residuals: { force: cur.rN / W, moment: cur.rM / (W * Lref), rotor: eq.rotorMax, power: eq.powerRel },
+    rotorOmegaDot: eq.wDot, rotorResidual: eq.rotorRel, duty: ev.rotors.map((r) => r.duty),
+    torqueBalanced: eq.torqueOk, electricalOk: eq.elecOk, violations: eq.violations, elec: eq.elec,
+    solver: { method: 'damped Gauss-Newton / active-set WLS', bus: ctx.sag === false ? 'plant solveBus; limit at OCV (sag off)' : 'plant solveBus (simultaneous)', iterations: it, tolForce: TOL_FEAS, tolRotor: TOL_ROTOR, tolPower: TOL_POWER },
     warm: { T: Array.from(T), servo: Array.from(servo), att: att.slice(), Vbus: S.Vbus },
   };
+}
+
+/**
+ * Cruise ('fw' mode) effector policy of the trim — the same as the controller's wing-borne allocation
+ * (controller._allocateFw, control.fwDiffThrust): the mirror rotor pairs (control/effectiveness.rotorMirrorGroups; both
+ * running) make a symmetric COLLECTIVE thrust; their DIFFERENTIAL thrust is locked (T_i = T_j) unless the policy engages it:
+ *   'auto'  free when the surfaces' attainable moment (effectiveness.surfaceAuthority, the controller's structural test)
+ *           is below FW_POLICY.authHi (1.5) × the cruise requirement on an axis — e.g. yaw without a rudder; otherwise
+ *           locked, and fwTrim retries a locked trim that is infeasible with the differential free (stage-2 backup:
+ *           surfaces saturated, motor out)
+ *   'off'   always locked;  'yaw' / per-axis 'always': free;  'on': the former formulation (individual rotor columns)
+ * opts.diffMode 'locked' | 'free' overrides the decision. A broken pair (rotorsOut) leaves its mate as a single rotor.
+ */
+function fwPolicyFor(ctx, opts, allowed) {
+  const { model } = ctx;
+  const pol = parseFwDiffThrust(opts.fwDiffThrust ?? model.control?.fwDiffThrust);
+  const pairs = pol.mode === 'on' ? [] : rotorMirrorGroups(model).filter((g) => g.idx.length === 2 && allowed[g.idx[0]] && allowed[g.idx[1]]).map((g) => g.idx);
+  const forced = opts.diffMode === 'locked' || opts.diffMode === 'free' ? opts.diffMode : pol.mode === 'off' ? 'locked' : null;
+  const I = model.inertia;
+  return { pol, pairs, forced, req: [0, 1, 2].map((a) => I[a][a] * FW_POLICY.floor[a]), lastAuth: null };
+}
+
+/** Whether the pairs' differential may move at the current trim point (structural test, see fwPolicyFor). */
+function fwDiffFree(ctx, fwp, S, cur, servo) {
+  if (!fwp.pairs.length) return true;
+  const { model, physics, env } = ctx;
+  if (!ctx.effPlan) ctx.effPlan = buildEffectivenessPlan(model);
+  S.state.q = cur.q; S.state.vel = S.velNED; S.state.servo = servo;
+  const a = surfaceAuthority(model, physics, ctx.effPlan, S.state, env, servo, cur.ev.rotorStates, ctx.surfCols, fwp.req, FW_POLICY.authLo);
+  const ratio = a.pure.map((x, k) => x / fwp.req[k]);
+  fwp.lastAuth = { ratio, served: a.served };
+  if (fwp.forced) return fwp.forced === 'free';
+  return [0, 1, 2].some((k) => fwp.pol.axes[k] === 'always' || (fwp.pol.axes[k] === 'auto' && ratio[k] < FW_POLICY.authHi));
+}
+
+/**
+ * Rotor torque balance and electrical feasibility of an evaluated trim point (physics audit F03).
+ * Running rotor (Ω > 1 rad/s): |Ω̇|/Ω ≤ TOL_ROTOR. Stopped rotor: unilateral — the plant clamps a decelerating Ω̇ at 0
+ * (the stop / ESC hold reacts it); a spin-up tendency Ω̇ > 0, normalised by the static full-throttle speed, is reported
+ * (rotorResidual) and violates only above TOL_STOPPED.
+ * Electrical: bus status 'ok', pack current ≤ the continuous rating, loaded voltage ≥ the operating cutoff, power balance.
+ */
+function equilibriumChecks(ctx, ev, allowed) {
+  const { model } = ctx;
+  const nR = model.rotors.length;
+  const wDot = new Array(nR), rotorRel = new Array(nR);
+  const violations = [];
+  let rotorMax = 0, worst = null;
+  for (let i = 0; i < nR; i++) {
+    const r = ev.rotors[i];
+    const wd = ev.rotorOmegaDot ? ev.rotorOmegaDot[i] : (r.Qm - r.Q) / model.rotors[i].J;
+    wDot[i] = wd;
+    const running = r.Omega > 1;
+    const rel = running ? Math.abs(wd) / r.Omega : Math.max(0, wd) / Math.max(1, ctx.OmMax[i]);
+    rotorRel[i] = rel;
+    if (rel > rotorMax) rotorMax = rel;
+    const lim = running ? TOL_ROTOR : TOL_STOPPED;
+    if (rel > lim && (!worst || rel / lim > worst.value / worst.limit)) worst = { name: 'rotor-torque-balance', rotor: i, value: rel, limit: lim, running };
+  }
+  const torqueOk = !worst;
+  if (worst) violations.push(worst);
+  const el = ev.elec || null;
+  let elec = null, powerRel = 0, elecOk = true;
+  if (el) {
+    const L = el.limits || {};
+    powerRel = el.residualRel || 0;
+    elec = {
+      status: el.status, limit: el.limit, Vbus: el.Vbus, Ibatt: el.Ibatt, ocv: ev.battOCV, R: ev.battR, k: el.k,
+      Pterm: el.Pterm, Pchem: el.Pchem, Pohm: el.Pohm, Pshed: el.Pshed, Pdump: el.Pdump,
+      IdisCont: L.IdisCont ?? null, Vcut: L.Vcut ?? null, cellCurrentA: ctx.battery && ctx.battery.P ? el.Ibatt / ctx.battery.P : null,
+    };
+    if (el.status !== 'ok') violations.push({ name: `bus-${el.status}`, value: el.status === 'limited' ? el.Pshed : el.Pdump, limit: 0, detail: el.limit });
+    if (Number.isFinite(L.IdisCont) && el.Ibatt > L.IdisCont) violations.push({ name: 'discharge-current', value: el.Ibatt, limit: L.IdisCont });
+    if (Number.isFinite(L.Vcut) && el.status !== 'brownout' && el.Vbus < L.Vcut) violations.push({ name: 'loaded-cutoff', value: el.Vbus, limit: L.Vcut });
+    if (powerRel > TOL_POWER) violations.push({ name: 'power-balance', value: powerRel, limit: TOL_POWER });
+    elecOk = !violations.some((v) => v.name !== 'rotor-torque-balance');
+  }
+  return { wDot, rotorRel, rotorMax, torqueOk, powerRel, elecOk, elec, violations, allowed };
 }
 
 /**
@@ -485,12 +662,32 @@ export function fwTrim(ctx, V, opts = {}) {
   if (opts.warm) starts.push({ theta: th, warm: opts.warm });
   starts.push({ theta: th }, { theta: th + 4 * DEG });
   let closest = null;
+  const po = { fwDiffThrust: opts.fwDiffThrust, diffMode: opts.diffMode, rotorsOut: opts.rotorsOut, freePhi: opts.freePhi, freePsiB: opts.freePsiB, phiRange: opts.phiRange, psiBRange: opts.psiBRange };
+  const score = (r) => r.residualN / ctx.W + r.residualNm / (ctx.W * ctx.Lref);
   for (const s of starts) {
-    const r = trimAt(ctx, { V, chi: 1, mode: 'fw', theta: s.theta, warm: s.warm, iterations: opts.iterations ?? 14 });
+    const r = trimAt(ctx, { V, chi: 1, mode: 'fw', theta: s.theta, warm: s.warm, iterations: opts.iterations ?? 14, ...po });
     if (r.feasible) return r;
-    if (!closest || r.residualN / ctx.W + r.residualNm / (ctx.W * ctx.Lref) < closest.residualN / ctx.W + closest.residualNm / (ctx.W * ctx.Lref)) closest = r;
+    if (!closest || score(r) < score(closest)) closest = r;
+  }
+  // stage-2 backup of the cruise policy: the surfaces alone (differential locked) found no feasible trim → allow the
+  // mirror pairs' differential thrust (as the controller does when stage 1 saturates)
+  if (closest && closest.fwPolicy && closest.fwPolicy.diff === 'locked' && closest.fwPolicy.mode !== 'off' && opts.diffMode == null) {
+    for (const s of starts) {
+      const r = trimAt(ctx, { V, chi: 1, mode: 'fw', theta: s.theta, warm: s.warm ?? closest.warm, iterations: opts.iterations ?? 14, ...po, diffMode: 'free', fwBackup: true });
+      if (r.feasible) return r;
+      if (score(r) < score(closest)) closest = r;
+    }
   }
   return closest;
+}
+
+/**
+ * Cruise trim with one rotor failed (stopped; its stopped-rotor drag in the plant): free pitch, bank (±10°) and
+ * sideslip (body yaw ψ_b ±15°), the cruise policy as in flight (surfaces first; the surviving pairs' differential as
+ * stage-2 backup). Returns the fwTrim result (surfaceDeg, fwPolicy, phi, psiB = −β for level flight along x, ...).
+ */
+export function fwMotorOutTrim(ctx, V, rotorOut, opts = {}) {
+  return fwTrim(ctx, V, { ...opts, rotorsOut: [rotorOut], freePhi: true, freePsiB: true, phiRange: opts.phiRange ?? [-10 * DEG, 10 * DEG], psiBRange: opts.psiBRange ?? [-15 * DEG, 15 * DEG] });
 }
 
 /**
@@ -595,7 +792,10 @@ export function evaluateTrim(ctx, tr) {
   };
   const T = Float64Array.from(tr.warm?.T ?? tr.thrust);
   const p = evalPoint(ctx, S, att, T, Float64Array.from(tr.warm?.servo ?? tr.servo));
-  return { ev: p.ev, q: p.q, residualN: p.rN, residualNm: p.rM };
+  // the plant state of the trim point (rotor speeds, servos, attitude, charge drawn): integrate it with
+  // cmd = { rotorOmegaCmd: state.rotorW, servoCmd: state.servo } for a frozen-input check
+  const st = { ...state, q: p.q, rotorW: Float64Array.from(state.rotorW), servo: Float64Array.from(state.servo) };
+  return { ev: p.ev, q: p.q, residualN: p.rN, residualNm: p.rM, state: st };
 }
 
 /**

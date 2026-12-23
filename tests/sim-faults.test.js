@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { PRESETS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
 import { runMission, Simulator, SensorModel, resolveSensorConfig, SENSOR_PROFILES } from '../src/sim/simulator.js';
-import { rotorRoles, normalizeFaults, degradedRotorTable, faultedRotor } from '../src/sim/faults.js';
+import { rotorRoles, normalizeFaults, degradedRotorTable, faultedRotor, servoRoles, faultedServo, floatServoTarget, SERVO_ROLES } from '../src/sim/faults.js';
 import { rotorAero, buildRotorTable } from '../src/physics/rotor.js';
 import { createWindModel, drydenParams, turbulenceW20, TURBULENCE_W20 } from '../src/core/wind.js';
 import { atmosphereFromSurfaceTemp } from '../src/core/atmosphere.js';
@@ -256,4 +256,156 @@ test('elevation + temperature: ISA-with-offset density reaches the rotor and win
   assert.ok(Math.abs(hi.lastEval.battTempC - 35) < 0.01 && Math.abs(sl.lastEval.battTempC - 15) < 0.01);
   const cold = mk(-10, 0);
   assert.ok(cold.lastEval.Vbatt < sl.lastEval.Vbatt + 1e-9, 'cold pack: higher resistance / lower voltage');
+});
+
+// ------------------------------------------------------------------------------------------------ servo / actuator faults (F28)
+test('servoRoles: role / side of every servo of all 7 presets', () => {
+  const expect = {
+    'tilt-2p2': [['aileron', 'left'], ['aileron', 'right'], ['elevator', 'center'], ['rudder', 'center'], ['tilt', 'right'], ['tilt', 'left']],
+    osprey: [['aileron', 'left'], ['aileron', 'right'], ['flap', 'left'], ['flap', 'right'], ['elevator', 'center'], ['rudder', 'center'], ['tilt', 'right'], ['tilt', 'left']],
+    quadplane: [['aileron', 'left'], ['aileron', 'right'], ['ruddervator', 'left'], ['ruddervator', 'right']],
+    'tilt-tri': [['aileron', 'left'], ['aileron', 'right'], ['ruddervator', 'left'], ['ruddervator', 'right'], ['tilt', 'right'], ['tilt', 'left'], ['tilt', 'center']],
+    'tailsitter-quad': [['elevon', 'left'], ['elevon', 'right']],
+    'tiltwing-tandem': [['flaperon', 'left'], ['flaperon', 'right'], ['flaperon', 'left'], ['flaperon', 'right'], ['wing-tilt', 'center'], ['wing-tilt', 'center']],
+    'tilt-quad': [['aileron', 'left'], ['aileron', 'right'], ['elevator', 'center'], ['rudder', 'center'], ['tilt', 'right'], ['tilt', 'left'], ['tilt', 'right'], ['tilt', 'left']],
+  };
+  assert.deepEqual(Object.keys(expect).sort(), PRESETS.map((p) => p.id).sort(), 'every preset covered');
+  for (const [id, roles] of Object.entries(expect)) {
+    const m = model(id), r = servoRoles(m);
+    assert.deepEqual(r.map((x) => [x.role, x.side]), roles, id);
+    r.forEach((x, j) => { assert.equal(x.index, j); assert.equal(x.name, m.servos[j].name); assert.ok(SERVO_ROLES.includes(x.role)); });
+  }
+  // what each servo moves: tilt servo → its rotor; tilt-wing → both rotors and the wing halves; elevator → both tail halves
+  const t = servoRoles(model('tilt-2p2'));
+  assert.deepEqual(t[4].rotors, ['tilt-R']); assert.deepEqual(t[2].surfaces, ['htail-R', 'htail-L']);
+  const w = servoRoles(model('tiltwing-tandem'));
+  assert.deepEqual(w[4].rotors, ['front-R', 'front-L']); assert.ok(w[4].surfaces.includes('wing-R') && w[4].surfaces.includes('wing-L'));
+});
+
+test('normalizeFaults: servo entries (defaults, rateFrac, float on surfaces only, validation)', () => {
+  const m = model('tilt-2p2');
+  assert.deepEqual(normalizeFaults([{ servo: 1, at: { phase: 'cruise', after: 2 } }], m), [{ servo: 1, kind: 'servo-jam', at: { phase: 'cruise', after: 2 } }]);
+  assert.deepEqual(normalizeFaults([{ servo: 4, kind: 'servo-slow', rateFrac: 0.25, at: { t: 3 } }], m)[0], { servo: 4, kind: 'servo-slow', rateFrac: 0.25, at: { t: 3 } });
+  assert.deepEqual(normalizeFaults([{ servo: 2, kind: 'servo-float', at: { t: 3 } }], m)[0], { servo: 2, kind: 'servo-float', at: { t: 3 }, floatRatio: 0.5, floatMinQ: 15 });
+  // the rotor entry shape is unchanged
+  assert.deepEqual(normalizeFaults([{ rotor: 2, at: { t: 1 } }], m)[0], { rotor: 2, kind: 'fail', thrustFrac: 0, at: { t: 1 } });
+  for (const bad of [{ servo: 6, at: { t: 1 } }, { servo: -1, at: { t: 1 } }, { servo: 0, kind: 'fail', at: { t: 1 } }, { rotor: 0, kind: 'servo-jam', at: { t: 1 } },
+    { servo: 0, rotor: 0, at: { t: 1 } }, { servo: 4, kind: 'servo-slow', at: { t: 1 } }, { servo: 4, kind: 'servo-slow', rateFrac: 0, at: { t: 1 } },
+    { servo: 4, kind: 'servo-slow', rateFrac: 1.5, at: { t: 1 } }, { servo: 4, kind: 'servo-float', at: { t: 1 } }, { servo: 0, kind: 'servo-float', floatRatio: -1, at: { t: 1 } }, { servo: 0 }]) {
+    assert.throws(() => normalizeFaults([bad], m), Error, JSON.stringify(bad));
+  }
+  // records: jam collapses the travel onto the onset position; slow scales the rate only
+  const sv = m.servos[4];
+  const j = faultedServo(sv, { kind: 'servo-jam' }, 0.3);
+  assert.ok(j.min === 0.3 && j.max === 0.3 && j.rate === 0 && sv.min !== 0.3, 'new record, original untouched');
+  const sl = faultedServo(sv, { kind: 'servo-slow', rateFrac: 0.25 }, 0);
+  assert.ok(Math.abs(sl.rate - 0.25 * sv.rate) < 1e-12 && sl.tau === sv.tau && sl.min === sv.min && sl.max === sv.max);
+});
+
+test('servo-jam in cruise (tilt-2p2 right aileron): fires at the phase time, the achieved position stays frozen while the command moves; controller model untouched', () => {
+  const m = model('tilt-2p2');
+  const sim = new Simulator(m, { env: CALM, missionType: 'transition-test', missionOpts: { cruiseSpeed: 17, cruiseTime: 20, takeoffAlt: 20 }, faults: [{ servo: 1, kind: 'servo-jam', at: { phase: 'cruise', after: 4 } }] });
+  sim.start();
+  let maxErr = 0, pos0 = null, moved = 0, n = 0;
+  while (!sim.finished && !sim.crashed && sim.state.t < 200) {
+    sim.stepOnce();
+    const f = sim.faults[0];
+    if (f.fired) {
+      if (pos0 == null) pos0 = sim.state.servo[1];
+      n++;
+      assert.equal(sim.state.servo[1], pos0, `achieved position frozen at t ${sim.state.t}`);
+      const e = Math.abs(sim.cmd.servoCmd[1] - sim.state.servo[1]);
+      maxErr = Math.max(maxErr, e);
+      if (e > 2 * DEG) moved++;
+    }
+  }
+  const s = sim.summary();
+  const f = s.faults[0];
+  assert.ok(f.fired && f.servo === 1 && f.role === 'aileron' && f.side === 'right' && f.kind === 'servo-jam' && f.phaseAtFail === 'cruise');
+  const cruise = s.phases.find((p) => p.name === 'cruise');
+  assert.ok(f.tFail >= cruise.t0 + 4 - 1e-9 && f.tFail <= cruise.t0 + 4 + 0.0041, `onset ${f.tFail} vs cruise ${cruise.t0} + 4 s`);
+  assert.ok(Math.abs(f.posAtFailDeg - pos0 / DEG) < 1e-12);
+  assert.ok(n > 1000 && moved > 50, 'the controller keeps commanding the aileron away from the jammed position');
+  assert.ok(Math.abs(f.maxCmdErrDeg - maxErr / DEG) < 0.5 && f.maxCmdErrDeg > 2, `max |cmd − achieved| ${f.maxCmdErrDeg.toFixed(1)}°`);
+  assert.ok(s.events.some((e) => e.type === 'fault' && e.servo === 1 && e.role === 'aileron'));
+  // plant only
+  assert.equal(sim.model.servos[1].min, m.servos[1].min);
+  assert.equal(sim.model.servos[1].faultState, undefined);
+  assert.equal(sim.plantModel.servos[1].faultState, 'jammed');
+  assert.ok(!sim.ctrl.events.some((e) => e.type === 'fault'));
+  sim.reset();
+  assert.equal(sim.plantModel.servos[1].faultState, undefined);
+  assert.ok(!sim.faults[0].fired);
+});
+
+test('servo-slow (tilt-2p2 right nacelle, rate × 0.25 from the hover): achieved tilt rate ≤ 0.25 × the nominal rate; time trigger at t', () => {
+  const m = model('tilt-2p2');
+  const k = 0.25, j = 4, rate = m.servos[j].rate;
+  const sim = new Simulator(m, { env: CALM, missionType: 'transition-test', missionOpts: { cruiseSpeed: 17, cruiseTime: 10, takeoffAlt: 20 }, faults: [{ servo: j, kind: 'servo-slow', rateFrac: k, at: { t: 9.999 } }] });
+  sim.start();
+  let maxRate = 0, maxRateNom = 0, prev = sim.state.servo[j], lagMax = 0;
+  while (!sim.finished && !sim.crashed && sim.state.t < 60 && sim.ctrl.mode !== 'fw') {
+    sim.stepOnce();
+    const r = Math.abs(sim.state.servo[j] - prev) / sim.opts.dt; prev = sim.state.servo[j];
+    if (sim.faults[0].fired && sim.state.t > sim.faults[0].tFail + 1e-9) { maxRate = Math.max(maxRate, r); lagMax = Math.max(lagMax, Math.abs(sim.cmd.servoCmd[j] - sim.state.servo[j])); }
+    else maxRateNom = Math.max(maxRateNom, r);
+  }
+  const f = sim.faults[0];
+  assert.ok(f.fired && f.tFail >= 9.999 - 1e-9 && f.tFail < 9.999 + 0.0021, `time trigger at ${f.tFail}`);
+  assert.ok(maxRate <= k * rate * (1 + 1e-9), `achieved ${(maxRate / DEG).toFixed(1)}°/s vs limit ${(k * rate / DEG).toFixed(1)}°/s`);
+  assert.ok(maxRate > 0.9 * k * rate, 'the front transition drives the slowed nacelle at its (reduced) limit');
+  assert.ok(lagMax > 5 * DEG, `commanded − achieved tilt up to ${(lagMax / DEG).toFixed(1)}°`);
+  // the other nacelle is healthy
+  assert.equal(sim.plantModel.servos[5].rate, rate);
+});
+
+test('servo-float: zero-hinge-moment target −r·ᾱ/gain from the strip flow (unit); a disconnected aileron trails at it in cruise whatever the command', () => {
+  const m = model('quadplane');
+  // unit: synthetic strip evaluation, α = 4° at q = 100 Pa on every strip
+  const ev = { surfaces: m.surfaces.map((sf) => ({ strips: sf.strips.map(() => ({ alpha: 4 * DEG, q: 100 })) })) };
+  const g = m.surfaces.find((sf) => (sf.flaps || []).some((fl) => fl.servo === 0)).flaps.find((fl) => fl.servo === 0).gain ?? 1;
+  assert.ok(Math.abs(floatServoTarget(m, 0, ev, 0.5) - (-0.5 * 4 * DEG) / g) < 1e-12);
+  assert.ok(Math.abs(floatServoTarget(m, 0, ev, 0.3) - (-0.3 * 4 * DEG) / g) < 1e-12);
+  // low dynamic pressure: friction holds the surface
+  const evLow = { surfaces: m.surfaces.map((sf) => ({ strips: sf.strips.map(() => ({ alpha: 4 * DEG, q: 5 })) })) };
+  assert.equal(floatServoTarget(m, 0, evLow), null);
+  // large α: clamped to the travel
+  const evHi = { surfaces: m.surfaces.map((sf) => ({ strips: sf.strips.map(() => ({ alpha: 80 * DEG, q: 100 })) })) };
+  assert.equal(floatServoTarget(m, 0, evHi, 0.5), g > 0 ? m.servos[0].min : m.servos[0].max);
+  // in flight
+  const sim = new Simulator(m, { env: CALM, missionType: 'transition-test', missionOpts: { cruiseSpeed: 17, cruiseTime: 20, takeoffAlt: 20 }, faults: [{ servo: 0, kind: 'servo-float', at: { phase: 'cruise', after: 3 } }] });
+  sim.start();
+  const samples = [];
+  while (!sim.finished && !sim.crashed && sim.state.t < 200 && !(sim.curPhase && sim.curPhase.name === 'back')) {
+    sim.stepOnce();
+    const f = sim.faults[0];
+    if (f.fired && sim.state.t > f.tFail + 1 && sim.ctrl.mode === 'fw' && sim.stepCount % 2 === 1) samples.push({ pos: sim.state.servo[0], tgt: f.floatTarget, cmd: sim.cmd.servoCmd[0], ev: sim.lastEval });
+  }
+  assert.ok(samples.length > 500);
+  for (const x of samples) assert.ok(Math.abs(x.pos - x.tgt) < 0.5 * DEG, `floating aileron ${(x.pos / DEG).toFixed(2)}° vs target ${(x.tgt / DEG).toFixed(2)}°`);
+  // the target is the trail angle of the local flow: ≈ −0.5 × the wing strip AoA (2–6° in cruise)
+  const last = samples[samples.length - 1];
+  const wing = m.surfaces.findIndex((sf) => (sf.flaps || []).some((fl) => fl.servo === 0));
+  const fl = m.surfaces[wing].flaps.find((x) => x.servo === 0);
+  const aMean = fl.strips.reduce((a, i) => a + last.ev.surfaces[wing].strips[i].alpha, 0) / fl.strips.length;
+  assert.ok(Math.abs(last.tgt - (-0.5 * aMean) / (fl.gain ?? 1)) < 0.2 * DEG, `target ${(last.tgt / DEG).toFixed(2)}° vs −r ᾱ ${(-0.5 * aMean / DEG).toFixed(2)}°`);
+  assert.ok(samples.some((x) => Math.abs(x.cmd - x.pos) > 1 * DEG), 'the command no longer moves the surface');
+  const s = sim.summary();
+  assert.ok(s.faults[0].kind === 'servo-float' && s.faults[0].floatRatio === 0.5 && Number.isFinite(s.faults[0].floatTargetDeg));
+});
+
+test('a servo fault that never fires leaves the run bit-identical to the fault-free run', () => {
+  const m = model('quadplane');
+  const o = { env: CALM, missionType: 'hover-gust', sensors: 'realistic', missionOpts: { hoverTime: 2, takeoffAlt: 8 }, maxTime: 60 };
+  const a = runMission(m, o).summary;
+  for (const fault of [{ servo: 0, kind: 'servo-jam', at: { t: 1e6 } }, { servo: 2, kind: 'servo-float', at: { phase: 'cruise' } }, { servo: 1, kind: 'servo-slow', rateFrac: 0.1, at: { t: 1e6 } }]) {
+    const b = runMission(m, { ...o, faults: [fault] }).summary;
+    assert.ok(a.finished && b.finished);
+    assert.equal(b.totalWh, a.totalWh, fault.kind);
+    assert.equal(b.simTime, a.simTime);
+    assert.deepEqual(b.touchdown, a.touchdown);
+    assert.equal(b.faults[0].fired, false);
+    assert.equal(b.faults[0].tFail, null);
+    assert.equal(b.faults[0].maxCmdErrDeg, null);
+  }
 });

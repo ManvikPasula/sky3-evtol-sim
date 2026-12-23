@@ -162,3 +162,62 @@ export function principalMoments(J) {
   }
   return [a[0][0], a[1][1], a[2][2]].sort((x, y) => x - y);
 }
+
+// ------------------------------------------------------------------------------------------ pose-dependent properties
+// POSE-DEPENDENT MASS PROPERTIES (physics audit F07). model.assemblies (builder.js) lists the rigid sub-assemblies that a
+// tilt servo turns relative to the airframe: { servo, mass, cm (body frame, δ = 0 pose), inertia (central, δ = 0 pose, body
+// axes), pivot, hinge, Ihinge (moment of inertia about the hinge line through the pivot) }. model.mass / model.inertia are
+// the δ = 0 values about the body origin O (= the CG of the δ = 0 pose). At servo positions δ (R_j = Rodrigues(k_j, δ_j)):
+//   c_j(δ) = p_j + R_j (c_j0 − p_j),   I_j(δ) = R_j I_j0 R_jᵀ
+//   CG offset from O        c = Σ_j m_j (c_j(δ) − c_j0) / m
+//   inertia about O         I_O(δ) = I_ref + Σ_j [ I_j(δ) − I_j0 + m_j ( (|c_j|² − |c_j0|²) E − c_j c_jᵀ + c_j0 c_j0ᵀ ) ]
+//   inertia about the CG    I_cg(δ) = I_O(δ) − m (|c|² E − c cᵀ)
+// The same equations are evaluated (allocation-free) at every force evaluation by physics/model.js; this is the reference
+// implementation used by the analysis code and the tests.
+
+/** Rodrigues rotation matrix (rows) for a rotation by d (rad) about the unit axis k. */
+export function hingeRotation(k, d) {
+  const c = Math.cos(d), s = Math.sin(d), t = 1 - c, [kx, ky, kz] = k;
+  return [
+    [c + t * kx * kx, t * kx * ky - s * kz, t * kx * kz + s * ky],
+    [t * kx * ky + s * kz, c + t * ky * ky, t * ky * kz - s * kx],
+    [t * kx * kz - s * ky, t * ky * kz + s * kx, c + t * kz * kz],
+  ];
+}
+
+const mv = (A, v) => [0, 1, 2].map((i) => A[i][0] * v[0] + A[i][1] * v[1] + A[i][2] * v[2]);
+const mmT = (R, J) => {   // R J Rᵀ
+  const RJ = [0, 1, 2].map((i) => [0, 1, 2].map((j) => R[i][0] * J[0][j] + R[i][1] * J[1][j] + R[i][2] * J[2][j]));
+  return [0, 1, 2].map((i) => [0, 1, 2].map((j) => RJ[i][0] * R[j][0] + RJ[i][1] * R[j][1] + RJ[i][2] * R[j][2]));
+};
+const pointInertia = (m, r) => {
+  const r2 = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+  return [0, 1, 2].map((i) => [0, 1, 2].map((j) => m * ((i === j ? r2 : 0) - r[i] * r[j])));
+};
+
+/**
+ * Mass properties of `model` at servo positions `servoPos` (see header). Returns { mass, cg (offset of the CG from the
+ * body origin, body frame), inertiaO (about the origin), inertia (about the CG), assemblies: [{ servo, delta, cm, inertia }] }.
+ * A model without assemblies (or every assembly at δ = 0) returns cg = 0 and the reference inertia.
+ */
+export function poseMassProperties(model, servoPos) {
+  const m = model.mass;
+  const IO = model.inertia.map((r) => r.slice());
+  const c = [0, 0, 0];
+  const out = [];
+  for (const a of model.assemblies || []) {
+    const d = servoPos ? servoPos[a.servo] || 0 : 0;
+    const R = hingeRotation(a.hinge, d);
+    const rel = [a.cm[0] - a.pivot[0], a.cm[1] - a.pivot[1], a.cm[2] - a.pivot[2]];
+    const Rr = mv(R, rel);
+    const cj = [a.pivot[0] + Rr[0], a.pivot[1] + Rr[1], a.pivot[2] + Rr[2]];
+    const Ij = mmT(R, a.inertia);
+    const P1 = pointInertia(a.mass, cj), P0 = pointInertia(a.mass, a.cm);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) IO[i][j] += Ij[i][j] - a.inertia[i][j] + P1[i][j] - P0[i][j];
+    for (let i = 0; i < 3; i++) c[i] += (a.mass * (cj[i] - a.cm[i])) / m;
+    out.push({ servo: a.servo, delta: d, cm: cj, inertia: Ij });
+  }
+  const Pc = pointInertia(m, c);
+  const Icg = IO.map((r, i) => r.map((v, j) => v - Pc[i][j]));
+  return { mass: m, cg: c, inertiaO: IO, inertia: Icg, assemblies: out };
+}

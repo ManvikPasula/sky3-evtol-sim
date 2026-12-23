@@ -3,7 +3,8 @@
 //
 //   createScene(container, opts?) -> {
 //     setModel(model), update(state, snapshot, evalLike?), setCamera(mode), setToggles(t), getToggles(),
-//     (toggles: forces, trail, xray, wash, grid, wind = windsock; unknown keys ignored)
+//     (toggles: forces, trail, xray, wash, grid, wind = windsock, surfx = control-surface deflections drawn
+//      SURFACE_EXAGGERATION× (display only, default off); unknown keys ignored)
 //     resetTrail(), resize(), render(dt?), dispose(), renderer, camera, scene, controls, aircraft, cameraMode, stats }
 //
 // FRAMES. World is NED; three.js world is (X, Y, Z) = (East, Up, South) (see coords.js). The pad is
@@ -62,6 +63,8 @@ import { setThreeVector, frameAngleScale, stateFromFrame, PHASE_PALETTE, phaseKe
 import { G0, clamp, smoothstep, qRotateInv } from '../core/math.js';
 
 export const CAMERA_MODES = Object.freeze(['chase', 'orbit', 'side', 'top', 'free']);
+/** Display factor on control-surface (flap) deflections when the 'surfx' toggle is on (tilts stay true). */
+export const SURFACE_EXAGGERATION = 3;
 const finiteN = (a, n) => { for (let i = 0; i < n; i++) if (!Number.isFinite(a[i])) return false; return true; };
 const LEGEND_PHASES = ['takeoff', 'hover', 'front', 'cruise', 'back', 'land'];
 
@@ -758,7 +761,7 @@ export function createScene(container, opts = {}) {
   const latest = { t: null, vel: [0, 0, 0], q: [1, 0, 0, 0] };
   let angleScale = Math.PI / 180;
   const _frameState = {};
-  const toggles = { forces: false, trail: true, xray: false, wash: false, grid: true, wind: true, ...(o.toggles || {}) };
+  const toggles = { forces: false, trail: true, xray: false, wash: false, grid: true, wind: true, surfx: false, ...(o.toggles || {}) };
 
   function setModel(m) {
     if (aircraft) { aircraft.dispose(); aircraft = null; }
@@ -836,7 +839,7 @@ export function createScene(container, opts = {}) {
       washOut.rho = (snapshot && snapshot.rho) || 1.225;
       washOut.rotors = (forces || gatherForces(snapshot, ev)).rotors;
     }
-    aircraft.update(st, { showForces: toggles.forces, forces, showWash: toggles.wash, wash: toggles.wash ? washOut : undefined });
+    aircraft.update(st, { showForces: toggles.forces, forces, showWash: toggles.wash, wash: toggles.wash ? washOut : undefined, surfaceGain: toggles.surfx ? SURFACE_EXAGGERATION : 1 });
     const P = aircraft.group.position;
     const t = st.t ?? snapshot?.t ?? null;
     // trail bookkeeping

@@ -14,10 +14,15 @@ import { qRotate, vCross, m3MulV, qFromEuler, DEG } from '../src/core/math.js';
 const models = new Map();
 const M = (id) => { if (!models.has(id)) models.set(id, buildVehicle(getPreset(id))); return models.get(id); };
 
-/** Inertial-frame angular momentum about the CG: R(q)·(I ω + Σ s J Ω a(δ)). */
+/**
+ * Inertial-frame angular momentum about the CG: R(q)·(I(δ) ω + h_rel(δ, δ̇) + Σ s J Ω a(δ)) — pose-dependent inertia and
+ * relative momentum of the moving (tilting) assemblies included (physics audit F07; = model.inertia ω for fixed geometry).
+ */
 function Hworld(ph, s) {
   const model = ph.model;
-  const h = m3MulV(model.inertia, s.omega);
+  const mp = ph.massProperties(s.servo, s.servoRate);
+  const h = m3MulV(mp.inertia, s.omega);
+  h[0] += mp.hRel[0]; h[1] += mp.hRel[1]; h[2] += mp.hRel[2];
   model.rotors.forEach((r, i) => {
     const { axis } = rotorAxisAndHub(r, s.servo);
     const k = r.spin * r.J * s.rotorW[i];
@@ -186,15 +191,24 @@ test('pack temperature is a state: integrates the thermal model, exceedance of t
   // a warmer pack (higher state temperature) has lower resistance ⇒ higher bus voltage at the same load
   const sw = { ...s, battTempC: 25 };
   assert.ok(ph.evaluate(sw, cmd, env).Vbatt > ph.evaluate(s, cmd, env).Vbatt);
-  // current rating: reported, not enforced
+  // current rating: the continuous rating is reported (battOverCurrent); the ENFORCED limit (battery.limitsAt IdisMax =
+  // P·maxCellPulseA, default the continuous rating — physics audit F02) is held by load shedding in the bus solve
   const e1 = ph.evaluate(s, cmd, env);
   assert.equal(e1.battImax, battery.maxCurrent);
   assert.ok(Math.abs(e1.battIcell - e1.Ibatt / model.battery.P) < 1e-12);
   assert.equal(e1.battOverCurrent, Math.abs(e1.Ibatt) > battery.maxCurrent);
+  assert.equal(e1.elec.status, 'ok');
   const small = createBattery({ ...model.battery, maxCellA: 2 }, tempC);
   const e2 = ph.evaluate(s, cmd, { ...env, battery: small });
-  assert.ok(e2.battOverCurrent && e2.battCurrentRatio > 1, 'over-current flagged');
-  assert.ok(Math.abs(e2.Ibatt - e1.Ibatt) < 1e-9, 'flag only: the current is not limited');
+  assert.equal(e2.elec.status, 'limited');
+  assert.equal(e2.elec.limit, 'current');
+  assert.ok(Math.abs(e2.Ibatt - 4 * 2) < 1e-6, `pack current held at the enforced limit 8 A: ${e2.Ibatt}`);
+  assert.ok(e2.battPowerLimited && e2.elec.Pshed > 0 && e2.elec.k < 1, 'motor load shed');
+  // a pulse/BMS limit above the continuous rating: the exceedance is flagged, the current not limited
+  const pulse = createBattery({ ...model.battery, maxCellA: 2, maxCellPulseA: 1000 }, tempC);
+  const e3 = ph.evaluate(s, cmd, { ...env, battery: pulse });
+  assert.ok(e3.battOverCurrent && e3.battCurrentRatio > 1, 'over-current flagged');
+  assert.ok(Math.abs(e3.Ibatt - e1.Ibatt) < 1e-9, 'flag only: the current is not limited');
 });
 
 test('regenerative braking charges the pack: usedAh decreases while rotors are braked in vacuum', () => {
@@ -217,7 +231,20 @@ test('regenerative braking charges the pack: usedAh decreases while rotors are b
   const regenJ = -(s.usedJ - J0) - (model.avionicsPowerW || 0) * 1.0;
   assert.ok(minI < 0, 'battery current reversed while braking');
   // the energy returned to the pack (net of avionics) is positive and below the rotors' kinetic energy
-  assert.ok(regenJ > 0.2 * KE0 && regenJ < KE0, `regenerated ${regenJ.toFixed(1)} J of ${KE0.toFixed(1)} J`);
+  assert.ok(regenJ > 0.1 * KE0 && regenJ < KE0, `regenerated ${regenJ.toFixed(1)} J of ${KE0.toFixed(1)} J`);
+  // charge acceptance (physics audit F02): at 25 °C the pack takes at most 1C = 18 A; the ESCs' surplus is dissipated,
+  // and produced = accepted + dissipated + the avionics share it fed (≤ 30 J)
+  assert.ok(minI >= -18 - 1e-6 && s.battStats.peakChargeA <= 18 + 1e-6, `peak charge ${s.battStats.peakChargeA} A`);
+  assert.ok(s.regenDissipatedJ > 0 && s.battStats.events.regenLimiting >= 1);
+  const fed = s.regenEscJ - s.regenAcceptedJ - s.regenDissipatedJ;
+  assert.ok(fed >= -1e-6 && fed <= (model.avionicsPowerW || 0) * 1.0 + 1e-6, `avionics share ${fed}`);
+  assert.ok(Math.abs(s.usedChemJ - (s.usedJ + s.ohmicJ)) < 1e-6 * Math.max(1, Math.abs(s.usedJ)), 'chemical = terminal + ohmic');
+  // no charge accepted below 0 °C: everything regenerated is dissipated or feeds the avionics
+  const cold = createBattery(model.battery, -5);
+  let sc = ph.initialState({ pos: [0, 0, -1000], rotorW: model.rotors.map(() => 600), battTempC: -5 });
+  sc.usedAh = 1;
+  for (let k = 0; k < 500; k++) sc = ph.step(sc, stop, { ...VACUUM, tempC: -5, battery: cold }, 0.002);
+  assert.ok(sc.regenAcceptedJ === 0 && sc.usedAh >= 1, 'cold pack accepts no charge');
 });
 
 test('fuselage Munk moment: builder parameter matches its NP estimate; the simulated NP shifts by exactly that term', () => {

@@ -38,7 +38,7 @@ import { wlsAlloc } from './allocator.js';
 import { AttitudeController, attitudeFromThrustAndYaw } from './attitude.js';
 import { McPositionController } from './mc.js';
 import { Tecs, LateralGuidance } from './fw.js';
-import { buildEffectivenessPlan, computeEffectiveness } from './effectiveness.js';
+import { buildEffectivenessPlan, computeEffectiveness, rotorMirrorGroups, surfaceAuthority, parseFwDiffThrust, FW_POLICY } from './effectiveness.js';
 import { DEFAULT_TRANSITION, DEFAULT_CONTROL, defaultTiltSchedule, scheduleFraction } from './vtol.js';
 
 const GNED = [0, 0, G0];
@@ -69,6 +69,9 @@ export class FlightController {
     // in-flight idle thrust per rotor (≈ PX4 MPC_THR_MIN / motor idle): 1 % of the nominal static maximum
     this.Tidle = 0.01 * Math.min(...this.TmaxNom);
     this.wingPolar = this.tailsitter ? makeWingPolar(model) : null;
+    // fixed-wing control policy (see _allocateFw): mirror-symmetric rotor groups and the per-axis differential-thrust mode
+    this.mirror = rotorMirrorGroups(model);
+    this.fwPol = parseFwDiffThrust(this.c.fwDiffThrust);
     this._buildLoops();
     this.reset();
   }
@@ -112,6 +115,8 @@ export class FlightController {
     this.airInit = false;
     this.WFprev = null;
     this.wGprev = null;
+    this.SFprev = null;            // filtered servo positions / assembly relative momentum of the previous tick (M_asm)
+    this.hRelPrev = null;
   }
 
   reset(state) {
@@ -134,6 +139,7 @@ export class FlightController {
     this.lastCmd = { rotorOmegaCmd: new Float64Array(this.nR), servoCmd: Float64Array.from(this.model.servos.map((s) => s.init ?? 0)), sat: [], satFrac: 0 };
     this.status = {};
     this.touchdown = null;
+    this.ld = null;               // land-detector state (see _landDetect)
     this.hHold = state ? -state.pos[2] : 0;
     this.est = null;
     this.Tmax = null;
@@ -150,6 +156,13 @@ export class FlightController {
     this.qcT = { att: 0, rate: 0 }; // attitude / rate quad-chute persistence timers (see _qcMonitor)
     this.qcE = null;                // previous attitude errors (rad) for the quad-chute recovery test
     this.qcPeak = {};              // per-mode peaks of the quad-chute metrics (rad, rad/s; diagnostics)
+    this.fwEres = [0, 0, 0];       // FW policy: residual-driven stage-2 engagement per axis (decaying memory, see _allocateFw)
+    this.fwPolStatus = null;       // FW policy diagnostics of the last allocation (status.fwPolicy)
+    this.fwDiffD = null;           // FW policy: commanded differential thrust per running mirror pair (N; see _allocateFw)
+    this.fwEprev = [0, 0, 0];      // FW policy: stage-2 engagement of the previous allocation
+    this._fwAuthC = null;          // FW policy: cached surface authority (see _fwSurfAuth)
+    this.fwHandT = Infinity;       // time since the FW → back-transition hand-over started (s; see _allocate)
+    this._allocWasFw = false;
     this.airInit = false; // re-seed the air-data filters from the next sample (UI resets reuse the controller)
     if (this.fWind) this.fWind.forEach((f) => f.reset(0));
   }
@@ -268,6 +281,8 @@ export class FlightController {
   update(dt, sensorsIn, request) {
     if (request) this.request = request;
     this.tMode += dt;
+    // LEGACY A/B switch only (c.landDetector = 'truth-contact'): the former true gear-contact flag; never used otherwise
+    this._truthTouch = this.c.landDetector === 'truth-contact' ? !!sensorsIn.truthGearTouching : false;
     const sensors = this._airData(dt, sensorsIn);
     const R = (v) => qRotate(sensors.q, v);
     const Rt = (v) => qRotateInv(sensors.q, v);
@@ -280,7 +295,13 @@ export class FlightController {
     // speed. The pitot reads 0 in reverse flow and falls off beyond ≈ ±15° of flow angle ('realistic'); any airspeed
     // reading (incl. the 'ideal' MAGNITUDE) is bounded by the nav air-velocity body-x component (+1.5 m/s for
     // turbulence the nav filter does not see).
-    const Vfwd = Math.max(0, Math.min(V, sensors.airVelBody[0] + 1.5));
+    // WIND NOT YET ESTIMATED (audit F24: no airspeed fusion so far, s.windValid false — first hover / early front
+    // transition): the nav "air" velocity is then the ground velocity (ŵ = 0) and carries no air-data information, so
+    // the consumers use the pitot reading instead (as PX4 does for VT_ARSP_TRANS): no ground-speed bound on Vfwd, the
+    // front-transition along-track wind from v̂_along − V_pitot, the tailsitter transition solver's horizontal airspeed
+    // from the pitot. c.windInvalidPitot = false keeps the naive ŵ = 0 use (A/B only).
+    this.windOK = sensorsIn.windValid !== false || this.c.windInvalidPitot === false;
+    const Vfwd = Math.max(0, this.windOK ? Math.min(V, sensors.airVelBody[0] + 1.5) : V);
     const alt = -sensors.pos[2];
     const t = sensors.t;
 
@@ -300,7 +321,7 @@ export class FlightController {
       this.fSfL.reset(sensors.specificForce); sfFL.set(sensors.specificForce);
       this.fT.reset(Tmeas); this.fTL.reset(Tmeas); this.fS.reset(sensors.servo);
       this.fW.reset(sensors.rotorW); WF.set(sensors.rotorW);
-      this.WFprev = null; this.wGprev = null;
+      this.WFprev = null; this.wGprev = null; this.SFprev = null; this.hRelPrev = null;
     }
     // external force estimate on the slow filter pair, and actuator force at the INDI-filtered state (body frame)
     const Fext = [0, 0, 0], Fact = [0, 0, 0], Frot = [0, 0, 0];
@@ -320,6 +341,21 @@ export class FlightController {
       }
     }
     this.WFprev = WF;
+    // filtered reaction torque of the moving assemblies (F07), the same internal-momentum exchange as M_acc:
+    // M_asm = −ḣ_rel,f, with h_rel at the filtered servo positions δ_f and rates δ̇_f (backward difference; the servo
+    // positions are measured exactly). Without it the INDI loop reads the reaction of a tilt acceleration (−I_k δ̈ k)
+    // as a moment deficit and answers with more tilt in the same sense: the osprey's heavy wingtip nacelles then
+    // limit-cycled in hover (8 Hz, ±1° tilt, ±9° ailerons; review of the audit fixes)
+    const Masm = [0, 0, 0];
+    if (this.phys && this.phys.massProperties && this.model.assemblies && this.model.assemblies.length) {
+      const SFc = Float64Array.from(SF);
+      if (this.SFprev) {
+        const h = this.phys.massProperties(SFc, Float64Array.from(SFc, (x, j) => (x - this.SFprev[j]) / dt)).hRel;
+        if (this.hRelPrev) for (let k = 0; k < 3; k++) Masm[k] = -(h[k] - this.hRelPrev[k]) / dt;
+        this.hRelPrev = h;
+      }
+      this.SFprev = SFc;
+    }
     this.sfF = sfF;
     this.sfFL = sfFL;
     // kinematic acceleration from the (filtered) accelerometer: a = R f + g
@@ -338,7 +374,7 @@ export class FlightController {
     if (this._qcMonitor(dt, sensors, out, kk)) out = this._mcOut(dt, sensors, kk);
 
     // ---- allocation
-    const cmd = this._allocate(dt, sensors, out, { wdF, sfF, TF, SF, Tmeas, Macc, Fext, Fact });
+    const cmd = this._allocate(dt, sensors, out, { wdF, sfF, TF, SF, Tmeas, Macc, Masm, Fext, Fact });
     this.lastCmd = cmd;
     this.status = {
       mode: this.mode, sub: this.sub, chi: this.chi, liftScale: this.liftScale, cruiseScale: this.cruiseScale,
@@ -346,6 +382,11 @@ export class FlightController {
       sat: cmd.sat, satFrac: cmd.satFrac, qSp: out.qSp, eulerSp: out.qSp ? qToEuler(out.qSp) : null,
       accSp: out.accSp || null, velSp: out.velSp || null, FxAbs: out.FxAbs ?? null, collective: this.collective,
       tsPitchDeg: this.tailsitter ? this.tsPitch / DEG : null, tsBranch: this.tailsitter ? this.tsBranch : null,
+      // FW control policy of the last allocation (null outside wing-borne allocation): { mode, engage [roll, pitch, yaw]
+      // (stage-2 weight 0…1), struct (authority-test part), ratio (surface authority / requirement), stage2Ratio (stage-2
+      // effector authority bound / requirement), residualNm (stage-1
+      // unmet moment), diffN (commanded differential thrust per running mirror pair, T_R − T_L), stage2 }
+      fwPolicy: this.fwPolStatus,
     };
     return cmd;
   }
@@ -354,7 +395,8 @@ export class FlightController {
   _modeLogic(dt, s, req, k) {
     const c = this.c;
     const { alt, t } = k;
-    const touching = s.gear && s.gear.touching;
+    // ground contact as the autopilot knows it (no true gear-contact signal: see _onGround / _landDetect)
+    const touching = this._onGround();
     const heading = this._heading(s.q);
 
     // generic requests
@@ -391,6 +433,7 @@ export class FlightController {
         this.posSp = [s.pos[0], s.pos[1], s.pos[2]];
         this._setMode('land', t);
         this.touchdown = null;
+        this.ld = null;
         this.landHoldT = 0;
         this.weathervane = true; // land at the minimum-drag heading (into the wind / edge-on, see _weathervane)
       } else if (req.name === 'goto' && this.mode === 'hover') {
@@ -424,7 +467,11 @@ export class FlightController {
           for (let i = 0; i < this.nR; i++) Tav += this.Tmax[i];
           const rate = this.collective < 1.25 * W ? 0.8 * W : 0.4 * W;
           this.collective = Math.min(Math.max(1.25 * W, 0.95 * Tav), this.collective + rate * dt);
-          if ((!touching && alt > 0.05) || alt > 0.3) {
+          // LIFT-OFF DETECTION from measured signals (no gear-contact switch): nav height above the arming origin > 0.3 m,
+          // or > 5 cm while climbing faster than ldLiftoffVz (0.3 m/s: ≈ 4σ of the nav velocity error; PX4 land detector:
+          // vertical movement above the landed threshold)
+          const lifted = c.landDetector === 'truth-contact' ? !this._truthTouch && alt > 0.05 : alt > 0.05 && -s.vel[2] > (c.landDetect?.liftoffVz ?? 0.3);
+          if (lifted || alt > 0.3) {
             this.sub = 'climb';
             this.indiReady = false; // re-seed filters
             this.pos.reset?.();
@@ -466,18 +513,21 @@ export class FlightController {
           rate = 0;
           this.landHoldT = (this.landHoldT || 0) + dt;
         }
-        if (touching && !this.touchdown) {
+        const ld = this._landDetect(dt, s, rate);
+        if (ld.contact && !this.touchdown) {
           this.touchdown = { t, vz: s.vel[2] };
-          this.events.push({ t, type: 'touchdown', vz: s.vel[2] });
+          this.events.push({ t, type: 'touchdown', vz: s.vel[2], detected: true });
         }
-        if (this.touchdown && (t - this.touchdown.t > 0.4 || Math.abs(s.vel[2]) < 0.15)) {
+        if (ld.landed) {
           let sum = 0;
           for (let i = 0; i < this.nR; i++) sum += Math.max(0, this.est.T[i]);
           this.collective = sum;
+          this.events.push({ t, type: 'land-detected', thrustFrac: sum / (m(this) * G0) });
           this._setMode('landed', t);
           this.itemDone = true;
           return { absolute: true, collective: this.collective };
         }
+        if (ld.contact && c.landDetector !== 'truth-contact' && c.groundContactCut !== false) return this._groundContactOut(dt, s, k, rate);
         return this._mcOut(dt, s, k, { descent: rate });
       }
       case 'front':
@@ -489,6 +539,78 @@ export class FlightController {
       default:
         return { absolute: true, collective: 0, off: true };
     }
+  }
+
+  /**
+   * Ground contact as the autopilot knows it: on the ground before and during spin-up and the lift-off ramp, after a
+   * detected landing, and in the landing once the land detector has declared ground contact. (Replaces the former true
+   * gear-contact flag of the sensor packet, which no real autopilot has; audit F24.)
+   */
+  _onGround() {
+    if (this.c.landDetector === 'truth-contact') return this._truthTouch;
+    const md = this.mode;
+    if (md === 'ground' || md === 'spinup' || md === 'landed') return true;
+    if (md === 'takeoff') return this.sub === 'liftoff';
+    if (md === 'land') return !!(this.ld && this.ld.contact);
+    return false;
+  }
+
+  /**
+   * LAND DETECTOR from measured signals (PX4 MulticopterLandDetector, three stages with hysteresis; audit F24):
+   *   ground contact  descent commanded (rate > 0) AND |v̂_z| < vzMax (0.25 m/s, LNDMC_Z_VEL_MAX; ≈ 0.4 × the 0.6 m/s
+   *                   final descent rate) AND |v̂_h| < vhMax (1.5 m/s, LNDMC_XY_VEL_MAX), held tContact (0.35 s): the
+   *                   vehicle is told to go down but does not move
+   *   maybe landed    ground contact AND low thrust AND not rotating (|ω̂| < rotMaxDeg, 20°/s, LNDMC_ROT_MAX), held
+   *                   tMaybe (0.25 s). Low thrust as in PX4 (LNDMC_LOW_T_THR = 0.3 of the range between the minimum
+   *                   and the hover collective): RPM-derived total rotor thrust < [thrMin + thrLow·(1 − thrMin)]·W, with
+   *                   thrMin = 0.25 the MC collective floor of _windFF (unidirectional rotors keep attitude authority),
+   *                   i.e. 0.475 W: the INDI force loop unloads the rotors down to that floor once the gear carries the
+   *                   weight (measured on the ground: 0.33–0.40 W), it cannot go lower
+   *   landed          maybe landed held a further tLanded (0.3 s)
+   * v̂ = navigation-filter velocity, ω̂ = gyro, thrust from ESC RPM telemetry: no true gear-contact or true-state signal.
+   * Any vertical or horizontal movement resets the stages (bounce, slide). Parameters: c.landDetect { ... }.
+   * Returns { contact, landed }.
+   */
+  _landDetect(dt, s, rate) {
+    const p = { vzMax: 0.25, vhMax: 1.5, rotMaxDeg: 20, thrLow: 0.3, thrMin: 0.25, tContact: 0.35, tMaybe: 0.25, tLanded: 0.3, ...(this.c.landDetect || {}) };
+    const L = this.ld || (this.ld = { tc: 0, tm: 0, contact: false });
+    if (this.c.landDetector === 'truth-contact') {
+      // LEGACY (privileged, A/B comparisons only): true gear contact, landed 0.4 s later or once |v̂_z| < 0.15 m/s
+      if (this._truthTouch && L.tTd == null) L.tTd = s.t;
+      L.contact = L.tTd != null;
+      return { contact: L.contact, landed: L.contact && (s.t - L.tTd > 0.4 || Math.abs(s.vel[2]) < 0.15) };
+    }
+    const still = Math.abs(s.vel[2]) < p.vzMax && Math.hypot(s.vel[0], s.vel[1]) < p.vhMax;
+    L.tc = still && (rate > 0 || L.contact) ? L.tc + dt : 0;
+    if (!still) { L.contact = false; L.tm = 0; }
+    if (L.tc >= p.tContact) L.contact = true;
+    let T = 0;
+    if (this.est) for (let i = 0; i < this.nR; i++) T += Math.max(0, this.est.T[i]);
+    const thrLowW = p.thrMin + p.thrLow * (1 - p.thrMin);
+    const maybe = L.contact && T < thrLowW * m(this) * G0 && vNorm(s.omega) < p.rotMaxDeg * DEG;
+    L.tm = maybe ? L.tm + dt : 0;
+    return { contact: L.contact, landed: L.tm >= p.tMaybe + p.tLanded };
+  }
+
+  /**
+   * Output while the land detector reports GROUND CONTACT (stage 1) and before 'landed': what PX4
+   * MulticopterPositionControl does for "flying but ground contact" — no position / velocity corrections (the velocity
+   * integrator is reset every tick), a thrust command far below hover (PX4 sets a 100 m/s² downward acceleration setpoint so
+   * the collective sits at its minimum; here the INDI force channel is asked for thrMin·W, and because the gear, not the
+   * rotors, then carries the weight, the measured specific force does not follow and the increment unloads the rotors to the
+   * allocator's idle floor) and an upright attitude at the held heading. Attitude control stays active (INDI moment loop).
+   * This is the behaviour the detector's low-thrust stage is built around: without it a vehicle that needs rotor moments to
+   * hold the position-loop lean on its gear (tailsitter standing in a head wind: 0.52 W of thrust) never unloads its rotors.
+   * A false contact in the air ends itself: the vehicle sinks, |v̂_z| > vzMax resets the contact stage. c.groundContactCut =
+   * false keeps the former descent-rate control through the contact stage (A/B only).
+   */
+  _groundContactOut(dt, s, k, rate) {
+    const o = this._mcOut(dt, s, k, { descent: rate });
+    this.pos.reset();
+    const thrMin = (this.c.landDetect && this.c.landDetect.thrMin) ?? 0.25;
+    const up = attitudeFromThrustAndYaw([0, 0, -1], this.yawSp, [0, 0, -1]);
+    const fDesNed = [0, 0, -thrMin * G0];
+    return { ...o, qSp: this.tailsitter ? qMul(up, Q_TS) : up, fDesBody: qRotateInv(s.q, fDesNed), accSp: vAdd(fDesNed, GNED), velSp: [0, 0, 0] };
   }
 
   // ---- multicopter outer loop
@@ -553,7 +675,7 @@ export class FlightController {
     const psi = this.yawSp;
     const fh = fdir[0] * Math.cos(psi) + fdir[1] * Math.sin(psi);
     const gamma = Math.atan2(fh, Math.max(1e-3, -fdir[2]));
-    const touching = s.gear && s.gear.touching;
+    const touching = this._onGround();
     if (!touching && this.chi < 0.05) {
       const dMax = (c.wingTiltFwdDeg ?? 45) * DEG, dMin = -(c.wingTiltAftDeg ?? 10) * DEG;
       const k = Math.min(1, dt / (c.wingTiltTau ?? 1.0));
@@ -572,7 +694,7 @@ export class FlightController {
    * the INDI force channel. Not used in ground contact (F_ext then contains the gear reaction).
    */
   _windFF(s, fDesNed) {
-    const off = !this.FextB || (s.gear && s.gear.touching) || this.c.windFF === false || (this.mode === 'takeoff' && -s.pos[2] < 1);
+    const off = !this.FextB || this._onGround() || this.c.windFF === false || (this.mode === 'takeoff' && -s.pos[2] < 1);
     const Fe = off ? [0, 0, 0] : qRotate(s.q, this.FextB);
     const m = this.model.mass;
     // a further first-order low-pass (τ = windFFTau) on the NED horizontal force: the feed-forward is for wind on
@@ -637,7 +759,7 @@ export class FlightController {
    */
   _weathervane(dt, s) {
     if (!this.weathervane || this.c.weathervane === false || !this.windAccNE) return;
-    if (-s.pos[2] < 1.5 || (s.gear && s.gear.touching)) return;
+    if (-s.pos[2] < 1.5 || this._onGround()) return;
     const [aN, aE] = this.windAccNE;
     if (Math.hypot(aN, aE) < (this.c.wvMinAcc ?? 0.5)) return; // ≈ 3° of lean
     const upwind = Math.atan2(-aE, -aN);
@@ -878,7 +1000,9 @@ export class FlightController {
     const Fup = m * (G0 - accNED[2]);
     const Flat = m * (-accNED[0] * d[1] + accNED[1] * d[0]);
     const va = qRotate(s.q, s.airVelBody);
-    const vh = va[0] * d[0] + va[1] * d[1], vup = -va[2];
+    // wind not yet estimated: horizontal airspeed from the pitot (reads ≤ the airspeed at large flow angles: conservative
+    // lift), not the ground speed (a tail wind would look like lift that is not there)
+    const vh = this.windOK === false ? s.airspeed : va[0] * d[0] + va[1] * d[1], vup = -va[2];
     const Vp = Math.hypot(vh, vup);
     const gam = Vp > 1 ? Math.atan2(vup, vh) : 0;
     const qS = 0.5 * s.rho * Vp * Vp * this.wingPolar.S;
@@ -951,7 +1075,8 @@ export class FlightController {
     // with the estimated along-track wind: in a 6.5 m/s tailwind a ground-speed cap of vTrans + 4 would leave
     // the airspeed 2.5 m/s short of vTrans for ever (timeout abort).
     const d0 = this.track.dir;
-    const wAlong = s.windNED ? s.windNED[0] * d0[0] + s.windNED[1] * d0[1] : 0;
+    const wAlong = !this.windOK ? s.vel[0] * d0[0] + s.vel[1] * d0[1] - V // pitot (reads 0 in reverse flow: ≤ true tail wind)
+      : s.windNED ? s.windNED[0] * d0[0] + s.windNED[1] * d0[1] : 0;
     const vTarget = Math.max(2, tr.vTrans + 4 + wAlong);
     this.vAlongSp = this.vAlongSp < vTarget ? Math.min(vTarget, this.vAlongSp + tr.accelFront * dt) : slew(this.vAlongSp, vTarget, tr.accelFront * dt);
     // never brake during a front transition: if the vehicle runs ahead of the ramp (tilt-wing tilt lead, gusts),
@@ -1081,7 +1206,10 @@ export class FlightController {
       return this._backOut(dt, s, k);
     }
     if (this.manual && this.manualMode) {
-      hSp = (this.fwSp.hSp = (this.fwSp.hSp ?? k.alt) + (this.manual.throttle || 0) * 3 * dt);
+      // manual FW (PX4 FW Altitude-mode stick semantics): the throttle (R/F) and pitch (W/S) sticks command the climb
+      // rate, 3 m/s at full deflection (summed, clamped); the roll stick the bank angle; the yaw stick a yaw rate (below)
+      const climb = clamp((this.manual.throttle || 0) + (this.manual.pitch || 0), -1, 1);
+      hSp = (this.fwSp.hSp = (this.fwSp.hSp ?? k.alt) + climb * 3 * dt);
     }
     const hDot = -s.vel[2];
     // airspeed rate ≈ specific force along body x − g sinθ (filtered accelerometer, see fVdot), BIAS-CORRECTED by a
@@ -1145,7 +1273,11 @@ export class FlightController {
     }
     const pitchSp = te.pitchSp;
     const qSp = qFromEuler(rollSp, pitchSp, k.euler[2]);
-    const yawRateFF = G0 * Math.tan(k.euler[0]) * Math.cos(k.euler[1]) / Math.max(k.V, 5);
+    // manual yaw stick: an uncoordinated yaw rate on top of the turn coordination, FW_MAN_YAW_RATE at full stick (the
+    // airplane-mode yaw requirement of FW_POLICY.floor: 10°/s) — a rudder / sideslip input (flat turn, de-crab); the
+    // aircraft sideslips until weathercock stability balances the yaw effector, so it exercises rudder authority
+    const yawMan = this.manual && this.manualMode ? clamp(this.manual.yaw || 0, -1, 1) * FW_MAN_YAW_RATE : 0;
+    const yawRateFF = G0 * Math.tan(k.euler[0]) * Math.cos(k.euler[1]) / Math.max(k.V, 5) + yawMan;
     return { qSp, yawRateFF, att: 'fw', FxAbs: te.thrust, Wv: [3, 0, 0, 100, 100, 20], allocTilts: false };
   }
 
@@ -1500,6 +1632,14 @@ export class FlightController {
     // scheduled servo positions
     for (const j of this.tiltServos) servoCmd[j] = this._tiltScheduled(j);
     for (const j of this.surfServos) servoCmd[j] = 0;
+    // FW → back-transition hand-over (see the surface preference in the INDI branch): time since the wing-borne
+    // allocation ended. Only a planned or aborted back transition starts it; a quad-chute to multicopter mode does not.
+    const isFw = out.att === 'fw' && !out.absolute && !out.off;
+    if (isFw) this.fwHandT = Infinity;
+    else if (this._allocWasFw) this.fwHandT = this.mode === 'back' ? 0 : Infinity;
+    else if (this.fwHandT < Infinity) this.fwHandT += dt;
+    this._allocWasFw = isFw;
+    if (!isFw) { this.fwPolStatus = null; this.fwDiffD = null; this.fwEprev = [0, 0, 0]; }
     if (out.off) return { rotorOmegaCmd, servoCmd, sat: [], satFrac: 0 };
 
     const est = this.est;
@@ -1537,9 +1677,9 @@ export class FlightController {
       const att = out.att === 'fw' ? this.attFw : this.attMc;
       const omegaSp = att.rateSetpoint(s.q, out.qSp, out.yawRateFF || 0);
       const alphaDes = att.angularAccelSetpoint(s.omega, omegaSp);
-      // ΔM_G1 = I(α_des − ω̇_f) + M_acc,f : remove the transient rotor-acceleration torque from the
-      // measured angular acceleration so only the quasi-steady (thrust/drag-torque) effectiveness is inverted.
-      const dM = vAdd(m3MulV(model.inertia, vSub(alphaDes, f.wdF)), f.Macc || [0, 0, 0]);
+      // ΔM_G1 = I(α_des − ω̇_f) + M_acc,f + M_asm,f : remove the transient rotor-acceleration and moving-assembly
+      // reaction torques from the measured angular acceleration so only the quasi-steady effectiveness is inverted.
+      const dM = vAdd(vAdd(m3MulV(model.inertia, vSub(alphaDes, f.wdF)), f.Macc || [0, 0, 0]), f.Masm || [0, 0, 0]);
       // ΔF = m f_des − F_ext,f − F_act(u_f)   (≡ m(f_des − f_f) when both filters are the same)
       let dF = [0, 0, 0];
       if (out.fDesBody) dF = vSub(vSub(vScale(out.fDesBody, m), f.Fext), f.Fact);
@@ -1552,6 +1692,11 @@ export class FlightController {
       Wv = out.Wv;
       for (let i = 0; i < nR; i++) { umin[i] = -f.TF[i]; umax[i] = Math.max(Tmax[i] - f.TF[i], umin[i]); ud[i] = 0; }
       const tiltBand = (this.c.tiltAuthDeg ?? 35) * DEG;
+      // FW → back hand-over: for FW_HANDOVER_S after the wing-borne allocation ended, the control surfaces' pull back to
+      // neutral (their preferred increment) is faded in from zero. The multicopter-mode allocation shares the moments
+      // between rotors and surfaces; with the full pull at once it would hand the surfaces' trim moment (e.g. the rudder of
+      // a turn) to differential thrust within a few ticks — a step of the rotor split at the start of the back transition.
+      const hand = this.fwHandT < FW_HANDOVER_S ? this.fwHandT / FW_HANDOVER_S : 1;
       servoCols.forEach((j, n) => {
         const sv = model.servos[j];
         const cur = f.SF[j];
@@ -1568,14 +1713,18 @@ export class FlightController {
           umin[nR + n] = umax[nR + n] = back;
         }
         const pref = sv.kind === 'tilt' ? servoCmd[j] : 0;
-        ud[nR + n] = clamp(pref - cur, umin[nR + n], umax[nR + n]);
+        ud[nR + n] = clamp((sv.kind === 'tilt' ? 1 : hand) * (pref - cur), umin[nR + n], umax[nR + n]);
         Wu[nR + n] = sv.kind === 'tilt' ? 2 : 0.5;
       });
     }
     // normalise
     const vn = v.map((x, r) => x * sr[r]);
     const un = (a) => a.map((x, cIdx) => x / sc[cIdx]);
-    const res = wlsAlloc({ B: Bn, v: vn, Wv, Wu, ud: un(ud), umin: un(umin), umax: un(umax), gamma: 1e4, maxIter: 60 });
+    // wing-borne flight: the prioritised FW policy (surfaces + symmetric collective first, differential thrust second;
+    // control.fwDiffThrust, see _allocateFw); 'on' keeps the single weighted allocation over every column (legacy)
+    const res = isFw && this.fwPol.mode !== 'on'
+      ? this._allocateFw(dt, s, B, Bn, vn, Wv, Wu, un(ud), un(umin), un(umax), sc, sr, servoCols, f)
+      : wlsAlloc({ B: Bn, v: vn, Wv, Wu, ud: un(ud), umin: un(umin), umax: un(umax), gamma: 1e4, maxIter: 60 });
     const u = res.u.map((x, cIdx) => x * sc[cIdx]);
 
     const sat = [];
@@ -1603,6 +1752,266 @@ export class FlightController {
     return { rotorOmegaCmd, servoCmd, sat, satFrac: sat.length / mCols, residual: res.residual };
   }
 
+  /**
+   * FIXED-WING CONTROL POLICY — "surfaces first, differential thrust only where it is the better or only effector"
+   * (control.fwDiffThrust 'auto', the default; the PX4 VT_FW_DIFTHR_EN analogue). Normalised INDI increment problem of
+   * _allocate (same B, v, weights and boxes), solved in two prioritised stages:
+   *   STAGE 1  control surfaces + the SYMMETRIC collective of every running rotor group (a mirror pair moves both rotors
+   *            by the same thrust increment; a centre-line rotor is its own group). The collective carries the TECS thrust
+   *            FxAbs (Fx row); the surfaces carry the moments. While lift rotors are still ramping out after the FW entry
+   *            (the transition's Q-assist hand-over, liftRampDown) every available rotor stays an individual stage-1
+   *            column (the transition allocation continues, the ramping boxes shrinking with the availability);
+   *            retired / stopped rotors hold the increment their box forces and are stage-2 effectors. An existing
+   *            differential of a running pair (from the transition, a gust, stage 2) is released toward symmetric thrust
+   *            with τ = FW_DIFF_RELEASE_S (anchored to the commanded differential, see below); stage 1 takes over the
+   *            moment it was making.
+   *   STAGE 2  only the moment stage 1 leaves unmet goes to the differential thrust of the running pairs (T_R = T̄ + d,
+   *            T_L = T̄ − d) and the individual columns of the non-running rotors, on the axes where it is engaged:
+   *              structural  the surfaces' attainable moment on the axis at the current dynamic pressure (the
+   *                          model's own surface wrench: odd part over the full deflection, the other two moment axes
+   *                          held — effectiveness.surfaceAuthority) is below the requirement
+   *                          R = I_aa·α_floor (α_floor = the common airplane-mode attitude-loop floor, a 5° attitude error at
+   *                          the reference fwRateBW·fwAttBW; 10°/s yaw-rate error at fwRateBW_z — the authority screen's
+   *                          floorFw): weight 1 at A ≤ FW_AUTH_LO·R, 0 at A ≥ FW_AUTH_HI·R (1.0 / 1.5, the screen's
+   *                          'insufficient' / 'limited' bands), linear between. Such an axis is also de-weighted by the same
+   *                          factor in stage 1, so the surfaces are not driven against an axis they cannot serve (a flying
+   *                          wing's elevons have only adverse-yaw effectiveness). Rudderless yaw (tailsitter, tilt-wing)
+   *                          follows from this test, not from the preset id. The weight is scaled by how far the stage-2
+   *                          effectors exceed the surfaces on the axis, (A2 − A)/R in [0, 1] (no hand-off to nobody).
+   *              residual    stage 1 leaves more than FW_RES_LO·R unmet (surfaces saturated or rate-limited within the
+   *                          0.15 s horizon: motor failure, low q, large gusts): weight rises linearly to 1 at FW_RES_HI·R
+   *                          (5 % → 15 %; below 5 % is the WLS regularisation residual), held with a FW_ENGAGE_MEMORY_S decay.
+   *            Stage 2 is ONE solve in which the stage-1 surface solution may move as anchored correction columns, and
+   *            the rows of the non-engaged axes and the forces are held at their stage-1 values with their stage-1 weights:
+   *            the moments stage 2 makes on other axes (reaction-torque roll of a yaw differential) are absorbed by the
+   *            surfaces or traded at full weight, and the weighted residual never exceeds that of stage 1 alone.
+   * Per axis (fwPol.axes): 'auto' as above, 'off' never stage 2, 'always' stage 2 fully weighted (still second priority).
+   * Returns the wlsAlloc-like { u (normalised increments, rotor columns then servo columns), residual, residualVec }.
+   */
+  /** Attainable pure surface moment per axis (N·m) for the FW policy's structural test, cached FW_AUTH_REFRESH_S. */
+  _fwSurfAuth(s, f, servoCols, surfIdx) {
+    const c = this._fwAuthC;
+    if (c && s.t >= c.t && s.t - c.t < FW_AUTH_REFRESH_S && c.n === surfIdx.length) return c.A;
+    const js = surfIdx.map((n) => servoCols[n]), I = this.model.inertia;
+    const req = [0, 1, 2].map((a) => I[a][a] * FW_FLOOR[a]);
+    const A = js.length ? surfaceAuthority(this.model, this.phys, this.plan, s, { rho: s.rho, windNED: s.windNED }, f.SF, this.est.states, js, req, FW_AUTH_LO).pure : [0, 0, 0];
+    this._fwAuthC = { t: s.t, n: surfIdx.length, A };
+    return A;
+  }
+
+  _allocateFw(dt, s, B, Bn, vn, Wv, Wu, ud, umin, umax, sc, sr, servoCols, f) {
+    const nR = this.nR, model = this.model, pol = this.fwPol, mS = servoCols.length;
+    const avail = (i) => { const r = model.rotors[i]; return r.fwMode === 'off' ? this.liftScale : r.role === 'cruise' ? this.cruiseScale : 1; };
+    const d0 = new Float64Array(nR);   // stage-1 fixed rotor increments (normalised)
+    const coll = [], diff = [], indiv = [], ramp = [];
+    if (!this.fwDiffD) this.fwDiffD = new Map();
+    const keep = Math.max(0, 1 - dt / FW_DIFF_RELEASE_S);
+    // FW-ENTRY HAND-OVER: while lift rotors are still ramping out (Q-assist, availability > FW_RAMP_MIN; liftRampDown
+    // 1–1.5 s after the FW entry) the transition's all-effector allocation continues — every available rotor is an
+    // individual stage-1 column beside the surfaces, the ramping rotors' boxes shrinking with their availability. A
+    // collective-only running pair beside individually ramping rotors cannot form the pure combinations (a tailsitter's
+    // diagonal reaction-torque roll), and the roll-priority WLS then bought marginal roll with large yaw (tailsitter FW
+    // entry in a 6.5 m/s crosswind: yaw rate 8 → 80°/s, roll-error abort 0.5 s after the entry). Once the ramp ends,
+    // the running pairs' remaining differential is released to the surfaces with τ = FW_DIFF_RELEASE_S.
+    const rampOn = model.rotors.some((r, i) => r.fwMode === 'off' && avail(i) > FW_RAMP_MIN);
+    const rampPairs = [];
+    for (const g of this.mirror) {
+      const run = g.idx.every((i) => avail(i) >= 0.999 && model.rotors[i].fwMode !== 'off');
+      if (!run || rampOn) {
+        if (run && g.idx.length === 2) rampPairs.push(g); else this.fwDiffD.delete(g);
+        for (const i of g.idx) {
+          // retired / stopped rotors hold their forced increment and are stage-2 effectors only
+          if (run || (model.rotors[i].fwMode === 'off' && avail(i) > FW_RAMP_MIN)) ramp.push(i);
+          else { d0[i] = clamp(0, umin[i], umax[i]); indiv.push(i); }
+        }
+        continue;
+      }
+      coll.push(g);
+      if (g.idx.length === 2) {
+        // Release of the pair's differential: the stage-1 target differential D = ref·(1 − dt/τ). While stage 2 is not
+        // engaged on an axis the differential acts on, ref is the differential COMMANDED last tick (an absolute anchor):
+        // a measured reference (filtered RPM-derived thrust) would integrate the small static command→thrust mismatch of
+        // the two rotors (different inflow in a turn) every tick against the slow release — a standing differential of
+        // mismatch/(dt/τ). The measured differential is the reference (INDI-consistent increments; the moment loop through
+        // that axis closes the mismatch) where stage 2 is engaged, and where the pair does not follow the command — the
+        // commanded − measured differential above FW_TRACK_LO..HI of the pair's mean thrust (a failed or stalled motor;
+        // gust-induced thrust asymmetry stays well below): the anchor would otherwise credit the dead rotor's
+        // commanded recovery as a restoring moment and blind stage 1 to the failure.
+        const [i, j] = g.idx, dTF = f.TF[i] - f.TF[j];
+        let colMax = 0, eD = 0;
+        for (let a = 0; a < 3; a++) colMax = Math.max(colMax, Math.abs(Bn[3 + a][i] - Bn[3 + a][j]));
+        for (let a = 0; a < 3; a++) if (Math.abs(Bn[3 + a][i] - Bn[3 + a][j]) > 0.25 * colMax) eD = Math.max(eD, this.fwEprev[a]);
+        const Dprev = this.fwDiffD.has(g) ? this.fwDiffD.get(g) : dTF;
+        const pend = Math.abs(Dprev - dTF) / Math.max(0.5, 0.5 * (f.TF[i] + f.TF[j]));
+        eD = Math.max(eD, clamp((pend - FW_TRACK_LO) / (FW_TRACK_HI - FW_TRACK_LO), 0, 1));
+        const D = (eD * dTF + (1 - eD) * Dprev) * keep;
+        d0[i] = 0.5 * (D - dTF) / sc[i]; d0[j] = -0.5 * (D - dTF) / sc[j];
+        diff.push(g);
+      }
+    }
+    const surfIdx = [], tiltIdx = [];
+    servoCols.forEach((j, n) => (model.servos[j].kind === 'tilt' ? tiltIdx : surfIdx).push(n));
+    const has2 = diff.length + indiv.length + ramp.length + tiltIdx.length > 0;
+    // requirement and surface authority per moment axis (physical units): the attainable pure moment of the surfaces
+    // (odd part over the full deflection, other moment axes held; effectiveness.surfaceAuthority) at the current
+    // dynamic pressure, refreshed every FW_AUTH_REFRESH_S. Not the local slope ∂M/∂δ of B: that includes the deflection
+    // drag (∝ δ²) whose yaw slope grows with deflection — the test then fed back on itself (a tilt-wing's flaperons were
+    // driven into a drag-rudder pattern, 6–24° of deflection and +7 % turn power, as the yaw slope rose with them).
+    const I = model.inertia, req = [0, 0, 0], ratio = [0, 0, 0], eS = [0, 0, 0];
+    const sAuth = this._fwSurfAuth(s, f, servoCols, surfIdx);
+    for (let a = 0; a < 3; a++) {
+      req[a] = I[a][a] * FW_FLOOR[a];
+      ratio[a] = sAuth[a] / req[a];
+      eS[a] = pol.axes[a] === 'off' || !has2 ? 0 : clamp((FW_AUTH_HI - ratio[a]) / (FW_AUTH_HI - FW_AUTH_LO), 0, 1);
+    }
+    // Stage-2 authority per moment axis (N·m, bound): the differential of each running pair within its current thrust
+    // (lateral-directional column, as stage 2 uses it) plus half the thrust span of every non-running / ramping rotor.
+    // The structural hand-off of an axis is scaled by how far stage 2 exceeds the surfaces on it, (A2 − A_surf)/R in
+    // [0, 1]: an axis no stage-2 effector can serve is never taken from the surfaces, however weak they are there (the
+    // tilt-tri's ruddervators fall below 1.0 R of pure pitch at 29° of sideslip; handing pitch to a mirror pair that
+    // cannot make any left it to nobody).
+    const A2 = [0, 0, 0];
+    for (const g of diff) {
+      const [i, j] = g.idx, Tb = 0.5 * (f.TF[i] + f.TF[j]);
+      const dmax = Math.max(0, Math.min(Tb, Math.min(this.Tmax[i], this.Tmax[j]) - Tb));
+      A2[0] += Math.abs(B[3][i] - B[3][j]) * dmax;
+      A2[2] += Math.abs(B[5][i] - B[5][j]) * dmax;
+    }
+    for (const i of indiv.concat(ramp)) {
+      const span = 0.5 * Math.max(0, umax[i] - umin[i]) * sc[i];
+      for (let a = 0; a < 3; a++) A2[a] += Math.abs(B[3 + a][i]) * span;
+    }
+    for (let a = 0; a < 3; a++) eS[a] *= clamp((A2[a] - sAuth[a]) / req[a], 0, 1);
+    // ---- stage 1: collectives + surfaces
+    // structural de-weighting of the stage-1 moment rows, faded in as the ramping lift rotors (stage-1 effectors on every
+    // axis during the FW-entry hand-over) lose their availability
+    const Wv1 = Wv.slice();
+    let rampAv = 0;
+    for (const i of ramp) if (model.rotors[i].fwMode === 'off') rampAv = Math.max(rampAv, avail(i));
+    for (let a = 0; a < 3; a++) Wv1[3 + a] *= 1 - eS[a] * (1 - rampAv);
+    const B1 = [[], [], [], [], [], []], lo1 = [], hi1 = [], ud1 = [], Wu1 = [];
+    for (const g of coll) {
+      let lo = -Infinity, hi = Infinity;
+      for (let r = 0; r < 6; r++) { let x = 0; for (const i of g.idx) x += Bn[r][i]; B1[r].push(x); }
+      for (const i of g.idx) { lo = Math.max(lo, umin[i] - d0[i]); hi = Math.min(hi, umax[i] - d0[i]); }
+      if (lo > hi) lo = hi;
+      lo1.push(lo); hi1.push(hi); ud1.push(0); Wu1.push(Math.sqrt(g.idx.length));
+    }
+    for (const i of ramp) {
+      for (let r = 0; r < 6; r++) B1[r].push(Bn[r][i]);
+      lo1.push(umin[i]); hi1.push(umax[i]); ud1.push(ud[i]); Wu1.push(Wu[i]);
+    }
+    for (const n of surfIdx) {
+      const c = nR + n;
+      for (let r = 0; r < 6; r++) B1[r].push(Bn[r][c]);
+      lo1.push(umin[c]); hi1.push(umax[c]); ud1.push(ud[c]); Wu1.push(Wu[c]);
+    }
+    const v1 = vn.slice();
+    for (let i = 0; i < nR; i++) if (d0[i]) for (let r = 0; r < 6; r++) v1[r] -= Bn[r][i] * d0[i];
+    const solve1 = (v) => wlsAlloc({ B: B1, v, Wv: Wv1, Wu: Wu1, ud: ud1, umin: lo1, umax: hi1, gamma: 1e4, maxIter: 60 });
+    const r1 = solve1(v1);
+    // ---- engagement of stage 2 per axis
+    const unmet = [0, 0, 0], e = [0, 0, 0];
+    const decay = Math.exp(-dt / FW_ENGAGE_MEMORY_S);
+    for (let a = 0; a < 3; a++) {
+      unmet[a] = -r1.residualVec[3 + a] / sr[3 + a];
+      const md = pol.axes[a];
+      const inst = !has2 || md === 'off' ? 0 : md === 'always' ? 1 : clamp((Math.abs(unmet[a]) / req[a] - FW_RES_LO) / (FW_RES_HI - FW_RES_LO), 0, 1);
+      this.fwEres[a] = Math.max(inst, this.fwEres[a] * decay);
+      e[a] = md === 'off' || !has2 ? 0 : Math.max(eS[a], this.fwEres[a]);
+    }
+    // ---- stage 2: the unmet moment to differential thrust / non-running rotors on the engaged axes
+    const cols2 = [];
+    if (has2 && (e[0] > 1e-3 || e[1] > 1e-3 || e[2] > 1e-3)) {
+      coll.forEach((g, k) => {
+        if (g.idx.length !== 2) return;
+        const [i, j] = g.idx, c = r1.u[k];
+        let lo = Math.max(umin[i] - d0[i] - c, d0[j] + c - umax[j]), hi = Math.min(umax[i] - d0[i] - c, d0[j] + c - umin[j]);
+        if (lo > hi) { const x = clamp(0, hi, lo); lo = hi = x; }
+        // the differential is the ANTISYMMETRIC mode of a mirror pair: by symmetry a lateral-directional effector (Fy,
+        // roll, yaw). Its Fx / Fz / pitch entries vanish in symmetric flight and in sideslip come only from asymmetric
+        // inflow — not something to steer with (in a 29° sideslip the allocator otherwise bought ≈ 2 N·m of pitch with a
+        // 22 N differential); they are left to the INDI feedback like any other model error
+        const col = [0, 1, 2, 3, 4, 5].map((r) => (r === 1 || r === 3 || r === 5 ? Bn[r][i] - Bn[r][j] : 0));
+        cols2.push({ kind: 'diff', i, j, col, lo, hi, ud: 0, Wu: Math.SQRT2 });
+      });
+      for (const i of indiv) cols2.push({ kind: 'rotor', i, col: [0, 1, 2, 3, 4, 5].map((r) => Bn[r][i]), lo: umin[i] - d0[i], hi: Math.max(umin[i] - d0[i], umax[i] - d0[i]), ud: 0, Wu: 1 });
+      // ramping lift rotors once more, on top of their stage-1 increment: with a running pair's differential they form
+      // the combinations a pair cannot make alone (e.g. a tailsitter's diagonal reaction-torque roll at the FW entry)
+      ramp.forEach((i, k) => { const u1 = r1.u[coll.length + k]; cols2.push({ kind: 'rotor', i, col: [0, 1, 2, 3, 4, 5].map((r) => Bn[r][i]), lo: Math.min(0, umin[i] - u1), hi: Math.max(0, umax[i] - u1), ud: 0, Wu: 1 }); });
+      for (const n of tiltIdx) { const c = nR + n; cols2.push({ kind: 'servo', n, col: [0, 1, 2, 3, 4, 5].map((r) => Bn[r][c]), lo: umin[c], hi: umax[c], ud: ud[c], Wu: Wu[c] }); }
+    }
+    let u2 = null;
+    if (cols2.length) {
+      // STAGE-2 SOLVE. Rows: an engaged moment axis targets e_a × its stage-1 residual; every other row (forces,
+      // non-engaged moments) targets NO CHANGE at its stage-1 weight, so a stage-2 side effect there (reaction-torque roll
+      // of a yaw differential, slipstream pitch in sideslip) is absorbed by the surfaces or traded at full weight.
+      // Columns: the stage-2 effectors plus the stage-1 surfaces as anchored CORRECTION columns (increment relative to
+      // their stage-1 solution, same weight and box). Zero stage-2 action is feasible, so the weighted residual can never
+      // exceed stage 1's: stage 2 only helps. (The former sequential form — stage 2 blind to the other rows, then a stage-1
+      // re-solve against its side effects — dumped them on surfaces that were already saturated: in a full roll-stick
+      // reversal of the tilt-tri at 29° sideslip it met yaw by giving up 4–10 N·m of pitch that the surfaces alone held to
+      // 0.6 N·m, and the aircraft departed.)
+      const nC = coll.length + ramp.length;
+      surfIdx.forEach((n, k) => {
+        const c = nR + n, x1 = r1.u[nC + k];
+        cols2.push({ kind: 'surf', k, col: [0, 1, 2, 3, 4, 5].map((r) => Bn[r][c]), lo: Math.min(0, lo1[nC + k] - x1), hi: Math.max(0, hi1[nC + k] - x1), ud: 0, Wu: Wu1[nC + k] });
+      });
+      const B2 = [0, 1, 2, 3, 4, 5].map((r) => cols2.map((c) => c.col[r]));
+      const v2 = new Array(6), Wv2 = new Array(6);
+      for (let r = 0; r < 6; r++) {
+        const ea = r >= 3 ? e[r - 3] : 0;
+        v2[r] = -ea * r1.residualVec[r];
+        Wv2[r] = Math.max(Wv1[r], Wv[r] * ea);
+      }
+      u2 = wlsAlloc({ B: B2, v: v2, Wv: Wv2, Wu: cols2.map((c) => c.Wu), ud: cols2.map((c) => c.ud), umin: cols2.map((c) => c.lo), umax: cols2.map((c) => c.hi), gamma: 1e4, maxIter: 60 }).u;
+    }
+    // ---- assemble the increments of every column
+    const u = new Float64Array(nR + mS);
+    for (let i = 0; i < nR; i++) u[i] = d0[i];
+    coll.forEach((g, k) => { for (const i of g.idx) u[i] += r1.u[k]; });
+    ramp.forEach((i, k) => { u[i] = r1.u[coll.length + k]; });
+    surfIdx.forEach((n, k) => { u[nR + n] = r1.u[coll.length + ramp.length + k]; });
+    for (const n of tiltIdx) u[nR + n] = clamp(ud[nR + n], umin[nR + n], umax[nR + n]);
+    const u1 = u2 ? Float64Array.from(u) : null;   // the stage-1 assembly, before the stage-2 increments
+    cols2.forEach((c, k) => {
+      const x = u2 ? u2[k] : 0;
+      if (c.kind === 'diff') { u[c.i] += x; u[c.j] -= x; } else if (c.kind === 'rotor') u[c.i] += x; else if (c.kind === 'surf') u[nR + surfIdx[c.k]] += x; else u[nR + c.n] = x;
+    });
+    // safety: every rotor inside its own box (the stage-2 boxes are built from the stage-1 collective, which stage 2 keeps)
+    for (let i = 0; i < nR; i++) u[i] = clamp(u[i], umin[i], umax[i]);
+    if (u1) {
+      // "stage 2 only helps" in the CALLER's weighted residual |Wv (Bn u − vn)|: the stage-2 objective above holds it only in
+      // its own form (partially engaged axes target e_a × the residual, the other rows "no change" regardless of their
+      // stage-1 residual), so with partial engagement a side effect could aggravate an existing residual (tilt-tri
+      // roll-stick reversals at ≈ 30° sideslip: up to 1.7 % worse than stage 1 over a 0.16 s window). Where that happens the
+      // stage-2 increment is scaled back to the minimiser on the segment u1 + λ (u − u1), λ ∈ [0, 1] (convex quadratic;
+      // both ends inside the boxes); elsewhere nothing changes (review of the audit fixes)
+      for (let i = 0; i < nR; i++) u1[i] = clamp(u1[i], umin[i], umax[i]);
+      let r0 = 0, b1 = 0, a2 = 0;
+      for (let r = 0; r < 6; r++) {
+        let x0 = -vn[r], d = 0;
+        for (let c = 0; c < nR + mS; c++) { x0 += Bn[r][c] * u1[c]; d += Bn[r][c] * (u[c] - u1[c]); }
+        const w2 = Wv[r] * Wv[r];
+        r0 += w2 * x0 * x0; b1 += w2 * x0 * d; a2 += w2 * d * d;
+      }
+      if (a2 > 0 && 2 * b1 + a2 > 1e-12 * r0) {
+        const lam = clamp(-b1 / a2, 0, 1);
+        for (let c = 0; c < nR + mS; c++) u[c] = u1[c] + lam * (u[c] - u1[c]);
+      }
+    }
+    const rv = new Float64Array(6);
+    let r2 = 0;
+    for (let r = 0; r < 6; r++) { let x = -vn[r]; for (let c = 0; c < nR + mS; c++) x += Bn[r][c] * u[c]; rv[r] = x; r2 += x * x; }
+    const diffN = diff.map((g) => { const [i, j] = g.idx; const d = (f.TF[i] + u[i] * sc[i]) - (f.TF[j] + u[j] * sc[j]); this.fwDiffD.set(g, d); return d; });
+    for (const g of rampPairs) { const [i, j] = g.idx; this.fwDiffD.set(g, (f.TF[i] + u[i] * sc[i]) - (f.TF[j] + u[j] * sc[j])); }
+    this.fwEprev = e.slice();
+    this.fwPolStatus = {
+      mode: pol.mode, axes: pol.axes.slice(), engage: e, struct: eS, ratio, stage2Ratio: A2.map((x, a) => x / req[a]), residualNm: unmet, reqNm: req, stage2: !!u2, diffN,
+    };
+    return { u, residual: Math.sqrt(r2), residualVec: rv };
+  }
+
   _kQ0(i) {
     const tb = this.model.rotors[i].table;
     return tb && tb.CT0 > 0 ? (tb.CQ0 / tb.CT0) * this.model.rotors[i].R : 0.02;
@@ -1610,6 +2019,19 @@ export class FlightController {
 }
 
 function m(ctrl) { return ctrl.model.mass; }
+
+export { parseFwDiffThrust }; // (defined with the shared FW policy primitives in effectiveness.js)
+
+// ---- fixed-wing control policy constants (see FlightController._allocateFw)
+const FW_FLOOR = FW_POLICY.floor, FW_AUTH_LO = FW_POLICY.authLo, FW_AUTH_HI = FW_POLICY.authHi; // shared with trim / authority
+const FW_MAN_YAW_RATE = 10 * DEG; // manual FW yaw-stick rate at full deflection (rad/s), see _fwOut
+const FW_RES_LO = 0.05, FW_RES_HI = 0.15;   // stage-1 unmet moment / requirement: residual engagement 0 → 1
+const FW_ENGAGE_MEMORY_S = 0.5;             // decay of the residual engagement
+const FW_DIFF_RELEASE_S = 0.5;              // release of a running pair's differential thrust toward symmetric thrust
+const FW_TRACK_LO = 0.5, FW_TRACK_HI = 1.0; // |commanded − measured differential| / pair mean thrust: pair not tracking
+const FW_AUTH_REFRESH_S = 0.1;              // refresh of the surface-authority test (dynamic pressure changes slowly)
+const FW_RAMP_MIN = 0.02;                   // lift-rotor availability above which a ramping-out rotor is a stage-1 effector
+const FW_HANDOVER_S = 1.0;                  // FW → back-transition hand-over (surface preference faded in)
 
 /**
  * Whole-wing polar used by the tailsitter outer loop: the main wing's section/3-D coefficient model

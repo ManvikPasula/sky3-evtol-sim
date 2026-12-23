@@ -179,7 +179,10 @@ test('quad-chute closed loop: Osprey downwind front-transition departure is caug
     if (c.mode === 'front') {
       if (alt0 == null) alt0 = -sim.state.pos[2];
       const sp = c.status.eulerSp, e = sim.snapshot().euler;
-      if (onset == null && sp && Math.abs(e[1] - sp[1] / DEG) > 10) onset = sim.state.t;
+      // onset of THE departure: the last crossing of 10° (an earlier excursion that recovered below 10° is not it)
+      const big = sp && Math.abs(e[1] - sp[1] / DEG) > 10;
+      if (onset == null && big) onset = sim.state.t;
+      else if (onset != null && sp && !big) onset = null;
     }
     if (c.mode === 'hover' && alt0 != null) break;
   }

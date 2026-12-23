@@ -97,6 +97,7 @@ const control = (o = {}) => ({
   cruiseSpeed: 17, rollMaxDeg: 30, pitchMinDeg: -15, pitchMaxDeg: 20, landDescent: 1.0, landFinalDescent: 0.6,
   takeoffClimb: 2.0, yawWeight: 0.4,
   cruiseTiltDeg: 0, // opt-in partial-conversion cruise (tilt designs only; 0 = airplane mode, see controller._cruiseChi)
+  fwDiffThrust: 'auto', // wing-borne effector policy: surfaces first, differential thrust where needed (controller._allocateFw)
   ...o,
 });
 

@@ -8,8 +8,18 @@
 // FRAMES. All params are in the FRD design frame ("datum": origin at the (front) wing-root quarter-chord on
 // the centreline). Everything is generated in the datum frame, the mass properties are computed there, and
 // finally every position is shifted to the body frame (origin = CG): p_body = p_datum − cg_datum.
-// Masses are placed in the servo δ = 0 geometry (tilt-rotors: hover pose; tilt-wing: cruise pose); the CG shift
-// caused by tilting (≤ 1 cm for the presets) is neglected.
+// Masses are placed in the servo δ = 0 geometry (tilt-rotors: hover pose; tilt-wing: cruise pose): model.mass /
+// model.inertia / the body origin are those of the δ = 0 pose. Components that a tilt servo turns (motor + prop of a tilt
+// rotor; panels, joints, flap servos, motors, mounts and ESCs of a tilting wing) carry `tiltServo` and are collected into
+// model.assemblies (mass, CM and central inertia at δ = 0, pivot, hinge, inertia about the hinge line): the plant evaluates
+// the pose-dependent CG, inertia and the relative momentum of the moving assemblies from them (physics audit F07,
+// massprops.js poseMassProperties, physics/model.js). The tilt-servo housing + hardware ("tilt unit") sits at the pivot and
+// is treated as part of the airframe. derived.cgShiftCruiseMm / cgPercentMACCruise give the cruise-pose CG; the static
+// margin is evaluated at the cruise-pose CG (the neutral-point estimate already uses the cruise-pose propeller hubs).
+// Drag bodies of tilting rotors (nacelles, hubs) carry tiltServo / pivot / hinge and their CdA in the δ = 0 pose (local
+// axes, axial along the δ = 0 rotor axis): aero.js bodyDragForces moves and rotates them with the assembly (F05).
+// Tilt servos carry `actuator` (TILT_SERVO_DEFAULT merged with params ….tilt.servo): the torque–speed–voltage servo model of
+// physics/model.js (hinge moments, physics audit F22).
 //
 // LIFTING SURFACES (SPEC §2.1). Every wing half and every tail panel is its own Surface because aero.js uses a
 // single (x̂, ẑ) frame per surface: dihedral Γ ⇒ right half ẑ = [0, sinΓ, cosΓ], left ẑ = [0, −sinΓ, cosΓ]
@@ -87,8 +97,8 @@
 // vertical position not used in the downwash; inertia of tilting masses frozen at δ = 0.
 
 import { DEG, G0, clamp, vAdd, vSub, vScale, vCross, vDot, vNorm, vNormalize, rodrigues, rotateAboutPivot, m3Inverse, interp1, solveLinear } from '../core/math.js';
-import { lowSpeedCLalpha, cd90FromAR, flapTau, stallAngleForCLmax } from '../physics/aero.js';
-import { computeMassProperties } from './massprops.js';
+import { lowSpeedCLalpha, cd90FromAR, flapTau, stallAngleForCLmax, bodyPose } from '../physics/aero.js';
+import { computeMassProperties, poseMassProperties } from './massprops.js';
 
 // ------------------------------------------------------------------------------------------ constants
 const RHO0 = 1.225;
@@ -111,6 +121,29 @@ const BLADE_STYLE = {
 };
 
 // ------------------------------------------------------------------------------------------ small helpers
+/**
+ * Aerodynamic model options (params.aero, all optional; physics audit F15): dynamicStall (separation-lag states,
+ * default true), downwashLag (tail downwash lag l_t/V, default true), flapStall (flap-dependent stall window, default
+ * true), dsT1 / dsT2 (separation relaxation / input-lag times in convective times c/V, default 3 / 1), dsMaxDelay (rad,
+ * bound of the dynamic-stall delay, default 15°). The defaults are the published-range centre values argued in the
+ * aero.js header; false switches give the quasi-steady model for model-form sensitivity studies.
+ */
+export const AERO_DEFAULTS = Object.freeze({ dynamicStall: true, downwashLag: true, flapStall: true, dsT1: 3.0, dsT2: 1.0, dsMaxDelay: 15 * DEG });
+function aeroOptions(pa) {
+  const a = pa && typeof pa === 'object' ? pa : {};
+  const bool = (v, d) => (typeof v === 'boolean' ? v : d);
+  return {
+    dynamicStall: bool(a.dynamicStall, AERO_DEFAULTS.dynamicStall), downwashLag: bool(a.downwashLag, AERO_DEFAULTS.downwashLag),
+    flapStall: bool(a.flapStall, AERO_DEFAULTS.flapStall),
+    dsT1: Math.max(0, num(a.dsT1, AERO_DEFAULTS.dsT1)), dsT2: Math.max(0, num(a.dsT2, AERO_DEFAULTS.dsT2)),
+    dsMaxDelay: Math.max(0, num(a.dsMaxDelay, AERO_DEFAULTS.dsMaxDelay)),
+  };
+}
+/** Drag area of drag body b for a flow along body x at servo positions `servo` (attached bodies turned, F05). */
+function bodyAxialCdA(b, servo) {
+  const R = bodyPose(b, servo).R;
+  return R ? R[0] * R[0] * b.CdA[0] + R[1] * R[1] * b.CdA[1] + R[2] * R[2] * b.CdA[2] : b.CdA[0];
+}
 const deepCopy = (o) => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const mirrorY = (p) => [p[0], -p[1], p[2]];
@@ -240,6 +273,29 @@ function dampedLS(A, b, mu = 1e-10) {
 }
 
 // ------------------------------------------------------------------------------------------ servo registry
+// Tilt-servo actuator (physics audit F22; physics/model.js stepServos): linear DC-motor torque–speed line at the servo
+// output, τ = τ_stall (V/V_nom)(1 − ω/ω_nl(V)), ω_nl ∝ V, through a linkage of ratio N (servo-output radians per hinge
+// radian) and efficiency η: at the hinge τ_stall,h = N η τ_stall, ω_nl,h = ω_nl / N. Current I = I_idle + (I_stall − I_idle)
+// |τ|/τ_stall. Defaults: a representative ≈ 80 g high-torque HV digital servo (the builder's default tilt-servo mass,
+// structure.tiltServo = 0.081 kg) driving the nacelle directly (N = 1): published data for that class are ≈ 30–50 kg·cm
+// (2.9–4.9 N·m) stall torque and 0.10–0.17 s/60° at 7.4 V; the default takes the lower-middle of that range (35 kg·cm,
+// 0.14 s/60° ⇒ 7.5 rad/s), a 7.4 V BEC supply (servo power is not drawn from the propulsion bus model) and 5 A stall
+// current. REPLACE with the selected servo's datasheet (params ….tilt.servo, schema 'Transition').
+export const TILT_SERVO_DEFAULT = Object.freeze({
+  model: 'generic 80 g high-torque HV digital servo', stallTorque: 3.43, noLoadSpeed: 7.5, Vnom: 7.4, supplyV: 7.4,
+  stallCurrent: 5.0, idleCurrent: 0.15, linkageRatio: 1, efficiency: 0.9,
+});
+function tiltActuator(spec) {
+  const a = { ...TILT_SERVO_DEFAULT };
+  if (spec && typeof spec === 'object') {
+    if (typeof spec.model === 'string') a.model = spec.model;
+    for (const k of ['stallTorque', 'noLoadSpeed', 'Vnom', 'supplyV', 'stallCurrent', 'idleCurrent', 'linkageRatio', 'efficiency']) if (num(spec[k], 0) > 0) a[k] = spec[k];
+    if (!(num(spec.supplyV, 0) > 0) && num(spec.Vnom, 0) > 0) a.supplyV = a.Vnom;
+  }
+  a.efficiency = Math.min(1, a.efficiency);
+  return a;
+}
+
 function servoRegistry() {
   const list = [];
   const byName = new Map();
@@ -250,7 +306,7 @@ function servoRegistry() {
         name: def.name, kind: def.kind, min: def.min, max: def.max, rate: def.rate, tau: def.tau,
         init: def.init ?? 0, allocate: def.allocate ?? def.kind === 'surface', rotors: [], surfaces: [],
       };
-      if (def.kind === 'tilt') { s.hoverAngle = def.hoverAngle ?? 0; s.cruiseAngle = def.cruiseAngle ?? s.hoverAngle; }
+      if (def.kind === 'tilt') { s.hoverAngle = def.hoverAngle ?? 0; s.cruiseAngle = def.cruiseAngle ?? s.hoverAngle; s.actuator = tiltActuator(def.actuator); }
       if (def.label) s.label = def.label;
       byName.set(def.name, list.length);
       list.push(s);
@@ -354,7 +410,7 @@ export function buildVehicle(params) {
     W.tiltIdx = servos.add({
       name: W.group === 'wing' ? 'tilt-wing-front' : 'tilt-wing-rear', kind: 'tilt', min: num(t.min, -5 * DEG), max: num(t.max, 100 * DEG),
       rate: num(t.rate, 45 * DEG), tau: num(t.tau, 0.08), init: num(t.hover, 90 * DEG), allocate: !!t.allocate,
-      hoverAngle: num(t.hover, 90 * DEG), cruiseAngle: num(t.cruise, 0),
+      hoverAngle: num(t.hover, 90 * DEG), cruiseAngle: num(t.cruise, 0), actuator: t.servo,
     });
   }
 
@@ -641,6 +697,7 @@ export function buildVehicle(params) {
         tiltIdx = servos.add({
           name: `tilt-${name}`, kind: 'tilt', min: num(t.min, -20 * DEG), max: num(t.max, 100 * DEG), rate: num(t.rate, 90 * DEG), tau: num(t.tau, 0.05),
           init: num(t.hover, 0), allocate: t.allocate !== false, hoverAngle: num(t.hover, 0), cruiseAngle: num(t.cruise, num(t.hover, 0)),
+          actuator: t.servo,
         });
       }
       pending.push({ key, g, side, yy, spin, name, tiltIdx });
@@ -765,7 +822,7 @@ export function buildVehicle(params) {
       const c4 = vAdd(vScale(sg.p0, 1 - t), vScale(sg.p1, t));
       const cm = 0.5 * (sg.c0 + sg.c1);
       const pos = vAdd(c4, vScale(pn.axes.x, -0.17 * cm)); // area centroid ≈ 42 % chord for thick-skinned foam/composite panels
-      add({ name: `${pn.name}#${sg.s0.toFixed(2)}`, group: isWing ? 'wing' : 'tail', mass: areal * area, pos, shape: 'panel', span: l, chord: cm, thickness: pn.tc * cm, axes: { x: pn.axes.x, y: pn.spanDir, z: vCross(pn.axes.x, pn.spanDir) } });
+      add({ name: `${pn.name}#${sg.s0.toFixed(2)}`, group: isWing ? 'wing' : 'tail', mass: areal * area, pos, shape: 'panel', span: l, chord: cm, thickness: pn.tc * cm, axes: { x: pn.axes.x, y: pn.spanDir, z: vCross(pn.axes.x, pn.spanDir) }, tiltServo: pn.tilt ?? -1 });
     }
   }
   for (const W of wings) {
@@ -775,10 +832,10 @@ export function buildVehicle(params) {
       const cuts = wingCuts(W.w, n).filter((y) => y > 1e-6);
       for (const y of cuts) {
         const q = h.c4At(y / h.cG);
-        for (const side of [1, -1]) add({ name: `${W.group}-joint`, group: 'wing', mass: st.wingJoint / 2, pos: [q[0], side * y, q[2]], shape: 'point' });
+        for (const side of [1, -1]) add({ name: `${W.group}-joint`, group: 'wing', mass: st.wingJoint / 2, pos: [q[0], side * y, q[2]], shape: 'point', tiltServo: W.tiltIdx ?? -1 });
       }
       // centreline joint for even counts
-      if (n % 2 === 0) add({ name: `${W.group}-joint-centre`, group: 'wing', mass: st.wingJoint, pos: [num(W.w.x, 0), 0, num(W.w.z, 0)], shape: 'point' });
+      if (n % 2 === 0) add({ name: `${W.group}-joint-centre`, group: 'wing', mass: st.wingJoint, pos: [num(W.w.x, 0), 0, num(W.w.z, 0)], shape: 'point', tiltServo: W.tiltIdx ?? -1 });
     }
   }
   // fuselage shell
@@ -792,10 +849,12 @@ export function buildVehicle(params) {
   // propulsion
   const tiltUnit = st.tiltServo + st.tiltHardware + num(st.tiltExtra, 0);
   rotors.forEach((r, i) => {
-    add({ name: `motor+prop ${r.name}`, group: 'propulsion', mass: r.motor.mass + r.propMass, pos: r.hub.slice(), shape: 'cylinder', radius: rotorMeta[i].motorR, length: 0.05, axis: r.axis });
+    // a tilt rotor's motor + prop turns with its servo; a rotor on a tilting wing takes its mount and (wing-installed) ESC along
+    const onTiltWing = r.tiltServo >= 0 && !rotorMeta[i].tiltOwn;
+    add({ name: `motor+prop ${r.name}`, group: 'propulsion', mass: r.motor.mass + r.propMass, pos: r.hub.slice(), shape: 'cylinder', radius: rotorMeta[i].motorR, length: 0.05, axis: r.axis, tiltServo: r.tiltServo });
     const escPos = rotorMeta[i].mount === 'boom' || rotorMeta[i].mount === 'tailBoom' ? [r.hub[0] * 0.6, r.hub[1], num(p.booms?.z, 0.02)] : [0.6 * r.hub[0] + 0.4 * fusCenter[0], 0.6 * r.hub[1], num(p.wing.z, 0)];
-    add({ name: `esc ${r.name}`, group: 'propulsion', mass: st.esc, pos: escPos, shape: 'point' });
-    if (!rotorMeta[i].tiltOwn) add({ name: `mount ${r.name}`, group: 'propulsion', mass: st.motorMount, pos: r.hub.slice(), shape: 'point' });
+    add({ name: `esc ${r.name}`, group: 'propulsion', mass: st.esc, pos: escPos, shape: 'point', tiltServo: onTiltWing ? r.tiltServo : -1 });
+    if (!rotorMeta[i].tiltOwn) add({ name: `mount ${r.name}`, group: 'propulsion', mass: st.motorMount, pos: r.hub.slice(), shape: 'point', tiltServo: onTiltWing ? r.tiltServo : -1 });
   });
   servos.list.forEach((s, j) => {
     if (s.kind === 'tilt') {
@@ -826,7 +885,9 @@ export function buildVehicle(params) {
         acc[0] += mid.pos[0]; acc[1] += mid.pos[1]; acc[2] += mid.pos[2]; nMid++;
       }
       if (nMid) pos = vScale(acc, 1 / nMid);
-      add({ name: `servo ${s.name}`, group: 'servos', mass: st.surfaceServo, pos, shape: 'point' });
+      // a flap servo installed in a tilting wing turns with it
+      const tilts = new Set(); for (const sf of surfaces) for (const f of sf.flaps) if (f.servo === j && f.strips.length) tilts.add(sf.tiltServo ?? -1);
+      add({ name: `servo ${s.name}`, group: 'servos', mass: st.surfaceServo, pos, shape: 'point', tiltServo: tilts.size === 1 ? [...tilts][0] : -1 });
     }
   });
   // gear
@@ -858,6 +919,25 @@ export function buildVehicle(params) {
   const mass = mp.mass;
   const W = mass * G0;
   const B = (q) => (q ? [q[0] - cg[0], q[1] - cg[1], q[2] - cg[2]] : q);
+  // ---- 8b. moving assemblies (physics audit F07): mass, CM, central inertia (δ = 0 pose), pivot and hinge per tilt servo
+  const assemblies = [];
+  servos.list.forEach((s, j) => {
+    if (s.kind !== 'tilt') return;
+    const list = comps.filter((c) => c.tiltServo === j);
+    if (!list.length) return;
+    let pivot = null, hinge = null;
+    if (s.rotors.length && !s.surfaces.length) { const r = rotors[s.rotors[0]]; pivot = r.pivot; hinge = r.hinge; }
+    else { const sf = surfaces[s.surfaces[0]]; if (sf && sf.pivot) { pivot = sf.pivot; hinge = sf.hinge; } }
+    if (!pivot || !hinge) return;
+    const am = computeMassProperties(list);
+    const k = vNormalize(hinge), rel = vSub(am.cg, pivot), kr = vCross(k, rel);
+    const Ik = [0, 1, 2].reduce((acc, a) => acc + k[a] * [0, 1, 2].reduce((t, b) => t + am.inertia[a][b] * k[b], 0), 0) + am.mass * vDot(kr, kr);
+    s.assembly = assemblies.length;
+    assemblies.push({ servo: j, name: s.name, mass: am.mass, cm: B(am.cg), inertia: am.inertia, pivot: B(pivot), hinge: k, Ihinge: Ik, components: list.map((c) => c.name) });
+  });
+  // cruise pose (tilt servos at their cruise angle, others at init): CG offset from the δ = 0 CG
+  const cruisePose = servos.list.map((s) => (s.kind === 'tilt' ? s.cruiseAngle ?? s.init ?? 0 : s.init ?? 0));
+  const cgCruise = assemblies.length ? poseMassProperties({ mass, inertia: mp.inertia, assemblies }, cruisePose).cg : [0, 0, 0];
 
   // ---- 9. contacts: load sharing, k, c
   const gb = p.vtolType === 'tailsitter' ? [-1, 0, 0] : [0, 0, 1];   // resting gravity direction in body axes
@@ -908,8 +988,16 @@ export function buildVehicle(params) {
     rotors.forEach((r, i) => {
       const own = rotorMeta[i].tiltOwn;
       const area = Math.PI * rotorMeta[i].motorR ** 2;
-      if (r.fwMode === 'off' && !own) bodies.push({ name: `hub ${r.name}`, pos: B(r.hub), CdA: [0.0012, 0.0012, 0.0015] });
-      else bodies.push({ name: `nacelle ${r.name}`, pos: B(r.hub), CdA: [0.35 * area + 0.0003, 0.002 + 0.4 * area, 0.002 + 0.4 * area] });
+      // bodies of a tilting rotor (own tilt servo or a tilting wing) are attached to its assembly (aero.js moves and turns
+      // them with the servo, F05); `rotor` = parent rotor (wake selector token 'own')
+      const att = r.tiltServo >= 0 ? { tiltServo: r.tiltServo, pivot: B(r.pivot), hinge: r.hinge.slice() } : {};
+      if (r.fwMode === 'off' && !own) bodies.push({ name: `hub ${r.name}`, pos: B(r.hub), CdA: [0.0012, 0.0012, 0.0015], rotor: i, ...att });
+      else {
+        // streamlined along the rotor axis (CdA_ax), cross-flow CdA_cr normal to it; diagonal of the drag tensor in the
+        // δ = 0 pose (local axes = body axes there): CdA_k = CdA_ax a_k² + CdA_cr (1 − a_k²), a = δ = 0 rotor axis
+        const ax = 0.35 * area + 0.0003, cr = 0.002 + 0.4 * area, a = r.axis;
+        bodies.push({ name: `nacelle ${r.name}`, pos: B(r.hub), CdA: [0, 1, 2].map((k) => ax * a[k] * a[k] + cr * (1 - a[k] * a[k])), rotor: i, ...att });
+      }
     });
     if (gearMass > 0) {
       // gear.CdA (m², axial; or [x, y, z]): default = four legs/skids under booms or fuselage. Integrated gear
@@ -1078,8 +1166,11 @@ export function buildVehicle(params) {
     numP += kA * h[0]; denP += kA;
   }
   const xNP = (num1 + numP + ref.S * cRef * CmaFus) / (den1 + denP);
-  const SM = (cg[0] - xNP) / cRef;
+  // static margin at the CRUISE-pose CG (moving assemblies, F07); SMref / cgPct at the δ = 0 (reference) pose
+  const SMref = (cg[0] - xNP) / cRef;
+  const SM = (cg[0] + cgCruise[0] - xNP) / cRef;
   const cgPct = ((xMacLE - cg[0]) / cRef) * 100;
+  const cgPctCruise = ((xMacLE - cg[0] - cgCruise[0]) / cRef) * 100;
   let cgWithinWing;
   if (p.rearWing && wingInfo.rearWing) {
     const rwh = wingInfo.rearWing.halves[0].h;
@@ -1112,7 +1203,7 @@ export function buildVehicle(params) {
     params: deepCopy(params),
     mass, cgDatum: cg.slice(), inertia, inertiaInv: m3Inverse(inertia),
     ref,
-    surfaces, bodies, rotors, servos: servos.list, contacts,
+    surfaces, bodies, rotors, servos: servos.list, contacts, assemblies,
     battery, avionicsPowerW: num(p.avionics.powerW, 30),
     components,
     geometry: { parts },
@@ -1120,6 +1211,10 @@ export function buildVehicle(params) {
     control: deepCopy(p.control),
     derived: {},
   };
+  // aerodynamic model switches / parameters (physics audit F15, physics/aero.js header): separation lag per strip,
+  // tail downwash lag (both integrated by physics/model.js), flap-dependent stall window (static polar, every caller)
+  model.aero = aeroOptions(p.aero);
+  for (const s of surfaces) s.flapStall = model.aero.flapStall;
 
   // ---- 15. derived metrics
   const d = model.derived;
@@ -1135,8 +1230,11 @@ export function buildVehicle(params) {
   d.wingLoadingKg = mass / ref.S;            // kg/m²
   d.neutralPointX = xNP;                     // datum
   d.staticMarginEst = SM;
-  d.staticMargin = SM;
-  d.cgPercentMAC = cgPct;
+  d.staticMargin = SM;                       // cruise-pose CG (F07); d.staticMarginRefPose = δ = 0 pose
+  d.staticMarginRefPose = SMref;
+  d.cgPercentMAC = cgPct;                    // δ = 0 pose (tilt-rotors: hover; tilt-wing: cruise)
+  d.cgPercentMACCruise = cgPctCruise;
+  d.cgShiftCruiseMm = cgCruise.map((v) => 1000 * v);   // CG offset of the cruise pose from the δ = 0 CG (body axes, mm)
   d.cgWithinWing = cgWithinWing;
   d.cgX = cg[0];
   d.fuselageKf = Kf;
@@ -1168,7 +1266,7 @@ export function buildVehicle(params) {
   // parasite drag estimate (surfaces: cd0 on planform, bodies, stopped rotor blades ≈ 0.001 m² each)
   let cda = 0;
   for (const s of surfaces) for (const sp of s.strips) cda += s.airfoil.cd0 * sp.area * (s.group === 'fin' || s.group === 'htail' || s.group === 'vtail' ? 1.0 : 1.0);
-  for (const b of bodies) cda += b.CdA[0];
+  for (const b of bodies) cda += bodyAxialCdA(b, cruisePose);
   for (const r of rotors) if (r.fwMode === 'off') cda += 0.002 * (r.D / 0.5) ** 2 * 0.5;
   d.CdA0 = cda;
   d.CD0 = cda / ref.S;

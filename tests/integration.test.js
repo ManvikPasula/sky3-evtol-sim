@@ -126,7 +126,7 @@ test('tailsitter-quad: nose-up hover → pitch-over front transition to wing-bor
   assert.ok(!sim.events.some((e) => /abort/.test(e.type)), 'no abort');
 });
 
-test('sensor model (realistic): pitot reads 0 in reverse flow; nav air velocity uses a lagged wind estimate', () => {
+test('sensor model (realistic): pitot reads 0 in reverse flow; the wind estimate comes from measured signals only (none in hover)', () => {
   const model = buildVehicle(getPreset('tilt-2p2'));
   const cfg = resolveSensorConfig({ profile: 'realistic', airspeedNoise: 0, gyroNoiseDensity: 0, accelNoiseDensity: 0, vibration: 0, delaySteps: 0 });
   const sm = new SensorModel(model, cfg, 250, 1);
@@ -136,13 +136,17 @@ test('sensor model (realistic): pitot reads 0 in reverse flow; nav air velocity 
   const env = { rho: 1.225, windNED: [8, 0, 0] };
   const p0 = sm.measure(s, ev, env);
   assert.equal(p0.airspeed, 0, 'pitot cannot read reverse flow');
-  // the wind estimate starts unknown and converges with τ = windEstTau: after one sample it is ≪ the true wind,
-  // so the controller does NOT see instantaneous turbulence through the air-velocity vector
+  // the wind estimate starts unknown; in hover nothing on the aircraft observes the wind (pitot 0, no airspeed fusion;
+  // audit F24, SensorModel._windStep), so it stays 0 / invalid and the nav air velocity v̂ − ŵ is the ground velocity
   assert.ok(Math.abs(p0.windNED[0]) < 0.1, `first wind estimate ${p0.windNED[0]}`);
   let p = p0;
   for (let k = 0; k < 250 * 3 * cfg.windEstTau; k++) p = sm.measure(s, ev, env);
-  assert.ok(Math.abs(p.windNED[0] - 8) < 0.5, `wind estimate after 3τ: ${p.windNED[0]}`);
-  assert.ok(Math.abs(p.airVelBody[0] + 8) < 0.5, 'nav air velocity = v − ŵ');
+  assert.ok(p.windNED[0] === 0 && p.windValid === false, `wind estimate after 3τ: ${p.windNED[0]}`);
+  assert.ok(Math.abs(p.airVelBody[0]) < 0.5, `nav air velocity = v̂ − ŵ = v̂ (nav velocity error only): ${p.airVelBody[0]}`);
+  // the former filtered-TRUE-wind estimate (privileged; kept only as an A/B switch) converged to the true wind
+  const sl = new SensorModel(model, resolveSensorConfig({ ...cfg, windEstimator: 'truth-lag' }), 250, 1);
+  for (let k = 0; k < 250 * 3 * cfg.windEstTau; k++) p = sl.measure(s, ev, env);
+  assert.ok(Math.abs(p.windNED[0] - 8) < 0.5 && Math.abs(p.airVelBody[0] + 8) < 0.5, `legacy truth-lag ŵ ${p.windNED[0]}`);
   // ideal profile: truth
   const si = new SensorModel(model, resolveSensorConfig('ideal'), 250, 1);
   const pi = si.measure(s, ev, env);

@@ -439,6 +439,24 @@ test('omegaForThrust inverts rotorAero to 0.5 % over hover / climb / descent / e
   assert.equal(omegaForThrust(CF18, -3, [0, 0, 0], CF18.axis, rho, 500), 0);
 });
 
+test('omegaForThrust converges to its own 1e-6 thrust tolerance, including static hover where the initial guess is exact', () => {
+  // regression (review of the audit fixes): at zero inflow the CT0 guess is exact, f(guess) = 0 became a bracket end, every
+  // secant step was rejected and 8 bisections returned a speed ~0.1 rad/s low (thrust error ~4e-4); the controller's rotor
+  // commands, the trim and the authority screening all use this inversion
+  const rho = 1.225;
+  for (const r of [CF18, APC15x8, CF20]) {
+    const OmMax = 7000 * RPM;
+    for (const v of [[0, 0, 0], [0, 0, -3], [0, 0, 2], [8, 0, 0], [15, 0, -1]]) {
+      for (const frac of [0.2, 0.5, 0.9]) {
+        const T = frac * rotorAero(r, OmMax, v, r.axis, rho).T;
+        const Om = omegaForThrust(r, T, v, r.axis, rho, OmMax);
+        const e = Math.abs(rotorAero(r, Om, v, r.axis, rho).T / T - 1);
+        assert.ok(e < 1e-5, `${r.name} v=${v} T=${T.toFixed(2)}: thrust error ${e}`);
+      }
+    }
+  }
+});
+
 test('bilinear table interpolation error < 1 % (operating envelope), < 4 % in the vortex-ring corner', () => {
   // Reference: a fresh BEMT solve (bemtPoint) at every cell centre of the grid — the worst place for bilinear
   // interpolation. Error metric: |ΔC| / max(C0, |C_local|) (relative error with the static value as floor,

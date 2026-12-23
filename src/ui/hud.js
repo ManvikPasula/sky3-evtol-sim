@@ -1,6 +1,7 @@
 // Head-up display overlay for the 3-D view (DOM + one canvas attitude indicator).
 //
-//   createHud(container, opts?) -> { update(snapshot), setVisible(on), dispose(), element }
+//   createHud(container, opts?) -> { update(snapshot), setModel(model), setSurfaceExaggeration(k), setVisible(on),
+//                                    dispose(), element }
 //
 // `snapshot` is a TelemetryFrame (SPEC §5). Displayed quantities and how they are derived:
 //   mode / phase pill        frame.phase (colour = coords.PHASE_PALETTE, same as the trail/charts), frame.mode
@@ -20,6 +21,11 @@
 //   wind                     frame.wind (NED air velocity): horizontal speed, direction it blows FROM
 //                            (meteorological) = atan2(−w_E, −w_N), vertical component
 //   transition / saturation  frame.transition (0…1), frame.saturation (0…1)
+//   control surfaces         frame.servos[i] for every non-tilt servo of the model given to setModel(), in degrees
+//                            (frame angle unit auto-detected), signed per SPEC §0: positive = trailing edge toward
+//                            the surface's +z axis (down on wings / tails, right on a fin). The centre-zero bar is
+//                            δ / δ_limit (servo max for δ > 0, |min| for δ < 0), amber at ≥ 90 % (saturated).
+//                            setSurfaceExaggeration(k ≠ 1) labels the block when the 3-D view draws them k×.
 // Attitude indicator: horizon rotated by −φ and shifted by θ·k (k = 2.2 px/deg at 116 px), pitch ladder
 // every 5°/10°, roll scale (0, ±10, ±20, ±30, ±45, ±60°) with sky-pointer, fixed aircraft symbol.
 // DOM text is only written when the formatted string changes; the canvas is redrawn only when the
@@ -74,6 +80,18 @@ function injectStyle() {
 .sky3-hud .h-bar > i { display:block; height:100%; width:0%; background:#3fb950; border-radius:2px; transition:width 0.2s linear; }
 .sky3-hud .h-foot { display:grid; grid-template-columns:1fr 1fr; column-gap:14px; margin-top:7px; }
 .sky3-hud .h-arrow { display:inline-block; width:10px; margin-right:4px; text-align:center; color:#79c0ff; transform-origin:50% 55%; }
+.sky3-hud .h-surf { margin-top:7px; padding-top:6px; border-top:1px solid rgba(240,246,252,0.08); }
+.sky3-hud .h-surf[hidden] { display:none; }
+.sky3-hud .h-surf-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:3px; }
+.sky3-hud .h-surf-x { color:#fbbf24; font-size:10px; font-weight:600; }
+.sky3-hud .h-surf-grid { display:grid; grid-template-columns:1fr 1fr; column-gap:14px; row-gap:3px; }
+.sky3-hud .h-sv { display:grid; grid-template-columns:minmax(0,1fr) 34px 44px; align-items:center; gap:5px; }
+.sky3-hud .h-sv-n { color:#8b949e; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sky3-hud .h-sv-b { position:relative; height:5px; border-radius:2px; background:rgba(240,246,252,0.12); overflow:hidden; }
+.sky3-hud .h-sv-b::after { content:''; position:absolute; left:50%; top:0; bottom:0; width:1px; background:rgba(240,246,252,0.45); }
+.sky3-hud .h-sv-b > i { position:absolute; top:0; bottom:0; left:50%; width:0; background:#79c0ff; }
+.sky3-hud .h-sv-b > i.sat { background:#f59e0b; }
+.sky3-hud .h-sv-v { text-align:right; font-weight:600; color:#f0f6fc; font-size:12px; white-space:nowrap; }
 .sky3-hud.h-hidden { display:none; }`;
   document.head.appendChild(st);
 }
@@ -106,7 +124,18 @@ const TEMPLATE = `
 <div class="h-foot">
   <div><div class="h-row"><span class="h-lbl">Transition</span><span class="h-val"><span data-k="trans">${DASH}</span><span class="h-u">%</span></span></div><div class="h-bar"><i data-k="transBar" style="background:#f59e0b"></i></div></div>
   <div><div class="h-row"><span class="h-lbl">Alloc sat.</span><span class="h-val"><span data-k="sat">${DASH}</span><span class="h-u">%</span></span></div><div class="h-bar"><i data-k="satBar" style="background:#f85149"></i></div></div>
+</div>
+<div class="h-surf" hidden title="Control-surface deflections (servo position). Positive = trailing edge toward the surface's +z axis (down on wings and tails, right on a fin), SPEC §0. Bar: deflection / servo limit, amber when saturated.">
+  <div class="h-surf-head"><span class="h-lbl">Control surfaces</span><span class="h-surf-x"></span></div>
+  <div class="h-surf-grid"></div>
 </div>`;
+
+const SURF_WORDS = { aileron: 'Ail', elevator: 'Elev', rudder: 'Rud', ruddervator: 'RV', elevon: 'Elevon', flaperon: 'Flprn', flap: 'Flap', rear: 'Rear', front: 'Front', canard: 'Canard' };
+/** Short HUD label for a servo name ('aileron-L' → 'Ail L', 'rear-flaperon-R' → 'Rear Flprn R'). */
+export function surfaceLabel(name, i = 0) {
+  const parts = String(name || `#${i}`).split(/[-_\s]+/).filter(Boolean);
+  return parts.map((w) => SURF_WORDS[w.toLowerCase()] ?? w).join(' ');
+}
 
 /**
  * @param {HTMLElement} container positioned ancestor for the overlay (made relative if static)
@@ -225,10 +254,52 @@ export function createHud(container, opts = {}) {
   let angleScale = opts.angleUnit === 'rad' ? 1 : Math.PI / 180;
   drawAdi(NaN, NaN);
 
+  // ---- control-surface block (built per model)
+  const surfEl = el.querySelector('.h-surf');
+  const surfGrid = el.querySelector('.h-surf-grid');
+  const surfX = el.querySelector('.h-surf-x');
+  let surfRows = []; // { i, lo, hi, v, bar, txt, w, sat }
+  function setModel(model) {
+    const sv = model?.servos || [];
+    surfRows = [];
+    const cells = [];
+    sv.forEach((s, i) => {
+      if (!s || s.kind === 'tilt') return;
+      const n = document.createElement('span'); n.className = 'h-sv-n'; n.textContent = surfaceLabel(s.name, i); n.title = String(s.name || `#${i}`);
+      const b = document.createElement('span'); b.className = 'h-sv-b'; const bar = document.createElement('i'); b.appendChild(bar);
+      const v = document.createElement('span'); v.className = 'h-sv-v'; v.textContent = DASH;
+      const cell = document.createElement('div'); cell.className = 'h-sv'; cell.dataset.servo = String(i); cell.append(n, b, v);
+      cells.push(cell);
+      surfRows.push({ i, lo: isNum(s.min) && s.min < 0 ? -s.min : NaN, hi: isNum(s.max) && s.max > 0 ? s.max : NaN, v, bar, txt: '', w: '', sat: false });
+    });
+    surfGrid.replaceChildren(...cells);
+    surfEl.hidden = surfRows.length === 0;
+  }
+  function setSurfaceExaggeration(k) {
+    surfX.textContent = isNum(k) && Math.abs(k - 1) > 1e-9 ? `3-D view \u00d7${fx(k, k % 1 ? 1 : 0)}` : '';
+  }
+  function updateSurfaces(f) {
+    if (!surfRows.length) return;
+    const sv = f && f.servos;
+    for (const r of surfRows) {
+      const a = sv && isNum(sv[r.i]) ? sv[r.i] * angleScale : NaN; // rad
+      const txt = isNum(a) ? `${fs(a * RAD, 1)}\u00b0` : DASH;
+      if (txt !== r.txt) { r.txt = txt; r.v.textContent = txt; }
+      const lim = isNum(a) ? (a >= 0 ? r.hi : r.lo) : NaN;
+      const u = isNum(lim) ? clamp(a / lim, -1, 1) : 0;
+      const w = `${(Math.abs(u) * 50).toFixed(1)}%`, left = u >= 0 ? '50%' : `${(50 - Math.abs(u) * 50).toFixed(1)}%`;
+      const key = `${left}|${w}`;
+      if (key !== r.w) { r.w = key; r.bar.style.left = left; r.bar.style.width = w; }
+      const sat = Math.abs(u) >= 0.9;
+      if (sat !== r.sat) { r.sat = sat; r.bar.classList.toggle('sat', sat); }
+    }
+  }
+
   function update(f) {
     if (!f) {
       for (const k of Object.keys(refs)) if (!/Bar$|Arrow$|pwrU|windDir/.test(k)) set(k, DASH);
       drawAdi(NaN, NaN);
+      updateSurfaces(null);
       return;
     }
     if (!opts.angleUnit || opts.angleUnit === 'auto') angleScale = frameAngleScale(f, angleScale);
@@ -295,10 +366,13 @@ export function createHud(container, opts = {}) {
     const sat = f.saturation;
     set('sat', fx(isNum(sat) ? sat * 100 : NaN, 0));
     setStyle('satBar', 'width', `${clamp(isNum(sat) ? sat : 0, 0, 1) * 100}%`);
+    updateSurfaces(f);
   }
 
   return {
     update,
+    setModel,
+    setSurfaceExaggeration,
     element: el,
     setVisible(on) { el.classList.toggle('h-hidden', !on); },
     dispose() { el.remove(); },

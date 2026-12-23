@@ -73,8 +73,11 @@ test('nav errors: the mismatch-bias case applies a constant attitude/heading bia
   const e = qToEuler(p.q).map((x) => x / DEG);
   // local-level rotation [e_N, e_E, e_ψ] of a level, north-facing attitude = roll 1°, pitch 1°, yaw 2°
   assert.ok(Math.abs(e[0] - 1) < 0.05 && Math.abs(e[1] - 1) < 0.05 && Math.abs(e[2] - 2) < 0.05, `${e}`);
-  // the nav air velocity carries the heading error (2° of apparent sideslip at 17 m/s)
-  assert.ok(Math.abs(Math.atan2(p.airVelBody[1], p.airVelBody[0]) / DEG + 2) < 0.1, `β̂ ${Math.atan2(p.airVelBody[1], p.airVelBody[0]) / DEG}°`);
+  // the heading error goes into the wind estimate (audit F24: ŵ from v̂ − V_pitot·û with the zero-sideslip assumption, as
+  // EKF2's synthetic-sideslip fusion does; the former filtered TRUE wind showed it as 2° of apparent sideslip instead):
+  // |ŵ| ≈ V sin 2° = 0.59 m/s across the heading, and the nav air velocity has no apparent sideslip
+  assert.ok(Math.abs(Math.atan2(p.airVelBody[1], p.airVelBody[0]) / DEG) < 0.1, `β̂ ${Math.atan2(p.airVelBody[1], p.airVelBody[0]) / DEG}°`);
+  assert.ok(Math.abs(Math.hypot(p.windNED[0], p.windNED[1]) - 17 * 2 * Math.sin(DEG)) < 0.05, `|ŵ| ${Math.hypot(p.windNED[0], p.windNED[1])}`);
 });
 
 test('nav errors: the UI "transition" command takes the heading from the navigation estimate, not the true attitude', () => {

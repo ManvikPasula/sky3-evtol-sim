@@ -11,12 +11,15 @@
 //                hemispherical-head pitot-static tube, Gracey NACA R-1303), 0.97 at 30°, 0.63 at 60°, 0 at 90°. (A bare
 //                body-x component V cosθ read 0.55 % low at a tailsitter's 6° cruise AoA, so its TECS flew 18.14 m/s
 //                for an 18.0 m/s setpoint.)
-//   windNED      nav-filter wind estimate ŵ: first-order lag (windEstTau) of the true wind — the controller does
-//                not see instantaneous turbulence through it
+//   windNED      nav-filter wind estimate ŵ (horizontal; EKF2 has no vertical-wind state) from MEASURED signals only:
+//                in wing-borne flight ŵ = v̂ − V_pitot·û (û = air-velocity direction from the estimated attitude with the
+//                zero-sideslip and zero-vertical-wind assumptions), low-passed with τ = windEstTau; held at low airspeed
+//                (see SensorModel._windStep). windValid = it has been initialised by airspeed fusion at least once.
 //   airVelBody   nav-filter air-relative velocity Rᵀ(v_NED − ŵ)  ('ideal': all three are the true values)
 //   pos, vel, q  navigation-filter output: truth + EKF2-class estimator errors ('realistic': Gauss–Markov tilt 0.3°,
 //                heading 1.5°, horizontal position 0.7 m, baro height 0.4 m, velocity 0.07 m/s; see SENSOR_PROFILES)
-//   servo        servo position feedback; gear.touching = landing detector; Vbatt = pack voltage
+//   servo        servo position feedback; Vbatt = pack voltage. truthGearTouching = TRUE gear contact, for logging only: the
+//                controller detects ground contact itself from measured signals (controller.js _landDetect)
 //   aoaVane      (optional, cfg.aoaVane) body angle of attack from a flow vane, 0.5° 1σ noise; absent by default
 // All of it is delayed by `delaySteps` controller samples (transport delay). Vibration amplitude scales
 // with rotor speed squared (rotor imbalance force ∝ Ω²), normalised to Ω_ref = 0.6·Ω_max (≈ hover).
@@ -34,25 +37,27 @@
 // gyroBiasDeg, accelBias, navAttBiasDeg }.
 //
 // FAULTS (opts.faults, src/sim/faults.js): motor/ESC failure ('fail') or blade-area loss ('degrade', thrustFrac) of one rotor
-// at a time or phase, applied to the PLANT copy of the rotor only (the controller is not told). summary.faults lists them.
+// at a time or phase, applied to the PLANT copy of the rotor only (the controller is not told); servo / actuator faults
+// ('servo-jam', 'servo-slow' rate ×k, 'servo-float' zero-hinge-moment trail of a disconnected control surface) on the PLANT copy
+// of the servo, same trigger. summary.faults lists them (servo entries: role, position/command at onset, max |cmd − achieved|).
 //
 // SUMMARY METRICS added for the design-comparison campaign: touchdownPosErrM (final touchdown vs the intended landing point,
 // see mission.js 'land' landAt; landings[] has every landing), quadChutes (count of quad-chute / abort events), minAltAGL
 // (lowest true CG height above ground in hover / transitions / FW), missionTimeS, maxAttitudeDeg (largest roll or pitch
 // deviation from the mode's nominal attitude, see _attitudeDev) and energyByPhaseWh.
 
-import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate, m3Inverse, vCross, qMul, qNormalize } from '../core/math.js';
+import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate, qRotateInv, m3Inverse, vCross, qMul, qNormalize } from '../core/math.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
 import { createWindModel, turbulenceW20 } from '../core/wind.js';
 import { createRng } from '../core/rng.js';
 import { createPhysics } from '../physics/model.js';
 import { createBattery } from '../physics/battery.js';
 import { kvToKt } from '../physics/motor.js';
-import { buildRotorTable } from '../physics/rotor.js';
+import { buildRotorTable, rotorAero, VALID_OFF_TABLE, VALID_VRS, VALID_NEG_THRUST, VALID_SOLVER, VALID_FOLDED } from '../physics/rotor.js';
 import { buildVehicle } from '../vehicle/builder.js';
 import { FlightController } from '../control/controller.js';
 import { buildMission, MissionSequencer, PLAN_MISSION_TYPES, estimateMissionTime } from './mission.js';
-import { normalizeFaults, faultedRotor, rotorRoles } from './faults.js';
+import { normalizeFaults, faultedRotor, rotorRoles, servoRoles, faultedServo, floatServoTarget } from './faults.js';
 
 export const DEFAULT_ENV = {
   tempC: 15, elevation: 0,
@@ -64,6 +69,7 @@ export const SENSOR_PROFILES = {
     gyroNoiseDensity: 0, accelNoiseDensity: 0, gyroVibration: 0, accelVibration: 0, vibration: 0,
     rpmNoise: 0, airspeedNoise: 0, delaySteps: 0,
     windEstTau: 0,                   // nav-filter wind estimate = true instantaneous wind
+    windEstimator: 'truth',          // (truth-only baseline: no pitot, no wind estimator)
     pitot: false,                    // airspeed = magnitude of the true air-relative velocity
     // navigation filter = truth (no estimator errors)
     navAttSigmaDeg: 0, navYawSigmaDeg: 0, navPosSigmaH: 0, navPosSigmaV: 0, navVelSigma: 0, airspeedScaleSigma: 0,
@@ -81,10 +87,17 @@ export const SENSOR_PROFILES = {
     // Air data. A pitot-static probe measures the flow component along the probe (body x) and reads 0 for
     // reverse flow; nothing on the aircraft measures the instantaneous 3-D air vector. The air-relative velocity
     // the controller uses (rotor inflow, surface effectiveness, crab, tailsitter flight-path angle) is the nav
-    // filter's v_NED − ŵ, with the wind estimate ŵ lagging the true wind by windEstTau (PX4 EKF2 defaults,
-    // EKF2_WIND_NSD = 0.05 m/s²/√Hz vs 1.4 m/s airspeed noise, give τ ≈ 9 s; 5 s is generous). Turbulence is
-    // therefore NOT known to the controller except through the pitot (along x) and the accelerometer.
+    // filter's v_NED − ŵ. The wind estimate ŵ is formed as an EKF2-class estimator forms it (SensorModel._windStep):
+    // airspeed + synthetic-sideslip fusion in wing-borne flight, smoothed with τ = windEstTau (PX4 EKF2 defaults,
+    // EKF2_WIND_NSD = 0.05 m/s²/√Hz vs 1.4 m/s airspeed noise, give τ ≈ 9 s; 5 s is generous), held when the air data
+    // cannot observe it. Turbulence is therefore NOT known to the controller except through the pitot (along x) and the
+    // accelerometer, and the pitot scale error, the heading error and any real sideslip go into ŵ.
     windEstTau: 5,
+    // 'airspeed' = the measured-signal estimator; 'truth-lag' = the former first-order lag of the TRUE wind (privileged
+    // information; kept only for A/B comparisons of the audit F24 change)
+    windEstimator: 'airspeed',
+    windFuseMinFrac: 0.9,            // airspeed fusion only above 0.9 V_s (EKF2_ARSP_THR guidance: ≈ 90 % of the stall speed)
+    windFuseAlphaMaxDeg: 15,         // ... and while the inferred flow angle at the probe is inside the pitot's ±15° cone
     pitot: true,
     // NAVIGATION-FILTER ERRORS (PX4 EKF2-class estimate from GNSS + baro + magnetometer + IMU). The controller's pos, vel
     // and q are the estimate, not the truth. Each error is a first-order Gauss–Markov process (seeded, own RNG stream so
@@ -123,7 +136,9 @@ export const SENSOR_PROFILES = {
 //    tilt error is doubled (0.3° → 0.6° 1σ per axis);
 //  * GNSS: horizontal position 2.5 m 1σ per axis (realistic 0.7 m), vertical 1.5 m (realistic 0.4 m baro), same Gauss–Markov
 //    correlation times; heading 4° 1σ (realistic 1.5°); pitot calibration scale 5 % 1σ per seed (realistic 2 %).
-// Unchanged: velocity error (0.07 m/s), air-data noise, RPM telemetry, transport delay, wind-estimate lag.
+// Unchanged: velocity error (0.07 m/s), air-data noise, RPM telemetry, transport delay, wind-estimate lag. The wind estimate
+// (SensorModel._windStep) is formed from the nav heading and the pitot, so it inherits the larger heading and scale errors
+// (≈ 1.2 m/s across and 0.9 m/s along the heading at 17 m/s, 1σ).
 {
   const R = SENSOR_PROFILES.realistic;
   SENSOR_PROFILES.degraded = {
@@ -173,7 +188,7 @@ export class SensorModel {
     this.queue = [];
     this._initNav();
   }
-  reset() { this.queue.length = 0; this.wEst = null; this._initNav(); }
+  reset() { this.queue.length = 0; this.wEst = null; this.windSt = null; this._initNav(); }
 
   /**
    * Navigation-error state (see SENSOR_PROFILES.realistic): Gauss–Markov processes on its own RNG stream. Position errors
@@ -222,6 +237,57 @@ export class SensorModel {
     };
   }
 
+  /**
+   * WIND ESTIMATOR from measured signals (audit F24; the EKF2 wind states with airspeed + synthetic-sideslip fusion, in
+   * steady state). Inputs: nav velocity v̂, nav attitude q̂, pitot reading V_m (calibration scale error, flow-angle response
+   * and noise included). Measurement model: the air-relative velocity lies in the body x–z plane (zero sideslip: the
+   * fin weathervanes the airframe in wing-borne flight; synthetic sideslip fusion) with magnitude V_m, and the wind has no
+   * vertical component (EKF2 estimates horizontal wind only), so v̂ − ŵ = V_m (cos α x̂_b + sin α ẑ_b) with its down
+   * component equal to v̂_D: A cos α + B sin α = v̂_D / V_m (A, B = down components of x̂_b, ẑ_b) gives the inferred flow
+   * angle α (smaller-|α| root), and the horizontal wind sample is ŵ_m = (v̂ − V_m û)_N,E.
+   * Fusion only when the measurement model can hold: V_m ≥ windFuseMinFrac·V_s (EKF2_ARSP_THR ≈ 0.9 V_s; below it the
+   * airframe does not weathervane and the dynamic pressure is small) and |α| ≤ windFuseAlphaMaxDeg (pitot insensitivity
+   * cone; a tailsitter in hover or a deep transition attitude is excluded). The first fused sample initialises ŵ (EKF2
+   * resetWindUsingAirspeed); afterwards ŵ += a (ŵ_m − ŵ) with a = max(1/n, 1 − e^(−dt/τ)) — an expanding average (the
+   * Kalman gain of a large initial covariance) that settles to the first-order lag τ = windEstTau.
+   * NOT fused (hover, slow transition, reverse flow): ŵ is HELD (EKF2 without aiding keeps the wind states; there is no
+   * multirotor drag fusion here, EKF2_DRAG_CTRL off by default) — 0 and windValid = false until the first fusion, else the
+   * last estimate (e.g. from the cruise before a back transition and landing). Errors that reach ŵ, as on the real
+   * aircraft: pitot scale (2 % ⇒ ≈ 0.35 m/s along the heading at cruise), heading error (1.5° ⇒ ≈ 0.45 m/s across),
+   * real sideslip (a nose held along the track in a crosswind reads as zero crosswind), vertical gusts (as α errors) and
+   * the instantaneous along-probe turbulence through the lag.
+   */
+  _windStep(vel, q, Vm) {
+    const c = this.cfg;
+    const st = this.windSt || (this.windSt = { valid: false, n: 0, fusing: false });
+    st.fusing = false;
+    const vs = this.model.derived && this.model.derived.vStall;
+    const vThr = c.windFuseMinAirspeed ?? (vs > 0 ? (c.windFuseMinFrac ?? 0.9) * vs : Infinity);
+    if (Vm >= vThr && Vm > 1) {
+      const xb = qRotate(q, [1, 0, 0]), zb = qRotate(q, [0, 0, 1]);
+      const A = xb[2], B = zb[2], rr = Math.hypot(A, B), r = vel[2] / Vm;
+      if (rr > 1e-6 && Math.abs(r) <= rr) {
+        const phi0 = Math.atan2(B, A), dA = Math.acos(r / rr);
+        const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+        const a1 = wrap(phi0 + dA), a2 = wrap(phi0 - dA);
+        const alpha = Math.abs(a1) <= Math.abs(a2) ? a1 : a2;
+        if (Math.abs(alpha) <= (c.windFuseAlphaMaxDeg ?? 15) * DEG) {
+          const ca = Math.cos(alpha), sa = Math.sin(alpha);
+          const wN = vel[0] - Vm * (ca * xb[0] + sa * zb[0]), wE = vel[1] - Vm * (ca * xb[1] + sa * zb[1]);
+          if (!st.valid) { this.wEst[0] = wN; this.wEst[1] = wE; st.valid = true; st.n = 1; }
+          else {
+            st.n++;
+            const a = Math.max(1 / st.n, c.windEstTau > 0 ? 1 - Math.exp(-1 / (this.hz * c.windEstTau)) : 1);
+            this.wEst[0] += a * (wN - this.wEst[0]); this.wEst[1] += a * (wE - this.wEst[1]);
+          }
+          this.wEst[2] = 0;
+          st.fusing = true;
+        }
+      }
+    }
+    return st;
+  }
+
   /** Build the measured packet from the true state `s` and physics evaluation `ev`. */
   measure(s, ev, envNow) {
     const c = this.cfg, rng = this.rng, nR = this.model.rotors.length;
@@ -263,19 +329,25 @@ export class SensorModel {
     }
     const ks = this.nav.scale;
     let airVelBody, windNED, Vm;
+    let windValid = true, windFusing = false;
     if (c.windEstTau > 0 || c.pitot) {
-      // nav-filter wind estimate: first-order lag of the true wind (starts unknown = 0 on the ground)
-      const wt = envNow.windNED || [0, 0, 0];
+      // pitot: true airspeed (incl. turbulence) × flow-angle response × calibration scale + noise, no reverse-flow reading
+      Vm = c.pitot ? Math.max(0, ks * pitotReading(ev.airVelBody, V) + nz) : Math.max(0, ks * V + nz);
       if (!this.wEst) this.wEst = [0, 0, 0];
-      const a = c.windEstTau > 0 ? Math.min(1, 1 / (this.hz * c.windEstTau)) : 1;
-      for (let k = 0; k < 3; k++) this.wEst[k] += a * (wt[k] - this.wEst[k]);
+      if (c.windEstimator === 'truth-lag') {
+        // LEGACY (privileged): first-order lag of the TRUE wind (starts unknown = 0 on the ground)
+        const wt = envNow.windNED || [0, 0, 0];
+        const a = c.windEstTau > 0 ? Math.min(1, 1 / (this.hz * c.windEstTau)) : 1;
+        for (let k = 0; k < 3; k++) this.wEst[k] += a * (wt[k] - this.wEst[k]);
+      } else {
+        const w = this._windStep(vel, q, Vm);
+        windValid = w.valid; windFusing = w.fusing;
+      }
       windNED = [...this.wEst];
       const rel = [vel[0] - windNED[0], vel[1] - windNED[1], vel[2] - windNED[2]];
       // body frame: R(q̂)ᵀ rel
       const qc = [q[0], -q[1], -q[2], -q[3]];
       airVelBody = qRotate(qc, rel);
-      // pitot: true airspeed (incl. turbulence) × flow-angle response × calibration scale + noise, no reverse-flow reading
-      Vm = c.pitot ? Math.max(0, ks * pitotReading(ev.airVelBody, V) + nz) : Math.max(0, ks * V + nz);
     } else {
       Vm = Math.max(0, ks * V + nz);
       const k = V > 1e-3 ? Vm / V : 0;
@@ -285,8 +357,10 @@ export class SensorModel {
     }
     const pkt = {
       t: s.t, pos: [...pos], vel: [...vel], q: [...q], omega, specificForce,
-      airVelBody, airspeed: Vm, rotorW, servo: Float64Array.from(s.servo), rho: envNow.rho, windNED,
-      gear: { touching: !!(ev.gear && ev.gear.touching) }, Vbatt: ev.Vbatt,
+      airVelBody, airspeed: Vm, rotorW, servo: Float64Array.from(s.servo), rho: envNow.rho, windNED, windValid, windFusing,
+      Vbatt: ev.Vbatt,
+      // TRUE gear contact: logging / diagnostics only (the controller's land detector does not read it)
+      truthGearTouching: !!(ev.gear && ev.gear.touching),
     };
     // optional AoA vane (cfg.aoaVane, off in both profiles): body AoA of the true local air velocity at the CG (incl.
     // turbulence) + white noise aoaVaneNoiseDeg; no reading below 5 m/s (vane not aligned) or in reverse flow.
@@ -387,10 +461,137 @@ function minFrom(arr, i0 = 0) {
   return m;
 }
 
+// ------------------------------------------------------------------------------------------ result status (audit F29)
+// RUN DIAGNOSTICS AND RESULT STATUS. Besides the mission metrics every summary carries diagnostics measured at PHYSICS-STEP
+// resolution (not only at the control rate or the 50 Hz log rate) and a machine-readable status derived from them:
+//   integrity      finiteness of EVERY state component at the start and end of every physics step (t, pos, vel, q, ω, rotor
+//                  speeds, servo positions / rates / loads, charge, energy accumulators, pack temperature, the battery
+//                  extrema record) and of the forces, moments, rotor loads and bus V / I / P of every control-rate evaluation,
+//                  plus invariants (|q| = 1, Ω ≥ 0, servos inside their travel, no charge stored above full, a physical pack
+//                  temperature). The first violation stops the run at the LAST FINITE state with crashReason 'numerical
+//                  failure: <component> …' and status 'numerical-failure' — a NaN never ends as a plausible 'ground impact'
+//                  or as a NaN energy inside a 'pass'.
+//   extrema        load factor (body-z nz and |f|/g of the step-mean specific force Δv/Δt − g of every physics step; airborne =
+//                  no gear contact at both bracketing control ticks and not on the ground), body rates and rotor speeds per
+//                  physics step; pack current at RK4-stage resolution (state.battStats); motor currents at the control rate
+//   limitExposure  battery: longest CONTIGUOUS time (physics steps) with the cell current above the continuous rating or held at
+//                  the enforced current limit (the demand exceeded the rating), time with the loaded voltage held at the
+//                  absolute cell floor (voltage limiting) or below it, longest contiguous time below the operating cutoff, pack
+//                  temperature range, BMS brownouts; tilt servos: time over the stall torque (back-driven) and saturated
+//   rotorValidity  rotor-model validity exposure (rotorAero validity flags, audit F10) in weight-seconds E = ∫ Σ_flagged |T_i| /
+//                  (m g) dt per flag, sampled at the control rate; the rotor evaluation is re-derived from the plant's own rotor
+//                  inputs and checked against the plant thrust (mismatches > 0 ⇒ verified = false)
+//   servoLoads     tilt-servo hinge moments, torque fraction, saturation / overload time, energy (state.servoStats, audit F22)
+//   solver         bus power-balance residual / iterations (battStats) and the BEMT table diagnostics of the plant rotors
+//   resultStatus   resultStatus(resultChecks(summary)): the simulator-level status ('ok' where evaluateRun would say 'pass':
+//                  the mission criteria are scripts/validate.js evaluateRun's, which uses the same checks and limits)
+/**
+ * Run status values in order of precedence (a run gets the first that applies; `reasons` lists every failed check):
+ *   numerical-failure            non-finite / invariant-breaking state, force or bus value (integrity)
+ *   solver-nonconvergence        an algebraic solve inside the plant missed its tolerance (bus power balance; BEMT table
+ *                                nodes flagged by the rotor solver used by a loaded rotor)
+ *   invalid-model-domain         material time outside the rotor model's validity domain
+ *   mission-fail                 crash / not finished, or a mission criterion of evaluateRun
+ *   operational-limit-violation  flown, but an electrical / thermal / actuator limit was violated
+ *   pass                         none of the above
+ * The first three mean the simulated result is not a valid prediction (neither its pass nor its fail can be used);
+ * mission-fail is a credible failure; operational-limit-violation a credible completion that broke a hardware limit.
+ */
+export const RESULT_STATUSES = Object.freeze(['numerical-failure', 'solver-nonconvergence', 'invalid-model-domain', 'mission-fail', 'operational-limit-violation', 'pass']);
+export const CHECK_CATEGORY_STATUS = Object.freeze({ numerical: 'numerical-failure', solver: 'solver-nonconvergence', 'model-domain': 'invalid-model-domain', mission: 'mission-fail', 'operational-limit': 'operational-limit-violation' });
+/**
+ * Thresholds of the simulator-level checks (defined before any result was inspected; scripts/validate.js LIMITS includes them
+ * and documents the rationale). Times in s, weight-seconds in s.
+ */
+export const RESULT_LIMITS = Object.freeze({
+  // numerical (any occurrence): quaternion norm, servo travel, charge stored above full (fraction of C_nom), pack temperature
+  quatNormTol: 1e-6, servoRangeTolRad: 1e-9, chargeAboveFullFrac: 1e-6, packTempPhysMinC: -100, packTempPhysMaxC: 300,
+  // solver: bus power-balance residual / load (trim uses the same 1e-6; flown ≈ 1e-12); rotor-solver flags on loaded rotors
+  busResidualRel: 1e-6, rotorSolverWs: 0,
+  // model domain: weight-seconds per validity flag; tip-Mach validity bound (incompressible polars)
+  rotorOffTableWs: 1.0, rotorVrsWs: 1.0, rotorNegThrustWs: 1.0, rotorTipMachWs: 1.0, tipMachMax: 0.70,
+  // operational limits
+  battOverCurrentS: 10, battVoltageFloorS: 0, battCutoffS: 1.0, packTempMaxC: 60, packTempMinC: -40, battBrownouts: 0,
+  servoOverloadS: 0.1,
+});
+/** Numerics of a Simulator built without dt / ctrlHz / logHz options (for the provenance of studies that use the defaults). */
+export const SIM_DEFAULTS = Object.freeze({ integrator: 'RK4', dt: 0.002, ctrlHz: 250, logHz: 50 });
+const LOADED_ROTOR_FRAC = 0.02;   // a rotor carrying ≥ 2 % of the weight counts for rotorValidity.timeAnyS
+const VALIDITY_FLAGS = [['offTable', VALID_OFF_TABLE], ['vrs', VALID_VRS], ['negThrust', VALID_NEG_THRUST], ['solver', VALID_SOLVER], ['folded', VALID_FOLDED]];
+const STATE_SCALARS = ['usedAh', 'usedJ', 'battTempC', 'usedChemJ', 'ohmicJ', 'regenEscJ', 'regenAcceptedJ', 'regenDissipatedJ', 'shedJ'];
+// aeroState (F15) included: a NaN in its first component would otherwise read as "not initialised" in the plant and be silently
+// re-initialised at the static equilibrium on the next step (review of the audit fixes)
+const STATE_ARRAYS = ['pos', 'vel', 'q', 'omega', 'rotorW', 'servo', 'servoRate', 'servoLoad', 'servoAcc', 'servoHinge', 'aeroState'];
+const BATTSTAT_KEYS = ['peakDischargeA', 'peakChargeA', 'maxResidualW', 'maxResidualRel', 'minShedK', 'timeAboveContS', 'timeCurrentLimitS', 'timeVoltageLimitS', 'timeBelowCutoffS'];
+const fmtV = (v) => (typeof v === 'number' ? (Number.isFinite(v) ? +v.toPrecision(6) : String(v)) : v);
+// ok when v ≤ lim; a missing metric (null / undefined: not recorded) passes; a non-finite one fails
+const le = (v, lim) => (v == null ? true : Number.isFinite(v) && v <= lim);
+
+/**
+ * Simulator-level checks of a run summary: [{ name, ok, value, limit, category }] with category 'mission' (crash / not
+ * finished; only when opts.mission), 'numerical', 'solver', 'model-domain' or 'operational-limit'. Checks whose data the
+ * summary does not carry (an older summary, no battery, no tilt servo) are omitted.
+ */
+export function resultChecks(s, L = RESULT_LIMITS, opts = {}) {
+  const out = [];
+  const add = (category, name, ok, value, limit = null) => out.push({ name, ok: !!ok, value: fmtV(value), limit, category });
+  if (opts.mission !== false) add('mission', 'finished', s.finished && !s.crashed, s.crashed ? `crash: ${s.crashReason}` : s.finished ? 'yes' : 'not finished');
+  const ig = s.integrity;
+  if (ig) add('numerical', 'integrity', ig.ok, ig.ok ? `${ig.checkedSteps} steps ok` : ig.firstFailure && ig.firstFailure.text);
+  const b = s.battery;
+  if (b && b.maxPowerBalanceResidualRel != null) add('solver', 'bus-solver', le(b.maxPowerBalanceResidualRel, L.busResidualRel), b.maxPowerBalanceResidualRel, L.busResidualRel);
+  const rv = s.rotorValidity;
+  if (rv && rv.weightSeconds) {
+    const w = rv.weightSeconds;
+    add('solver', 'rotor-solver', le(w.solver, L.rotorSolverWs), w.solver, L.rotorSolverWs);
+    // the stopped-blade part (rotorValidity.offTableStoppedBladeWs: parked / stopped rotors on their designated stopped-blade strip
+    // model, a drag force, not an extrapolated table lookup of a lifting rotor) is reported but not gated: gating it made the
+    // verdict scale with the number of parked lift rotors × cruise time (review of the audit fixes)
+    const offGate = w.offTable == null || !Number.isFinite(w.offTable) ? w.offTable : Math.max(0, w.offTable - (Number.isFinite(rv.offTableStoppedBladeWs) ? rv.offTableStoppedBladeWs : 0));
+    add('model-domain', 'rotor-off-table', le(offGate, L.rotorOffTableWs), offGate, L.rotorOffTableWs);
+    add('model-domain', 'rotor-vrs', le(w.vrs, L.rotorVrsWs), w.vrs, L.rotorVrsWs);
+    add('model-domain', 'rotor-neg-thrust', le(w.negThrust, L.rotorNegThrustWs), w.negThrust, L.rotorNegThrustWs);
+    add('model-domain', 'rotor-tip-mach', le(w.tipMach, L.rotorTipMachWs), w.tipMach, L.rotorTipMachWs);
+  }
+  const x = s.limitExposure;
+  const e = x && x.battery;
+  if (e) {
+    add('operational-limit', 'batt-overcurrent', le(e.overCurrentEpisodeMaxS, L.battOverCurrentS), e.overCurrentEpisodeMaxS, L.battOverCurrentS);
+    // at the absolute floor = the voltage-floor limiter held the bus there (or a stage was below it)
+    const below = e.minLoadedCellV != null && e.minCellV != null && e.minLoadedCellV < e.minCellV - 1e-6;
+    add('operational-limit', 'batt-voltage-floor', le(e.voltageFloorS, L.battVoltageFloorS) && !below, below ? `${fmtV(e.minLoadedCellV)} V/cell` : e.voltageFloorS, L.battVoltageFloorS);
+    add('operational-limit', 'batt-cutoff', le(e.cutoffEpisodeMaxS, L.battCutoffS), e.cutoffEpisodeMaxS, L.battCutoffS);
+    add('operational-limit', 'batt-temperature', le(e.packTempMaxC, L.packTempMaxC) && (e.packTempMinC == null || (Number.isFinite(e.packTempMinC) && e.packTempMinC >= L.packTempMinC)),
+      e.packTempMaxC == null ? null : `${fmtV(e.packTempMinC)}..${fmtV(e.packTempMaxC)} °C`, [L.packTempMinC, L.packTempMaxC]);
+    add('operational-limit', 'batt-brownout', le(e.brownouts, L.battBrownouts), e.brownouts, L.battBrownouts);
+  }
+  if (x && x.servo && x.servo.n > 0) add('operational-limit', 'servo-overload', le(x.servo.overloadMaxS, L.servoOverloadS), x.servo.overloadMaxS, L.servoOverloadS);
+  return out;
+}
+
+/**
+ * Status from a check list ({ category } per check, see resultChecks; a check without a category counts as 'mission'):
+ * { status, reasons: [{ status, category, name, value, limit }] } — the first RESULT_STATUSES entry any failed check maps to.
+ */
+export function resultStatus(checks) {
+  const reasons = checks.filter((c) => !c.ok).map((c) => ({ status: CHECK_CATEGORY_STATUS[c.category] || 'mission-fail', category: c.category || 'mission', name: c.name, value: c.value ?? null, limit: c.limit ?? null }));
+  const status = RESULT_STATUSES.find((st) => reasons.some((r) => r.status === st)) || 'pass';
+  return { status, reasons };
+}
+
 export class Simulator {
   constructor(model, opts = {}) {
     this.model = model;
-    this.opts = { dt: 0.002, ctrlEvery: 2, logHz: 50, seed: 1, missionType: 'transition-test', missionOpts: {}, ...opts };
+    this.opts = { dt: 0.002, logHz: 50, seed: 1, missionType: 'transition-test', missionOpts: {}, ...opts };
+    // physics step dt (s, default 2 ms) and controller decimation ctrlEvery (controller runs every ctrlEvery physics
+    // steps). Without an explicit ctrlEvery it follows from the controller rate ctrlHz (default 250 Hz), so changing only
+    // dt keeps the controller at 250 Hz (a convergence study changes the plant integration, not the control law; F04).
+    if (!(this.opts.dt > 0)) throw new Error(`Simulator: dt must be > 0 (got ${this.opts.dt})`);
+    if (this.opts.ctrlEvery == null) {
+      const hz = this.opts.ctrlHz ?? 250, n = Math.max(1, Math.round(1 / (this.opts.dt * hz)));
+      if (this.opts.ctrlHz != null && Math.abs(n * this.opts.dt * hz - 1) > 1e-6) throw new Error(`Simulator: ctrlHz ${hz} is not an integer decimation of dt ${this.opts.dt}`);
+      this.opts.ctrlEvery = n;
+    } else this.opts.ctrlEvery = Math.max(1, Math.round(this.opts.ctrlEvery));
     this.env0 = { ...DEFAULT_ENV, ...(opts.env || {}), wind: { ...DEFAULT_ENV.wind, ...((opts.env || {}).wind || {}) } };
     // model mismatch: the plant flies a perturbed copy, the controller keeps the nominal model (and its own
     // physics instance for the surface-effectiveness finite differences)
@@ -400,9 +601,11 @@ export class Simulator {
     // faults (src/sim/faults.js): the plant gets its own rotor records (a fault replaces plant.rotors[i]; the controller's
     // model is never touched). Before a fault fires the copy is identical to the nominal records.
     this.faultSpecs = normalizeFaults(opts.faults, model);
-    if (this.faultSpecs.length) plant = { ...plant, rotors: plant.rotors.map((r) => ({ ...r })) };
+    if (this.faultSpecs.length) plant = { ...plant, rotors: plant.rotors.map((r) => ({ ...r })), servos: plant.servos.map((x) => ({ ...x })) };
     this._plantRotors0 = plant.rotors.slice();
+    this._plantServos0 = plant.servos.slice();
     this.rotorRoles = rotorRoles(model);
+    this.servoRoles = servoRoles(model);
     this.plantModel = plant;
     this.plantInfo = info;
     this.sensorCfg = this._sensorCfgWithErrors(resolveSensorConfig(opts.sensors));
@@ -410,6 +613,7 @@ export class Simulator {
     this.ctrlPhysics = plant === model ? this.physics : createPhysics(model);
     this.ctrlHz = 1 / (this.opts.dt * this.opts.ctrlEvery);
     this.ctrl = new FlightController(model, this.ctrlPhysics, { rateHz: this.ctrlHz });
+    this._ctrlFresh = true;   // reset() rebuilds the controller unless it was just constructed (F29 reset reproducibility)
     this.reset();
   }
 
@@ -455,15 +659,27 @@ export class Simulator {
   reset() {
     // faults: restore the nominal plant rotor records and re-arm
     for (let i = 0; i < this._plantRotors0.length; i++) this.plantModel.rotors[i] = this._plantRotors0[i];
-    this.faults = this.faultSpecs.map((f) => ({ ...f, fired: false, tFail: null, phaseAtFail: null, modeAtFail: null, altAtFail: null, airspeedAtFail: null }));
+    for (let j = 0; j < this._plantServos0.length; j++) this.plantModel.servos[j] = this._plantServos0[j];
+    this.faults = this.faultSpecs.map((f) => ({
+      ...f, fired: false, tFail: null, phaseAtFail: null, modeAtFail: null, altAtFail: null, airspeedAtFail: null,
+      ...(f.servo != null ? { posAtFail: null, cmdAtFail: null, maxCmdErr: 0, floatTarget: null } : {}),
+    }));
     this._failedRotors = [];
+    this._servoFaults = [];   // fired servo faults (commanded-vs-achieved tracking; 'servo-float' command override)
     this._buildEnv();
     const tail = this.model.vtolType === 'tailsitter';
     const heading = this.opts.missionOpts.heading ?? 0;
     const q = qFromEuler(0, tail ? 90 * DEG : 0, heading);
     const z = this.physics.restingZ(q);
     this.state = this.physics.initialState({ pos: [0, 0, z + 0.002], q });
+    // F29 reset reproducibility: FlightController.reset() alone leaves integrators, TECS / L1 and estimator filters set, so a
+    // reused simulator diverged from a fresh one; a new controller instance (plus the simulator's own filter _vf and run
+    // monitor) makes reset() equivalent to construction
+    if (!this._ctrlFresh) this.ctrl = new FlightController(this.model, this.ctrlPhysics, { rateHz: this.ctrlHz });
+    this._ctrlFresh = false;
     this.ctrl.reset(this.state);
+    this._vf = null;
+    this._mon = this._newMonitor();
     this.sensors = new SensorModel(this.model, this.sensorCfg, this.ctrlHz, this.opts.seed);
     this.cmd = this.ctrl.lastCmd;
     this.envNow = { rho: this.atmo.rho, tempC: this.env0.tempC, windNED: [0, 0, 0], battery: this.battery, g: G0 };
@@ -697,6 +913,7 @@ export class Simulator {
   }
 
   _fireFault(f, t) {
+    if (f.servo != null) return this._fireServoFault(f, t);
     const i = f.rotor;
     this.plantModel.rotors[i] = faultedRotor(this.plantModel.rotors[i], f);
     if (f.kind === 'fail' && !this._failedRotors.includes(i)) this._failedRotors.push(i);
@@ -707,17 +924,65 @@ export class Simulator {
     this.events.push({ t, type: 'fault', rotor: i, name: role.name, role: role.role, side: role.side, kind: f.kind, thrustFrac: f.thrustFrac, phase: f.phaseAtFail });
   }
 
-  /** Command as the PLANT receives it: a failed motor's ESC gets no speed command (free-wheel, see faults.js). */
+  /** Servo fault (faults.js 'servo-jam' | 'servo-slow' | 'servo-float'): replace the plant servo record at onset. */
+  _fireServoFault(f, t) {
+    const j = f.servo, role = this.servoRoles[j];
+    const pos = this.state.servo[j];
+    this.plantModel.servos[j] = faultedServo(this.plantModel.servos[j], f, pos);
+    f.fired = true; f.tFail = t; f.posAtFail = pos;
+    f.cmdAtFail = this.cmd && this.cmd.servoCmd ? this.cmd.servoCmd[j] : null;
+    f.phaseAtFail = this.curPhase ? this.curPhase.name : PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode;
+    f.modeAtFail = this.ctrl.mode; f.altAtFail = -this.state.pos[2]; f.airspeedAtFail = this.lastEval ? this.lastEval.airspeed : null;
+    this._servoFaults.push(f);
+    this.events.push({ t, type: 'fault', servo: j, name: role.name, role: role.role, side: role.side, kind: f.kind, rateFrac: f.rateFrac ?? null, posDeg: pos / DEG, phase: f.phaseAtFail });
+  }
+
+  /**
+   * Control-rate bookkeeping of the fired servo faults: largest |command − achieved position| since onset (the controller
+   * keeps commanding; the plant does not follow) and the zero-hinge-moment target of a floating surface from this tick's
+   * plant evaluation (held while the strip dynamic pressure is below floatMinQ).
+   */
+  _servoFaultTick(ev) {
+    for (const f of this._servoFaults) {
+      const j = f.servo;
+      if (this.cmd && this.cmd.servoCmd) f.maxCmdErr = Math.max(f.maxCmdErr, Math.abs(this.cmd.servoCmd[j] - this.state.servo[j]));
+      if (f.kind === 'servo-float') {
+        const tgt = floatServoTarget(this.plantModel, j, ev, f.floatRatio, f.floatMinQ);
+        if (tgt != null) f.floatTarget = tgt;
+      }
+    }
+  }
+
+  /**
+   * Command as the PLANT receives it: a failed motor's ESC gets no speed command (free-wheel, see faults.js); a floating
+   * control surface goes to its zero-hinge-moment angle (or stays where it is at low dynamic pressure), whatever the
+   * controller commands.
+   */
   _plantCmd(cmd) {
-    if (!this._failedRotors.length || !cmd) return cmd;
-    const w = Float64Array.from(cmd.rotorOmegaCmd);
-    for (const i of this._failedRotors) w[i] = 0;
-    return { ...cmd, rotorOmegaCmd: w };
+    if (!cmd || (!this._failedRotors.length && !this._servoFaults.length)) return cmd;
+    let out = cmd;
+    if (this._failedRotors.length) {
+      const w = Float64Array.from(cmd.rotorOmegaCmd);
+      for (const i of this._failedRotors) w[i] = 0;
+      out = { ...out, rotorOmegaCmd: w };
+    }
+    let sc = null;
+    for (const f of this._servoFaults) {
+      if (f.kind !== 'servo-float') continue;
+      if (!sc) sc = Float64Array.from(cmd.servoCmd);
+      sc[f.servo] = f.floatTarget ?? f.posAtFail;
+    }
+    if (sc) out = { ...out, servoCmd: sc };
+    return out;
   }
 
   // ------------------------------------------------------------------------------------------ stepping
   stepOnce() {
     if (this.crashed) return;
+    // integrity of the state the step starts from (a state set or modified from outside; the initial pack temperature may be
+    // NaN = "ambient", model.js initialState)
+    const bad0 = this._stateIntegrity(this.state, this.stepCount === 0);
+    if (bad0) { this._numericalFailure(bad0, 'state at step start'); return; }
     if (this.faults.length) this._faultTick();
     const dt = this.opts.dt;
     const s = this.state;
@@ -729,18 +994,27 @@ export class Simulator {
 
     if (this.stepCount % this.opts.ctrlEvery === 0) {
       const ev = this.physics.evaluate(s, this._plantCmd(this.cmd), this.envNow);
+      // a non-finite force / bus value from a finite state: stop before the controller sees it (lastEval keeps the last
+      // finite evaluation)
+      const badEv = this._evalIntegrity(ev);
+      if (badEv) { this._numericalFailure(badEv, 'control-rate evaluation'); return; }
       this.lastEval = ev;
+      this._monitorTick(ev);
       const sensors = this.sensors.measure(s, ev, this.envNow);
       this.lastSensors = sensors;
       this._missionTick(s.t);
       this.cmd = this.ctrl.update(dt * this.opts.ctrlEvery, sensors);
       if (this.ctrl.events.length) { this.events.push(...this.ctrl.events); this.ctrl.events.length = 0; }
+      if (this._servoFaults.length) this._servoFaultTick(ev);
       this._trackPhase(ev);
       this._trackFlight(ev);
       if (this.stepCount % Math.round(1 / (this.opts.logHz * dt)) === 0) this.log.push(this._frame(ev));
       this._checkCrash(ev);
     }
-    this.state = this.physics.step(s, this._plantCmd(this.cmd), this.envNow, dt);
+    const next = this.physics.step(s, this._plantCmd(this.cmd), this.envNow, dt);
+    // integrity + physics-step extrema / limit exposure; a non-finite or invariant-breaking result is not committed (the run
+    // stops at the last finite state, status 'numerical-failure')
+    if (this._postStep(s, next, dt)) this.state = next;
     this.stepCount++;
   }
 
@@ -752,6 +1026,210 @@ export class Simulator {
     this._accum -= n * dt;
     while (n-- > 0 && !this.crashed) this.stepOnce();
     return this.snapshot();
+  }
+
+  // ------------------------------------------------------------------------------------------ run monitor (audit F29)
+  /** Fresh run-monitor record: integrity, physics-step extrema, battery limit exposure, rotor validity exposure. */
+  _newMonitor() {
+    const nR = this.plantModel.rotors.length;
+    const z = () => ({ offTable: 0, vrs: 0, negThrust: 0, solver: 0, folded: 0, tipMach: 0 });
+    return {
+      steps: 0, fail: null,
+      // physics-step load factor of the steps since the last control tick (pend), committed to the airborne extrema when both
+      // bracketing ticks are airborne (no gear contact, not ground / landed); *All = every step incl. ground contact
+      pend: { nzMax: -Infinity, nzMin: Infinity, lg: 0 }, airPrev: false,
+      nzMaxAir: -Infinity, nzMinAir: Infinity, lgMaxAir: 0, nzMaxAll: -Infinity, nzMinAll: Infinity, lgMaxAll: 0,
+      rateMax: 0, pMax: 0, qMax: 0, rMax: 0, wMax: new Float64Array(nR), motorIMax: new Float64Array(nR),
+      // battery: contiguous episodes (whole physics steps) above the continuous current rating / below the operating cutoff
+      overEp: 0, overEpMax: 0, overT: 0, cutEp: 0, cutEpMax: 0, tMax: -Infinity, tMin: Infinity,
+      // rotor validity exposure: weight-seconds per flag (total / per rotor / per phase for the domain flags), time with a
+      // loaded rotor flagged, reconstruction check against the plant thrust
+      rv: {
+        evals: 0, reconstructed: 0, mismatch: 0, maxMismatchRel: 0, ws: z(), tAny: z(), wsRotor: Array.from({ length: nR }, z), byPhase: {}, wsStoppedBlade: 0,
+        maxTipMach: 0, minVrsRatio: 0, maxStallFrac: 0, maxRevFrac: 0,
+      },
+    };
+  }
+
+  /** First non-finite or invariant-breaking component of a plant state ({ component, value, kind }) or null. */
+  _stateIntegrity(s, initial = false) {
+    if (!s || typeof s !== 'object') return { component: 'state', value: s, kind: 'non-finite' };
+    if (!Number.isFinite(s.t)) return { component: 't', value: s.t, kind: 'non-finite' };
+    for (const k of STATE_ARRAYS) {
+      const a = s[k];
+      if (a == null) continue;
+      for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return { component: `${k}[${i}]`, value: a[i], kind: 'non-finite' };
+    }
+    for (const k of STATE_SCALARS) {
+      const v = s[k];
+      if (v === undefined || (initial && k === 'battTempC' && Number.isNaN(v))) continue;
+      if (!Number.isFinite(v)) return { component: k, value: v, kind: 'non-finite' };
+    }
+    const b = s.battStats;
+    if (b) {
+      for (const k of BATTSTAT_KEYS) if (b[k] !== undefined && !Number.isFinite(b[k])) return { component: `battStats.${k}`, value: b[k], kind: 'non-finite' };
+      if (!(b.minLoadedV === Infinity || Number.isFinite(b.minLoadedV))) return { component: 'battStats.minLoadedV', value: b.minLoadedV, kind: 'non-finite' };
+    }
+    const L = RESULT_LIMITS, q = s.q;
+    const qn = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (Math.abs(qn - 1) > L.quatNormTol) return { component: '|q|', value: qn, kind: 'invariant' };
+    for (let i = 0; i < s.rotorW.length; i++) if (s.rotorW[i] < 0) return { component: `rotorW[${i}]`, value: s.rotorW[i], kind: 'invariant' };
+    const sv = this.plantModel.servos;
+    for (let j = 0; j < s.servo.length; j++) {
+      const d = sv[j];
+      if (d && ((d.min != null && s.servo[j] < d.min - L.servoRangeTolRad) || (d.max != null && s.servo[j] > d.max + L.servoRangeTolRad))) return { component: `servo[${j}]`, value: s.servo[j], kind: 'invariant' };
+    }
+    const bt = this.battery;
+    if (bt && bt.nominalAh > 0 && s.usedAh < -L.chargeAboveFullFrac * bt.nominalAh) return { component: 'usedAh (charge above full)', value: s.usedAh, kind: 'invariant' };
+    if (Number.isFinite(s.battTempC) && (s.battTempC < L.packTempPhysMinC || s.battTempC > L.packTempPhysMaxC)) return { component: 'battTempC', value: s.battTempC, kind: 'invariant' };
+    return null;
+  }
+
+  /** First non-finite force / moment / bus / rotor-load value of a control-rate evaluation, or null. */
+  _evalIntegrity(ev) {
+    for (const k of ['Fbody', 'Mbody']) {
+      const a = ev[k];
+      if (a) for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return { component: `${k}[${i}]`, value: a[i], kind: 'non-finite' };
+    }
+    for (const k of ['Pbus', 'Vbatt', 'Ibatt', 'airspeed']) if (ev[k] !== undefined && !Number.isFinite(ev[k])) return { component: k, value: ev[k], kind: 'non-finite' };
+    const ro = ev.rotors;
+    if (ro) for (let i = 0; i < ro.length; i++) for (const k of ['T', 'Q', 'I', 'omegaDot']) {
+      const v = ro[i][k];
+      if (v !== undefined && !Number.isFinite(v)) return { component: `rotors[${i}].${k}`, value: v, kind: 'non-finite' };
+    }
+    return null;
+  }
+
+  /** Stop the run on a numerical failure (crashed, crashReason 'numerical failure …', events, monitor record). */
+  _numericalFailure(bad, where) {
+    const t = this.state && Number.isFinite(this.state.t) ? this.state.t : NaN, m = this._mon;
+    const text = `${bad.kind === 'invariant' ? 'invariant broken' : 'non-finite'} ${bad.component} = ${String(bad.value)} (${where}, step ${this.stepCount}, t = ${Number.isFinite(t) ? t.toFixed(3) : t} s)`;
+    if (!m.fail) m.fail = { t, step: this.stepCount, where, component: bad.component, value: String(bad.value), kind: bad.kind, text };
+    this.crashed = true;
+    this.crashReason = `numerical failure: ${text}`;
+    this.events.push({ t, type: 'numerical-failure', where, component: bad.component, value: String(bad.value), kind: bad.kind });
+    this.events.push({ t, type: 'crash', reason: this.crashReason });
+  }
+
+  /**
+   * After every physics step: integrity of the new state (false = not committed), physics-step load factor (step-mean specific
+   * force Δv/Δt − g in the body axes of the end of the step), body rates, rotor speeds, contiguous battery-limit episodes from
+   * the battStats time accumulators (a step counts whole when any of its RK4 stages was above the continuous rating / at the
+   * current limit, or below the operating cutoff) and the pack temperature range.
+   */
+  _postStep(prev, next, dt) {
+    const bad = this._stateIntegrity(next);
+    if (bad) { this._numericalFailure(bad, 'state after step'); return false; }
+    const m = this._mon;
+    m.steps++;
+    const ax = (next.vel[0] - prev.vel[0]) / dt, ay = (next.vel[1] - prev.vel[1]) / dt, az = (next.vel[2] - prev.vel[2]) / dt - G0;
+    const fb = qRotateInv(next.q, [ax, ay, az]);
+    const nz = -fb[2] / G0, lg = Math.sqrt(ax * ax + ay * ay + az * az) / G0;
+    const p = m.pend;
+    if (nz > p.nzMax) p.nzMax = nz;
+    if (nz < p.nzMin) p.nzMin = nz;
+    if (lg > p.lg) p.lg = lg;
+    if (nz > m.nzMaxAll) m.nzMaxAll = nz;
+    if (nz < m.nzMinAll) m.nzMinAll = nz;
+    if (lg > m.lgMaxAll) m.lgMaxAll = lg;
+    const w = next.omega, a0 = Math.abs(w[0]), a1 = Math.abs(w[1]), a2 = Math.abs(w[2]);
+    const wn = Math.sqrt(a0 * a0 + a1 * a1 + a2 * a2);
+    if (wn > m.rateMax) m.rateMax = wn;
+    if (a0 > m.pMax) m.pMax = a0;
+    if (a1 > m.qMax) m.qMax = a1;
+    if (a2 > m.rMax) m.rMax = a2;
+    const wr = next.rotorW;
+    for (let i = 0; i < wr.length; i++) if (wr[i] > m.wMax[i]) m.wMax[i] = wr[i];
+    const b1 = next.battStats, b0 = prev.battStats;
+    if (b1 && b0) {
+      const dOver = (b1.timeAboveContS - b0.timeAboveContS) + (b1.timeCurrentLimitS - b0.timeCurrentLimitS);
+      if (dOver > 0) { m.overEp += dt; m.overT += dt; if (m.overEp > m.overEpMax) m.overEpMax = m.overEp; } else m.overEp = 0;
+      if (b1.timeBelowCutoffS - b0.timeBelowCutoffS > 0) { m.cutEp += dt; if (m.cutEp > m.cutEpMax) m.cutEpMax = m.cutEp; } else m.cutEp = 0;
+    }
+    if (this.battery && Number.isFinite(next.battTempC)) {
+      if (next.battTempC > m.tMax) m.tMax = next.battTempC;
+      if (next.battTempC < m.tMin) m.tMin = next.battTempC;
+    }
+    return true;
+  }
+
+  /** Control-rate part of the monitor: commit the physics-step load factor, motor current peaks, rotor validity exposure. */
+  _monitorTick(ev) {
+    const m = this._mon, mode = this.ctrl.mode;
+    const air = !(ev.gear && ev.gear.touching) && mode !== 'ground' && mode !== 'landed';
+    const p = m.pend;
+    if (air && m.airPrev && p.lg > 0) {
+      if (p.nzMax > m.nzMaxAir) m.nzMaxAir = p.nzMax;
+      if (p.nzMin < m.nzMinAir) m.nzMinAir = p.nzMin;
+      if (p.lg > m.lgMaxAir) m.lgMaxAir = p.lg;
+    }
+    p.nzMax = -Infinity; p.nzMin = Infinity; p.lg = 0;
+    m.airPrev = air;
+    const ro = ev.rotors;
+    if (!ro) return;
+    for (let i = 0; i < ro.length; i++) { const I = Math.abs(ro[i].I || 0); if (I > m.motorIMax[i]) m.motorIMax[i] = I; }
+    this._rotorValidityTick(ev);
+  }
+
+  /** Air velocity (body axes) of the airframe origin O, where the plant evaluates the rotor hubs: v_O − w = v_cg − ω×c − ċ − w. */
+  _airVelOrigin(ev) {
+    const a = ev.airVelBody;
+    const asm = this.plantModel.assemblies;
+    if (!asm || !asm.length) return a;
+    const s = this.state, mp = this.physics.massProperties(s.servo, s.servoRate), c = mp.cg, cd = mp.cgRate, w = s.omega;
+    return [a[0] - (w[1] * c[2] - w[2] * c[1]) - cd[0], a[1] - (w[2] * c[0] - w[0] * c[2]) - cd[1], a[2] - (w[0] * c[1] - w[1] * c[0]) - cd[2]];
+  }
+
+  /**
+   * Rotor-model validity exposure of this control tick (rotorAero validity fields, audit F10). The plant's evaluate() does
+   * not return them, so the rotor evaluation is re-derived from the same inputs (Ω, hub air velocity incl. ω × r and the
+   * hinge-rate term, axis, ρ, ground distance) and its thrust is checked against the plant's (mismatch > 1e-9 of
+   * |T| + 0.1 % W ⇒ counted; summary.rotorValidity.verified = false). Exposure E_flag += Σ_i [flag_i] |T_i| / (m g) · Δt_ctrl.
+   */
+  _rotorValidityTick(ev) {
+    const rv = this._mon.rv, ro = ev.rotors, s = this.state, L = RESULT_LIMITS;
+    const W = this.plantModel.mass * G0, dtc = this.opts.dt * this.opts.ctrlEvery, w = s.omega;
+    let air = null, anyBits = 0, tipAny = false, domainWs = 0;
+    rv.evals++;
+    for (let i = 0; i < ro.length; i++) {
+      const o = ro[i];
+      let flags = o.validFlags, tip = o.tipMach, x = o.vrsRatio, stall = o.stallFrac, rev = o.revFrac, tw = o.tableWeight;
+      // hub air speed / tip speed (|V|/ΩR = √(λc² + μ²)); unknown ⇒ ∞ (the stopped-blade test below then uses tableWeight alone)
+      let vRatio = o.mu != null && o.lamC != null ? Math.hypot(o.mu, o.lamC) : Infinity;
+      if (flags == null) {
+        if (!air) air = this._airVelOrigin(ev);
+        const r = this.plantModel.rotors[i], hub = o.hub;
+        const vHub = [air[0] + (w[1] * hub[2] - w[2] * hub[1]), air[1] + (w[2] * hub[0] - w[0] * hub[2]), air[2] + (w[0] * hub[1] - w[1] * hub[0])];
+        const ts = r.tiltServo, tRate = ts != null && ts >= 0 && s.servoRate ? s.servoRate[ts] || 0 : 0;
+        if (tRate) {
+          const k = r.hinge || [0, -1, 0], pv = r.pivot || r.hub, d = [hub[0] - pv[0], hub[1] - pv[1], hub[2] - pv[2]];
+          vHub[0] += tRate * (k[1] * d[2] - k[2] * d[1]); vHub[1] += tRate * (k[2] * d[0] - k[0] * d[2]); vHub[2] += tRate * (k[0] * d[1] - k[1] * d[0]);
+        }
+        const a = rotorAero(r, o.Omega, vHub, o.axis, this.envNow.rho, o.groundDist);
+        const err = Math.abs(a.T - o.T) / (Math.abs(o.T) + 1e-3 * W);
+        if (err > rv.maxMismatchRel) rv.maxMismatchRel = err;
+        if (!(err <= 1e-9)) rv.mismatch++;
+        rv.reconstructed++;
+        flags = a.validFlags; tip = a.tipMach; x = a.vrsRatio; stall = a.stallFrac; rev = a.revFrac; tw = a.tableWeight; vRatio = Math.hypot(a.mu, a.lamC);
+      }
+      const fr = Math.abs(o.T) / W, wsi = fr * dtc, loaded = fr >= LOADED_ROTOR_FRAC, wr = rv.wsRotor[i];
+      for (const [k, bit] of VALIDITY_FLAGS) if (flags & bit) { rv.ws[k] += wsi; wr[k] += wsi; if (loaded) anyBits |= bit; }
+      // share of offTable on the pure stopped-blade model of a stopped rotor: tableWeight 0 and tip speed below 10 % of the hub air
+      // speed (the strip model neglects the blade rotation, so a slowly turning rotor on it stays an off-table extrapolation)
+      if ((flags & VALID_OFF_TABLE) && tw === 0 && vRatio > 10) rv.wsStoppedBlade += wsi;
+      const hiMach = tip > L.tipMachMax;
+      if (hiMach) { rv.ws.tipMach += wsi; wr.tipMach += wsi; if (loaded) tipAny = true; }
+      if (o.Omega > 0 && tip > rv.maxTipMach) rv.maxTipMach = tip;
+      if (loaded) {
+        if ((flags & VALID_VRS) && x < rv.minVrsRatio) rv.minVrsRatio = x;
+        if (stall > rv.maxStallFrac) rv.maxStallFrac = stall;
+        if (rev > rv.maxRevFrac) rv.maxRevFrac = rev;
+      }
+      if ((flags & (VALID_OFF_TABLE | VALID_VRS | VALID_NEG_THRUST)) || hiMach) domainWs += wsi;
+    }
+    for (const [k, bit] of VALIDITY_FLAGS) if (anyBits & bit) rv.tAny[k] += dtc;
+    if (tipAny) rv.tAny.tipMach += dtc;
+    if (domainWs > 0) { const ph = PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode; rv.byPhase[ph] = (rv.byPhase[ph] || 0) + domainWs; }
   }
 
   _checkCrash(ev) {
@@ -1070,9 +1548,13 @@ export class Simulator {
       rotors: ev.rotors.map((r) => ({ rpm: (r.Omega * 60) / (2 * Math.PI), thrust: r.T, power: r.Pbus, current: r.I, duty: r.duty })),
       servos: Array.from(s.servo).map((x) => x / DEG), tiltDeg: st.tiltDeg || [],
       Pbus: ev.Pbus, Pavionics: this.model.avionicsPowerW || 0, Vbatt: ev.Vbatt, Ibatt: ev.Ibatt, soc: ev.soc, usedWh: s.usedJ / 3600,
-      // battery thermal state and current rating (physics/model.js; exceedance is reported, not enforced)
+      // battery thermal state and current rating (physics/model.js): battOverCurrent = above the continuous rating,
+      // battPowerLimited = the bus protection is shedding motor load; battProtection = protection state of the last step
+      // ('ok' | 'warning' | 'current-limiting' | 'voltage-limiting' | 'power-limiting' | 'regen-limited' | 'brownout');
+      // socEc = electrochemical SoC of the conserved charge (soc = deliverable fraction at the pack temperature)
       battTempC: ev.battTempC, battIcell: ev.battIcell, battCurrentRatio: ev.battCurrentRatio,
       battOverCurrent: !!ev.battOverCurrent, battPowerLimited: !!ev.battPowerLimited,
+      battProtection: ev.battProtection ?? 'ok', socEc: ev.socEc ?? ev.soc,
       wingLift: ev.wingLift, rotorLift: ev.rotorLift, wind: [...this.envNow.windNED], saturation: st.satFrac || 0,
       transition: st.chi ?? 0, rho: this.envNow.rho,
     };
@@ -1081,6 +1563,135 @@ export class Simulator {
   snapshot() {
     const ev = this.lastEval;
     return ev ? this._frame(ev) : null;
+  }
+
+  /**
+   * Battery / electrical summary (physics audit F01/F02/F19/F29) from the plant state: protection events and electrical
+   * extrema tracked by physics.step at RK4-stage resolution (state.battStats, physics/model.js), the RK4-integrated energy
+   * accumulators and the final charge state. Currents are pack currents (A; cell = pack / P); voltages loaded terminal
+   * voltages. limitsOk = no stage below the operating cutoff, no stage above the continuous discharge rating, no load
+   * shedding and no brownout (a mission that violated a battery limit must not be read as an unqualified pass).
+   */
+  _batterySummary() {
+    const s = this.state, b = this.battery, st = s.battStats;
+    if (!b || !st) return null;
+    const P = b.P || 1, S = b.S || 1;
+    const T = Number.isFinite(s.battTempC) ? s.battTempC : this.env0.tempC;
+    const capT = b.capacityAhAt ? b.capacityAhAt(T) : b.capacityAh;
+    const ev = st.events;
+    const shedWh = (s.shedJ || 0) / 3600;
+    return {
+      peakCurrentA: st.peakDischargeA, peakCellCurrentA: st.peakDischargeA / P, peakChargeCurrentA: st.peakChargeA,
+      continuousCellA: b.maxCellA ?? null, enforcedCellA: b.maxCellPulseA ?? b.maxCellA ?? null,
+      timeAboveContinuousS: st.timeAboveContS, timeAtCurrentLimitS: st.timeCurrentLimitS, timeVoltageLimitS: st.timeVoltageLimitS,
+      timePowerLimitS: st.timePowerLimitS, timeRegenLimitedS: st.timeRegenLimitedS, timeBrownoutS: st.timeBrownoutS,
+      minLoadedV: Number.isFinite(st.minLoadedV) ? st.minLoadedV : null, minLoadedCellV: Number.isFinite(st.minLoadedV) ? st.minLoadedV / S : null,
+      cutoffCellV: b.cutoffPerCell ?? (b.cutoffV / S), timeBelowCutoffS: st.timeBelowCutoffS,
+      chargeUsedAh: s.usedAh, finalSocEc: b.nominalAh ? 1 - s.usedAh / b.nominalAh : null, finalSocDeliverable: capT ? 1 - s.usedAh / capT : null,
+      terminalWh: s.usedJ / 3600, chemicalWh: (s.usedChemJ || 0) / 3600, ohmicLossWh: (s.ohmicJ || 0) / 3600,
+      regenProducedWh: (s.regenEscJ || 0) / 3600, regenAcceptedWh: (s.regenAcceptedJ || 0) / 3600, regenDissipatedWh: (s.regenDissipatedJ || 0) / 3600,
+      shedWh, maxShedW: st.maxPshedW, minShedFactor: st.minShedK,
+      protectionEvents: { ...ev }, protectionState: st.state, brownout: !!st.flags.brownout || ev.brownout > 0,
+      maxPowerBalanceResidualW: st.maxResidualW, maxPowerBalanceResidualRel: st.maxResidualRel, maxSolverIterations: st.maxIterations,
+      packTempEndC: T,
+      limitsOk: st.timeBelowCutoffS === 0 && st.timeAboveContS === 0 && shedWh <= 0 && ev.brownout === 0,
+    };
+  }
+
+  /** Tilt-servo load statistics (audit F22) per tilt servo with a moving assembly, from state.servoStats (physics steps). */
+  _servoLoadSummary() {
+    const st = this.state.servoStats, ev = this.lastEval;
+    if (!st || !ev || !ev.servoLoads || !ev.servoLoads.length) return [];
+    return ev.servoLoads.map((r) => {
+      const j = r.servo, stall = r.stallNm;
+      return {
+        servo: j, name: r.name, stallNm: stall, noLoadSpeedDegS: r.noLoadSpeed != null ? r.noLoadSpeed / DEG : null,
+        peakHingeNm: st.peakHingeNm[j], peakStaticNm: st.peakStaticNm[j], peakTorqueFrac: st.peakTorqueFrac[j],
+        staticTorqueFrac: stall > 0 ? st.peakStaticNm[j] / stall : null,
+        timeSaturatedS: st.timeSaturatedS[j], timeOverloadS: st.timeOverloadS[j], energyJ: st.energyJ[j],
+        peakPelecW: st.peakPelecW[j], peakPmechW: st.peakPmechW[j], peakRateDegS: st.peakRate[j] / DEG,
+      };
+    });
+  }
+
+  /**
+   * Run diagnostics (see RUN DIAGNOSTICS AND RESULT STATUS above): integrity, physics-step extrema, limit exposure, rotor
+   * validity exposure, tilt-servo loads, solver diagnostics and the numerical settings of the run (provenance; the scripts
+   * add the code identity). `batt` = this._batterySummary().
+   */
+  _diagnostics(batt) {
+    const m = this._mon, rv = m.rv, st = this.state, b = this.battery, bs = st.battStats;
+    const fin = (x) => (Number.isFinite(x) ? x : null);
+    const rotNames = this.plantModel.rotors.map((r) => r.name);
+    const sl = this._servoLoadSummary();
+    const worst = (k) => {
+      let bi = -1, bv = 0;
+      rv.wsRotor.forEach((x, i) => { if (x[k] > bv) { bv = x[k]; bi = i; } });
+      return bi >= 0 ? { rotor: rotNames[bi], weightSeconds: bv } : null;
+    };
+    const tabs = [], seen = new Set();
+    for (const r of this.plantModel.rotors) { const tb = r.table; if (tb && tb.diagnostics && !seen.has(tb)) { seen.add(tb); tabs.push(tb.diagnostics); } }
+    const sum = (k) => tabs.reduce((a, d) => a + (d[k] || 0), 0);
+    const wind = this.env0.wind || {};
+    let mo = null;
+    try { mo = JSON.parse(JSON.stringify(this.opts.missionOpts || {})); } catch { mo = null; }
+    return {
+      integrity: {
+        ok: !m.fail, checkedSteps: m.steps, firstFailure: m.fail ? { ...m.fail } : null,
+        checks: 'every physics step: every state component finite, |q| = 1, rotor speeds ≥ 0, servos inside their travel, no charge above full, physical pack temperature; every control tick: forces, moments, rotor loads, bus V / I / P finite',
+      },
+      extrema: {
+        physicsStep: {
+          maxNzAir: fin(m.nzMaxAir), minNzAir: fin(m.nzMinAir), maxLoadGAir: m.lgMaxAir > 0 ? m.lgMaxAir : null,
+          maxNzAll: fin(m.nzMaxAll), minNzAll: fin(m.nzMinAll), maxLoadGAll: m.lgMaxAll > 0 ? m.lgMaxAll : null,
+          maxBodyRateDegS: m.rateMax / DEG, maxRollRateDegS: m.pMax / DEG, maxPitchRateDegS: m.qMax / DEG, maxYawRateDegS: m.rMax / DEG,
+          maxRotorRpm: Array.from(m.wMax, (x) => (x * 60) / (2 * Math.PI)), steps: m.steps,
+        },
+        controlRate: { maxNzAir: this.maxNzAir, minNzAir: this.minNzAir, maxLoadG: this.maxLoadG },
+        peakPackCurrentA: bs ? bs.peakDischargeA : null, peakChargeCurrentA: bs ? bs.peakChargeA : null,
+        peakCellCurrentA: bs && b ? bs.peakDischargeA / (b.P || 1) : null,
+        peakMotorCurrentA: Array.from(m.motorIMax), rotorNames: rotNames,
+      },
+      limitExposure: {
+        battery: b && bs ? {
+          continuousCellA: b.maxCellA ?? null, enforcedCellA: b.maxCellPulseA ?? b.maxCellA ?? null,
+          overCurrentEpisodeMaxS: m.overEpMax, overCurrentTimeS: m.overT, timeAboveContinuousS: bs.timeAboveContS, timeAtCurrentLimitS: bs.timeCurrentLimitS,
+          voltageFloorS: bs.timeVoltageLimitS, minCellV: b.minCellV ?? null, minLoadedCellV: batt ? batt.minLoadedCellV : null,
+          cutoffCellV: batt ? batt.cutoffCellV : null, cutoffEpisodeMaxS: m.cutEpMax, timeBelowCutoffS: bs.timeBelowCutoffS,
+          packTempMaxC: fin(m.tMax), packTempMinC: fin(m.tMin), brownouts: bs.events ? bs.events.brownout : 0, timeBrownoutS: bs.timeBrownoutS,
+          timePowerLimitS: bs.timePowerLimitS, shedWh: (st.shedJ || 0) / 3600,
+        } : null,
+        servo: {
+          n: sl.length, overloadMaxS: sl.length ? Math.max(...sl.map((x) => x.timeOverloadS)) : 0, saturatedMaxS: sl.length ? Math.max(...sl.map((x) => x.timeSaturatedS)) : 0,
+          maxStaticTorqueFrac: sl.length ? Math.max(...sl.map((x) => x.staticTorqueFrac ?? 0)) : null,
+          worst: sl.length ? sl.reduce((a, x) => ((x.staticTorqueFrac ?? 0) > (a.staticTorqueFrac ?? 0) ? x : a)).name : null,
+        },
+      },
+      rotorValidity: {
+        weightSeconds: { ...rv.ws }, timeAnyS: { ...rv.tAny }, domainWsByPhase: { ...rv.byPhase },
+        // part of weightSeconds.offTable on the pure stopped-blade model of stopped rotors (tableWeight 0, tip speed < 10 % of the
+        // hub air speed: parked lift rotors) — not counted by the rotor-off-table model-domain check (resultChecks)
+        offTableStoppedBladeWs: rv.wsStoppedBlade,
+        worstRotor: { offTable: worst('offTable'), vrs: worst('vrs'), negThrust: worst('negThrust'), tipMach: worst('tipMach') },
+        maxTipMach: rv.maxTipMach, minVrsRatio: rv.minVrsRatio, maxStallFrac: rv.maxStallFrac, maxRevFrac: rv.maxRevFrac,
+        evaluations: rv.evals, reconstructed: rv.reconstructed, mismatches: rv.mismatch, maxMismatchRel: rv.maxMismatchRel, verified: rv.mismatch === 0,
+        tipMachLimit: RESULT_LIMITS.tipMachMax, sampling: 'control rate', unit: 'weight-seconds: ∫ Σ_flagged |T_i| / (m g) dt',
+      },
+      servoLoads: sl,
+      solver: {
+        busMaxResidualRel: bs ? bs.maxResidualRel : null, busMaxResidualW: bs ? bs.maxResidualW : null, busMaxIterations: bs ? bs.maxIterations : null,
+        rotorTables: tabs.length ? {
+          tables: tabs.length, nodes: sum('nodes'), nodesMissTol: sum('nodesMissTol'), nodesUnbracketed: sum('nodesUnbracketed'),
+          annuliFallbackFailed: sum('annuliFallbackFailed'), maxResidual: Math.max(...tabs.map((d) => d.maxResidual || 0)),
+        } : null,
+      },
+      provenance: {
+        schema: 'sky3-run-summary/2', integrator: 'RK4', dt: this.opts.dt, ctrlHz: this.ctrlHz, ctrlEvery: this.opts.ctrlEvery, logHz: this.opts.logHz,
+        seed: this.opts.seed, windSeed: wind.seed ?? this.opts.seed, sensorProfile: this.sensorCfg.profile,
+        env: { tempC: this.env0.tempC, elevation: this.env0.elevation ?? 0, windMeanSpeed: wind.meanSpeed ?? 0, windDirDeg: wind.meanDirDeg ?? 0, turbulence: wind.turbulence ?? 'none', gusts: (wind.gusts || []).length },
+        missionType: this.opts.missionType, missionOpts: mo, plantPerturbation: this.plantPerturbation ? { ...this.plantPerturbation } : null, faults: this.faultSpecs.length,
+      },
+    };
   }
 
   /** Mission summary. Side-effect free: the running phase is reported as if it ended now. */
@@ -1096,7 +1707,8 @@ export class Simulator {
     // steady cruise: the longest cruise segment (last 50 % of it); steady hover: the first hover phase
     const mainCruise = cruise.length ? cruise.reduce((a, p) => (p.duration > a.duration ? p : a)) : null;
     const firstHover = hover[0] || null;
-    return {
+    const batt = this._batterySummary();
+    const out = {
       model: this.model.id, crashed: this.crashed, crashReason: this.crashReason, finished: this.finished,
       simTime: this.state.t, totalWh, phases: ph, sensors: this.sensorCfg.profile,
       front: front && { duration: front.duration, distance: front.distance, energyWh: front.energyWh, peakPowerW: front.peakPowerW, altLoss: front.altLoss, altGain: front.altGain, maxAlphaDeg: front.maxAlphaDeg, maxAlphaAtVsDeg: front.maxAlphaAtVsDeg, maxStallAtVs: front.maxStallAtVs, maxStallLoadAtVs: front.maxStallLoadAtVs },
@@ -1139,6 +1751,11 @@ export class Simulator {
       maxAttitudeDeg: Math.max(this.attDev.roll, this.attDev.pitch),
       attitudeDev: { maxRollDeg: this.attDev.roll, maxPitchDeg: this.attDev.pitch, mcTiltErrDeg: this.attDev.mcTiltErr, byPhase: JSON.parse(JSON.stringify(this.attDev.byPhase)) },
       energyByPhaseWh: ph.reduce((acc, p) => { acc[p.name] = (acc[p.name] || 0) + p.energyWh; return acc; }, {}),
+      // battery / electrical bookkeeping at physics-step resolution (see _batterySummary)
+      battery: batt,
+      // run diagnostics (audit F29): integrity, physics-step extrema, limit exposure, rotor validity exposure (F10), tilt-servo
+      // loads (F22), solver diagnostics, provenance; resultStatus below
+      ...this._diagnostics(batt),
       // landings: every 'land' item with its intended point (targetSource 'mission' | 'goto' | 'land-start'), the first
       // gear contact (td: t, pos, vz, vh, speed, tiltDeg) and the horizontal miss distance posErrM (TRUE touchdown position vs
       // the intended point in the home frame, so it includes the navigation (GNSS) error); gotoDistM = distance the
@@ -1148,13 +1765,34 @@ export class Simulator {
       landings: this.landings.map((L) => ({ ...L, target: [...L.target], td: L.td ? { ...L.td } : null })),
       touchdownPosErrM: (() => { for (let k = this.landings.length - 1; k >= 0; k--) if (this.landings[k].td) return this.landings[k].posErrM; return null; })(),
       touchdownPosErrMaxM: this.landings.some((L) => L.td) ? Math.max(...this.landings.filter((L) => L.td).map((L) => L.posErrM)) : null,
+      // land detection (controller.js _landDetect, measured signals only) against the TRUE first gear contact of each landing:
+      // tContactDetected = 'touchdown' (ground-contact stage), tLanded = 'land-detected' (motors may be cut), delayS = tLanded − true contact
+      landDetection: this.landings.filter((L) => L.td).map((L) => {
+        const after = (type) => { const e = this.events.find((x) => x.type === type && x.t >= L.tCmd && (type !== 'touchdown' || x.detected)); return e ? e.t : null; };
+        const tc = after('touchdown'), tl = after('land-detected');
+        return { tTrueContact: L.td.t, tContactDetected: tc, tLanded: tl, delayS: tl != null ? tl - L.td.t : null };
+      }),
       // faults requested (src/sim/faults.js); tFail / phaseAtFail null when the trigger was never reached
       faults: this.faults.map((f) => {
+        if (f.servo != null) {
+          // servo faults: position at onset, the command at onset, the largest |command − achieved| since onset (deg)
+          const r = this.servoRoles[f.servo], d = (x) => (x == null ? null : x / DEG);
+          return {
+            servo: f.servo, name: r.name, role: r.role, side: r.side, kind: f.kind, rateFrac: f.rateFrac ?? null, at: { ...f.at }, fired: f.fired, tFail: f.tFail,
+            phaseAtFail: f.phaseAtFail, modeAtFail: f.modeAtFail, altAtFail: f.altAtFail, airspeedAtFail: f.airspeedAtFail,
+            posAtFailDeg: d(f.posAtFail), cmdAtFailDeg: d(f.cmdAtFail), maxCmdErrDeg: f.fired ? f.maxCmdErr / DEG : null,
+            ...(f.kind === 'servo-float' ? { floatRatio: f.floatRatio, floatTargetDeg: d(f.floatTarget) } : {}),
+          };
+        }
         const r = this.rotorRoles[f.rotor];
         return { rotor: f.rotor, name: r.name, role: r.role, side: r.side, kind: f.kind, thrustFrac: f.thrustFrac, at: { ...f.at }, fired: f.fired, tFail: f.tFail, phaseAtFail: f.phaseAtFail, modeAtFail: f.modeAtFail, altAtFail: f.altAtFail, airspeedAtFail: f.airspeedAtFail };
       }),
       events: this.events,
     };
+    // simulator-level status ('ok' where evaluateRun would say 'pass': the mission criteria are not applied here)
+    const rs = resultStatus(resultChecks(out));
+    out.resultStatus = { status: rs.status === 'pass' ? 'ok' : rs.status, reasons: rs.reasons, missionCriteria: 'not applied (scripts/validate.js evaluateRun)' };
+    return out;
   }
 }
 

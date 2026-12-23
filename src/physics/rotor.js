@@ -238,20 +238,26 @@ function gaussLegendre(n) {
   return { x, w };
 }
 
-const NR_DEFAULT = 16;
-const NPSI_HALF_DEFAULT = 12;
+export const NR_DEFAULT = 16;
+export const NPSI_HALF_DEFAULT = 12;
 
-// Default grids (non-uniform; finer where CT(λc, μ) has curvature: hover/descent and low μ).
-function defaultLamGrid() {
+// Default grids (non-uniform; finer where CT(λc, μ) has curvature: hover/descent and low μ). Exported (copies) for
+// resolution studies (scripts/convergence.js); buildRotorTable uses them when opts.lam / opts.mu are not given.
+// The axial cruise band λc 0.10–0.60 (propellers and tilted rotors in wing-borne flight) uses 0.01 / 0.0125 spacing
+// (audit F10 resolution study, docs/verification/convergence.md): at the former 0.02 / 0.025 the bilinear lookup
+// under-predicted the cruise power of all three main designs by 0.16–0.36 % (Richardson estimate from grids ×2 and ×4;
+// table − direct CT up to 0.25 %), a design-dependent bias of the order of the 0.25 % ranking target; now ≤ 0.1 %.
+// Cost: 95 instead of 72 λc nodes (+32 % table build time, once per rotor geometry); lookup cost unchanged.
+export function defaultLamGrid() {
   const g = [];
   for (let v = -0.30; v < -0.21 - 1e-9; v += 0.02) g.push(v);
   for (let v = -0.21; v < 0.10 - 1e-9; v += 0.01) g.push(v);
-  for (let v = 0.10; v < 0.40 - 1e-9; v += 0.02) g.push(v);
-  for (let v = 0.40; v < 0.60 - 1e-9; v += 0.025) g.push(v);
+  for (let v = 0.10; v < 0.40 - 1e-9; v += 0.01) g.push(v);
+  for (let v = 0.40; v < 0.60 - 1e-9; v += 0.0125) g.push(v);
   g.push(0.60, 0.65, 0.70, 0.80, 0.90, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.5, 3.0);
   return Float64Array.from(g.map((v) => Math.round(v * 1e6) / 1e6));
 }
-function defaultMuGrid() {
+export function defaultMuGrid() {
   return Float64Array.from([0, 0.015, 0.03, 0.045, 0.06, 0.075, 0.09, 0.105, 0.12, 0.15, 0.175, 0.20, 0.25, 0.30,
     0.35, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90]);
 }
@@ -344,7 +350,7 @@ function makeBladeModel(g, nr, npsiHalf) {
   let cint = 0;
   for (let j = 0; j < nr; j++) cint += cs[j] * wx[j];
   return { R, Nb, xs, wx, cs, th, nr, npsi: npsiHalf, sinPsi, sect: makeSection(blade), sigma: (Nb * cint) / PI,
-    tipLoss: blade.tipLoss !== false };
+    tipLoss: blade.tipLoss !== false, alpha0: blade.alpha0 };
 }
 
 /**
@@ -492,44 +498,85 @@ export function inducedInflow(lamC, mu, CT) {
 }
 
 /**
+ * Diagnostics of the last solveIncreasing call (audit F10; no allocation): nEval residual evaluations, res = |residual|
+ * at the returned point, bracketed = a sign change was found (Illinois phase reached or the start already met tol),
+ * fallback = the damped fixed-point iteration was used (no bracket in [lo, hi]), converged = res < tol, width = final
+ * bracket width (0 when no bracket).
+ */
+const _sd = { nEval: 0, res: 0, bracketed: false, fallback: false, converged: false, width: 0 };
+function solveDone(x, f, tol, nEval, bracketed, fallback, width) {
+  const r = Math.abs(f);
+  _sd.nEval = nEval; _sd.res = r; _sd.bracketed = bracketed; _sd.fallback = fallback; _sd.converged = r < tol; _sd.width = width;
+  return x;
+}
+
+/**
  * Robust root of an (essentially) increasing scalar residual: secant with expansion until bracketed, then
- * Illinois. slope0 is the expected derivative (for the first step).
+ * Illinois. slope0 is the expected derivative (for the first step). Writes _sd (diagnostics; the returned root is
+ * unchanged by them).
  */
 function solveIncreasing(res, x0, slope0, tol, lo = -2, hi = 2) {
-  let f0 = res(x0);
-  if (Math.abs(f0) < tol) return x0;
+  let f0 = res(x0), nEval = 1;
+  if (Math.abs(f0) < tol) return solveDone(x0, f0, tol, nEval, true, false, 0);
   let x1 = x0 - f0 / slope0;
   if (Math.abs(x1 - x0) < 1e-8) x1 = x0 + (f0 > 0 ? -1e-8 : 1e-8);
   x1 = clamp(x1, lo, hi);
-  let f1 = res(x1);
+  let f1 = res(x1); nEval++;
   let it = 0;
   while (f0 * f1 > 0 && it < 60) {
-    if (Math.abs(f1) < tol) return x1;
+    if (Math.abs(f1) < tol) return solveDone(x1, f1, tol, nEval, true, false, 0);
     const dir = x1 - x0;
     let xn = f1 !== f0 ? x1 - (f1 * dir) / (f1 - f0) : x1 + dir;
     if (!Number.isFinite(xn) || (xn - x1) * -Math.sign(f1) <= 0) xn = x1 - Math.sign(f1) * Math.max(Math.abs(dir) * 2, 1e-6);
     x0 = x1; f0 = f1;
     x1 = clamp(xn, lo, hi);
-    f1 = res(x1);
+    f1 = res(x1); nEval++;
     it++;
     if (x1 === x0) break;
   }
-  if (Math.abs(f1) < tol) return x1;
+  if (Math.abs(f1) < tol) return solveDone(x1, f1, tol, nEval, true, false, 0);
   if (f0 * f1 > 0) {
-    // not bracketed (non-physical input): damped fixed point on x = x − res(x)/slope0
+    // not bracketed (non-physical input): damped fixed point on x = x − res(x)/slope0; the diagnostics report the
+    // residual at the returned point (one extra evaluation) instead of returning a silent iterate
     let x = x1;
     for (let k = 0; k < 300; k++) x = clamp(x - (0.5 * res(x)) / slope0, lo, hi);
-    return x;
+    return solveDone(x, res(x), tol, nEval + 301, false, true, 0);
   }
-  let a = x0, fa = f0, b = x1, fb = f1, side = 0, c = b;
+  let a = x0, fa = f0, b = x1, fb = f1, side = 0, c = b, fc = f1;
   for (let k = 0; k < 80; k++) {
     c = (a * fb - b * fa) / (fb - fa);
-    const fc = res(c);
+    fc = res(c); nEval++;
     if (Math.abs(fc) < tol || Math.abs(b - a) < 1e-14) break;
     if (fc * fb > 0) { b = c; fb = fc; if (side === -1) fa *= 0.5; side = -1; }
     else { a = c; fa = fc; if (side === 1) fb *= 0.5; side = 1; }
   }
-  return c;
+  return solveDone(c, fc, tol, nEval, true, false, Math.abs(b - a));
+}
+
+/** Annulus inflow tolerance of the BEMT solve (absolute, on λi; the residual is λi − λi,momentum(dCT/dx)). */
+export const BEMT_TOL = 1e-11;
+/**
+ * Diagnostics of the last solvePoint (F10): maxRes = largest annulus |residual| at the returned inflow, nMiss annuli with
+ * |residual| ≥ BEMT_TOL, nUnbracketed annuli without a sign change in [−2, 2] (damped fixed-point fallback), nFallbackFail
+ * of those whose fallback missed the tolerance, nEval total residual evaluations, maxEval of one annulus; stallFrac /
+ * revFrac = blade-area fractions (chord-weighted over x and ψ) with the section beyond the stall-blend centre
+ * (|α − α0| > α_s, i.e. σ > ½) / in reverse flow (u_T = x + μ sinψ < 0) at the solution.
+ */
+const _pd = { maxRes: 0, nMiss: 0, nUnbracketed: 0, nFallbackFail: 0, nEval: 0, maxEval: 0, stallFrac: 0, revFrac: 0 };
+
+/** Stalled / reversed blade-area fractions of annulus j at inflow λ (accumulated into _pd by solvePoint). */
+function annulusFlags(G, j, lam, mu) {
+  const x = G.xs[j], t = G.th[j], as = G.sect.stallCentre, a0 = G.alpha0;
+  const np = mu > 0 ? G.npsi : 1, sp = G.sinPsi;
+  let st = 0, rv = 0;
+  for (let k = 0; k < np; k++) {
+    const uT = x + mu * (np === 1 ? 0 : sp[k]);
+    if (uT < 0) rv++;
+    let a = t - Math.atan2(lam, uT);
+    if (a > PI) a -= TWO_PI; else if (a < -PI) a += TWO_PI;
+    if (Math.abs(a - a0) > as) st++;
+  }
+  return [st / np, rv / np];
 }
 
 /**
@@ -542,6 +589,7 @@ function solveIncreasing(res, x0, slope0, tol, lo = -2, hi = 2) {
 function solvePoint(G, lamC, mu, lamI) {
   const halfNb = 0.5 * G.Nb;
   let CT = 0, CQ = 0, CH = 0, CM = 0;
+  let maxRes = 0, nMiss = 0, nUnb = 0, nFF = 0, nEval = 0, maxEval = 0, sA = 0, sS = 0, sR = 0;
   for (let j = 0; j < G.nr; j++) {
     const x = G.xs[j];
     const res = (li) => {
@@ -550,13 +598,21 @@ function solvePoint(G, lamC, mu, lamI) {
       const F = G.tipLoss ? Math.max(tipLoss(halfNb, x, lam), 1e-3) : 1;
       return li - inducedInflow(lamC, mu, dct / (2 * F * x));
     };
-    const li = solveIncreasing(res, lamI[j], 1.5, 1e-11);
+    const li = solveIncreasing(res, lamI[j], 1.5, BEMT_TOL);
+    if (_sd.res > maxRes) maxRes = _sd.res;
+    if (!_sd.converged) nMiss++;
+    if (_sd.fallback) { nUnb++; if (!_sd.converged) nFF++; }
+    nEval += _sd.nEval; if (_sd.nEval > maxEval) maxEval = _sd.nEval;
     lamI[j] = li;
     const L = annulusLoads(G, j, lamC + li, mu);
     const w = G.wx[j];
     CT += w * L[0]; CQ += w * L[1]; CH += w * L[2]; CM += w * L[3];
+    const fl = annulusFlags(G, j, lamC + li, mu), wa = w * G.cs[j];
+    sA += wa; sS += wa * fl[0]; sR += wa * fl[1];
   }
   _be[0] = CT; _be[1] = CQ; _be[2] = CH; _be[3] = CM;
+  _pd.maxRes = maxRes; _pd.nMiss = nMiss; _pd.nUnbracketed = nUnb; _pd.nFallbackFail = nFF; _pd.nEval = nEval; _pd.maxEval = maxEval;
+  _pd.stallFrac = sA > 0 ? sS / sA : 0; _pd.revFrac = sA > 0 ? sR / sA : 0;
   return inducedInflow(lamC, mu, CT);
 }
 
@@ -589,6 +645,11 @@ export function buildRotorTable(rotorGeom, opts = {}) {
   const nL = lam.length, nM = mu.length, N = nL * nM;
   const CT = new Float64Array(N), CQ = new Float64Array(N), CH = new Float64Array(N);
   const LI = new Float64Array(N), CM = new Float64Array(N);
+  // F10 solver diagnostics per node: RES = largest annulus |residual|, FLAG bit 1 = an annulus missed BEMT_TOL, bit 2 = an
+  // annulus had no bracket (fixed-point fallback); STALL / REV = stalled / reverse-flow blade-area fractions
+  const RES = new Float64Array(N), FLAG = new Uint8Array(N), STALL = new Float64Array(N), REV = new Float64Array(N);
+  let dNodesMiss = 0, dNodesUnb = 0, dAnnMiss = 0, dAnnUnb = 0, dAnnFF = 0, dEval = 0, dMaxEval = 0, dMaxRes = 0;
+  const dWorst = [];
   // Sweep each μ column outward from hover (λc = 0), warm-starting every annulus from the neighbouring
   // λc point (first column) or from the previous μ column at the same λc.
   const nr = G.nr;
@@ -611,6 +672,13 @@ export function buildRotorTable(rotorGeom, opts = {}) {
       const liEq = solvePoint(G, lam[i], m, li);
       const idx = i * nM + jm;
       CT[idx] = _be[0]; CQ[idx] = _be[1]; CH[idx] = _be[2]; CM[idx] = _be[3]; LI[idx] = liEq;
+      RES[idx] = _pd.maxRes; STALL[idx] = _pd.stallFrac; REV[idx] = _pd.revFrac;
+      FLAG[idx] = (_pd.nMiss > 0 ? 1 : 0) | (_pd.nUnbracketed > 0 ? 2 : 0);
+      if (_pd.nMiss > 0) { dNodesMiss++; dWorst.push({ lam: lam[i], mu: m, res: _pd.maxRes, annuli: _pd.nMiss, unbracketed: _pd.nUnbracketed }); }
+      if (_pd.nUnbracketed > 0) dNodesUnb++;
+      dAnnMiss += _pd.nMiss; dAnnUnb += _pd.nUnbracketed; dAnnFF += _pd.nFallbackFail; dEval += _pd.nEval;
+      if (_pd.maxEval > dMaxEval) dMaxEval = _pd.maxEval;
+      if (_pd.maxRes > dMaxRes) dMaxRes = _pd.maxRes;
       cur.set(li, i * nr);
     }
     prev = cur;
@@ -644,8 +712,16 @@ export function buildRotorTable(rotorGeom, opts = {}) {
     if (a > 0 && b <= 0) { lamZero = lam[i] + ((lam[i + 1] - lam[i]) * a) / (a - b); break; }
   }
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  dWorst.sort((a, b) => b.res - a.res);
+  const diagnostics = {
+    tol: BEMT_TOL, nodes: N, annuli: N * nr, maxResidual: dMaxRes,
+    nodesMissTol: dNodesMiss, nodesUnbracketed: dNodesUnb,
+    annuliMissTol: dAnnMiss, annuliUnbracketed: dAnnUnb, annuliFallbackFailed: dAnnFF,
+    meanEvalPerAnnulus: dEval / (N * nr), maxEvalPerAnnulus: dMaxEval,
+    worst: dWorst.slice(0, 10),
+  };
   const table = {
-    lam, mu, nLam: nL, nMu: nM, CT, CQ, CH, LI, CM,
+    lam, mu, nLam: nL, nMu: nM, CT, CQ, CH, LI, CM, RES, FLAG, STALL, REV, diagnostics,
     CT0, CQ0, FM0: CT0 > 0 && CQ0 > 0 ? Math.pow(CT0, 1.5) / (Math.SQRT2 * CQ0) : 0,
     lamZero, sigma: G.sigma, stopped, key,
     geometry: { D: g.D, R: g.R, pitch: g.pitch, blades: g.Nb, blade: { ...g.blade } },
@@ -678,12 +754,17 @@ export function clearRotorTableCache() {
 export function bemtPoint(rotorGeom, lamC, mu, opts = {}) {
   const g = resolveGeometry(rotorGeom);
   const G = makeBladeModel(g, opts.nr ?? NR_DEFAULT, opts.npsi ?? NPSI_HALF_DEFAULT);
-  // continuation from hover to the requested point for a robust warm start
-  const li = new Float64Array(G.nr).fill(0.06);
-  const steps = 8;
+  // continuation from hover to the requested point for a robust warm start (opts.steps, default 8; 1 = a direct solve
+  // from the uniform warm start opts.warm, default 0.06 — used to check root uniqueness from several initial guesses)
+  const li = new Float64Array(G.nr).fill(opts.warm ?? 0.06);
+  const steps = Math.max(1, Math.round(opts.steps ?? 8));
   let liEq = 0;
   for (let k = 1; k <= steps; k++) liEq = solvePoint(G, (lamC * k) / steps, (mu * k) / steps, li);
-  return { CT: _be[0], CQ: _be[1], CH: _be[2], CM: _be[3], lamI: liEq, lamIRadial: Float64Array.from(li), x: Float64Array.from(G.xs) };
+  return {
+    CT: _be[0], CQ: _be[1], CH: _be[2], CM: _be[3], lamI: liEq, lamIRadial: Float64Array.from(li), x: Float64Array.from(G.xs),
+    // F10 solver diagnostics of the final solve (see _pd)
+    diag: { maxRes: _pd.maxRes, nMiss: _pd.nMiss, nUnbracketed: _pd.nUnbracketed, nFallbackFail: _pd.nFallbackFail, maxEval: _pd.maxEval, stallFrac: _pd.stallFrac, revFrac: _pd.revFrac },
+  };
 }
 
 // ----------------------------------------------------------------------------------------- table lookup
@@ -699,6 +780,7 @@ function locate(grid, n, v) {
 }
 
 const _lk = new Float64Array(5); // CT, CQ, CH, LI, CM
+const _lx = new Float64Array(6);  // last lookup: corner index i00, weights w00 w01 w10 w11, outside-grid (clamped) flag
 /** Bilinear table lookup at (λc, μ) clamped to the grid; writes _lk. */
 function lookup(tb, lamC, mu) {
   const lam = tb.lam, mug = tb.mu, nL = tb.nLam, nM = tb.nMu;
@@ -709,6 +791,8 @@ function lookup(tb, lamC, mu) {
   const tm = (m - mug[j]) / (mug[j + 1] - mug[j]);
   const i00 = i * nM + j, i01 = i00 + 1, i10 = i00 + nM, i11 = i10 + 1;
   const w00 = (1 - tl) * (1 - tm), w01 = (1 - tl) * tm, w10 = tl * (1 - tm), w11 = tl * tm;
+  _lx[0] = i00; _lx[1] = w00; _lx[2] = w01; _lx[3] = w10; _lx[4] = w11;
+  _lx[5] = lamC < lam[0] || lamC > lam[nL - 1] || mu > mug[nM - 1] ? 1 : 0;
   let a = tb.CT;
   _lk[0] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
   a = tb.CQ;
@@ -720,6 +804,21 @@ function lookup(tb, lamC, mu) {
   a = tb.CM;
   _lk[4] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
   return _lk;
+}
+
+const _lf = new Float64Array(3);  // stallFrac, revFrac, solver flag of the corner nodes
+/** Validity data at the point of the LAST lookup (same bilinear weights): stalled / reversed blade-area fractions and the
+ * OR of the corner nodes' solver flags (F10). Tables without these arrays (built elsewhere) give 0. */
+function lookupFlags(tb) {
+  const i00 = _lx[0], i01 = i00 + 1, i10 = i00 + tb.nMu, i11 = i10 + 1;
+  const w00 = _lx[1], w01 = _lx[2], w10 = _lx[3], w11 = _lx[4];
+  let a = tb.STALL;
+  _lf[0] = a ? w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11] : 0;
+  a = tb.REV;
+  _lf[1] = a ? w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11] : 0;
+  a = tb.FLAG;
+  _lf[2] = a ? a[i00] | a[i01] | a[i10] | a[i11] : 0;
+  return _lf;
 }
 
 /** Table-validity weight (1 inside the grid, smoothly → 0 at its edges). */
@@ -752,7 +851,14 @@ export function groundEffectRatio(zOverR, lamI, mu) {
 
 // Scalar core shared by rotorAero / omegaForThrust. Writes _core = [T, Q, H, vi, Mroll, lamC, mu, kGE].
 // gd: hub-to-ground distance along −a (m); undefined/∞ ⇒ out of ground effect.
-const _core = new Float64Array(8);
+// Validity outputs (F10) in _core[8..13]: [8] table weight wt, [9] stalled and [10] reversed blade-area fraction (table, at the
+// nominal point, × wt), [11] descent ratio x = λc/λh (λh = √(CT/2); 0 when CT ≤ 0 or no table part), [12] VALID_* bit flags,
+// [13] folded-blade engagement.
+export const VALID_OFF_TABLE = 1, VALID_VRS = 2, VALID_NEG_THRUST = 4, VALID_SOLVER = 8, VALID_FOLDED = 16;
+/** Descent-ratio band flagged as vortex-ring / turbulent-wake state (x = V_c/v_h; with μ/λh < 1.5, see rotorAero). */
+export const VRS_BAND = [-2, -0.25];
+const A_SOUND_SL = 340.3;   // m/s, ISA sea level (tip-Mach indicator only)
+const _core = new Float64Array(14);
 function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
   const R = rotor.R ?? rotor.D / 2;
   const A = PI * R * R;
@@ -764,9 +870,22 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
   if (mu > 1e6) mu = 1e6;
   const wt = OR > 1e-9 ? tableWeight(tb, lamC, mu) : 0;
   let T = 0, Q = 0, H = 0, vi = 0, Mr = 0, kGE = 1;
+  let vFlags = wt < 1 ? VALID_OFF_TABLE : 0, vStall = 0, vRev = 0, vX = 0, vFold = 0;
   if (wt > 0) {
     const c = lookup(tb, lamC, mu);
     let cT = c[0], cQ = c[1], cH = c[2], cL = c[3], cM = c[4];
+    {
+      // validity at the nominal point (before the ground-effect re-entry)
+      if (_lx[5]) vFlags |= VALID_OFF_TABLE;
+      const f = lookupFlags(tb);
+      vStall = wt * f[0]; vRev = wt * f[1];
+      if (f[2]) vFlags |= VALID_SOLVER;
+      if (cT > 0) {
+        const lh = Math.sqrt(0.5 * cT);
+        vX = lamC / lh;
+        if (vX > VRS_BAND[0] && vX < VRS_BAND[1] && mu < 1.5 * lh) vFlags |= VALID_VRS;
+      } else vFlags |= VALID_NEG_THRUST;
+    }
     if (gd < GE_FADE1_R * R && cT > 0 && cL > 0) {
       const rg = groundEffectRatio(gd / R, cL, mu);
       if (rg > 1e-7) {
@@ -810,6 +929,7 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
     const Vmag = Math.sqrt(Vax * Vax + Vip * Vip);
     const eF = smoothstep(0, 0.5, Vax / Vmag) * (1 - smoothstep(0, FOLD_OMEGA, Om));
     if (eF > 0) {
+      vFold = eF; vFlags |= VALID_FOLDED;
       const u = 1 - eF;
       T *= u; Q *= u; H *= u; vi *= u; Mr *= u;
       const cda = rotor.foldedCdA > 0 ? rotor.foldedCdA : st.foldedCdA || 0;
@@ -819,6 +939,7 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
     }
   }
   _core[0] = T; _core[1] = Q; _core[2] = H; _core[3] = vi; _core[4] = Mr; _core[5] = lamC; _core[6] = mu; _core[7] = kGE;
+  _core[8] = wt; _core[9] = vStall; _core[10] = vRev; _core[11] = vX; _core[12] = vFlags; _core[13] = vFold;
   return _core;
 }
 
@@ -831,12 +952,27 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
  * @param axis    unit thrust axis (body)
  * @param rho     air density (kg/m³)
  * @param groundDist optional hub-to-ground distance along −axis (m) for the ground effect (omit ⇒ none)
- * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H, Vax, kGE }
+ * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H, Vax, kGE, + validity fields below }
  *   T thrust along axis (N), Q aerodynamic torque absorbed (N m, ≥0 when absorbing power),
  *   Hvec in-plane force (opposes Vip), F = T·a + Hvec, vi induced velocity (m/s, along −a),
  *   wakeDir unit wake convection direction, Mhub hub moment of the rigid rotor (body, N m; −s·M_roll·û_ip),
  *   Vax axial hub velocity relative to the air (m/s, = vRelHub·a; for the wake contraction in rotorWashVelocity),
  *   kGE ground-effect thrust ratio T_IGE/T_OGE at this Ω (1 out of ground effect).
+ * Validity / exposure fields (audit F10; for mission exposure logging — the loads above are unchanged by them):
+ *   tableWeight  weight of the BEMT table (1 = inside its grid; < 1 = blended toward the stopped-blade strip model at the
+ *                grid edges or Ω → 0; 0 = stopped-blade model only)
+ *   offTable     true when λc or μ lies outside the table grid (clamped lookup) or tableWeight < 1
+ *   vrs          true in the vortex-ring / turbulent-wake band: CT > 0, descent ratio x = λc/λh (= V_c/v_h, λh = √(CT/2))
+ *                inside VRS_BAND = (−2, −0.25) and μ/λh < 1.5 — where inducedInflow uses the empirical (Leishman) curve
+ *                instead of momentum theory (low confidence; onset ≈ −0.25 … −0.3 in the literature)
+ *   vrsRatio     x itself (0 when CT ≤ 0 or no table part)
+ *   negThrust    table CT ≤ 0 (windmill / turbine branch: smooth momentum approximation, limited validity)
+ *   solverFlag   a corner node of the bilinear cell had an annulus that missed BEMT_TOL or needed the fixed-point fallback
+ *   stallFrac    blade-area fraction beyond the stall-blend centre (|α − α0| > α_s) at this (λc, μ), × tableWeight
+ *   revFrac      blade-area fraction in reverse flow (x + μ sinψ < 0), × tableWeight
+ *   foldFrac     folded-blade engagement (0 unless rotor.fold)
+ *   tipMach      ΩR / 340.3 m/s (ISA sea-level speed of sound; indicator — compressibility is not modelled)
+ *   validFlags   bit set of VALID_OFF_TABLE | VALID_VRS | VALID_NEG_THRUST | VALID_SOLVER | VALID_FOLDED
  */
 export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist) {
   const tb = ensureTable(rotor);
@@ -846,6 +982,7 @@ export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist) {
   const Vip = Math.sqrt(px * px + py * py + pz * pz);
   const c = rotorCore(rotor, tb, Omega, Vax, Vip, rho, groundDist);
   const T = c[0], Q = c[1], H = c[2], vi = c[3], Mr = c[4], kGE = c[7];
+  const vFlags = c[12];
   let hx = 0, hy = 0, hz = 0, mx = 0, my = 0, mz = 0;
   if (Vip > 1e-9) {
     const ux = px / Vip, uy = py / Vip, uz = pz / Vip;
@@ -868,6 +1005,10 @@ export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist) {
     Mhub: [mx, my, mz],
     Vax,
     kGE,
+    // validity / exposure (F10; see the rotorAero doc): plain numbers and booleans, no allocation
+    tableWeight: c[8], offTable: (vFlags & VALID_OFF_TABLE) !== 0, vrs: (vFlags & VALID_VRS) !== 0, vrsRatio: c[11],
+    negThrust: (vFlags & VALID_NEG_THRUST) !== 0, solverFlag: (vFlags & VALID_SOLVER) !== 0,
+    stallFrac: c[9], revFrac: c[10], foldFrac: c[13], tipMach: (Om * (rotor.R ?? rotor.D / 2)) / A_SOUND_SL, validFlags: vFlags,
   };
 }
 
@@ -901,9 +1042,15 @@ export function omegaForThrust(rotor, T, vRelHub, axis, rho, OmegaMax) {
   let x0 = clamp((0.5 * (b + Math.sqrt(Math.max(disc, 0)))) / R, 1e-6 * Omax, Omax);
   let lo = 0, fl = flo, hi = Omax, fh = fhi;
   let f0 = thrustOnly(rotor, tb, x0, Vax, Vip, rho) - T;
+  // the guess is EXACT at zero inflow (CT = CT0: static hover, Vax = Vip = 0); without this test f0 = 0 became the upper
+  // bracket end with fh = 0, every secant / regula-falsi step then landed ON hi and was rejected, and 8 bisections returned
+  // an unconverged speed ≈ (hi − lo)/2⁸ ≈ 0.1 rad/s low (4e-4 of the thrust; review of the audit fixes)
+  if (Math.abs(f0) <= 1e-6 * T) return x0;
   if (f0 < 0) { lo = x0; fl = f0; } else { hi = x0; fh = f0; }
   let x1 = clamp(x0 * (f0 < 0 ? 1.05 : 0.95), lo, hi);
-  for (let it = 0; it < 8; it++) {
+  // up to 8 safeguarded secant steps (unchanged), then — only if those did not reach the tolerance — further steps with the
+  // same safeguards (the bisection fallback guarantees convergence) instead of returning an unconverged iterate
+  for (let it = 0; it < 48; it++) {
     const f1 = thrustOnly(rotor, tb, x1, Vax, Vip, rho) - T;
     if (Math.abs(f1) <= 1e-6 * T) return x1;
     if (f1 < 0) { if (x1 > lo) { lo = x1; fl = f1; } } else if (x1 < hi) { hi = x1; fh = f1; }
@@ -918,14 +1065,60 @@ export function omegaForThrust(rotor, T, vRelHub, axis, rho, OmegaMax) {
 /** Smallest |wakeDir·axis| used to trace a point back to the disk plane (wake within ~1° of the disk plane). */
 const WAKE_WA_MIN = 0.02;
 /**
- * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model
- * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax? }]
+ * WAKE-SELECTOR CONTRACT (physics audit F08). Which rotor wakes a lifting surface / drag body / point sees is given by
+ * its `washFrom` selector:
+ *   undefined | null | 'all'      every rotor wake (default)
+ *   'none'                        no rotor wake
+ *   [id | name | 'own', …]        only these rotors (id = index into model.rotors = index into rotorStates, name =
+ *   { only: [ … ] }               rotor.name); 'own' = the element's parent rotor (element.rotor)
+ *   'name'                        only the rotor of that name
+ *   { exclude: [ … ] }            every rotor except these (same tokens; e.g. { exclude: ['own'] })
+ * resolveWashSelector compiles a selector to null (= all), WASH_NONE or a Uint8Array mask over the rotors; unknown names
+ * or ids are an error (a typo must not silently select nothing). The same compiled mask is used by the plant and the
+ * controller-side wrenches (model.js), so every callback honours the same contract.
  */
-export function rotorWashVelocity(rotorStates, pBody) {
+export const WASH_NONE = Object.freeze({ none: true });
+export function resolveWashSelector(sel, rotors, owner) {
+  if (sel === undefined || sel === null || sel === 'all') return null;
+  if (sel === 'none') return WASH_NONE;
+  if (sel instanceof Uint8Array) return sel;
+  const n = rotors.length;
+  let list, include;
+  if (typeof sel === 'string') { list = [sel]; include = true; }         // a single rotor name
+  else if (Array.isArray(sel)) { list = sel; include = true; }
+  else if (sel && Array.isArray(sel.only)) { list = sel.only; include = true; }
+  else if (sel && Array.isArray(sel.exclude)) { list = sel.exclude; include = false; }
+  else throw new Error(`washFrom: unknown selector ${JSON.stringify(sel)}`);
+  const m = new Uint8Array(n).fill(include ? 0 : 1);
+  for (const t of list) {
+    let i = -1;
+    if (t === 'own') i = owner && Number.isInteger(owner.rotor) ? owner.rotor : -1;
+    else if (Number.isInteger(t)) i = t >= 0 && t < n ? t : -1;
+    else if (typeof t === 'string') i = rotors.findIndex((r, k) => (r && r.name !== undefined ? r.name : String(k)) === t);
+    if (i < 0) {
+      if (t === 'own') continue;   // element without a parent rotor: 'own' selects nothing
+      throw new Error(`washFrom: unknown rotor ${JSON.stringify(t)}`);
+    }
+    m[i] = include ? 1 : 0;
+  }
+  return m;
+}
+/**
+ * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model
+ * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax?, name? }] (index = rotor id).
+ * sel: wake selector (see WAKE-SELECTOR CONTRACT; a compiled mask from resolveWashSelector is the fast path; a raw
+ * selector is resolved against rotorStates on every call).
+ */
+export function rotorWashVelocity(rotorStates, pBody, sel) {
+  let mask = null;
+  if (sel !== undefined && sel !== null && sel !== 'all') {
+    mask = sel instanceof Uint8Array ? sel : resolveWashSelector(sel, rotorStates);
+    if (mask === WASH_NONE) return [0, 0, 0];
+  }
   let ox = 0, oy = 0, oz = 0;
   for (let i = 0; i < rotorStates.length; i++) {
     const s = rotorStates[i];
-    if (!s) continue;
+    if (!s || (mask && !mask[i])) continue;
     const vi = s.vi;
     if (!(Math.abs(vi) > 1e-6)) continue;
     const R = s.R, w = s.wakeDir, h = s.hub, a = s.axis;

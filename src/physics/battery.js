@@ -40,8 +40,39 @@
 //   Capacity factor and resistance follow the PACK temperature (createBattery(...).socAt / terminalVoltageAt /
 //   packRAt; the plain soc/terminalVoltage/packR use the construction temperature). Exports packThermal(spec) and
 //   packTempRate(TpackC, Ipack, TambC, spec, soc) for standalone use (endurance estimates).
-// CURRENT RATING: maxCurrent = P·maxCellA (datasheet continuous rating, P45B 45 A with an 80 °C cutoff). It is NOT
-//   enforced; model.js reports the cell current and the exceedance (eval.battOverCurrent) so it can be observed.
+// CHARGE STATE (physics audit F19). The integrated, CONSERVED state is the charge drawn usedAh (∫I dt; regeneration
+//   lowers it). Two derived fractions, never mixed up:
+//     socEc(usedAh)      = 1 − usedAh / C_nom            electrochemical SoC (C_nom = P·cellAh, rated at 25 °C). The OCV is
+//                          a function of socEc ONLY: warming or cooling the pack never changes socEc or the OCV.
+//     socDel(usedAh, T)  = 1 − usedAh / C_del(T)         fraction of the DELIVERABLE charge left, C_del = capacityFactor(T)·C_nom.
+//                          The intrinsic cold-capacity loss (slow diffusion) is a deliverable-capacity / cutoff effect: the
+//                          end-of-discharge polarisation rise f_SoC acts on socDel, and socDel ≤ 0 is "exhausted" (no further
+//                          discharge, battery limits below). A warming pack gets deliverable capacity back (socDel rises)
+//                          while socEc, the OCV and the charge already drawn stay exactly as they were.
+//   stateAt(usedAh, T) returns both plus OCV and R; terminalVoltageQ(usedAh, I, T) = S·OCV(socEc) − I·R(socDel, T).
+//   The single-argument helpers soc / packOCV / packR / terminalVoltage / socAtCutoff keep their old one-SoC form (exact at
+//   25 °C, where socEc = socDel); `soc(usedAh)` is the deliverable fraction at the construction temperature (display value).
+// OPERATING LIMITS (audit F02) — limitsAt(usedAh, T), shared by the dynamic plant (model.js), trim, static T/W and the
+//   endurance budgets (performance.js):
+//     discharge, continuous rating  IdisCont = P·maxCellA·f_dis(T)       reported (warning, time above it), not a cutoff
+//     discharge, enforced limit     IdisMax  = P·(maxCellPulseA ?? maxCellA)·f_dis(T)·f_exh(socDel)   BMS/ESC current
+//                                   limit: the plant sheds motor load to stay below it (no pulse rating was found for the
+//                                   P45B, so by default the enforced limit equals the continuous rating — conservative)
+//       f_dis(T) = 1 on [−40, 60] °C, → 0 at the 80 °C cell cut-off (datasheet: 45 A continuous with an 80 °C cut-off),
+//       0 below −40 °C;  f_exh = clamp(socDel / 0.005, 0, 1): no discharge once the deliverable charge is used up
+//     charge acceptance             IchgMax  = P·cellAh·c_chg(T)·f_full — regeneration beyond it is DISSIPATED in the ESC /
+//                                   motor windings, not stored. c_chg = 1C on [10, 45] °C, 0.5C on [0, 10] and [45, 60] °C, 0
+//                                   below 0 °C and above 60 °C (conservative: the P45B data sheets quoted by vendors give 4.5 A
+//                                   standard / 9–13.5 A maximum charge over 0–60 °C, ≤ 4.5 A below 10 °C; Molicel's own pages
+//                                   could not be fetched for this audit). f_full = clamp(usedAh / (0.002·C_nom), 0, 1): a full
+//                                   pack accepts nothing, so socEc never exceeds 1.
+//     voltages                      Vcut = S·cutoffPerCell  OPERATING cutoff (preset, 3.0 V Li-ion): warning state, time below
+//                                   it reported; the mission budgets must land above it (loaded voltage)
+//                                   Vmin = S·minCellV  ABSOLUTE floor (2.5 V Li-ion = the usual Molicel discharge end voltage,
+//                                   3.0 V LiPo): the ESCs' low-voltage limiting sheds load so the loaded voltage never goes below
+//                                   it; Vmax = S·maxCellV (4.20 V) charge-voltage ceiling.
+//     exhausted (socDel ≤ 0) and full (usedAh ≤ 0) flags.
+// CURRENT RATING: maxCurrent = P·maxCellA (datasheet continuous rating, P45B 45 A with an 80 °C cutoff).
 // Neglected: RC relaxation (R25 is the 10-s DCR), ageing, cell-to-cell imbalance and temperature gradients.
 
 import { clamp, smoothstep, interp1 } from '../core/math.js';
@@ -53,11 +84,13 @@ export const CHEMISTRY = {
     // NMC/NCA 21700 (P45B/P50B/50S class), research 01 §5.2
     ocv: [2.70, 3.08, 3.24, 3.36, 3.43, 3.48, 3.56, 3.61, 3.67, 3.76, 3.85, 3.94, 4.04, 4.10, 4.18],
     vNom: 3.6, cutoff: 3.0, cellR0: 0.012, cellAh: 4.5, cellMass: 0.070, maxCellA: 45, overhead: 0.10,
+    minCellV: 2.5, maxCellV: 4.20,
   },
   lipo: {
     // LCO pouch (4.20 V), research 01 §5.2
     ocv: [3.00, 3.40, 3.55, 3.65, 3.70, 3.73, 3.77, 3.80, 3.84, 3.87, 3.95, 4.02, 4.11, 4.15, 4.20],
     vNom: 3.7, cutoff: 3.5, cellR0: 0.003, cellAh: 16, cellMassPerAh: 0.0206, maxC: 20, overhead: 0.06,
+    minCellV: 3.0, maxCellV: 4.20,
   },
 };
 
@@ -78,6 +111,16 @@ export function resistanceFactor(tempC, B = B_DEFAULT) {
 export function socResistanceFactor(soc) {
   return 1 + 1.5 * (1 - smoothstep(0, 0.2, soc)) + 0.1 * smoothstep(0.9, 1.0, soc);
 }
+
+// Operating-limit temperature dependence (see header, OPERATING LIMITS): charge C-rate and discharge derating factor.
+const CHG_T = { t: [-0.5, 0, 9.5, 10, 45, 45.5, 59.5, 60], c: [0, 0.5, 0.5, 1, 1, 0.5, 0.5, 0] };
+const DIS_T = { t: [-40.5, -40, 60, 80], f: [0, 1, 1, 0] };
+export const EXHAUST_BAND = 0.005;   // socDel band over which the enforced discharge limit ramps to 0
+export const FULL_BAND = 0.002;      // usedAh / C_nom band over which the charge acceptance ramps to 0
+/** Allowed charge current as a C-rate at cell temperature T (°C): 1C on 10–45 °C, 0.5C on 0–10 / 45–60 °C, else 0. */
+export function chargeCRate(tempC) { return interp1(CHG_T.t, CHG_T.c, tempC); }
+/** Discharge-current derating vs cell temperature (1 on −40…60 °C, linear to 0 at the 80 °C cut-off). */
+export function dischargeDerate(tempC) { return interp1(DIS_T.t, DIS_T.f, tempC); }
 
 // ------------------------------------------------------------------------------------------ thermal
 const CP_CELL_DEFAULT = 1000;     // J/(kg K)
@@ -211,6 +254,66 @@ export function createBattery(spec, tempC = 25) {
   const tempRate = (TC, I, TambC, soc = 0.5) =>
     (I * I * (S / P) * cellR25 * resistanceFactor(TC, B) * socResistanceFactor(soc) - th.hAWK * (TC - TambC)) / th.heatCapJK;
 
+  // ---- conserved-charge API (header, CHARGE STATE) and operating limits (OPERATING LIMITS)
+  const nominalAh = P * cellAh;
+  const minCellV = spec.minCellV ?? C.minCellV ?? 2.5;
+  const maxCellV = spec.maxCellV ?? C.maxCellV ?? 4.2;
+  const maxCellPulseA = spec.maxCellPulseA > 0 ? spec.maxCellPulseA : maxCellA;
+  const socEcOf = (usedAh) => 1 - usedAh / nominalAh;
+  const socDelOf = (usedAh, TC = tempC) => 1 - usedAh / capacityAhAt(TC);
+  /** Pack OCV at conserved charge drawn usedAh (from the electrochemical SoC; temperature independent). */
+  const ocvQ = (usedAh) => packOCV(clamp(1 - usedAh / nominalAh, 0, 1));
+  /** Pack resistance (cells + wiring) at usedAh and pack temperature TC (end-of-discharge rise on the deliverable SoC). */
+  const packRQ = (usedAh, TC = tempC) =>
+    (S / P) * cellR25 * resistanceFactor(TC, B) * socResistanceFactor(clamp(1 - usedAh / capacityAhAt(TC), 0, 1)) + wiringR;
+  /** Cell-block resistance only (the I²R that heats the cells; wiring excluded). */
+  const cellsRQ = (usedAh, TC = tempC) => packRQ(usedAh, TC) - wiringR;
+  const terminalVoltageQ = (usedAh, I, TC = tempC) => ocvQ(usedAh) - I * packRQ(usedAh, TC);
+  /** Pack temperature rate at usedAh (lumped model, cell I²R only). */
+  const tempRateQ = (TC, I, TambC, usedAh) => (I * I * cellsRQ(usedAh, TC) - th.hAWK * (TC - TambC)) / th.heatCapJK;
+  function stateAt(usedAh, TC = tempC) {
+    const cap = capacityAhAt(TC);
+    return { usedAh, socEc: 1 - usedAh / nominalAh, socDel: 1 - usedAh / cap, deliverableAh: cap, ocv: ocvQ(usedAh), R: packRQ(usedAh, TC), tempC: TC };
+  }
+  /**
+   * Operating limits at conserved charge usedAh and pack temperature TC (header, OPERATING LIMITS). Writes into `out`
+   * (allocation-free use from the plant). Currents are pack currents (A, ≥ 0), voltages pack terminal voltages (V).
+   */
+  function limitsAt(usedAh, TC = tempC, out = {}) {
+    const sDel = 1 - usedAh / capacityAhAt(TC);
+    const fDis = dischargeDerate(TC);
+    const fEx = clamp(sDel / EXHAUST_BAND, 0, 1);
+    const fFull = clamp(usedAh / (FULL_BAND * nominalAh), 0, 1);
+    out.IdisCont = P * maxCellA * fDis;
+    out.IdisMax = P * maxCellPulseA * fDis * fEx;
+    out.IchgMax = nominalAh * chargeCRate(TC) * fFull;
+    out.Vcut = S * cutoffPerCell;
+    out.Vmin = S * minCellV;
+    out.Vmax = S * maxCellV;
+    out.exhausted = sDel <= 0;
+    out.full = usedAh <= 0;
+    out.socDel = sDel;
+    return out;
+  }
+  /** Conserved charge drawn (Ah) at which the loaded voltage at constant pack current I reaches the operating cutoff, or the
+   *  deliverable charge C_del(TC) if that comes first (exhausted). Bisection; 0 if already below at full charge. */
+  function chargeAtCutoff(I, TC = tempC, Vc = S * cutoffPerCell) {
+    const qMax = capacityAhAt(TC);
+    const v = (q) => terminalVoltageQ(q, I, TC);
+    if (v(0) <= Vc) return 0;
+    if (v(qMax) >= Vc) return qMax;
+    let lo = 0, hi = qMax;
+    for (let it = 0; it < 60; it++) { const mid = 0.5 * (lo + hi); if (v(mid) > Vc) lo = mid; else hi = mid; }
+    return 0.5 * (lo + hi);
+  }
+  /** Energy delivered at the terminals (Wh) at constant pack current I from full charge to chargeAtCutoff (Simpson). */
+  function usableWhQ(I, TC = tempC) {
+    const q1 = chargeAtCutoff(I, TC), n = 200, h = q1 / n;
+    let sum = 0;
+    for (let k = 0; k <= n; k++) sum += (k === 0 || k === n ? 1 : k % 2 ? 4 : 2) * terminalVoltageQ(k * h, I, TC);
+    return (sum * h) / 3;
+  }
+
   return {
     spec: { ...spec }, chemistry: chem, tempC, S, P,
     capacityAh,
@@ -227,6 +330,10 @@ export function createBattery(spec, tempC = 25) {
     // thermal / pack-temperature-aware API
     heatCapJK: th.heatCapJK, hAWK: th.hAWK, maxCellA,
     capacityAhAt, packRAt, socAt, terminalVoltageAt, tempRate,
+    // conserved-charge API and operating limits (F02 / F19)
+    nominalAh, minCellV, maxCellV, maxCellPulseA, cutoffPerCell, wiringR,
+    socEc: socEcOf, socDel: socDelOf, ocvQ, packRQ, cellsRQ, terminalVoltageQ, tempRateQ, stateAt, limitsAt,
+    chargeAtCutoff, usableWhQ,
     cellCurrent: (I) => I / P,
     socAtCutoff, usableWhAt, ocvEnergyWh,
     /** Remaining energy to cutoff (Wh) from state of charge soc at the 1C reference current. */

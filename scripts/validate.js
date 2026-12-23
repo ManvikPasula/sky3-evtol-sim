@@ -36,15 +36,28 @@
 //
 //   --seeds 0,5,9,13   run every case once per seed offset and write <out>/robustness-seeds.md/.json (pass counts and
 //                      worst values over the seeds) instead of mission-matrix.md (which stays the seed-0 reference).
+//
+// Result status (audit F29 / F02 / F10 / F22): besides the mission criteria every run is gated on the simulator's own
+// integrity, solver, rotor-model-domain and operational-limit checks (src/sim/simulator.js resultChecks; thresholds and
+// rationale in LIMITS below). Each record carries status = numerical-failure | solver-nonconvergence | invalid-model-domain |
+// mission-fail | operational-limit-violation | pass (first that applies), reasons (every failed check with its category)
+// and missionPass (the mission criteria alone, = the verdict before these gates). pass = (status === 'pass'). Tables tag the
+// runs NUMERIC / SOLVER / DOMAIN / FAIL / LIMIT / PASS.
+// Provenance: every .json / .md written carries git commit (+ dirty files), the code hash (sha256 of the static import
+// closure of this script), node version, command line, physics dt, controller rate and the seeds.
+//   --check            no runs: compare the code hash recorded in <out>/mission-matrix.json and robustness-seeds.json with the
+//                      current code; exit 0 = fresh, 3 = stale or without provenance (lists the changed files).
 
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { PRESETS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
-import { runMission } from '../src/sim/simulator.js';
+import { runMission, RESULT_LIMITS, resultChecks, resultStatus } from '../src/sim/simulator.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -83,7 +96,40 @@ export const MISMATCH_CASES = Object.keys(CASES).filter((c) => CASES[c].group ==
 export const LIMITS = {
   touchdownVz: 1.5, touchdownTiltDeg: 15, frontAltLoss: 3, backAltLoss: 3, frontAltGain: 3, backAltGain: 3, loadG: 2.5,
   gustFailM: 4, gustTargetM: 2, speedMargin: 1.15, stallLoad: 0.25, powerStdFrac: 0.05, rpmRipple: 0.03, servoRippleDeg: 1.0,
+  // Result-status gates = src/sim/simulator.js RESULT_LIMITS (one source of truth; the simulator's own summary.resultStatus
+  // uses the same values). Fixed on 2026-12-23 BEFORE any gated result was inspected; each is a separate failure reason.
+  // [numerical → numerical-failure] any non-finite state component / force / moment / rotor load / bus value; |‖q‖ − 1| >
+  //   quatNormTol 1e-6 (RK4 + per-step renormalisation keeps it at ~1e-15); Ω < 0; a servo outside its travel by >
+  //   servoRangeTolRad 1e-9 rad; charge stored above full by > chargeAboveFullFrac 1e-6 C_nom; pack temperature outside
+  //   [packTempPhysMinC −100, packTempPhysMaxC 300] °C. Such a state is no solution of the model: nothing after it is a
+  //   prediction, so the run stops there (crashReason 'numerical failure: …').
+  // [solver → solver-nonconvergence] bus power-balance residual > busResidualRel 1e-6 of the load (the trim solve uses the
+  //   same tolerance; the flown solve reaches ~1e-12, so more means an unconverged or bracket-limited solve); any thrust-
+  //   weighted time (rotorSolverWs 0) on a BEMT table cell with a node whose annulus solve missed its tolerance.
+  // [model-domain → invalid-model-domain] rotor validity exposure E = ∫ Σ_flagged |T_i| / (m g) dt (weight-seconds, control
+  //   rate, rotorAero validity flags) above 1.0 s for: rotorOffTableWs (λc / μ outside the BEMT grid or blended to the stopped-
+  //   blade model; a STOPPED rotor — tip speed < 10 % of its air speed — on the pure stopped-blade model is its designated model,
+  //   a drag force, and is reported as rotorValidity.offTableStoppedBladeWs but not counted), rotorVrsWs (−2 < V_c / v_h < −0.25 with μ < 1.5 λh: empirical vortex-ring induced-velocity curve instead
+  //   of momentum theory), rotorNegThrustWs (windmill / turbine branch), rotorTipMachWs (tip Mach > tipMachMax 0.70:
+  //   incompressible polars). 1.0 s: a 20 % thrust error carried by the full weight for 1 s is ≈ 1 m of height error
+  //   (½ · 0.2 g · 1 s²), a third of the 3 m transition / balloon gates — beyond that the verdict is model-limited.
+  // [operational-limit → operational-limit-violation]
+  //   battOverCurrentS 10 s   longest CONTIGUOUS time with the cell current above its continuous rating or held at the enforced
+  //                           current limit; 10 s = the usual datasheet pulse duration (no preset gives a pulse rating, so
+  //                           the enforced limit IS the continuous rating; the battery model enforces it, this reports it)
+  //   battVoltageFloorS 0     any time with a loaded cell at / below the absolute floor (2.5 V; the limiter holding the bus
+  //                           there = over-discharge, cell damage, a real BMS disconnects)
+  //   battCutoffS 1.0 s       longest contiguous time below the operating cutoff (3.0 V/cell): ESC / BMS low-voltage
+  //                           failsafes debounce ≈ 0.5–2 s
+  //   packTempMinC −40 / packTempMaxC 60 °C   pack temperature outside the cell discharge window (the limiter derates above 60)
+  //   battBrownouts 0         any BMS brownout (load shed)
+  //   servoOverloadS 0.1 s    cumulative time a tilt servo is back-driven by a hinge moment above its stall torque (gear /
+  //                           clutch slip: the conversion angle is no longer the commanded one)
+  ...RESULT_LIMITS,
 };
+// status tags of the tables (error = the run threw: no result)
+const STATUS_TAG = { pass: 'PASS', 'mission-fail': 'FAIL', 'operational-limit-violation': 'LIMIT', 'invalid-model-domain': 'DOMAIN', 'solver-nonconvergence': 'SOLVER', 'numerical-failure': 'NUMERIC', error: 'ERROR' };
+const tag = (r) => STATUS_TAG[r.status] || (r.pass ? 'PASS' : 'FAIL');
 
 /** Run one (preset, case) and reduce the summary to the matrix record. */
 export function runCase(presetId, caseName, sensors = 'realistic', seed = 0, extra = {}) {
@@ -100,13 +146,24 @@ export function runCase(presetId, caseName, sensors = 'realistic', seed = 0, ext
   const alphaStallDeg = wing && wing.airfoil && wing.airfoil.alphaStall ? wing.airfoil.alphaStall * 180 / Math.PI : null;
   const rec = { preset: presetId, case: caseName, sensors: s.sensors, seed, wallS: (Date.now() - t0) / 1000, ...summaryRecord(s, alphaStallDeg) };
   rec.checks = checks(rec, cs);
-  rec.pass = rec.checks.every((c) => c.ok);
+  const v = verdict(rec.checks);
+  Object.assign(rec, { pass: v.pass, status: v.status, missionPass: v.missionPass, reasons: v.reasons });
   return rec;
+}
+
+/** Verdict of a check list: status (first applicable of RESULT_STATUSES), pass = status 'pass', missionPass = mission checks only. */
+function verdict(list) {
+  const { status, reasons } = resultStatus(list);
+  return {
+    pass: status === 'pass', status, missionPass: list.every((c) => c.ok || (c.category || 'mission') !== 'mission'), reasons,
+    failures: list.filter((c) => !c.ok).map((c) => ({ name: c.name, value: c.value, category: c.category || 'mission' })), checks: list,
+  };
 }
 
 /** Matrix record fields of a run summary (src/sim/simulator.js Simulator.summary); alphaStallDeg is for the tables only. */
 function summaryRecord(s, alphaStallDeg = null) {
   const peakPowerW = s.phases.length ? Math.max(...s.phases.map((p) => p.peakPowerW)) : null;
+  const ps = s.extrema?.physicsStep ?? null, rv = s.rotorValidity, pv = s.provenance;
   return {
     simTime: s.simTime,
     finished: s.finished, crashed: s.crashed, crashReason: s.crashReason || null,
@@ -127,6 +184,16 @@ function summaryRecord(s, alphaStallDeg = null) {
     aborts: s.events.filter((e) => /abort/.test(e.type)).map((e) => `${e.type}@${e.t.toFixed(1)}${e.reason ? ':' + e.reason : ''}`),
     qcPeaks: s.qcPeaks || null,
     backSigmaW: s.backTurb ? s.backTurb.sigmaW : null, backTurbMarginDeg: s.backTurb ? s.backTurb.marginDeg : null,
+    // physics-step load factor (summary.extrema; the load check gates on the worse of these and the control-rate maxNz / minNz /
+    // maxLoadG above) and the result-status inputs, in the structures src/sim/simulator.js resultChecks reads
+    maxNzStep: ps?.maxNzAir ?? null, minNzStep: ps?.minNzAir ?? null, maxLoadGStep: ps?.maxLoadGAir ?? null,
+    integrity: s.integrity ? { ok: s.integrity.ok, checkedSteps: s.integrity.checkedSteps, firstFailure: s.integrity.firstFailure } : null,
+    battery: s.battery ? { maxPowerBalanceResidualRel: s.battery.maxPowerBalanceResidualRel ?? null, limitsOk: s.battery.limitsOk ?? null } : null,
+    limitExposure: s.limitExposure ?? null,
+    rotorValidity: rv ? { weightSeconds: rv.weightSeconds, offTableStoppedBladeWs: rv.offTableStoppedBladeWs ?? null, timeAnyS: rv.timeAnyS, domainWsByPhase: rv.domainWsByPhase, worstRotor: rv.worstRotor, maxTipMach: rv.maxTipMach, minVrsRatio: rv.minVrsRatio, maxStallFrac: rv.maxStallFrac, maxRevFrac: rv.maxRevFrac, verified: rv.verified, mismatches: rv.mismatches } : null,
+    extrema: s.extrema ? { physicsStep: ps, peakPackCurrentA: s.extrema.peakPackCurrentA, peakChargeCurrentA: s.extrema.peakChargeCurrentA, peakCellCurrentA: s.extrema.peakCellCurrentA, peakMotorCurrentA: s.extrema.peakMotorCurrentA, rotorNames: s.extrema.rotorNames } : null,
+    servoLoads: (s.servoLoads || []).map((x) => ({ name: x.name, stallNm: x.stallNm, peakHingeNm: x.peakHingeNm, peakStaticNm: x.peakStaticNm, staticTorqueFrac: x.staticTorqueFrac, peakTorqueFrac: x.peakTorqueFrac, timeSaturatedS: x.timeSaturatedS, timeOverloadS: x.timeOverloadS, energyJ: x.energyJ })),
+    numerics: pv ? { integrator: pv.integrator, dt: pv.dt, ctrlHz: pv.ctrlHz, logHz: pv.logHz, seed: pv.seed, windSeed: pv.windSeed } : null,
   };
 }
 
@@ -139,12 +206,17 @@ function summaryRecord(s, alphaStallDeg = null) {
  *     steady            true adds the steady hover / cruise limit-cycle checks (σP, RPM and servo ripple), as for calm/mismatch.
  *     transitionChecks  true applies the transition checks to another mission type (delivery, inspection, go-around, …), with the
  *                       WORST front / back phase of the run (the matrix's transition-test has one of each).
- * Returns { pass, failures: [{ name, value }], checks: [{ name, ok, value }] }.
+ *   opts.gates        'all' (default): mission criteria + the result-status gates (integrity, solver, rotor model domain,
+ *                     operational limits; LIMITS); 'mission': the mission criteria only (the verdict before audit F29 — for
+ *                     A/B comparisons with older results).
+ * Returns { pass, status, missionPass, reasons: [{ status, category, name, value, limit }], failures: [{ name, value, category }],
+ * checks: [{ name, ok, value, category, limit? }] }; pass = (status === 'pass'), missionPass = every mission check ok.
  */
-export function evaluateRun(summary, caseInfo = {}) {
+export function evaluateRun(summary, caseInfo = {}, opts = {}) {
   const cs0 = typeof caseInfo === 'string' ? CASES[caseInfo] : caseInfo;
   if (!cs0) throw new Error(`evaluateRun: unknown case '${caseInfo}'`);
-  const cs = { ...cs0, mission: cs0.mission ?? summary.missionType };
+  const cs = { ...cs0, mission: cs0.mission ?? summary.missionType, gates: opts.gates ?? cs0.gates ?? 'all' };
+  if (cs.gates !== 'all' && cs.gates !== 'mission') throw new Error(`evaluateRun: gates must be 'all' or 'mission' (got '${cs.gates}')`);
   const rec = summaryRecord(summary);
   if (cs.transitionChecks && cs.mission !== 'transition-test') {
     const worst = (name, key) => {
@@ -156,18 +228,21 @@ export function evaluateRun(summary, caseInfo = {}) {
       backStallLoad: worst('back', 'maxStallLoadAtVs'), frontWh: worst('front', 'energyWh'), backWh: worst('back', 'energyWh'),
     });
   }
-  const list = checks(rec, cs);
-  return { pass: list.every((c) => c.ok), failures: list.filter((c) => !c.ok).map((c) => ({ name: c.name, value: c.value })), checks: list };
+  return verdict(checks(rec, cs));
 }
 
 function checks(r, cs) {
   const L = LIMITS, out = [];
-  const add = (name, ok, value) => out.push({ name, ok: !!ok, value });
+  const add = (name, ok, value) => out.push({ name, ok: !!ok, value, category: 'mission' });
   const transition = cs.mission === 'transition-test' || (cs.transitionChecks && cs.mission !== 'hover-gust');
   add('finished', r.finished && !r.crashed, r.crashed ? `crash: ${r.crashReason}` : r.finished ? 'yes' : 'not finished');
   add('touchdown', r.tdWorstVz != null && r.tdWorstVz <= L.touchdownVz && r.tdWorstSpeed <= L.touchdownVz, r.tdWorstVz != null ? `vz ${r.tdWorstVz.toFixed(2)} |v| ${r.tdWorstSpeed.toFixed(2)} m/s` : null);
   add('touchdown-tilt', r.tdWorstTiltDeg != null && r.tdWorstTiltDeg <= L.touchdownTiltDeg, r.tdWorstTiltDeg);
-  add('load', r.maxLoadG <= L.loadG && r.minNz >= -L.loadG, `${r.minNz?.toFixed(2)}..${r.maxNz?.toFixed(2)} g (|f| ${r.maxLoadG?.toFixed(2)} g)`);
+  // load factor: the worse of the control-rate and the physics-step extrema (a peak between two control ticks counts)
+  const worse = (a, b, fn) => (b == null ? a : a == null ? b : fn(a, b));
+  const maxLoadG = worse(r.maxLoadG, r.maxLoadGStep, Math.max), minNz = worse(r.minNz, r.minNzStep, Math.min);
+  add('load', maxLoadG <= L.loadG && minNz >= -L.loadG, `${r.minNz?.toFixed(2)}..${r.maxNz?.toFixed(2)} g (|f| ${r.maxLoadG?.toFixed(2)} g)` +
+    (r.maxLoadGStep != null ? `; physics step ${r.minNzStep?.toFixed(2)}..${r.maxNzStep?.toFixed(2)} g (|f| ${r.maxLoadGStep?.toFixed(2)} g)` : ''));
   if (transition) {
     add('front-alt-loss', r.frontAltLoss != null && r.frontAltLoss < L.frontAltLoss, r.frontAltLoss);
     add('back-alt-loss', r.backAltLoss != null && r.backAltLoss < L.backAltLoss, r.backAltLoss);
@@ -193,7 +268,86 @@ function checks(r, cs) {
       add(`${ph}-servo-ripple`, st.servoRippleDeg < L.servoRippleDeg, `${st.servoRippleDeg.toFixed(2)}° ${st.servoRippleName || ''}`.trim());
     }
   }
+  // result-status gates (numerical / solver / model-domain / operational-limit; 'finished' is above)
+  if (cs.gates !== 'mission') out.push(...resultChecks(r, L, { mission: false }));
   return out;
+}
+
+// ------------------------------------------------------------------------------------------------ provenance
+// Code identity of generated results (also used by scripts/trade-study.js and scripts/campaign.js): the static import
+// closure of the generating script(s) — every relative `import … from` / `export … from` / `import('…')` with a literal path,
+// followed recursively — hashed file by file (path + content). Any edit to a file the result depends on changes the hash;
+// files it does not import (UI, tests, other scripts) do not.
+const IMPORT_RE = /\b(?:import|export)\s[^'";]*?\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]|\bimport\s*['"](\.{1,2}\/[^'"]+)['"]|\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g;
+/** Repo-relative files of the static import closure of `entries` (repo-relative paths), sorted. */
+export function codeClosure(entries = ['scripts/validate.js'], root = ROOT) {
+  const seen = new Set(), stack = entries.map((e) => path.resolve(root, e));
+  while (stack.length) {
+    const file = stack.pop();
+    if (seen.has(file) || !fs.existsSync(file)) continue;
+    seen.add(file);
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(IMPORT_RE)) stack.push(path.resolve(path.dirname(file), m[1] || m[2] || m[3]));
+  }
+  return [...seen].map((x) => path.relative(root, x).split(path.sep).join('/')).sort();
+}
+/** { hash (sha256 hex over path + content of every closure file), files: { path: sha256-16 } }. */
+export function codeHash(entries = ['scripts/validate.js'], root = ROOT) {
+  const h = crypto.createHash('sha256'), files = {};
+  for (const rel of codeClosure(entries, root)) {
+    const buf = fs.readFileSync(path.join(root, rel));
+    files[rel] = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+    h.update(rel).update('\0').update(buf).update('\0');
+  }
+  return { hash: h.digest('hex'), files };
+}
+/** git HEAD and the closure files that differ from it (null when git is unavailable). */
+export function gitIdentity(files = null, root = ROOT) {
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000 }).trimEnd();
+  try {
+    const commit = git('rev-parse', 'HEAD').trim();
+    const st = git('status', '--porcelain', ...(files ? ['--', ...files] : ['--untracked-files=no']));
+    const dirtyFiles = st ? st.split('\n').map((l) => l.slice(3)) : [];
+    return { commit, dirty: dirtyFiles.length > 0, dirtyFiles };
+  } catch { return { commit: null, dirty: null, dirtyFiles: null }; }
+}
+const shq = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+/**
+ * Provenance block of a generated result: { schema, generated, gitCommit, gitDirty, gitDirtyFiles (closure files that differ
+ * from HEAD), codeHash, codeEntries, codeFiles, node, platform, command, ...extra } — extra = the run settings (physics dt,
+ * controller rate, seeds, …). opts.entries = generating script(s) whose import closure is hashed.
+ */
+export function provenance(extra = {}, opts = {}) {
+  const entries = opts.entries || ['scripts/validate.js'];
+  const { hash, files } = codeHash(entries);
+  const g = gitIdentity(Object.keys(files));
+  return {
+    schema: 'sky3-provenance/1', generated: new Date().toISOString(), gitCommit: g.commit, gitDirty: g.dirty, gitDirtyFiles: g.dirtyFiles,
+    codeHash: hash, codeEntries: entries, codeFiles: files, node: process.version, platform: `${process.platform}-${process.arch}`,
+    command: ['node', ...(process.argv[1] ? [path.relative(ROOT, process.argv[1])] : []), ...process.argv.slice(2)].map(shq).join(' '),
+    ...extra,
+  };
+}
+/** One markdown line naming the provenance (for report headers). */
+export function provenanceLine(p) {
+  if (!p) return 'Provenance: none recorded.';
+  const dirty = p.gitDirty ? ` + uncommitted changes in ${p.gitDirtyFiles.length} of its files` : '';
+  const run = ['dt', 'ctrlHz', 'seeds'].filter((k) => p[k] != null).map((k) => `${k} ${Array.isArray(p[k]) ? p[k].join(',') : p[k]}`).join(', ');
+  return `Provenance: git ${p.gitCommit ? p.gitCommit.slice(0, 12) : 'unknown'}${dirty}, code hash ${p.codeHash.slice(0, 16)} (import closure of ${p.codeEntries.join(', ')}, ${Object.keys(p.codeFiles || {}).length} files), node ${p.node}${run ? `, ${run}` : ''}; command \`${p.command}\`.`;
+}
+/**
+ * Stale-result check of a generated JSON file: compares its provenance.codeHash (top level or meta.provenance) with the code
+ * now on disk. { file, ok, stale (null = unknown), reason, recorded, current, changed: [files added / removed / modified] }.
+ */
+export function checkStale(file, root = ROOT) {
+  let j;
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { file, ok: false, stale: null, reason: `unreadable (${e.code || e.message})`, changed: [] }; }
+  const p = j.provenance || (j.meta && j.meta.provenance);
+  if (!p || !p.codeHash) return { file, ok: false, stale: null, reason: 'no provenance recorded (generated before provenance existed): treat as stale', changed: [] };
+  const cur = codeHash(p.codeEntries || ['scripts/validate.js'], root);
+  const old = p.codeFiles || {};
+  const changed = [...new Set([...Object.keys(old), ...Object.keys(cur.files)])].filter((k) => old[k] !== cur.files[k]).sort();
+  const stale = cur.hash !== p.codeHash;
+  return { file, ok: !stale, stale, reason: stale ? `code changed since generation (${changed.length} file(s))` : 'fresh', recorded: p.codeHash, current: cur.hash, generated: p.generated, gitCommit: p.gitCommit, changed };
 }
 
 // ------------------------------------------------------------------------------------------------ worker side
@@ -201,7 +355,7 @@ if (!isMainThread && workerData && workerData.validateWorker) {
   parentPort.on('message', (job) => {
     if (job === null) { process.exit(0); }
     let res;
-    try { res = runCase(job.preset, job.case, job.sensors, job.seed || 0); } catch (e) { res = { preset: job.preset, case: job.case, error: String(e && e.stack || e), pass: false, checks: [{ name: 'error', ok: false, value: String(e) }] }; }
+    try { res = runCase(job.preset, job.case, job.sensors, job.seed || 0); } catch (e) { res = { preset: job.preset, case: job.case, error: String(e && e.stack || e), pass: false, status: 'error', missionPass: false, checks: [{ name: 'error', ok: false, value: String(e) }] }; }
     parentPort.postMessage(res);
   });
 }
@@ -234,7 +388,7 @@ async function runAll(jobs, nWorkers) {
 
 function progress(r) {
   const fails = (r.checks || []).filter((c) => !c.ok).map((c) => c.name);
-  process.stderr.write(`  ${r.pass ? 'PASS' : 'FAIL'} ${r.preset.padEnd(16)} ${r.case.padEnd(8)} ${r.wallS != null ? r.wallS.toFixed(1) + ' s' : ''} ${fails.join(',')}\n`);
+  process.stderr.write(`  ${tag(r).padEnd(7)} ${r.preset.padEnd(16)} ${r.case.padEnd(8)} ${r.wallS != null ? r.wallS.toFixed(1) + ' s' : ''} ${fails.join(',')}\n`);
 }
 
 const f = (x, d = 0) => (x == null || !Number.isFinite(x) ? '—' : x.toFixed(d));
@@ -256,7 +410,7 @@ function buildTables(results, ids, caseNames) {
     const gust0 = by(p, 'gust0') || {};
     return [
       p,
-      ...envCases.map((c) => { const r = by(p, c); return r ? (r.pass ? 'PASS' : 'FAIL') : '·'; }),
+      ...envCases.map((c) => { const r = by(p, c); return r ? tag(r) : '·'; }),
       f(calm.hoverW), f(calm.cruiseW), f(calm.frontWh, 2), f(calm.backWh, 2),
       `${f(calm.frontAltLoss, 2)} / ${f(worst(p, 'frontAltLoss', 1, envCases), 2)}`, f(worst(p, 'backAltGain', 1, envCases), 2), f(worst(p, 'tdWorstSpeed', 1, envCases), 2),
       f(worst(p, 'tdWorstTiltDeg', 1, envCases), 1), `${f(gust.gustMaxM, 2)} / ${f(gust0.gustMaxM, 2)}`, f(worst(p, 'speedMargin', -1, envCases), 2),
@@ -270,7 +424,7 @@ function buildTables(results, ids, caseNames) {
     const mx = (fn) => { const v = rs.map(fn).filter((x) => x != null && Number.isFinite(x)); return v.length ? Math.max(...v) : null; };
     const stMax = (k) => mx((r) => Math.max(r.hoverSteady ? r.hoverSteady[k] : -1, r.cruiseSteady ? r.cruiseSteady[k] : -1));
     return [
-      p, ...mmCases.map((c) => { const r = by(p, c); return r ? (r.pass ? 'PASS' : 'FAIL') : '·'; }),
+      p, ...mmCases.map((c) => { const r = by(p, c); return r ? tag(r) : '·'; }),
       f(by(p, 'mismatch-mass')?.hoverW), f(mx((r) => Math.max(r.frontAltLoss ?? 0, r.backAltLoss ?? 0)), 2), f(mx((r) => Math.max(r.frontAltGain ?? 0, r.backAltGain ?? 0)), 2),
       f(mx((r) => r.tdWorstSpeed), 2), f(mx((r) => r.tdWorstTiltDeg), 1), pct(stMax('powerStdFrac')), pct(stMax('rpmRipple')), f(stMax('servoRippleDeg'), 2),
     ];
@@ -279,13 +433,46 @@ function buildTables(results, ids, caseNames) {
   const dHead = ['preset', 'case', 'result', 'hover W', 'cruise W', 'front Wh', 'back Wh', 'front Δh − / +', 'back Δh − / +', 'AoA@V≥Vs front/back°', 'stall frac@V≥Vs front/back (back stall load @V≥1.1Vs)', 'V/Vs', 'td vz / |v| m/s, tilt°', 'gust m', 'nz', 'peak W', 'hover σP / rpm / servo', 'cruise σP / rpm / servo', 'failed checks'];
   const st = (s) => (s ? `${pct(s.powerStdFrac)} / ${pct(s.rpmRipple)} / ${s.servoRippleDeg.toFixed(2)}°` : '—');
   const dRows = results.map((r) => [
-    r.preset, r.case, r.pass ? 'PASS' : 'FAIL', f(r.hoverW), f(r.cruiseW), f(r.frontWh, 2), f(r.backWh, 2),
+    r.preset, r.case, `${tag(r)}${!r.pass && r.missionPass ? ' (mission criteria pass)' : ''}`, f(r.hoverW), f(r.cruiseW), f(r.frontWh, 2), f(r.backWh, 2),
     `${f(r.frontAltLoss, 2)} / ${f(r.frontAltGain, 2)}`, `${f(r.backAltLoss, 2)} / ${f(r.backAltGain, 2)}`, `${f(r.frontAlphaAtVs, 1)} / ${f(r.backAlphaAtVs, 1)}`, `${f(r.frontStallAtVs, 2)} / ${f(r.backStallAtVs, 2)} (${f(r.backStallLoad, 2)})`, f(r.speedMargin, 2),
     `${f(r.tdWorstVz, 2)} / ${f(r.tdWorstSpeed, 2)}, ${f(r.tdWorstTiltDeg, 1)}°`, f(r.gustMaxM, 2), `${f(r.minNz, 2)}..${f(r.maxNz, 2)}`, f(r.peakPowerW),
     st(r.hoverSteady), st(r.cruiseSteady),
     failed(r),
   ]);
-  return { head, rows, mHead, mRows, dHead, dRows };
+  return { head, rows, mHead, mRows, dHead, dRows, ...statusTable(results) };
+}
+
+/** Result status and limit exposure per run (the inputs of the result-status gates; src/sim/simulator.js summary). */
+function statusTable(results) {
+  const sHead = ['preset', 'case', 'status', 'reasons', 'integrity (steps)', 'bus residual', 'rotor exposure W·s off-table / VRS / neg-T / tip-M (worst phase)', 'max tip M',
+    'cell A peak / cont., over-cont. s (contig.)', 'min loaded cell V, < cutoff s (contig.)', 'pack °C', 'brownouts', 'servo hinge Nm peak / stall, overload s', 'physics-step nz, |f| g', 'max body rate °/s'];
+  const sRows = results.map((r) => {
+    const w = r.rotorValidity?.weightSeconds, ph = r.rotorValidity?.domainWsByPhase, e = r.limitExposure?.battery, sv = r.servoLoads || [], ps = r.extrema?.physicsStep;
+    const worstPh = ph ? Object.entries(ph).sort((a, b) => b[1] - a[1])[0] : null;
+    const sw = sv.length ? sv.reduce((a, x) => (x.peakHingeNm / x.stallNm > a.peakHingeNm / a.stallNm ? x : a)) : null;
+    return [
+      r.preset, r.case, tag(r) + (r.missionPass === false ? '' : r.pass ? '' : ' (mission ok)'),
+      (r.reasons || []).map((x) => `${x.name} ${typeof x.value === 'number' ? x.value.toPrecision(3) : x.value ?? ''}`).join('; ') || '—',
+      r.integrity ? `${r.integrity.ok ? 'ok' : 'FAIL'} (${r.integrity.checkedSteps})` : '—',
+      r.battery?.maxPowerBalanceResidualRel != null ? r.battery.maxPowerBalanceResidualRel.toExponential(1) : '—',
+      w ? `${f(w.offTable, 2)} / ${f(w.vrs, 2)} / ${f(w.negThrust, 2)} / ${f(w.tipMach, 2)}${worstPh && worstPh[1] > 0 ? ` (${worstPh[0]} ${f(worstPh[1], 2)})` : ''}` : '—',
+      f(r.rotorValidity?.maxTipMach, 2),
+      r.extrema && e ? `${f(r.extrema.peakCellCurrentA, 1)} / ${f(e.continuousCellA, 0)}, ${f(e.timeAboveContinuousS, 2)} (${f(e.overCurrentEpisodeMaxS, 2)})` : '—',
+      e ? `${f(e.minLoadedCellV, 3)}, ${f(e.timeBelowCutoffS, 2)} (${f(e.cutoffEpisodeMaxS, 2)})` : '—',
+      e ? `${f(e.packTempMinC, 1)}..${f(e.packTempMaxC, 1)}` : '—', e ? f(e.brownouts) : '—',
+      sw ? `${f(sw.peakHingeNm, 2)} / ${f(sw.stallNm, 2)}, ${f(Math.max(...sv.map((x) => x.timeOverloadS)), 2)}` : '—',
+      ps ? `${f(ps.minNzAir, 2)}..${f(ps.maxNzAir, 2)}, ${f(ps.maxLoadGAir, 2)}` : '—', f(ps?.maxBodyRateDegS, 0),
+    ];
+  });
+  return { sHead, sRows };
+}
+
+/** Counts of each status over a result list ('PASS 3, DOMAIN 2, …') and of the mission-criteria passes. */
+function statusCounts(results) {
+  const c = {};
+  for (const r of results) c[tag(r)] = (c[tag(r)] || 0) + 1;
+  const order = ['PASS', 'LIMIT', 'FAIL', 'DOMAIN', 'SOLVER', 'NUMERIC', 'ERROR'];
+  return `${order.filter((k) => c[k]).map((k) => `${k} ${c[k]}`).join(', ')}; mission criteria passed ${results.filter((r) => r.missionPass ?? r.pass).length}/${results.length}`;
 }
 
 const failed = (r) => (r.checks || []).filter((c) => !c.ok).map((c) => `${c.name} (${typeof c.value === 'number' ? c.value.toFixed(3) : c.value})`).join('; ') || '';
@@ -298,7 +485,7 @@ function buildSeedTables(results, ids, caseNames, seeds) {
     const n = rs.filter((r) => r.pass).length;
     return rs.length ? (n === rs.length ? `${n}/${rs.length}` : `**${n}/${rs.length}**`) : '·';
   })]);
-  const wHead = ['preset', 'case', 'pass', 'failed seeds (checks)', 'worst alt loss m', 'worst balloon m', 'worst td |v| m/s', 'worst td tilt°', 'worst gust m', 'min V/Vs', 'max back stall load@V≥1.1Vs'];
+  const wHead = ['preset', 'case', 'pass', 'mission criteria pass', 'status', 'failed seeds (checks)', 'worst alt loss m', 'worst balloon m', 'worst td |v| m/s', 'worst td tilt°', 'worst gust m', 'min V/Vs', 'max back stall load@V≥1.1Vs'];
   const wRows = [];
   for (const p of ids) for (const c of caseNames) {
     const rs = results.filter((r) => r.preset === p && r.case === c);
@@ -306,7 +493,7 @@ function buildSeedTables(results, ids, caseNames, seeds) {
     const mx = (fn) => { const v = rs.map(fn).filter((x) => x != null && Number.isFinite(x)); return v.length ? Math.max(...v) : null; };
     const mn = (fn) => { const v = rs.map(fn).filter((x) => x != null && Number.isFinite(x)); return v.length ? Math.min(...v) : null; };
     wRows.push([
-      p, c, `${rs.filter((r) => r.pass).length}/${rs.length}`,
+      p, c, `${rs.filter((r) => r.pass).length}/${rs.length}`, `${rs.filter((r) => r.missionPass ?? r.pass).length}/${rs.length}`, statusCounts(rs).split(';')[0],
       rs.filter((r) => !r.pass).map((r) => `s${r.seed}: ${failed(r)}`).join('<br>') || '',
       f(mx((r) => Math.max(r.frontAltLoss ?? -1, r.backAltLoss ?? -1)), 2), f(mx((r) => Math.max(r.frontAltGain ?? -1, r.backAltGain ?? -1)), 2),
       f(mx((r) => r.tdWorstSpeed), 2), f(mx((r) => r.tdWorstTiltDeg), 1), f(mx((r) => r.gustMaxM), 2), f(mn((r) => r.speedMargin), 2),
@@ -331,6 +518,14 @@ const criteriaText = () =>
   `gust hold max error < ${LIMITS.gustFailM} m (target ${LIMITS.gustTargetM} m); calm and mismatch runs: in the last 2 s of steady hover and steady cruise σ(P_bus) < ${100 * LIMITS.powerStdFrac}% of mean, ` +
   `high-pass rotor-speed ripple < ${100 * LIMITS.rpmRipple}% (no RPM bang-bang) and high-pass servo ripple < ${LIMITS.servoRippleDeg}°.`;
 
+const statusText = () =>
+  `Result status (first that applies): NUMERIC = numerical failure (non-finite or invariant-breaking state / force / bus value; the run stops at the last finite state), ` +
+  `SOLVER = solver non-convergence (bus power-balance residual > ${LIMITS.busResidualRel} of the load, or BEMT nodes that missed their tolerance used under load), ` +
+  `DOMAIN = invalid rotor-model domain (> ${LIMITS.rotorVrsWs} weight-second off the BEMT table (stopped rotors on the stopped-blade model excluded), in the vortex-ring band, on the negative-thrust branch or above tip Mach ${LIMITS.tipMachMax}), ` +
+  `FAIL = a mission criterion failed, LIMIT = operational-limit violation (cell current above its continuous rating for > ${LIMITS.battOverCurrentS} s contiguous, any time at the ${'absolute'} cell-voltage floor, ` +
+  `> ${LIMITS.battCutoffS} s contiguous below the operating cutoff, pack outside ${LIMITS.packTempMinC}..${LIMITS.packTempMaxC} °C, a BMS brownout, a tilt servo back-driven > ${LIMITS.servoOverloadS} s), PASS = none. ` +
+  'NUMERIC / SOLVER / DOMAIN results are not valid predictions; "(mission criteria pass)" marks runs whose mission criteria alone pass. Thresholds and rationale: scripts/validate.js LIMITS.';
+
 async function main() {
   const args = process.argv.slice(2);
   const flag = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : def; };
@@ -344,6 +539,19 @@ async function main() {
   const seedsArg = flag('seeds', null);
   const seeds = seedsArg && seedsArg !== true ? String(seedsArg).split(',').map(Number).filter(Number.isFinite) : [Number(flag('seed', 0)) || 0];
   const multi = seedsArg != null && seedsArg !== true;
+  if (flag('check', false)) {
+    // stale-result detection only (no runs): exit 0 = every file fresh, 3 = a file is stale, has no provenance or is missing
+    const dir = path.resolve(ROOT, String(flag('out', 'docs/validation')));
+    let bad = 0;
+    for (const name of ['mission-matrix.json', 'robustness-seeds.json']) {
+      const c = checkStale(path.join(dir, name));
+      if (!c.ok) bad++;
+      console.log(`${c.ok ? 'FRESH' : 'STALE'}  ${path.relative(ROOT, c.file)}: ${c.reason}${c.gitCommit ? ` (generated ${c.generated} at git ${String(c.gitCommit).slice(0, 12)})` : ''}`);
+      if (c.changed && c.changed.length) console.log(`       changed: ${c.changed.join(', ')}`);
+    }
+    process.exitCode = bad ? 3 : 0;
+    return;
+  }
   const jobs = [];
   for (const seed of seeds) for (const p of ids) for (const c of caseNames) jobs.push({ preset: p, case: c, sensors, seed });
   // ~5–10 s of wall time per run: spread over worker threads
@@ -357,11 +565,17 @@ async function main() {
   const date = new Date().toISOString().slice(0, 10);
   const outDir = path.resolve(ROOT, String(flag('out', 'docs/validation')));
   const write = !flag('no-write', false);
+  const uniq = (fn) => [...new Set(results.map((r) => r.numerics && fn(r.numerics)).filter((x) => x != null))];
+  const prov = provenance({
+    dt: uniq((n) => n.dt).join(',') || null, ctrlHz: uniq((n) => n.ctrlHz).join(',') || null, integrator: uniq((n) => n.integrator).join(',') || null,
+    seeds, sensors, presets: ids, cases: caseNames,
+    caseSeeds: Object.fromEntries(caseNames.map((c) => [c, { windSeed: CASES[c].env.wind.seed ?? null, sensorSeed: 1, offsetBy: 'seed offset K' }])),
+  });
 
   if (multi) {
     const { head, rows, wHead, wRows } = buildSeedTables(results, ids, caseNames, seeds);
     console.log('\n' + textTable(head, rows.map((r) => r.map((x) => String(x).replace(/\*/g, '')))));
-    console.log(`\n${results.length - nFail}/${results.length} runs passed over seeds ${seeds.join(',')} (${wall.toFixed(0)} s wall).`);
+    console.log(`\n${results.length - nFail}/${results.length} runs passed over seeds ${seeds.join(',')} (${statusCounts(results)}; ${wall.toFixed(0)} s wall).`);
     for (const r of results.filter((x) => !x.pass)) console.log(`  s${r.seed} ${r.preset} ${r.case}: ${failed(r)}`);
     if (write) {
       fs.mkdirSync(outDir, { recursive: true });
@@ -379,7 +593,9 @@ async function main() {
         '',
         mdTable(head, rows),
         '',
-        `**${results.length - nFail}/${results.length} runs passed.**`,
+        `**${results.length - nFail}/${results.length} runs passed** (${statusCounts(results)}).`,
+        '',
+        provenanceLine(prov),
         '',
         '## Worst values over the seeds',
         '',
@@ -387,18 +603,18 @@ async function main() {
         '',
       ].join('\n');
       fs.writeFileSync(path.join(outDir, 'robustness-seeds.md'), md);
-      fs.writeFileSync(path.join(outDir, 'robustness-seeds.json'), JSON.stringify({ generated: new Date().toISOString(), sensors, seeds, limits: LIMITS, cases: CASES, results }, null, 1));
+      fs.writeFileSync(path.join(outDir, 'robustness-seeds.json'), JSON.stringify({ generated: new Date().toISOString(), provenance: prov, sensors, seeds, limits: LIMITS, cases: CASES, results }, null, 1));
       console.log(`\nwrote ${path.relative(ROOT, path.join(outDir, 'robustness-seeds.md'))} and .json`);
     }
     process.exitCode = nFail ? 1 : 0;
     return;
   }
 
-  const { head, rows, mHead, mRows, dHead, dRows } = buildTables(results, ids, caseNames);
+  const { head, rows, mHead, mRows, dHead, dRows, sHead, sRows } = buildTables(results, ids, caseNames);
   console.log('\n' + textTable(head, rows));
   if (mRows.length) console.log('\n' + textTable(mHead, mRows));
-  console.log(`\n${results.length - nFail}/${results.length} runs passed (${wall.toFixed(0)} s wall).${nFail ? ' Failed runs:' : ''}`);
-  for (const r of results.filter((x) => !x.pass)) console.log(`  ${r.preset} ${r.case}: ${(r.checks || []).filter((c) => !c.ok).map((c) => `${c.name}=${typeof c.value === 'number' ? c.value.toFixed(3) : c.value}`).join(', ')}`);
+  console.log(`\n${results.length - nFail}/${results.length} runs passed (${statusCounts(results)}; ${wall.toFixed(0)} s wall).${nFail ? ' Failed runs:' : ''}`);
+  for (const r of results.filter((x) => !x.pass)) console.log(`  ${tag(r)} ${r.preset} ${r.case}: ${(r.checks || []).filter((c) => !c.ok).map((c) => `${c.name}=${typeof c.value === 'number' ? c.value.toFixed(3) : c.value}`).join(', ')}`);
 
   if (write) {
     fs.mkdirSync(outDir, { recursive: true });
@@ -416,6 +632,10 @@ async function main() {
       '',
       criteriaText(),
       '',
+      statusText(),
+      '',
+      provenanceLine(prov),
+      '',
       'Hover/cruise power = steady values (mean of the last 50 % of the first hover / of the cruise) from the calm run. ' +
         'Alt loss = front transition (calm / worst over the environment runs); balloon = worst back-transition altitude gain. V/Vs = steady-cruise speed margin (worst). nz = airborne body-z load factor (worst). Peak = bus power (worst).',
       '',
@@ -427,15 +647,23 @@ async function main() {
       '',
       ...(mRows.length ? ['## Model mismatch (calm transition-test, nominal controller vs perturbed plant)', '', mdTable(mHead, mRows), '',
         `**${mmRes.length - mmRes.filter((r) => !r.pass).length}/${mmRes.length} mismatch runs passed.**`, ''] : []),
-      `**Total ${results.length - nFail}/${results.length} runs passed.**`,
+      `**Total ${results.length - nFail}/${results.length} runs passed** (${statusCounts(results)}).`,
       '',
       '## All runs',
       '',
       mdTable(dHead, dRows),
       '',
+      '## Result status and limit exposure',
+      '',
+      'Inputs of the result-status gates (src/sim/simulator.js summary: integrity, solver, rotorValidity, limitExposure, servoLoads, extrema). ' +
+        'Rotor exposure in weight-seconds ∫ Σ_flagged |T_i| / (m g) dt (control rate), worst flight phase of the domain flags in brackets; cell current peak at RK4-stage resolution; ' +
+        'over-continuous and below-cutoff times are totals, the gated contiguous episode in brackets; physics-step load factor from the step-mean specific force of every 2 ms step (airborne).',
+      '',
+      mdTable(sHead, sRows),
+      '',
     ].join('\n');
     fs.writeFileSync(path.join(outDir, 'mission-matrix.md'), md);
-    fs.writeFileSync(path.join(outDir, 'mission-matrix.json'), JSON.stringify({ generated: new Date().toISOString(), sensors, limits: LIMITS, cases: CASES, results }, null, 1));
+    fs.writeFileSync(path.join(outDir, 'mission-matrix.json'), JSON.stringify({ generated: new Date().toISOString(), provenance: prov, sensors, limits: LIMITS, cases: CASES, results }, null, 1));
     console.log(`\nwrote ${path.relative(ROOT, path.join(outDir, 'mission-matrix.md'))} and .json`);
   }
   process.exitCode = nFail ? 1 : 0;

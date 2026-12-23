@@ -318,7 +318,10 @@ test('static T/W: motor/prop torque equilibrium at the sagged bus voltage', () =
   const r = staticThrustToWeight(m, {}, { ctx });
   const bat = ctx.battery;
   assert.ok(r.tw < r.twNoSag, 'sag lowers T/W');
-  assert.ok(Math.abs(r.Vbus - (bat.packOCV(0.5) - r.Ibus * bat.packR(0.5))) < 2e-3, 'bus voltage fixed point');
+  // bus voltage = the simultaneous pack/load root at the conserved charge drawn (physics audit F01/F19: OCV from the
+  // electrochemical SoC of usedAh = (1 − soc)·C_del(T), R at the pack temperature and the deliverable SoC)
+  assert.ok(Math.abs(r.usedAh - 0.5 * bat.capacityAhAt(r.packTempC)) < 1e-12 && r.limit === null && r.shedK === 1);
+  assert.ok(Math.abs(r.Vbus - (bat.ocvQ(r.usedAh) - r.Ibus * bat.packRQ(r.usedAh, r.packTempC))) < 2e-3, 'bus voltage fixed point');
   assert.ok(Math.abs(r.totalN / (m.mass * G0) - r.tw) < 1e-12);
   // torque balance of each hover rotor at the reported bus voltage (full throttle)
   m.rotors.forEach((rot, i) => {
@@ -1030,17 +1033,23 @@ test('conversion-cruise audit: exact energy identities, no slipstream credit, na
   const d = r.delta;
   assert.ok(Math.abs(d.residualW) <= (r.fw.residualN + r.conv.residualN) * 17 + 1e-6);
   assert.ok(Math.abs(d.PbusW + r.savingW) < 1e-9);
-  // nacelle drag rotated with the tilt: unchanged in airplane mode, axial ↔ cross swapped at the hover tilt, and it
-  // can only cost power in a tilted configuration
+  // nacelle drag (audit F05): the builder attaches the tilting nacelle bodies to their tilt assembly and the plant
+  // rotates their drag with the tilt, so there is no analysis-side correction any more (nacelleOrientedModel → null,
+  // the row's nacelle fields equal the plain trims; the tilted-nacelle drag itself is tested in moving-geometry).
+  // The legacy path (hand-built model, unattached nacelle in cruise orientation) still rotates: unchanged in airplane
+  // mode, axial ↔ cross swapped at the hover tilt.
   const cruise = m.servos.map((sv) => (sv.kind === 'tilt' ? sv.cruiseAngle ?? 0 : 0)), hover = m.servos.map((sv) => (sv.kind === 'tilt' ? sv.hoverAngle ?? 0 : 0));
-  const mc = nacelleOrientedModel(m, cruise), mh = nacelleOrientedModel(m, hover);
   const nac = m.bodies.findIndex((b) => b.name.startsWith('nacelle '));
-  m.bodies[nac].CdA.forEach((x, k) => assert.ok(Math.abs(mc.bodies[nac].CdA[k] - x) < 1e-9));
-  assert.ok(Math.abs(mh.bodies[nac].CdA[2] - m.bodies[nac].CdA[0]) < 1e-9 && Math.abs(mh.bodies[nac].CdA[0] - m.bodies[nac].CdA[2]) < 1e-9);
+  assert.ok(m.bodies[nac].tiltServo >= 0 && m.bodies[nac].hinge, 'nacelle drag body attached to its tilt assembly');
+  assert.equal(nacelleOrientedModel(m, cruise), null, 'plant orients attached nacelles: no correction');
+  assert.equal(cs.nacelleCorrection, 'plant');
+  const md = { ...m, bodies: m.bodies.map((b) => (b.tiltServo >= 0 ? { ...b, tiltServo: -1, CdA: [b.CdA[2], b.CdA[1], b.CdA[0]] } : b)) };
+  const mc = nacelleOrientedModel(md, cruise), mh = nacelleOrientedModel(md, hover);
+  md.bodies[nac].CdA.forEach((x, k) => assert.ok(Math.abs(mc.bodies[nac].CdA[k] - x) < 1e-9));
+  assert.ok(Math.abs(mh.bodies[nac].CdA[2] - md.bodies[nac].CdA[0]) < 1e-9 && Math.abs(mh.bodies[nac].CdA[0] - md.bodies[nac].CdA[2]) < 1e-9);
   assert.equal(nacelleOrientedModel(M('quadplane'), M('quadplane').servos.map(() => 0)), null, 'no tilting nacelles');
   if (r.savingW > 0.5 && r.kind === 'conversion') {
-    assert.ok(Math.abs(r.fwNacelleW - r.fwW) < 0.005 * r.fwW, 'airplane mode: nacelles already aligned');
-    assert.ok(r.convNacelleW > r.convW, 'a tilted nacelle adds drag');
+    assert.ok(r.fwNacelleW === r.fwW && r.convNacelleW === r.convW && r.savingNacelleW === r.savingW, 'nacelle drag already in the plant');
   }
   const q = conversionCruiseStudy(M('quadplane'), {}, { speeds: [17], ctx: C('quadplane') });
   assert.equal(q.applicable, false); assert.equal(q.rows.length, 0); assert.ok(q.reason);

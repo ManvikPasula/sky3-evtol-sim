@@ -573,7 +573,18 @@ export function flownMetrics(s, sim, log, spec, evaluateRun) {
     const ev = evaluateRun(s, { mission: spec.mission.type, steady: !!spec.steady, transitionChecks: spec.mission.type !== 'transition-test' && spec.mission.type !== 'hover-gust' && withTransitions });
     m.pass = !!ev.pass;
     m.failures = (ev.failures || []).map((f) => (typeof f === 'string' ? f : f.name || JSON.stringify(f)));
+    // result status (validate.js evaluateRun: numerical / solver / model-domain / mission / operational-limit gates, audit F29):
+    // pass = status 'pass'; missionPass = the mission criteria alone (the pre-F29 verdict)
+    m.status = ev.status ?? (ev.pass ? 'pass' : 'mission-fail');
+    m.missionPass = ev.missionPass ?? !!ev.pass;
+    m.reasons = (ev.reasons || []).map((r) => ({ name: r.name, category: r.category, value: r.value ?? null }));
   } else { m.pass = null; m.failures = ['evaluateRun unavailable']; }
+  // limit / validity exposure behind the status (src/sim/simulator.js summary diagnostics)
+  m.integrityOk = s.integrity ? !!s.integrity.ok : null;
+  m.rotorValidityWs = s.rotorValidity?.weightSeconds ?? null;
+  m.limitExposure = s.limitExposure ?? null;
+  m.peakCellCurrentA = fin(s.extrema?.peakCellCurrentA);
+  m.maxLoadGStep = fin(s.extrema?.physicsStep?.maxLoadGAir);
   m.outcome = outcomeClass(m);
   return m;
 }
@@ -1753,7 +1764,16 @@ export function aggregateAll(ctx, extra = {}) {
     for (const d of ctx.designs) board[d].rows += ctx.designs.length < 2 ? 0 : agg.rows.length - na;
     groups.push({ id, title: g.title, question: g.question, method: g.method, metrics: g.metrics, grid: g.grid(ctx), runs: specs.length, runsDone: have, scoreboard: gb, rowsDecided: agg.rows.length - na, ...agg });
   }
-  return { version: ctx.versionTag, designs: ctx.designs, quick: ctx.quick, seeds: ctx.seeds, rules: RULES, scoreboard: board, groups, ...extra };
+  // result-status counts of the flown runs per design (validate.js evaluateRun status; missionPass = mission criteria alone)
+  const resultStatus = {};
+  for (const d of ctx.designs) resultStatus[d] = { flown: 0, missionPass: 0 };
+  for (const id of ctx.groups) for (const sp of GROUPS[id].expand(ctx)) {
+    const m = ctx.results.get(sp.key)?.metrics;
+    if (sp.method !== 'flown' || !m || !resultStatus[sp.design]) continue;
+    const c = resultStatus[sp.design], st = m.status ?? (m.pass === true ? 'pass' : m.pass === false ? 'mission-fail' : 'unknown');
+    c.flown++; c[st] = (c[st] || 0) + 1; if (m.missionPass ?? m.pass) c.missionPass++;
+  }
+  return { version: ctx.versionTag, designs: ctx.designs, quick: ctx.quick, seeds: ctx.seeds, rules: RULES, scoreboard: board, resultStatus, groups, ...extra };
 }
 
 const mdCell = (x) => String(x ?? '—').replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -1766,6 +1786,13 @@ export function renderSummaryMd(sum) {
   const D = sum.designs, out = [];
   out.push('# Design-comparison campaign — summary', '');
   out.push(`Designs: ${D.map((d) => DESIGN_SHORT[d]).join(', ')} (tilt-2p2 = main). ${sum.quick ? '**QUICK run (reduced grids, 1 seed) — not the campaign result.** ' : ''}Code version tag: \`${sum.version}\`.${sum.generated ? ` Generated ${sum.generated}.` : ''}`, '');
+  const pv = sum.provenance;
+  if (pv) out.push(`Provenance: git ${pv.gitCommit ? pv.gitCommit.slice(0, 12) : 'unknown'}${pv.gitDirty ? ` + uncommitted changes in ${(pv.gitDirtyFiles || []).length} of its files` : ''}, code hash ${String(pv.codeHash).slice(0, 16)} (import closure of ${(pv.codeEntries || []).join(', ')}), node ${pv.node}, dt ${pv.dt} s, controller ${pv.ctrlHz} Hz, seeds ${(pv.seeds || []).join(',')}; command \`${pv.command}\`.`, '');
+  if (sum.resultStatus) {
+    const ST = [['pass', 'pass'], ['operational-limit-violation', 'limit'], ['mission-fail', 'fail'], ['invalid-model-domain', 'domain'], ['solver-nonconvergence', 'solver'], ['numerical-failure', 'numeric']];
+    out.push('Result status of the flown runs (validate.js evaluateRun; pass = no mission, numerical, solver, rotor-model-domain or operational-limit failure — the pass rates below use it; "mission criteria" = the mission checks alone): ' +
+      D.map((d) => { const c = sum.resultStatus[d] || {}; return `${DESIGN_SHORT[d]} ${ST.filter(([k]) => c[k]).map(([k, l]) => `${l} ${c[k]}`).join(', ') || '—'} of ${c.flown ?? 0} (mission criteria ${c.missionPass ?? 0})`; }).join('; ') + '.', '');
+  }
   out.push('Decision rules (fixed before any result was looked at, docs/campaign/README.md): pass / success rates — a design wins only if its 95 % Wilson interval does not overlap the runner-up\'s, else tie; energy / power / endurance / range — win only if better by > 3 %, else tie; continuous robustness (hold error, altitude loss, touchdown speed) — win only if > 25 % better AND the seed spreads [min–max] do not overlap; envelopes — win if ≥ 2 grid steps higher, or 1 step with disjoint Wilson intervals at the runner-up\'s first failing point.', '');
   out.push('## Scoreboard (rows won / tied, all groups)', '');
   out.push(mdTable(['group', ...D.map((d) => DESIGN_SHORT[d]), 'decided rows', 'runs'], [
@@ -1796,6 +1823,7 @@ export function resultLine(spec, res) {
     variant: spec.variant, variantLabel: variantLabel(spec.variant), env: spec.env, envLabel: spec.env ? envLabel(spec.env) : null,
     mission: spec.mission, seed: spec.seed, sensors: spec.sensors, faults: spec.faults, plant: spec.plant, trim: spec.trim, tags: spec.tags,
     outcome: m ? (spec.method === 'flown' ? m.outcome : 'trim') : res?.error ? 'error' : 'missing', pass: m ? m.pass ?? null : null,
+    status: m ? m.status ?? null : res?.error ? 'error' : null, missionPass: m ? m.missionPass ?? null : null,
     metrics: m, error: res?.error ?? null, wallS: res?.wallS ?? null,
   };
 }

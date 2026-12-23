@@ -32,9 +32,12 @@ import * as mock from './mock.js';
 import { phaseColor } from './plots.js';
 
 const $ = (sel) => document.querySelector(sel);
+/** Display factor of the 3-D control-surface deflections (scene.SURFACE_EXAGGERATION when the 'surfx' toggle is on). */
+const surfaceDisplayGain = () => (app.toggles.surfx ? (app.mods.scene?.SURFACE_EXAGGERATION ?? 3) : 1);
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 const CAMERAS = [['chase', 'Chase'], ['orbit', 'Orbit'], ['side', 'Side']];
-const TOGGLES = [['hud', 'HUD'], ['forces', 'Forces'], ['trail', 'Trail'], ['xray', 'X-ray'], ['wind', 'Wind']];
+const TOGGLES = [['hud', 'HUD'], ['forces', 'Forces'], ['trail', 'Trail'], ['xray', 'X-ray'], ['wind', 'Wind'],
+  ['surfx', 'Surf \u00d73', 'Draw control-surface deflections 3\u00d7 larger in the 3-D view (display only; the HUD and charts show the true angles)']];
 
 const app = {
   mods: {}, status: {},
@@ -43,7 +46,7 @@ const app = {
   sim: null, simKind: 'mock', simError: null,
   env: P.store.get('env', P.DEFAULT_UI_ENV), mission: P.store.get('mission', P.DEFAULT_UI_MISSION),
   running: false, speed: P.store.get('speed', 1), uiMode: 'auto',
-  toggles: { hud: true, forces: false, trail: true, xray: false, wind: true, ...P.store.get('toggles', {}) }, camera: P.store.get('camera', 'chase'),
+  toggles: { hud: true, forces: false, trail: true, xray: false, wind: true, surfx: false, ...P.store.get('toggles', {}) }, camera: P.store.get('camera', 'chase'),
   phaseAcc: createPhaseAccumulator(), logIndex: 0, eventIndex: 0, finishHandled: false, summary: null,
   missions: {}, view: 'sim', pendingStep: 0, rtFactor: 0,
   sticks: { roll: 0, pitch: 0, yaw: 0, throttle: 0 }, keys: new Set(),
@@ -158,6 +161,7 @@ function setModel(model, kind) {
   ui.derived.update(model);
   ui.charts.build(model);
   app.scene?.setModel?.(model);
+  app.hud?.setModel?.(model);
   ui.presetBrief();
   createSim();
   analysis?.invalidate();
@@ -225,14 +229,15 @@ function buildTopbar() {
   const cams = $('#cameras');
   cams.replaceChildren(...CAMERAS.map(([id, label], i) => P.h('button', { class: `seg${app.camera === id ? ' active' : ''}`, 'data-cam': id, title: `${label} camera (${i + 1})`, onclick: () => setCamera(id) }, label)));
   const tg = $('#toggles');
-  tg.replaceChildren(...TOGGLES.map(([id, label]) => {
-    const b = P.h('button', { class: `toggle${app.toggles[id] ? ' on' : ''}`, 'data-toggle': id, 'aria-pressed': app.toggles[id] ? 'true' : 'false', onclick: () => {
+  tg.replaceChildren(...TOGGLES.map(([id, label, title]) => {
+    const b = P.h('button', { class: `toggle${app.toggles[id] ? ' on' : ''}`, 'data-toggle': id, 'aria-pressed': app.toggles[id] ? 'true' : 'false', ...(title ? { title } : {}), onclick: () => {
       app.toggles[id] = !app.toggles[id];
       b.classList.toggle('on', app.toggles[id]);
       b.setAttribute('aria-pressed', app.toggles[id] ? 'true' : 'false');
       P.store.set('toggles', app.toggles);
       app.scene?.setToggles?.({ ...app.toggles });
       if (id === 'hud') app.hud?.setVisible?.(app.toggles.hud);
+      if (id === 'surfx') app.hud?.setSurfaceExaggeration?.(surfaceDisplayGain());
     } }, label);
     return b;
   }));
@@ -347,6 +352,8 @@ async function setupScene() {
   }
   if (!app.hud) app.hud = createFallbackHud(hudEl);
   app.hud.setVisible?.(app.toggles.hud !== false);
+  app.hud.setSurfaceExaggeration?.(surfaceDisplayGain());
+  if (app.model) app.hud.setModel?.(app.model);
 }
 
 /** 2-D top-down placeholder implementing the scene API (used until src/ui/scene.js exists). */

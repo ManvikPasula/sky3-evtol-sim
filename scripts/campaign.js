@@ -15,6 +15,8 @@
 //   * --workers N worker threads (default 2: the machine is shared), longest runs first, progress with ETA on stderr.
 //   * outputs (unless --no-write): <out>/results.jsonl (one line per run), summary.json (aggregates, winners, envelopes,
 //     crossovers, composed-energy verification), summary.md (compact tables). --no-write prints summary.md to stdout.
+//     summary.json / .md carry the provenance (git commit, code hash, node, command line, dt, controller rate, seeds) and the
+//     result-status counts per design; every results.jsonl line its status / missionPass (validate.js evaluateRun).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -228,8 +230,13 @@ export async function main(argv = process.argv.slice(2)) {
 
   const specs = C.expandAll(ctx);
   const wall = (Date.now() - t0) / 1000;
+  // provenance of the written results (git, code hash of this script's import closure, node, command line, numerics, seeds);
+  // the cache key keeps using versionTag
+  const { provenance } = await import('./validate.js');
+  const { SIM_DEFAULTS } = await import('../src/sim/simulator.js');
+  const prov = provenance({ ...SIM_DEFAULTS, seeds: ctx.seeds, versionTag, designs, groups: ctx.groups, quick: !!opt.quick }, { entries: ['scripts/campaign.js'] });
   const summary = C.aggregateAll(ctx, {
-    generated: new Date().toISOString(), runtimeS: wall, runsTotal: specs.length, runsCached: cached, runsExecuted: ran,
+    generated: new Date().toISOString(), provenance: prov, runtimeS: wall, runsTotal: specs.length, runsCached: cached, runsExecuted: ran,
     errors: [...errors].map(([key, e]) => { const s = specs.find((x) => x.key === key); return { key, group: s?.group, design: s?.design, scenario: s?.scenario, error: e.split('\n')[0] }; }),
   });
   const md = C.renderSummaryMd(summary);

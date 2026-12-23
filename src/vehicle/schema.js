@@ -44,6 +44,22 @@ add(
 );
 
 // ------------------------------------------------------------------------------------------ Wing(s)
+// Tilt-servo datasheet entries (physics audit F22): torque–speed–voltage line referred to the servo output shaft;
+// linkageRatio N (hinge rad per servo rad⁻¹: hinge torque = N·η·servo torque, hinge speed = servo speed / N) and
+// efficiency η of the linkage. Optional: shown only when present in the params (defaults: builder TILT_SERVO_DEFAULT).
+function tiltServoEntries(k, label, group = 'Transition', extra = {}) {
+  return [
+    num(`${k}.stallTorque`, `${label} stall torque at Vnom`, 'N·m', 0.2, 30, 0.05, group, { ...extra, help: 'Servo output stall torque at the rated voltage (1 kg·cm = 0.0981 N·m). Default 3.43 N·m (35 kg·cm).' }),
+    num(`${k}.noLoadSpeed`, `${label} no-load speed at Vnom`, 'rad/s', 1, 20, 0.1, group, { ...extra, help: 'Servo output no-load speed at the rated voltage (0.14 s/60° = 7.5 rad/s, the default). Linear torque–speed line between the two.' }),
+    num(`${k}.Vnom`, `${label} rated voltage`, 'V', 4.8, 12.6, 0.1, group, { ...extra, help: 'Voltage at which stall torque / no-load speed are rated. Default 7.4 V.' }),
+    num(`${k}.supplyV`, `${label} supply voltage`, 'V', 4.8, 12.6, 0.1, group, { ...extra, help: 'BEC voltage the servo runs at; torque and speed scale with supplyV / Vnom. Default 7.4 V.' }),
+    num(`${k}.stallCurrent`, `${label} stall current`, 'A', 0.5, 20, 0.1, group, { ...extra, help: 'Current at stall torque (current ∝ torque, plus idle). Default 5 A.' }),
+    num(`${k}.idleCurrent`, `${label} idle current`, 'A', 0, 1, 0.01, group, { ...extra, help: 'Holding/idle current. Default 0.15 A.' }),
+    num(`${k}.linkageRatio`, `${label} linkage ratio`, '', 0.25, 20, 0.05, group, { ...extra, help: 'Servo rad per hinge rad (1 = direct drive, the default). Hinge torque N·η·τ, hinge speed ω/N.' }),
+    num(`${k}.efficiency`, `${label} linkage efficiency`, '', 0.3, 1, 0.01, group, { ...extra, help: 'Linkage / gear efficiency η. Default 0.9.' }),
+  ];
+}
+
 function wingEntries(root, label, cfgs) {
   const W = 'Wing';
   const c = cfgs ? { configs: cfgs } : {};
@@ -83,10 +99,22 @@ function wingEntries(root, label, cfgs) {
     num(`${root}.tilt.tau`, `${label} tilt servo time constant`, 's', 0.01, 0.3, 0.005, W, c),
     num(`${root}.tilt.hover`, `${label} tilt angle, hover`, 'rad', 0, 100 * DEG, 1 * DEG, W, c),
     num(`${root}.tilt.cruise`, `${label} tilt angle, cruise`, 'rad', 0, 20 * DEG, 1 * DEG, W, c),
+    ...tiltServoEntries(`${root}.tilt.servo`, `${label} tilt servo`, W, c),
   );
 }
 wingEntries('wing', 'Wing', null);
 wingEntries('rearWing', 'Rear wing', ['tiltwing-tandem']);
+
+// Aerodynamic model options (physics audit F15, builder.js AERO_DEFAULTS, physics/aero.js header): model-form switches for
+// sensitivity studies. Optional: shown only when present in the params (the presets do not carry them; defaults apply).
+add(
+  { key: 'aero.dynamicStall', label: 'Dynamic stall (separation lag per strip)', unit: '', group: 'Wing', type: 'bool', help: 'Goman–Khrabrov separation-lag states on every lifting strip (stall delay / overshoot on fast α increases, recovery lag on decreases). Off = quasi-steady stall. Default on.' },
+  { key: 'aero.downwashLag', label: 'Tail downwash lag (l_t / V)', unit: '', group: 'Wing', type: 'bool', help: 'Wing downwash reaches the tail after the convection time l_t/V (C_mα̇ term). Off = instantaneous downwash. Default on.' },
+  { key: 'aero.flapStall', label: 'Flap-dependent stall angle', unit: '', group: 'Wing', type: 'bool', help: 'TE-down flap / aileron / elevon deflection lowers the stall angle (C_Lmax rises by ≈ 2/3 of the flap lift increment). Off = stall angle independent of the flap. Default on.' },
+  num('aero.dsT1', 'Separation relaxation time T1', 'c/V', 0, 8, 0.1, 'Wing', { help: 'Separation-point relaxation time in convective times (chord / local airspeed). Published 1.5–4.5; default 3.' }),
+  num('aero.dsT2', 'Separation input lag T2', 'c/V', 0, 4, 0.1, 'Wing', { help: 'Boundary-layer (pressure) lag of the separation onset in convective times. Published 0.5–2; default 1.' }),
+  num('aero.dsMaxDelay', 'Maximum dynamic-stall delay', 'rad', 0, 40 * DEG, 1 * DEG, 'Wing', { help: 'Bound of the stall-angle delay the separation state can produce (very high pitch rates). Default 15°.' }),
+);
 
 // ------------------------------------------------------------------------------------------ Tail
 const T = 'Tail';
@@ -196,6 +224,9 @@ for (const [rk, role] of Object.entries(ROTOR_KEYS)) {
   t(num(`${R}.tilt.rate`, `${sub}: tilt servo rate limit`, 'rad/s', 15 * DEG, 240 * DEG, 5 * DEG, 'Transition', { help: 'Hardware limit of the tilt servo (the schedule rate is transition.tiltRate).' }));
   t(num(`${R}.tilt.tau`, `${sub}: tilt servo time constant`, 's', 0.01, 0.3, 0.005, 'Transition'));
   t(num(`${R}.tilt.pivotOffset`, `${sub}: tilt pivot offset`, 'm', -0.2, 0.25, 0.005, 'Transition', { help: 'Hub offset ahead of (+) or behind (-) the tilt axis.' }));
+  // tilt-servo actuator (physics audit F22; builder TILT_SERVO_DEFAULT, physics/model.js stepServos): optional, only
+  // present when a preset gives the selected servo's datasheet; the default is a ≈ 35 kg·cm / 0.14 s/60° 7.4 V servo
+  for (const e of tiltServoEntries(`${R}.tilt.servo`, `${sub}: tilt servo`)) t(e);
 }
 
 // ------------------------------------------------------------------------------------------ Battery
@@ -282,6 +313,10 @@ add(
   num('control.landFinalDescent', 'Landing final descent rate', 'm/s', 0.2, 1.5, 0.05, C),
   num('control.takeoffClimb', 'Takeoff climb rate', 'm/s', 0.5, 4, 0.1, C),
   num('control.yawWeight', 'Yaw allocation weight', '', 0.05, 1, 0.05, C),
+  {
+    key: 'control.fwDiffThrust', label: 'Cruise differential thrust', unit: '', group: C, type: 'select', options: ['auto', 'off', 'yaw', 'on'],
+    help: "How wing-borne flight uses the rotors besides their symmetric (collective) thrust. 'auto' (default): control surfaces first; differential thrust of mirror rotor pairs only on axes where the surfaces' attainable moment at the current airspeed is below 1.5x the cruise requirement (e.g. yaw of designs without a rudder), and as a backup when the surfaces saturate (motor failure, strong gusts). 'off': surfaces only (stock PX4 fixed-wing, VT_FW_DIFTHR_EN = 0). 'yaw': differential thrust always on yaw as second priority. 'on': the former single allocation in which rotors and surfaces share every axis.",
+  },
   num('servo.surfaceRate', 'Surface servo rate limit', 'rad/s', 100 * DEG, 800 * DEG, 10 * DEG, C),
   num('servo.surfaceTau', 'Surface servo time constant', 's', 0.01, 0.12, 0.005, C),
 );

@@ -150,8 +150,10 @@ test('Dryden: variance and autocorrelation match theory at two speeds; invariant
 
 test('1-cosine gust peaks at amplitude mid-duration', () => {
   const wm = createWindModel({ meanSpeed: 0, turbulence: 'none', gusts: [{ tStart: 1, duration: 2, amplitude: 10, dirDeg: 0 }] });
-  const w = wm.sample(2, [0, 0, -20], 10, 0.01);
+  // sample(t, …, dt) is the value at the step midpoint t + dt/2 (F04): the step [1.995, 2.005] is centred on the peak
+  const w = wm.sample(1.995, [0, 0, -20], 10, 0.01);
   // gust from North blows toward South (-x)
   assert.ok(Math.abs(w[0] + 10) < 1e-9, `gust ${w}`);
+  assert.ok(Math.abs(wm.sample(2, [0, 0, -20], 10, 0)[0] + 10) < 1e-9, 'dt = 0: value at t');
   assert.ok(Math.abs(wm.sample(0.5, [0, 0, -20], 10, 0.01)[0]) < 1e-12);
 });

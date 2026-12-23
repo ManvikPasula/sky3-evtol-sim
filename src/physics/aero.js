@@ -8,7 +8,9 @@
 //   the tilt servo (Rodrigues about `hinge` through `pivot`, tilt-wing only), then by the incidence i
 //   about the (rotated) ŷ:  x̂p = x̂ cos i − ẑ sin i,  ẑp = ẑ cos i + x̂ sin i  (nose-up positive).
 //   The strip quarter-chord point r rotates with the tilt servo only.
-//   Air-relative velocity:   V = v_cg + ω × r − w_wind − w_wash(r)
+//   Air-relative velocity:   V = v_cg + ω × r + δ̇ k × (r − pivot) − w_wind − w_wash(r)
+//   (δ̇ k × (r − pivot): motion of a TILTING strip about its hinge relative to the body, physics audit F06; δ̇ =
+//   ctx.servoRate[tiltServo], the constant servo rate of the current physics step, see model.js; 0 ⇒ the old law)
 //   In-plane components:     u = V·x̂p,  w = V·ẑp,  α = atan2(w, u) ∈ (−π, π],  q = ½ ρ (u²+w²) η
 //   (spanwise component discarded: simple sweep / independence principle).
 //   Downwash (aft surfaces):  ε = (1 − σ_w)(ε0 + dε/dα · α_w). The wing's downwash is a DOWNWARD
@@ -88,6 +90,14 @@
 //                    α0 for which max_α C_L(α) = C_Lmax exactly (bisection, build-time only).
 //
 // BODY DRAG (bodyDragForces):  V = v_cg + ω×r − w_wind − w_wash(r);  F_i = −½ ρ |V| CdA_i V_i;  M = r × F
+//   CdA_i are the drag areas along the body's LOCAL axes, which coincide with the body axes in the servo δ = 0 pose (the
+//   pose all geometry is defined in). A drag body ATTACHED to a tilt assembly (b.tiltServo ≥ 0 with b.pivot, b.hinge —
+//   e.g. the nacelle of a tilt rotor, the hub of a rotor on a tilting wing; physics audit F05) moves with it, with the
+//   SAME Rodrigues hinge/pivot convention as rotors and strips: R = R(k, δ), r = pivot + R (r0 − pivot); its local
+//   velocity is V_l = Rᵀ V with V = v_cg + ω×r + δ̇ k×(r − pivot) − w_wind − w_wash(r) (hinge velocity F06), the drag law
+//   F_l,i = −½ρ|V| CdA_i V_l,i is evaluated in local axes and rotated back, F = R F_l (the full rotated drag tensor
+//   R diag(CdA) Rᵀ, not an interpolated diagonal), M = r × F (+ R·M_l,munk). F·V = −½ρ|V| Σ CdA_i V_l,i² ≤ 0: the drag
+//   never does positive work in the local flow. bodyPose(b, servoPos) returns the pose (shared with analysis code).
 //   + optional free (Munk) moment of a fuselage-like body, DragBody.munk = { pitch, yaw } (m³):
 //       M_y = +½ρ·pitch·V_x·V_z,   M_z = −½ρ·yaw·V_x·V_y     (body axes; V as above, i.e. incl. wind and wash)
 //   This is the slender-body potential-flow couple −K(V·x̂)(x̂ × V) (Munk 1924, Multhopp's fuselage term) with separate
@@ -96,24 +106,62 @@
 //   The builder sets pitch = K_f W_f² L_f /(1°) (Gilruth/Raymer eq. 16.25 — the SAME term its neutral-point estimate
 //   uses, so the simulated static margin and staticMarginEst agree) and yaw = 1.3·Vol·(H/W) (Raymer eq. 16.48).
 //
+// UNSTEADY SEPARATION, FLAP-DEPENDENT STALL, DOWNWASH LAG (physics audit F15)
+//   Flap-dependent stall angle: the attached-flow window of the blend is shifted by the flap,
+//     α0⁺ → α0⁺ − k_s τ δ_K,  α0⁻ → α0⁻ + k_s τ δ_K   (TE-down flap: earlier positive stall, later negative stall)
+//   so C_L,max rises by (1 − k_s) of the flap's lift increment at fixed α. k_s(E) = k_LE(E)·(g0 + (1 − g0)E):
+//     k_LE = (1 − θ_f/π)/τ_th(E) is the thin-airfoil leading-edge-suction criterion (the flap's share of the A0 term,
+//     A0 = α + δ(1 − θ_f/π), per unit effective angle τ_th δ; → 0.5 for E → 0, exactly 1 for an all-moving surface,
+//     whose stall is then purely geometric in α + δ), g0 = 0.5 the viscous reduction calibrated so that a plain flap of
+//     E = 0.2–0.3 at large deflection lowers α_stall by 2.8–4.0° (measured 2–4°, Abbott & von Doenhoff plain/split-flap
+//     data) and ΔC_L,max/ΔC_L(α) = 1 − k_s ≈ 0.66 at E = 0.25 (DATCOM/Raymer plain-flap range 0.6–0.9).
+//     k_s = 0.32 / 0.34 / 0.39 / 1 at E = 0.2 / 0.25 / 0.35 / 1. Switch: surface.flapStall === false restores the old
+//     flap-independent window (builder: model.aero.flapStall).
+//   Separation lag (Goman–Khrabrov state-space form, per strip): the static attached-flow weight x0(α, δ) = 1 − σ(α, δ)
+//   of the blend above is replaced by an integrated separation state x ∈ [0, 1] (1 = attached):
+//       ẏ = (x0(α, δ) − y)/τ2,   ẋ = (y − x)/τ1,   τ1 = T1 c/V,  τ2 = T2 c/V   (c strip chord, V local in-plane speed)
+//   y is a first-order realisation of Goman–Khrabrov's input delay x0(α − τ2 α̇) (identical to first order in τ2 α̇;
+//   it needs no α̇, so rotor wash, turbulence, flap and tilt motions all enter consistently, and it is bounded in [0, 1]
+//   through reverse flow because x0, not α, is lagged), x the separation-point relaxation. Defaults T1 = 3, T2 = 1
+//   (convective times c/V): Leishman–Beddoes T_f = 3 / T_p = 1.7 semichords (= 1.5 / 0.85 c/V, NACA 0012), the
+//   Hansen–Gaunaa–Madsen / HAWC2 values T_f = 6 / T_p = 1.5 semichords (= 3 / 0.75 c/V) for thick wind-turbine
+//   sections; ramp-up data (Jumper et al. 1987) put the dynamic-stall delay at ≈ 5° at α̇c/(2V) = 0.01, i.e.
+//   (T1 + T2) ≈ 4.4 c/V. Plausible range T1 1.5–4.5, T2 0.5–2. Force blend C = x_e C_att + (1 − x_e) C_plate with
+//     x_e = x0 + w (min(x, x_cap) − x0),  w = V⁴/(V⁴ + V_lo⁴)  (V_lo = 1 m/s: static at very low dynamic pressure)
+//   x_cap = the blend window widened by Δα_max = 15° on both sides (bounded dynamic-stall delay: the linear lag would
+//   otherwise keep the flow attached far beyond the measured delays at very high pitch rates). In steady flow x = y = x0
+//   and the static model is recovered exactly. τ uses V_eff = √(V² + V_lo²) and is floored at τ_min = 2 ms (below that
+//   the lag is immaterial; keeps RK4 well inside its stability limit for dt ≤ 4 ms).
+//   Downwash lag at aft surfaces: ε̇ = (ε_qs − ε)/τ_d, τ_d = l_t/V_eff (wing-to-surface distance l_t, free-stream speed),
+//   ε_qs the quasi-steady value above; gives the classical C_mα̇ tail term, ε = ε_qs in steady flight.
+//   States: ctx.ds = { x (state array), base, dot (derivative output) | init (equilibrium output), T1, T2, maxDelay,
+//   vLow, tauMin } with ctx.dsOff (this surface's local offset: 2 states per strip, y then x; −1 = static) and
+//   ctx.dwOff / ctx.dwArm (downwash-lag state, −1 = quasi-steady); physics/model.js integrates them with RK4. Without
+//   ctx.ds (trim, controller models, analysis) the static model is used. details[i].sigma is the separation actually
+//   used, details[i].sigmaStatic the static one, details[i].xSep the state.
+//
 // NOTES / ASSUMPTIONS
-//   * Quasi-steady (no dynamic stall lag, no downwash lag). Uniform 3-D lift slope per strip (no
+//   * Separation lag only (above): no attached-flow circulation lag (Wagner/Theodorsen), no added mass, no
+//     dynamic-stall vortex lift / shedding, no static (bistable) low-Re hysteresis. Uniform 3-D lift slope per strip (no
 //     spanwise lift-distribution solve): adequate for loads/damping, tip loss not modelled.
 //     Lifting-line check (elliptic wing): antisymmetric loading has twice the induced effect of the
 //     symmetric mode, C_lp,LL = −(a0/8)·πA/(πA + 2a0), while strips with the 3-D slope give
 //     −(a0/8)·πA/(πA + a0): roll damping (and aileron power) are ≈ +19 % high at A = 8, a0 = 5.8;
 //     their ratio — steady roll rate per aileron — is unaffected.
-//   * The stall blend σ(α) is a function of the geometric strip α only; a flap shifts C_L but not the
-//     stall angle (K′ saturation stands in for flap-flow separation). This is right for plain flaps
-//     (E ≲ 0.5: measured α_stall drops only 2–4° at large δ) but WRONG for an all-moving surface
-//     (τ = 1, E = 1): such a "flap" at δ = 45° would give C_L ≈ 2 with σ = 0, instead of the stalled
-//     plate's ≈ 0.75. Model stabilators / all-moving fins / tailsitter whole-panel controls with a
-//     tilt servo on the panel (tiltServo/pivot/hinge): the panel axes rotate, so α, stall and the
-//     plate branch are all consistent.
+//   * The stall window moves with the flap (k_s above; F15). With surface.flapStall === false it is a
+//     function of the geometric strip α only (the pre-F15 model), which is right for plain flaps to
+//     within 2–4° but WRONG for an all-moving surface (τ = 1, E = 1). Model stabilators / all-moving
+//     fins / tailsitter whole-panel controls preferably with a tilt servo on the panel
+//     (tiltServo/pivot/hinge): the panel axes rotate, so α, stall and the plate branch are all consistent
+//     (the K′ large-deflection saturation would otherwise still apply to an E = 1 "flap").
 //   * Reversed flow (|α| → 180°) uses the plate branch only: dC_L/dα ≈ C_D90/0.56 ≈ 2.3 /rad near
 //     ±180° (research §1.6 suggests ≈ 0.75 C_Lα with a separate attached reversed-flow sigmoid).
-//   * ctx.washAt(r, surface.washFrom) is called with the surface's washFrom filter as a 2nd argument
-//     (implementations may ignore it); washFrom === 'none' skips the call. A falsy return = no wash.
+//   * ctx.washAt(r, element.washFrom, element) is called with the surface's / body's washFrom selector (wake-selector
+//     contract, rotor.js resolveWashSelector: 'all' | 'none' | [ids/names/'own'] | { exclude: [...] }) and the element
+//     itself (for 'own' = element.rotor); washFrom === 'none' skips the call. A falsy return = no wash.
+//   * ctx.servoRate (optional, rad/s per servo) adds the hinge velocity of tilting strips / attached bodies (F06).
+//   * ctx.hingeM (optional Float64Array(3·nServos)): the aerodynamic moment of every tilting surface / attached body about
+//     its own pivot is ADDED to hingeM[3j..3j+2] (j = its tilt servo) for the hinge-moment / servo-load model (F22).
 //     The point array passed to washAt is a reused scratch array: washAt must not retain it.
 //   * Allocation-free inner loop: per-surface axes/rotation are computed once per call; strip flap
 //     angles use module-level scratch arrays (this module is not re-entrant from inside washAt).
@@ -129,6 +177,9 @@ const FLAP_DRAG_W = 4;                  // width (deg) of the C¹ quadratic blen
 const REV_DRAG_K = 0.75;                // friction drag rises to (1 + 2·0.75)·cd0 in reversed flow
 const DEFAULT_TAU = 0.472;              // flapTau(0.25), used when a surface has no flaps
 const DEFAULT_ALPHA_STALL = 14 * DEG;   // used only if airfoil.alphaStall is missing/invalid
+const FLAP_STALL_G0 = 0.5;              // viscous reduction of the thin-airfoil LE-suction stall shift (see header, F15)
+/** Separation-lag / downwash-lag defaults (F15, see header): T1, T2 in convective times c/V; maxDelay rad; vLow m/s; tauMin s. */
+export const DYN_STALL_DEFAULTS = Object.freeze({ T1: 3.0, T2: 1.0, maxDelay: 15 * DEG, vLow: 1.0, tauMin: 0.002 });
 
 // ------------------------------------------------------------------------------------------------
 // Surface-level helpers
@@ -181,14 +232,16 @@ function flapProps(tau) {
     }
     E = 0.5 * (lo + hi);
   }
-  let km;
-  if (E <= 1e-9) km = Math.PI / 2;            // limit E → 0
-  else if (E >= 1) km = 0;                    // all-moving surface pivoting at c/4
+  let km, ks;
+  if (E <= 1e-9) { km = Math.PI / 2; ks = 0.5 * FLAP_STALL_G0; }   // limit E → 0
+  else if (E >= 1) { km = 0; ks = 1; }                            // all-moving surface pivoting at c/4
   else {
     const th = Math.acos(2 * E - 1);
     km = (0.5 * Math.sin(th) * (1 - Math.cos(th))) / thinAirfoilTau(E);
+    // stall-window shift per unit τδ (F15): thin-airfoil LE-suction share × viscous reduction (see header)
+    ks = ((1 - th / Math.PI) / thinAirfoilTau(E)) * (FLAP_STALL_G0 + (1 - FLAP_STALL_G0) * E);
   }
-  p = { E, km };
+  p = { E, km, ks };
   if (flapCache.size > 256) flapCache.clear();
   flapCache.set(tau, p);
   return p;
@@ -201,6 +254,10 @@ export function flapMomentFactor(tau) {
 /** Flap chord ratio E recovered from tau (inverse of flapTau). */
 export function flapChordRatioFromTau(tau) {
   return flapProps(tau).E;
+}
+/** Stall-window shift factor k_s (Δα_stall = −k_s·τ·δ_K, F15) for a flap of effectiveness tau. */
+export function flapStallFactor(tau) {
+  return flapProps(tau).ks;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -220,9 +277,13 @@ function defaultTau(surface) {
  * @param tauStrip optional τ of the flap on this strip (to recover δ = deltaEff/τ and E);
  *                 default: surface.flaps[0].tau
  * @param out      optional result object to fill (allocation-free use)
- * @returns { CL, CD, Cm, sigma }
+ * @param xDyn     optional separation state x ∈ [0, 1] (1 = attached) replacing the static attached-flow weight
+ *                 (F15 separation lag); omitted / NaN / negative → static blend
+ * @param wDyn     weight of the dynamic state (0 → static, 1 → fully dynamic; low-dynamic-pressure fallback), default 1
+ * @param maxDelay widening (rad) of the attached-flow window that bounds x (maximum dynamic-stall delay), default 15°
+ * @returns { CL, CD, Cm, sigma (separation weight used), sigmaStatic (static σ at this α, δ), att0 (= 1 − sigmaStatic) }
  */
-export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
+export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out, xDyn, wDyn = 1, maxDelay = DYN_STALL_DEFAULTS.maxDelay) {
   const af = surface.airfoil;
   const CLa = surface.CLalpha;
   // Robust defaults (a missing field must not turn the whole simulation into NaN):
@@ -233,15 +294,8 @@ export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
   const cd0 = af.cd0 || 0;
   const cd90 = af.cd90 > 0 ? af.cd90 : cd90FromAR(surface.AR);
 
-  // --- B&M blending weight, overflow-safe form
-  let x1 = Mb * (a0p - alpha), x2 = Mb * (alpha + a0n);
-  if (x1 > EXP_CLAMP) x1 = EXP_CLAMP; else if (x1 < -EXP_CLAMP) x1 = -EXP_CLAMP;
-  if (x2 > EXP_CLAMP) x2 = EXP_CLAMP; else if (x2 < -EXP_CLAMP) x2 = -EXP_CLAMP;
-  const att = 1 / ((1 + Math.exp(-x1)) * (1 + Math.exp(-x2)));
-  const sig = 1 - att;
-
   // --- flap terms
-  let dAtt = 0, cmFlap = 0, cdFlap = 0, dAlphaPlate = 0, plateLen = 1;
+  let dAtt = 0, cmFlap = 0, cdFlap = 0, dAlphaPlate = 0, plateLen = 1, aP = a0p, aN = a0n;
   if (deltaEff) {
     const tau = tauStrip > 0 ? tauStrip : defaultTau(surface);
     const fp = flapProps(tau);
@@ -258,7 +312,29 @@ export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
     const ca = 1 - fp.E + fp.E * Math.cos(delta), sb = fp.E * Math.sin(delta);
     dAlphaPlate = Math.atan2(sb, ca);
     plateLen = Math.sqrt(ca * ca + sb * sb);
+    // flap-dependent stall window (F15): the attached-flow window moves by −k_s τ δ_K
+    if (surface.flapStall !== false) { const sh = fp.ks * dAtt; aP = a0p - sh; aN = a0n + sh; }
   }
+
+  // --- B&M blending weight (static attached-flow weight x0), overflow-safe form
+  let x1 = Mb * (aP - alpha), x2 = Mb * (alpha + aN);
+  if (x1 > EXP_CLAMP) x1 = EXP_CLAMP; else if (x1 < -EXP_CLAMP) x1 = -EXP_CLAMP;
+  if (x2 > EXP_CLAMP) x2 = EXP_CLAMP; else if (x2 < -EXP_CLAMP) x2 = -EXP_CLAMP;
+  const e1 = Math.exp(-x1), e2 = Math.exp(-x2);
+  const att0 = 1 / ((1 + e1) * (1 + e2));
+  let att = att0;
+  if (xDyn >= 0) {
+    // separation state (F15): bounded by the window widened by maxDelay (e^{−(x + MΔ)} = e^{−x}·e^{−MΔ}, one exp),
+    // blended to static at low dynamic pressure
+    let xd = xDyn > 1 ? 1 : xDyn;
+    if (xd > att0) {
+      const k = Math.exp(-Mb * maxDelay);
+      const cap = 1 / ((1 + e1 * k) * (1 + e2 * k));
+      if (xd > cap) xd = cap > att0 ? cap : att0;
+    }
+    att = att0 + (wDyn >= 1 ? 1 : wDyn > 0 ? wDyn : 0) * (xd - att0);
+  }
+  const sig = 1 - att;
 
   // --- attached branch
   const CLatt = (af.cl0 || 0) + CLa * (alpha + dAtt);
@@ -281,6 +357,8 @@ export function liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out) {
   o.CD = att * CDatt + sig * CDp;
   o.Cm = att * Cmatt + sig * Cmp;
   o.sigma = sig;
+  o.sigmaStatic = 1 - att0;
+  o.att0 = att0;
   return o;
 }
 
@@ -387,17 +465,18 @@ let scrTauW = new Float64Array(64);    // Σ τ |δ| per strip
 let scrW = new Float64Array(64);       // Σ |δ| per strip
 let scrTau1 = new Float64Array(64);    // τ of the first active flap on the strip
 let scrMixed = new Uint8Array(64);     // 1 if flaps of different τ are active on the strip
-const COEF = { CL: 0, CD: 0, Cm: 0, sigma: 0 };
+const COEF = { CL: 0, CD: 0, Cm: 0, sigma: 0, sigmaStatic: 0, att0: 1 };
 const ZERO3 = [0, 0, 0];
 const RP = [0, 0, 0];                  // scratch point passed to washAt (callee must not retain it)
 
 /**
  * Aerodynamic force and moment of one Surface (body frame, moment about the CG).
  * @param surface Surface (SPEC §2.1)
- * @param ctx { vBody, omega, windBody, rho, servoPos, washAt, alphaWing, sigmaWing }
- * @param details optional array; details[i] receives { pos, alpha, CL, CD, Cm, sigma, q, V, F } per strip
- * @returns { F:[3], M:[3], alphaMean, sigmaMean }  (alphaMean/sigmaMean: area-weighted, w/o downwash —
- *          handy as ctx.alphaWing / ctx.sigmaWing for downstream surfaces)
+ * @param ctx { vBody, omega, windBody, rho, servoPos, washAt, alphaWing, sigmaWing } (+ optional servoRate, hingeM and the
+ *            F15 aerodynamic states ds, dsOff, dwOff, dwArm: see header)
+ * @param details optional array; details[i] receives { pos, alpha, CL, CD, Cm, sigma, sigmaStatic, xSep, q, V, F } per strip
+ * @returns { F:[3], M:[3], alphaMean, sigmaMean, eps, epsQS }  (alphaMean/sigmaMean: area-weighted, w/o downwash —
+ *          handy as ctx.alphaWing / ctx.sigmaWing for downstream surfaces; eps / epsQS: downwash angle used / quasi-steady)
  */
 export function surfaceForces(surface, ctx, details) {
   const strips = surface.strips;
@@ -412,14 +491,53 @@ export function surfaceForces(surface, ctx, details) {
   const A = computeAxes(surface, servoPos, AX);
   const { x0, x1, x2, y0, y1, y2, z0, z1, z2 } = A;
   const R = A.R, tilt = A.tilt, px = A.px, py = A.py, pz = A.pz;
+  // hinge velocity δ̇ k × (r − pivot) of a tilting surface (F06)
+  let hr = 0, hkx = 0, hky = 0, hkz = 0, hpx = 0, hpy = 0, hpz = 0;
+  {
+    const ts = surface.tiltServo;
+    if (ctx.servoRate && ts !== undefined && ts !== null && ts >= 0 && surface.hinge) {
+      hr = ctx.servoRate[ts] || 0;
+      if (hr) {
+        const k = surface.hinge, pv = surface.pivot || ZERO3;
+        hkx = hr * k[0]; hky = hr * k[1]; hkz = hr * k[2]; hpx = pv[0]; hpy = pv[1]; hpz = pv[2];
+      }
+    }
+  }
+
+  // F15 aerodynamic states (see header): separation lag per strip, downwash lag per surface
+  const ds = ctx.ds || null;
+  const dsOff = ds && ctx.dsOff >= 0 ? ctx.dsOff : -1;
+  const dsInit = ds ? ds.init || null : null, dsDot = ds ? ds.dot || null : null;
+  const dsX = ds ? ds.x : null, dsBase = ds ? ds.base || 0 : 0;
+  const vLow = ds && ds.vLow > 0 ? ds.vLow : DYN_STALL_DEFAULTS.vLow;
+  const tauMin = ds && ds.tauMin > 0 ? ds.tauMin : DYN_STALL_DEFAULTS.tauMin;
+  const dsT1 = ds && ds.T1 >= 0 ? ds.T1 : DYN_STALL_DEFAULTS.T1, dsT2 = ds && ds.T2 >= 0 ? ds.T2 : DYN_STALL_DEFAULTS.T2;
+  const dsMaxDelay = ds && ds.maxDelay >= 0 ? ds.maxDelay : DYN_STALL_DEFAULTS.maxDelay;
+  const vLow2 = vLow * vLow, vLow4 = vLow2 * vLow2;
 
   // downwash angle (same for every strip of this surface)
-  let cE = 1, sE = 0;
+  let cE = 1, sE = 0, epsUsed = 0, epsQS = 0;
   if (surface.downwash) {
     const dw = surface.downwash;
     const sw = ctx.sigmaWing || 0;
     const eps = (1 - sw) * ((dw.eps0 || 0) + (dw.dEpsDAlpha || 0) * (ctx.alphaWing || 0));
-    if (eps) { cE = Math.cos(eps); sE = Math.sin(eps); }
+    epsQS = eps; epsUsed = eps;
+    const dwOff = ds && ctx.dwOff >= 0 ? ctx.dwOff : -1;
+    if (dwOff >= 0) {
+      if (dsInit) dsInit[dwOff] = eps;   // equilibrium (first step of a fresh state)
+      else if (dsX) {
+        // downwash lag (F15): ε̇ = (ε_qs − ε)/τ_d, τ_d = l_t / V_eff
+        epsUsed = dsX[dsBase + dwOff];
+        if (dsDot) {
+          const fx = vb[0] - wb[0], fy = vb[1] - wb[1], fz = vb[2] - wb[2];
+          const Ve = Math.sqrt(fx * fx + fy * fy + fz * fz + vLow2);
+          let td = (ctx.dwArm > 0 ? ctx.dwArm : 0) / Ve;
+          if (td < tauMin) td = tauMin;
+          dsDot[dwOff] = (eps - epsUsed) / td;
+        }
+      }
+    }
+    if (epsUsed) { cE = Math.cos(epsUsed); sE = Math.sin(epsUsed); }
   }
 
   // flap angles per strip
@@ -466,8 +584,13 @@ export function surfaceForces(surface, ctx, details) {
     let wwx = 0, wwy = 0, wwz = 0;
     if (washAt) {
       RP[0] = rx; RP[1] = ry; RP[2] = rz;
-      const ww = washAt(RP, washFrom);
+      const ww = washAt(RP, washFrom, surface);
       if (ww) { wwx = ww[0]; wwy = ww[1]; wwz = ww[2]; }
+    }
+    // the strip's own hinge motion is not free stream: added with the wash, after the downwash rotation
+    if (hr) {
+      const dx = rx - hpx, dy = ry - hpy, dz = rz - hpz;
+      wwx -= hky * dz - hkz * dy; wwy -= hkz * dx - hkx * dz; wwz -= hkx * dy - hky * dx;
     }
     let uGeo, wGeo, u, w;                // *Geo: in-plane components without downwash (for alphaMean)
     if (sE !== 0) {
@@ -493,7 +616,23 @@ export function surfaceForces(surface, ctx, details) {
       // 1e-6 grid so the τ→(E, k_m) cache stays bounded and hot.
       tauS = scrMixed[i] ? Math.round((scrTauW[i] / scrW[i]) * 1e6) * 1e-6 : scrTau1[i];
     }
-    liftingSurfaceCoeffs(alpha, dEff, surface, tauS, COEF);
+    if (dsOff >= 0 && dsX && !dsInit) {
+      // separation-lag state (F15): x for the force, ẏ = (x0 − y)/τ2, ẋ = (y − x)/τ1
+      const k = dsBase + dsOff + 2 * i;
+      const V4 = V2 * V2;
+      liftingSurfaceCoeffs(alpha, dEff, surface, tauS, COEF, dsX[k + 1] < 0 ? 0 : dsX[k + 1], V4 / (V4 + vLow4), dsMaxDelay);
+      if (dsDot) {
+        const cv = st.chord / Math.sqrt(V2 + vLow2);
+        let t1 = dsT1 * cv, t2 = dsT2 * cv;
+        if (t1 < tauMin) t1 = tauMin;
+        if (t2 < tauMin) t2 = tauMin;
+        dsDot[dsOff + 2 * i] = (COEF.att0 - dsX[k]) / t2;
+        dsDot[dsOff + 2 * i + 1] = (dsX[k] - dsX[k + 1]) / t1;
+      }
+    } else {
+      liftingSurfaceCoeffs(alpha, dEff, surface, tauS, COEF);
+      if (dsOff >= 0 && dsInit) { dsInit[dsOff + 2 * i] = COEF.att0; dsInit[dsOff + 2 * i + 1] = COEF.att0; }
+    }
 
     const G2 = sE !== 0 ? uGeo * uGeo + wGeo * wGeo : V2;
     if (G2 > 1e-24) { const iv = area / Math.sqrt(G2); aSin += iv * wGeo; aCos += iv * uGeo; }
@@ -526,6 +665,8 @@ export function surfaceForces(surface, ctx, details) {
       d.pos[0] = rx; d.pos[1] = ry; d.pos[2] = rz;
       d.F[0] = fx; d.F[1] = fy; d.F[2] = fz;
       d.alpha = alpha; d.CL = COEF.CL; d.CD = COEF.CD; d.Cm = COEF.Cm; d.sigma = COEF.sigma;
+      d.sigmaStatic = COEF.sigmaStatic;
+      d.xSep = dsOff >= 0 && dsX && !dsInit ? dsX[dsBase + dsOff + 2 * i + 1] : NaN;
       d.q = q; d.V = Math.sqrt(V2);
     }
   }
@@ -536,42 +677,114 @@ export function surfaceForces(surface, ctx, details) {
     M: [Mx, My, Mz],
     alphaMean: areaSum > 0 ? Math.atan2(aSin, aCos) : 0,
     sigmaMean: areaSum > 0 ? sigSum / areaSum : 0,
+    eps: epsUsed, epsQS,
   };
 }
 
 /**
+ * Pose of drag body `b` at servo positions `servoPos` (see header, BODY DRAG): { pos (body frame), R (local → body
+ * rotation, row-major Float64Array(9), or null = identity), delta }. Bodies without b.tiltServo ≥ 0 (or at δ = 0)
+ * return their stored pos and R = null. `out` (optional) is filled and returned (allocation-free use).
+ */
+export function bodyPose(b, servoPos, out) {
+  const o = out || { pos: [0, 0, 0], R: null, delta: 0 };
+  const ts = b.tiltServo;
+  const d = ts !== undefined && ts !== null && ts >= 0 && b.hinge && servoPos ? servoPos[ts] || 0 : 0;
+  o.delta = d;
+  if (!d) {
+    o.pos[0] = b.pos[0]; o.pos[1] = b.pos[1]; o.pos[2] = b.pos[2]; o.R = null;
+    return o;
+  }
+  const k = b.hinge, pv = b.pivot || ZERO3;
+  const c = Math.cos(d), sn = Math.sin(d), t = 1 - c, kx = k[0], ky = k[1], kz = k[2];
+  const R = o.R instanceof Float64Array ? o.R : new Float64Array(9);
+  R[0] = c + t * kx * kx;      R[1] = t * kx * ky - sn * kz; R[2] = t * kx * kz + sn * ky;
+  R[3] = t * kx * ky + sn * kz; R[4] = c + t * ky * ky;      R[5] = t * ky * kz - sn * kx;
+  R[6] = t * kx * kz - sn * ky; R[7] = t * ky * kz + sn * kx; R[8] = c + t * kz * kz;
+  const dx = b.pos[0] - pv[0], dy = b.pos[1] - pv[1], dz = b.pos[2] - pv[2];
+  o.pos[0] = pv[0] + R[0] * dx + R[1] * dy + R[2] * dz;
+  o.pos[1] = pv[1] + R[3] * dx + R[4] * dy + R[5] * dz;
+  o.pos[2] = pv[2] + R[6] * dx + R[7] * dy + R[8] * dz;
+  o.R = R;
+  return o;
+}
+
+const BPOSE = { pos: [0, 0, 0], R: new Float64Array(9), delta: 0 };
+const BP = [0, 0, 0];                  // scratch point passed to washAt for bodies (callee must not retain it)
+
+/**
  * Parasite drag of bluff bodies (fuselage, booms, nacelles, gear, stopped props, ...) and the free (Munk) moment of
  * bodies that carry `munk` (see header).
- * DragBody = { name, pos (body), CdA:[x,y,z] (m², body axes), washFrom?, munk?: { pitch, yaw } (m³) }
+ * DragBody = { name, pos (body, δ = 0 pose), CdA:[x,y,z] (m², local axes = body axes at δ = 0), washFrom?, munk?: { pitch, yaw } (m³),
+ *              tiltServo?, pivot?, hinge? (attached to a tilt assembly), rotor? (parent rotor index, for washFrom 'own') }
+ * ctx as surfaceForces (servoPos, servoRate, washAt, hingeM).
  * @returns { F:[3], M:[3] }
  */
 export function bodyDragForces(bodies, ctx) {
   const rho = ctx.rho;
   const vb = ctx.vBody || ZERO3, om = ctx.omega || ZERO3, wb = ctx.windBody || ZERO3;
   const p0 = om[0], q0 = om[1], r0 = om[2];
+  const servoPos = ctx.servoPos, servoRate = ctx.servoRate, hingeM = ctx.hingeM;
   let Fx = 0, Fy = 0, Fz = 0, Mx = 0, My = 0, Mz = 0;
   for (let i = 0; i < bodies.length; i++) {
     const b = bodies[i];
-    const rx = b.pos[0], ry = b.pos[1], rz = b.pos[2];
+    const ts = b.tiltServo;
+    const att = ts !== undefined && ts !== null && ts >= 0 && b.hinge;
+    let rx = b.pos[0], ry = b.pos[1], rz = b.pos[2], R = null;
+    if (att && servoPos && servoPos[ts]) {
+      const ps = bodyPose(b, servoPos, BPOSE);
+      rx = ps.pos[0]; ry = ps.pos[1]; rz = ps.pos[2]; R = ps.R;
+    }
     let Vx = vb[0] + q0 * rz - r0 * ry - wb[0];
     let Vy = vb[1] + r0 * rx - p0 * rz - wb[1];
     let Vz = vb[2] + p0 * ry - q0 * rx - wb[2];
+    if (att && servoRate && servoRate[ts]) {
+      // hinge velocity δ̇ k × (r − pivot) (F06)
+      const hr = servoRate[ts], hk = b.hinge, pv = b.pivot || ZERO3;
+      const dx = rx - pv[0], dy = ry - pv[1], dz = rz - pv[2];
+      Vx += hr * (hk[1] * dz - hk[2] * dy); Vy += hr * (hk[2] * dx - hk[0] * dz); Vz += hr * (hk[0] * dy - hk[1] * dx);
+    }
     if (ctx.washAt && b.washFrom !== 'none') {
-      const ww = ctx.washAt(b.pos, b.washFrom === undefined ? 'all' : b.washFrom);
+      BP[0] = rx; BP[1] = ry; BP[2] = rz;
+      const ww = ctx.washAt(BP, b.washFrom === undefined ? 'all' : b.washFrom, b);
       if (ww) { Vx -= ww[0]; Vy -= ww[1]; Vz -= ww[2]; }
     }
     const Vn = Math.sqrt(Vx * Vx + Vy * Vy + Vz * Vz);
     const k = -0.5 * rho * Vn;
-    const fx = k * b.CdA[0] * Vx, fy = k * b.CdA[1] * Vy, fz = k * b.CdA[2] * Vz;
-    Fx += fx; Fy += fy; Fz += fz;
-    Mx += ry * fz - rz * fy;
-    My += rz * fx - rx * fz;
-    Mz += rx * fy - ry * fx;
+    // local-axis velocity (identity in the δ = 0 pose)
+    let ux = Vx, uy = Vy, uz = Vz;
+    if (R) {
+      ux = R[0] * Vx + R[3] * Vy + R[6] * Vz;
+      uy = R[1] * Vx + R[4] * Vy + R[7] * Vz;
+      uz = R[2] * Vx + R[5] * Vy + R[8] * Vz;
+    }
+    const flx = k * b.CdA[0] * ux, fly = k * b.CdA[1] * uy, flz = k * b.CdA[2] * uz;
+    let mlx = 0, mly = 0, mlz = 0;
     const mk = b.munk;
     if (mk) {
-      const h = 0.5 * rho * Vx;
-      My += h * (mk.pitch || 0) * Vz;
-      Mz -= h * (mk.yaw || 0) * Vy;
+      const h = 0.5 * rho * ux;
+      mly = h * (mk.pitch || 0) * uz;
+      mlz = -h * (mk.yaw || 0) * uy;
+    }
+    let fx = flx, fy = fly, fz = flz, mfx = mlx, mfy = mly, mfz = mlz;
+    if (R) {
+      fx = R[0] * flx + R[1] * fly + R[2] * flz;
+      fy = R[3] * flx + R[4] * fly + R[5] * flz;
+      fz = R[6] * flx + R[7] * fly + R[8] * flz;
+      mfx = R[0] * mlx + R[1] * mly + R[2] * mlz;
+      mfy = R[3] * mlx + R[4] * mly + R[5] * mlz;
+      mfz = R[6] * mlx + R[7] * mly + R[8] * mlz;
+    }
+    Fx += fx; Fy += fy; Fz += fz;
+    Mx += ry * fz - rz * fy + mfx;
+    My += rz * fx - rx * fz + mfy;
+    Mz += rx * fy - ry * fx + mfz;
+    if (att && hingeM) {
+      // aerodynamic moment of the attached body about its own pivot (servo-load model, F22)
+      const pv = b.pivot || ZERO3, dx = rx - pv[0], dy = ry - pv[1], dz = rz - pv[2], j = 3 * ts;
+      hingeM[j] += dy * fz - dz * fy + mfx;
+      hingeM[j + 1] += dz * fx - dx * fz + mfy;
+      hingeM[j + 2] += dx * fy - dy * fx + mfz;
     }
   }
   return { F: [Fx, Fy, Fz], M: [Mx, My, Mz] };

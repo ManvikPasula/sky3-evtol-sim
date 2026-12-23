@@ -43,6 +43,19 @@
 //
 // POWER: P_bus = V·I/η_ESC when the bridge draws power (V·I > 0) and V·I·η_ESC when it returns power (V·I < 0,
 // regenerative braking or diode rectification): the pack is charged, usedAh/usedJ decrease. P_bus = 0 for a phase short.
+//
+// BUS-COUPLED FORM (physics audit F01; used by the plant, model.js, through propulsion.solveBus). At a fixed rotor state
+// (Ω, Q_aero, Ω_cmd) everything except the duty saturation is independent of the bus voltage, so the ESC is split into
+//   escPrepare(rotor, Ω_cmd, Ω, Q_aero) — the V-independent part (back-EMF e = ΩKt, governor current I_req, mode), and
+//   escAtBus(prep, V_bus, k)            — the operating point at bus voltage V_bus with the motoring current commands
+//                                          scaled by k ∈ [0, 1] (load shedding by the bus protection; 1 = none).
+// Regulated paths (governor): I = k·I_req when e + k·I_req·Rm lies inside [V_min, V_bus] (V_min = 0, or −V_bus for 'hold'),
+// else the terminal voltage is clamped to that bound and I = (V_clamp − e)/Rm. Unregulated paths (free-wheel diodes, 'short'
+// phase short) carry I = (V_t − e)/Rm without an ESC current clamp (diodes and a short cannot limit current). In every path
+// the motor energy balance holds exactly:  V_t·I = Q_m·Ω + I²·Rm + Kt·I0·sgn(Ω)·Ω  (electrical = shaft + copper + no-load),
+// and the ESC loss P_bus − V_t·I ≥ 0 sits on the bus side. escGovernor/motorCurrent are the original single-voltage form
+// (same result on every regulated path; motorCurrent additionally clamps the unregulated free-wheel/short current).
+// unpowered (brownout: BMS open, ESC logic off): bridge open, I = 0, no bus power.
 
 import { clamp } from '../core/math.js';
 import { estimateRotorInertia } from './rotor.js';
@@ -154,3 +167,81 @@ export function motorOperatingPoint(motor, Vapplied, Omega) {
   const Pshaft = Qm * Omega;
   return { I, Qm, Pelec, Pshaft, eta: Pelec > 0 && Pshaft > 0 ? Pshaft / Pelec : 0 };
 }
+
+// ------------------------------------------------------------------------------------------ bus-coupled ESC (F01)
+export const ESC_REGULATED = 0, ESC_FREEWHEEL = 1, ESC_SHORT = 2;
+
+/**
+ * Bus-voltage-independent part of the ESC + governor at a fixed rotor state. Fills and returns `out`:
+ * { kind (ESC_REGULATED | ESC_FREEWHEEL | ESC_SHORT), hold, e (back-EMF Ω·Kt, V), Ireq (governor current, A, clamped to
+ *   [−I_brake, Imax]), Kt, Rm, I0, Omega, eta (ESC efficiency), Ibrake, braking }.
+ */
+export function escPrepare(rotor, OmegaCmd, Omega, Qload, out = {}) {
+  const m = rotor.motor;
+  const Kt = kvToKt(m.Kv), Rm = m.Rm, I0 = m.I0 ?? 0;
+  const Ib = brakeCurrentLimit(m, rotor);
+  const mode = rotor.escBrake;
+  const stop = !(OmegaCmd > 0);
+  out.Kt = Kt; out.Rm = Rm; out.I0 = I0; out.Omega = Omega; out.e = Omega * Kt; out.Ibrake = Ib;
+  const ee = rotor.escEff ?? 0.95;
+  out.eta = ee > 0 && ee < 1 ? ee : 1;
+  out.hold = false; out.Ireq = 0;
+  if (stop && mode === false) { out.kind = ESC_FREEWHEEL; out.braking = false; return out; }
+  if (stop && mode === 'short') { out.kind = ESC_SHORT; out.braking = true; return out; }
+  out.kind = ESC_REGULATED;
+  out.hold = mode === 'hold';
+  const J = rotorInertia(rotor);
+  const tau = governorTau(rotor);
+  const target = stop ? 0 : OmegaCmd;
+  const sg = clamp(Omega / OMEGA_FRICTION_EPS, -1, 1);
+  let Ireq = (Qload || 0) / Kt + I0 * sg + (J * (target - Omega)) / (Kt * tau);
+  const Imax = m.Imax ?? Infinity;
+  if (Ireq > Imax) Ireq = Imax; else if (Ireq < -Ib) Ireq = -Ib;
+  out.Ireq = Ireq;
+  out.braking = stop || Ireq < 0;
+  return out;
+}
+
+/**
+ * Battery-side bus power (W) of a prepared ESC at bus voltage V with motoring commands scaled by k — the hot path of
+ * the bus solve (no allocation). Same physics as escAtBus.
+ */
+export function escBusPower(p, V, k = 1, powered = true) {
+  if (!powered) return 0;
+  let Vt, I;
+  if (!(V > 0)) { Vt = 0; I = -p.e / p.Rm; }
+  else if (p.kind === ESC_REGULATED) {
+    const Ir = p.Ireq > 0 ? k * p.Ireq : p.Ireq;
+    const Vd = p.e + Ir * p.Rm, Vmin = p.hold ? -V : 0;
+    if (Vd > V) { Vt = V; I = (V - p.e) / p.Rm; } else if (Vd < Vmin) { Vt = Vmin; I = (Vmin - p.e) / p.Rm; } else { Vt = Vd; I = Ir; }
+  } else if (p.kind === ESC_FREEWHEEL) { Vt = p.e > V ? V : p.e < -V ? -V : p.e; I = (Vt - p.e) / p.Rm; }
+  else { Vt = 0; I = -p.e / p.Rm; }
+  const Pm = Vt * I;
+  return Pm > 0 ? Pm / p.eta : Pm * p.eta;
+}
+
+/**
+ * Full operating point of a prepared ESC at bus voltage V (k: motoring-command scale, powered: false = brownout, bridge
+ * open). Returns { Vapplied, I, duty, Pbus, Pelec (= V_t·I, motor terminals), Qm, Pshaft, Pcopper, Pnoload, Pesc, braking }.
+ */
+export function escAtBus(p, V, k = 1, powered = true, out = null) {
+  let Vt, I;
+  if (!powered) { Vt = p.e; I = 0; }
+  else if (!(V > 0)) { Vt = 0; I = -p.e / p.Rm; }
+  else if (p.kind === ESC_REGULATED) {
+    const Ir = p.Ireq > 0 ? k * p.Ireq : p.Ireq;
+    const Vd = p.e + Ir * p.Rm, Vmin = p.hold ? -V : 0;
+    if (Vd > V) { Vt = V; I = (V - p.e) / p.Rm; } else if (Vd < Vmin) { Vt = Vmin; I = (Vmin - p.e) / p.Rm; } else { Vt = Vd; I = Ir; }
+  } else if (p.kind === ESC_FREEWHEEL) { Vt = p.e > V ? V : p.e < -V ? -V : p.e; I = (Vt - p.e) / p.Rm; }
+  else { Vt = 0; I = -p.e / p.Rm; }
+  const sg = clamp(p.Omega / OMEGA_FRICTION_EPS, -1, 1);
+  const Qm = p.Kt * (I - p.I0 * sg);
+  const Pelec = Vt * I;
+  const Pbus = !powered ? 0 : Pelec > 0 ? Pelec / p.eta : Pelec * p.eta;
+  const o = out || {};
+  o.Vapplied = Vt; o.I = I; o.duty = powered && V > 0 ? Math.abs(Vt) / V : 0; o.Pbus = Pbus; o.Pelec = Pelec; o.Qm = Qm;
+  o.Pshaft = Qm * p.Omega; o.Pcopper = I * I * p.Rm; o.Pnoload = p.Kt * p.I0 * sg * p.Omega; o.Pesc = Pbus - Pelec;
+  o.braking = powered ? (p.kind === ESC_REGULATED ? (p.braking || I < 0) : p.kind === ESC_SHORT) : false;
+  return o;
+}
+

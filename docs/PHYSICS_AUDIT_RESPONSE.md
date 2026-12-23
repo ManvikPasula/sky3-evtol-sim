@@ -1,0 +1,637 @@
+# Response to the physics audit (F01–F29)
+
+**Audit:** [PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), reviewed revision `abd93c6`.
+**Code assessed:** `f834703` plus the uncommitted remediation tree as of 2026-12-23 11:40 UTC. **Nothing is committed yet.** Every claim below was checked against that tree, not copied from the engineers' reports. Where a report and the code disagree, this document gives what the code does now.
+**Tests on that tree:** full `npm test` gave 554 tests, 553 pass. The one failure is the expected golden spot check: `tests/integration.test.js`, tilt-2p2 'gust' against `docs/validation/mission-matrix.json`, which has to be regenerated. One test was added after that run (§7, C1), so the suite now has 555.
+**Purpose:** for each finding, this document gives the verdict, what was done, before→after evidence for the three main designs, and the disposition. It closes with the audit's exit gates and decision matrix, and a prioritised list of what is still missing before the simulator should drive the tilt-2p2 / quadplane / tailsitter-quad decision.
+
+How to read it:
+- Values are listed **tilt-2p2 / quadplane / tailsitter-quad** unless stated.
+- "Before" is `f834703`. Baselines are measured with `node scripts/physics-metrics.js all --fly`.
+- "After" is the current tree. Per-finding numbers come from toggling one change at a time; the engineers' A/B method is named where it matters.
+- **Verdicts:**
+  - *confirmed*: the audit is right about the code that was reviewed.
+  - *partly*: some of the claim holds and some does not.
+  - *refuted*: the claim does not hold for the code.
+  - *already addressed*: fixed before this work began.
+- **Dispositions:**
+  - *fixed*: implemented and regression-tested.
+  - *quantified and documented*: the effect is measured, nothing was changed.
+  - *needs hardware data*: names the measurement and points to the audit's [experiment table](PHYSICS_AUDIT.md#6-experimental-validation-campaign) as "§6 #n".
+  - *deferred*: not done, with the reason.
+
+---
+
+## 1. Summary
+
+| ID | Topic | Verdict (current code) | Disposition | Main evidence / file |
+|---|---|---|---|---|
+| F01 | Coupled pack/bus/ESC solve | confirmed | **fixed** | phantom power 630 W → 0 at saturation; `propulsion.solveBus`, `tests/electrical-coupling.test.js` |
+| F02 | Discharge/charge/voltage limits | confirmed | **fixed**; cell ratings need data (§6 #5) | full-pack regen 89 A → 0 A; `battery.limitsAt`, `tests/battery-limits.test.js` |
+| F03 | Trim rotor/electrical equilibrium | partly | **fixed**; multistart open | infeasible cold trims no longer "feasible"; `tests/trim-equilibrium.test.js` |
+| F04 | Whole-system convergence | confirmed | **fixed** (turbulence); sensor RNG and contact open | Δenergy 2 ms vs 0.5 ms: up to 5.1 % → ≤ 0.09 %; `docs/verification/convergence.md` (stale) |
+| F05 | Nacelle drag pose | confirmed | **fixed** | tilt-tri cruise +2.8 %; main designs ≤ 2.3 W |
+| F06 | Hinge-induced flow velocity | confirmed (small) | **fixed** | ≤ 0.18 m/s at the hubs; flown effect within noise |
+| F07 | Moving CG / inertia / momentum | confirmed | **fixed** (full multibody) | tilt-2p2 static margin 14.39 → 15.30 %; Osprey 13.52 → 18.86 % |
+| F08 | Wake-selector plumbing | confirmed (latent) | **fixed** | 0 effect on presets (all use 'all') |
+| F09 | Actual prop maps, Reynolds | confirmed (limitation) | **needs hardware data** (§6 #2, #3) | registry ranges only |
+| F10 | BEMT diagnostics, table resolution | confirmed (silent fallback) | **fixed**; validity flags gated | 0 of 25,935 nodes miss tolerance; cruise +0.12–0.27 % from grid refinement |
+| F11 | Parked / folding / windmilling rotors | confirmed (limitation) | **needs hardware data** (§6 #3, #4) | registry ranges; stopped-blade exposure reported separately |
+| F12 | Rotor–rotor / rotor–wing interaction | confirmed (limitation) | **deferred / needs hardware data** (§6 #4) | only `hover.installation` registry range |
+| F13 | Dynamic inflow, oblique loading, VRS | confirmed (limitation) | **partly**: validity flags and exposure gate; no dynamic inflow | VRS exposure 1.3–3.4 weight-s in wind landings |
+| F14 | Wing lift / induced drag / polars | confirmed | **quantified and documented**; calibration *not applied* | independent lifting line: e 0.87 / 0.87 / 0.91 vs assumed 0.80 / 0.80 / 0.78 |
+| F15 | Unsteady stall, flap stall, downwash lag | confirmed | **fixed** (uncalibrated constants) | tailsitter G8 6.5 m/s cell 2/15 → 6/15; tiltwing regresses 4/4 → 0/4 |
+| F16 | Trim ≠ stabilisability | confirmed | **fixed** (screening tool) | trim-feasible points with insufficient authority: 3 / 3 / 9 |
+| F17 | Installed drag budget | confirmed | **fixed** (budget); data needed (§6 #4, #6) | budget closes to P_bus; tilt-rotor pose bug fixed in this review (§7) |
+| F18 | Motor/ESC fidelity | confirmed (limitation) | **partly** (exact energy balance, F01); thermal and Rm(T) need data (§6 #2) | — |
+| F19 | Battery SoC semantics, transient, thermal | confirmed | **fixed** (charge semantics); RC / OCV(T) / hA need data (§6 #5) | −10 °C isothermal endurance +6.1 / +5.9 / +3.3 min |
+| F20 | Endurance, reserve, mission equivalence | confirmed | **fixed** (budget engine, reserve, landing state); some items open | landing T/W 1.81 / 1.73 / 1.75 (new) |
+| F21 | Mass / CG / inertia inputs | confirmed (limitation) | **needs hardware data** (§6 #1) | F07 pose dependence; registry ranges |
+| F22 | Loaded tilt servos | confirmed | **fixed**; mechanism tests needed (§6 #7) | tilt-2p2 peak sustained hinge moment 0.93 N·m, 3.3× margin on the default servo |
+| F23 | Atmosphere, turbulence, ground effect, contact | partly | **partly** (matched turbulence realisations, contact convergence quantified); rest deferred | gear peak load converges only at first order |
+| F24 | Privileged truth in estimator | confirmed | **fixed** (wind estimate, land detection); SIL/HIL deferred (§6 #8) | tilt-2p2 crosswind energy +10.8 % |
+| F25 | Robustness sampling / statistics | partly (pre-existing campaign has Wilson intervals and common seeds) | **partly**; larger joint sweeps deferred | — |
+| F26 | Design-specific uncertainty | confirmed | **fixed** (registry + paired LHS tool); final run pending | preliminary: every energy ranking inconclusive |
+| F27 | Structure / aeroelasticity | confirmed (limitation) | **deferred** (separate safety process) | not modelled |
+| F28 | Fault injection | partly (motor faults existed at `f834703`, after the audit revision) | **partly**: servo faults added | tailsitter: 2 losses in 32 servo-fault runs |
+| F29 | Diagnostics, provenance, gates | confirmed | **fixed** (core); CI deferred | NaN runs no longer "pass"; stale results detected |
+
+### 1.1 Before→after, all fixes combined (three main designs)
+
+Command: `node scripts/physics-metrics.js all --fly --compare <baseline-all.json>`, run on this tree at 11:43 UTC. The flight is a calm transition-test with mission sensors and seed 0.
+
+| Metric | Before (f834703) | After | Main contributors |
+|---|---|---|---|
+| Hover power, trim (W) | 1094.2 / 1039.7 / 958.0 | 1091.8 / 1039.7 / 958.1 | F05 (tilt-2p2 −2.3 W) |
+| Cruise power, trim (W) | 217.7 / 224.0 / 233.1 | 218.1 / 224.2 / 233.8 | F10 table refinement (+0.12–0.28 %) |
+| Reference-mission energy (Wh) | 184.0 / 187.7 / 193.6 | 184.3 / 187.9 / 194.2 | F10 |
+| Stall speed, trim (m/s) | 11.31 / 11.63 / 12.94 | 11.38 / 11.81 / 13.06 | F15 flap-dependent stall |
+| Static T/W | 1.895 / 1.809 / 1.835 | 1.901 / 1.815 / 1.841 | F01/F20 bus solve |
+| T/W at −10 °C | 1.516 / 1.497 / 1.540 | 1.506 / 1.525 / 1.569 | F02 voltage floor (tilt-2p2 is now pack-limited) |
+| Endurance 15 °C (min) | 67.14 / 66.10 / 64.58 | 67.52 / 66.49 / 64.83 | F19 charge semantics |
+| Endurance −10 °C cold-soaked (min) | 58.34 / 57.64 / 56.36 | 59.65 / 58.91 / 57.46 | F19 |
+| Static margin (% MAC) | 14.39 / 13.95 / 7.18 | 15.30 / 13.95 / 7.18 | F07 cruise-pose CG (tilt-2p2 only) |
+| Flown energy (Wh) | 22.151 / 21.428 / 19.635 | 22.006 / 21.385 / 19.547 | F15, F24, F05/F07 (each < 0.5 %) |
+| Flown cruise steady power (W) | 218.4 / 224.3 / 237.2 | 219.3 / 224.5 / 238.2 | F10 |
+| Physics wall time per simulated second, same machine | 0.069 / 0.054 / 0.056 | 0.096 / 0.073 / 0.073 | **+40 / +35 / +29 %** (over the 25 % budget; §7, G16) |
+
+The timing row compares a `git show f834703` copy with the current tree, interleaved on the same machine, minimum of two runs each. The `wallPerSimS` in `baseline-all.json` was measured on a different machine and is not comparable.
+
+The calm-air, trim-based ranking does not change (energy 2p2 < quad < ts, with gaps of 1.9 % and 5.4 %). The physics fixes did not move the ranking. What does move it is the parameter set the comparison runs at (§7, G2) and how flight results are scored (§7, G1).
+
+### 1.2 Mission status on the current tree
+
+Validation subset: `node scripts/validate.js tilt-2p2,quadplane,tailsitter-quad --cases calm,wind90,gust --seed 0 --no-write`.
+
+| | calm | wind90 | gust |
+|---|---|---|---|
+| tilt-2p2 | PASS | DOMAIN (rotor-vrs 3.39 weight-s) | DOMAIN (rotor-vrs 1.33) |
+| quadplane | PASS | DOMAIN (rotor-vrs 3.18) | DOMAIN (rotor-vrs 1.39) |
+| tailsitter-quad | PASS | FAIL (back-balloon 4.74 m) | PASS |
+
+The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exposure (3.26 of 3.39 weight-s) is in the `land` phase, with a minimum descent ratio of −0.52. This is a gate-policy issue that has to be decided before the campaign is re-run (§7, G1).
+
+---
+
+## 2. Milestone A: physics and numerical correctness (P0)
+
+### F01: Coupled motor/ESC/battery power balance [P0, D]: confirmed → fixed
+- **Verdict:** confirmed. At `f834703`, the hidden `lastIbatt` state set the bus voltage.
+  - The ESC applied 19.07 V while the solved pack voltage was 15.77 V (tilt-2p2, near saturation).
+  - Ω̇ changed sign depending on that hint (+265 vs −384 rad/s²).
+  - The quadplane at saturation had 4682 W of loads against V·I = 4052 W.
+- **Done:**
+  - `src/physics/motor.js`: `escPrepare` holds the voltage-independent part; `escAtBus` / `escBusPower` hold the voltage-dependent part. The motor balance is exact, V_t·I = QΩ + I²R + K_t·I₀·Ω, and ESC loss is on the bus side.
+  - `src/physics/propulsion.js` `solveBus`: root of V − E + R·(ΣP_esc(V) + P_hotel)/V on [V_lo, E], with a quadratic fast path and a bracketed Brent fallback. With no admissible root, all motoring commands are shed by one common factor k, with explicit states limited / regen-limited / brownout.
+  - `src/physics/model.js` evaluation order: rotor aero → ESC prepare → bus solve → motor operating points at the final voltage.
+  - `lastIbatt` is now information only and `setBatteryCurrentHint` is a no-op. `src/analysis/authority.js` still calls it at lines 1059 and 1330; this is harmless dead code.
+- **Evidence:**
+  - Results no longer depend on evaluation order or history.
+  - The flown power-balance residual is about 2e-12 relative.
+  - An independent energy audit of the calm transition test closes to 7.5e-6 relative.
+  - Nominal effect is small (flown Wh +0.02 %, hover unchanged). Saturated and cold cases change a lot: at −10 °C and 3 % SoC the bus previously collapsed to OCV/2 with 1.8–2.0 kW of phantom power; it now sheds load at the 15 V floor.
+- **Tests:** `tests/electrical-coupling.test.js` covers the closed-form root, saturation and shedding, energy balance in every mode, no hidden state, cold-pack limiting and full-pack braking.
+- **Disposition:** fixed. The ESC regeneration policy and efficiency map still need bench data (§6 #2).
+
+### F02: Battery discharge, cutoff and regeneration limits [P0, D/L]: confirmed → fixed
+- **Verdict:** confirmed. A full pack at 25 °C accepted 89 A of braking charge (4.9 C) and stored charge above SoC 1. The current rating was reported but never enforced, and the voltage floor was E/2.
+- **Done:** `src/physics/battery.js` `limitsAt(q, T)` is now shared by the plant, trim, static T/W and the budgets.
+  - Enforced discharge limit: P·(maxCellPulseA ?? maxCellA)·f_dis(T)·f_exh.
+  - Charge acceptance: 1 C at 10–45 °C, 0.5 C at 0–10 °C and 45–60 °C, 0 outside 0–60 °C and 0 when full. Regeneration above this is dissipated, not stored.
+  - Voltages: Vcut = 3.0 V/cell (operating cutoff), Vmin = 2.5 V/cell (floor).
+  - Protection states have hysteresis, and the brownout is latched.
+  - `summary.battery` reports peaks, time in each state and energy identities.
+  - `scripts/validate.js` and the simulator's `resultChecks` turn limit exposure into the status `operational-limit-violation`. Thresholds were registered before results were seen.
+- **Evidence:**
+  - Full-pack braking: 0 A accepted, 406.7 J dissipated.
+  - At 50 % SoC and 25 °C: charge capped at 18 A.
+  - Cold-case flights now report LIMIT: −10 °C runs spend 22–32 ms at the 2.5 V/cell floor.
+- **Tests:** `tests/battery-limits.test.js`, `tests/result-status.test.js` (each gate in isolation).
+- **Disposition:** fixed in software.
+  - **Needs hardware data (§6 #5):** the Molicel datasheet could not be fetched, and the limits come from vendor summaries. No pulse rating was found, so the enforced limit equals the continuous rating. Charge acceptance is set more conservatively than the vendor figures. The pack BMS/ESC protection policy, its timing and whether the ESC regenerates at all still need confirming.
+
+### F03: Trim did not establish rotor/electrical equilibrium [P0, D/R]: partly → fixed
+- **Verdict:** partly.
+  - Refuted part: trims reported as feasible already had zero frozen-input rotor drift.
+  - Confirmed part: trim used `lastIbatt = 0`, so duty was computed against the OCV (0.562 vs a true 0.605 for tilt-2p2 hover). Trims the pack could not serve were reported feasible: −10 °C / 8 % SoC hover trimmed at 14.6–16.5 V while the plant gave 9.94 V, and 40 °C / 5 % SoC trimmed below the 18 V cutoff.
+- **Done:** `src/analysis/trim.js` takes its voltage from the plant `evaluate()` (same `solveBus`).
+  - `equilibriumChecks` requires running rotors |Ω̇|/Ω ≤ 1e-3 s⁻¹ and treats stopped rotors as unilateral.
+  - The bus status must be ok, I ≤ IdisCont, V ≥ Vcut, and the power residual ≤ 1e-6.
+  - Each trim returns `status` (feasible / infeasible / not-converged), `statusReason`, residuals and violations.
+- **Tests:** `tests/trim-equilibrium.test.js` checks frozen-input drift < 0.1 % over 1 s for hover and cruise, at SoC 0.6 and 0.15, for all three designs, and checks the infeasible cold/hot cases.
+- **Evidence:** the two cases above now come back infeasible with the violated constraints named. The independent review measured cruise frozen-input drift of 1.5e-7 / 1.6e-3 / 6.5e-6 m/s over 1 s.
+- **Disposition:** fixed. **Open:** the audit also asked for multistart, continuation and branch-jump detection, and that is not done.
+  - On this tree, quadplane P(V) at 10–11 m/s switches between branches under ±0.01 K perturbations of ambient temperature: P(10) is 424 or 308 W, and P(11) is 405, 262 or 241 W.
+  - The effect on mission energy is ±0.04 %, so it is not decision-relevant for energy. It does make the transition-branch power curve and the corridor plots unreliable (§7, G14).
+
+### F04: Full-system numerical convergence [P0, V]: confirmed → fixed (with open items)
+- **Verdict:** confirmed. The Dryden filter drew new random numbers every physics step, so each dt flew a different turbulence realisation. Mission energy at 2 ms vs 0.5 ms differed by +1.4 to +5.1 % (turbulent transition) and by up to −9.9 % (hover gust).
+- **Done:**
+  - `src/core/wind.js`: a fixed 1 ms turbulence knot clock with an exact discrete Dryden update and interpolation; gusts and turbulence are sampled at the step midpoint.
+  - `src/sim/simulator.js`: `dt` / `ctrlHz` option parsing.
+  - `scripts/convergence.js` runs matched missions at dt 4 / 2 / 1 / 0.5 ms with the controller at 250 Hz, and covers resolution variants, seed scatter and reproducibility.
+  - `reset()` now rebuilds the controller (F29), so reused and fresh simulators are bit-identical.
+- **Evidence:**
+  - At 2 ms, mission energy is within 0.09 % of the 0.5 ms result for every design and case (target ≤ 0.25 %). Gated extrema converge.
+  - BEMT grid ×2 changes energy by ≤ 0.11 %, quadrature ×2 by ≤ 0.03 %, and strips ×2 by ≤ 0.06 % except a tilt-2p2 landing trajectory branch.
+  - Seed scatter of energy is 0.8–6.8 % (σ), 10–100× the numerical error. Paired design differences keep their sign across 5 seeds.
+  - Inline vs worker execution is bit-identical.
+- **Tests:** `tests/convergence.test.js` (wind realisation independent of the caller's dt, PSD, matched simulator turbulence, option parsing, reset reproducibility); `tests/core.test.js` (gust peak at the step midpoint).
+- **Disposition:** fixed, with three open items.
+  1. **Sensor noise draws are still state-dependent.** `SensorModel.measure` draws RPM noise only for spinning rotors (simulator.js ≈ line 317) and AoA-vane noise only when V > 5 m/s (≈ line 370). Sensor noise therefore still depends on dt and on trajectory (§7, G6).
+  2. Peak gear load converges only at first order, because of the Kelvin–Voigt force jump at contact onset. It is 5–7 % at any dt in the tilt-2p2 gust landing, and it is not gated.
+  3. Tailsitter hard level drops exceed the explicit-friction stability limit at 4 ms (6.9 °/s spurious yaw). Mission touchdowns are inside the limit.
+  - `docs/verification/convergence.md` was generated at 00:33, before the final geometry, stall and rotor changes. It must be regenerated before the gate counts as closed.
+
+### F29: Diagnostics, provenance and automated gates [P1, V/R]: confirmed → core fixed
+- **Verdict:** confirmed.
+  - A NaN injected into `usedJ` ended in a **pass** with NaN energy.
+  - A NaN in `usedAh` or an infinite servo position was reported as a "ground impact".
+  - A NaN pack temperature was silently reset.
+  - A run continued after `reset()` differed from a fresh one by 5.5 cm and 8.6 J.
+- **Done:** `src/sim/simulator.js`:
+  - Every physics step checks every state component (including `aeroState`, added in the review) for finiteness and invariants: quaternion norm, ω_rotor ≥ 0, servo travel, no charge above full, physical temperature.
+  - Every control tick checks forces, moments and bus quantities.
+  - A failure stops the run at the last finite state with `numerical failure: …`.
+  - `resultStatus` has a precedence order: numerical-failure > solver-nonconvergence > invalid-model-domain > mission-fail > operational-limit-violation > pass.
+  - Physics-step extrema and rotor-validity exposure are recomputed from the plant inputs: 0 mismatches, worst relative error 4e-14.
+  - `scripts/validate.js` provides provenance (git SHA plus dirty files, a code hash over the import closure, node, dt, controller rate, seeds, command) and `--check` (exits 3 when results are stale).
+  - The trade study refuses to score a stale validation sweep. The campaign records status and `missionPass`.
+- **Evidence:**
+  - All 14 injections stop at the injection step with status numerical-failure.
+  - `validate.js --check` currently exits 3, because the committed `docs/validation` files predate provenance.
+  - Trajectories are bit-identical with and without the diagnostics. Cost is +3–4 %.
+- **Tests:** `tests/result-status.test.js`, `tests/convergence.test.js` (reset).
+- **Disposition:** core fixed. **Deferred:** CI and commit-time physics gates (no CI exists), and a UI distinction between plant and mock outputs. **Policy decision pending:** the VRS domain gate (§7, G1).
+
+---
+
+## 3. Milestone B: architecture-comparison credibility (P1)
+
+### F05: Nacelle orientation and position in the drag model [P1, D]: confirmed → fixed
+- **Verdict:** confirmed. Nacelle drag bodies kept their cruise-orientation drag areas and a fixed position at every tilt. Only an analysis-side correction existed.
+- **Done:**
+  - `src/physics/aero.js` `bodyPose` / `bodyDragForces`: an attached body turns with its tilt assembly, the drag law is evaluated in local axes and the full force is rotated back.
+  - `src/vehicle/builder.js` defines the drag areas in the hover pose and computes the cruise-pose parasite area.
+  - `src/analysis/performance.js` retires the analysis-only correction, so drag is no longer counted twice.
+- **Evidence:**
+  - tilt-2p2 hover −2.3 W, cruise −0.2 W. Quadplane and tailsitter are unchanged (no tilting parts).
+  - tilt-tri cruise 260.1 → 268.6 W (+3.2 %): the stopped vertical rear nacelle is now broadside to the flow.
+  - Osprey conversion saving at 17 m/s: 72.6 W, against 70.1 W with the old correction.
+- **Tests:** `tests/moving-geometry.test.js` (0°, 45°, 90° and reverse; covariance; non-positive work; moment arm; analysis ↔ time-domain consistency).
+- **Disposition:** fixed. **Correction made in this review:** `src/analysis/uncertainty.js` `cruiseDragBudget` still booked tilt nacelles in body axes at the unmoved position (§7, C1). Measured crossflow drag is still needed (§6 #4).
+
+### F06: Missing tilt-induced local flow velocity [P1, D]: confirmed → fixed
+- **Verdict:** confirmed but small. At the servo rate limit the missing velocity was 0.08 m/s (tilt-2p2 hubs), 0.18 m/s (Osprey) and 0.12–0.14 m/s (tiltwing).
+- **Done:** δ̇ k × (r − p) is added for rotor hubs (`model.js`), tilting strips (`aero.js`) and attached bodies, using the step's constant servo rate at every RK4 stage. At zero rate the old result is reproduced exactly.
+- **Evidence:** trim metrics are unchanged (zero rate). tilt-2p2 flown energy 22.067 vs 22.071 Wh, within noise.
+- **Tests:** `tests/moving-geometry.test.js` (finite-difference pose derivative, rigid-rotation equivalence, odd in the rate).
+- **Disposition:** fixed.
+
+### F07: Moving CG, inertia and assembly angular momentum [P1/P2, L]: confirmed → fixed
+- **Verdict:** confirmed. Over the full tilt range (CG shift / inertia change; audit tolerance 5 mm / 10 %):
+
+  | Preset | CG shift | Inertia change | Within tolerance? |
+  |---|---|---|---|
+  | tilt-2p2 | 3.95 mm | 2.4 % | yes |
+  | tilt-tri | 5.5 mm | 1.8 % | CG just over |
+  | Osprey | 24.9 mm | 6.1 % | CG well over |
+  | tiltwing-tandem | 40.9 mm | 9.8 % | CG well over |
+
+- **Done:** a full multibody formulation, not just I(δ).
+  - The integrated state is the instantaneous CG.
+  - I(δ)ω̇ = M_cg − ω×(Iω + h_rel + h_rot) − İω − ḣ_rel.
+  - Servo-rate changes are momentum-conserving impulses.
+  - Gear geometry follows the pose.
+  - `derived.staticMargin` is evaluated at the cruise-pose CG.
+  - Files: `src/vehicle/massprops.js` `poseMassProperties` and `src/vehicle/builder.js` (assemblies), plus the kinematics region of `src/physics/model.js`.
+  - The review added the matching INDI compensation (−ḣ_rel) to the controller-internal model (`controller.js`); without it, Osprey hover went into an 8 Hz limit cycle.
+- **Evidence:** static margin 14.39 → 15.30 % (tilt-2p2), 13.52 → 18.86 % (Osprey), 15.57 → 16.80 % (tilt-tri). Quadplane and tailsitter are unaffected.
+- **Tests:** `tests/moving-geometry.test.js`:
+  - force-free slewing: the CG is ballistic to 1e-9, and the norm of the vector ΔH ≤ 1e-9 (this is the vector check the audit's §5 asks for);
+  - kinetic energy change equals servo work to 1e-16;
+  - finite-difference ċ, c̈, İ and ḣ_rel;
+  - the INDI compensation (5.45° → 0.003° aileron ripple).
+- **Disposition:** fixed. Measured masses, pivots and inertias are still needed (§6 #1).
+
+### F08: Wake-selector plumbing [P1, D/R]: confirmed (latent) → fixed
+- **Verdict:** confirmed. The selectors were passed but ignored. Every preset uses 'all', so the effect on the presets is exactly 0.
+- **Done:** `src/physics/rotor.js` `resolveWashSelector` implements one contract: 'all' | 'none' | id/name/'own' | {only} | {exclude}. A typo throws. The selector is honoured in the plant and in the controller wrenches.
+- **Self-wash policy:** nacelles see their own rotor's slipstream; a rotor's inflow never contains any wake. Excluding own wash would change hover by −3.2 / −3.6 / −2.3 W, which does not change the ranking.
+- **Tests:** `tests/wake-selection.test.js`.
+- **Disposition:** fixed.
+
+### F09: Actual rotor maps and Reynolds dependence [P1, L/V]: confirmed (limitation) → needs hardware data
+- No change to the rotor aerodynamics.
+- The uncertainty registry carries `prop.bemtHover` (±6 %), `prop.bemtCruise` (±8 %) and `prop.typeHover` / `typeCruise`.
+- **Measure:**
+  - static and axial-flow thrust, torque and RPM for the selected props, in CT/CP form against J and Re (§6 #2, #3);
+  - for the 2p2-vs-quadplane decision, the cruise-prop efficiency of the tilt-2p2 front prop versus the quadplane pusher at 17 m/s.
+
+### F10: BEMT solver, table resolution, off-table regimes [P1, V/R]: confirmed → fixed
+- **Verdict:** confirmed. An annulus that did not bracket fell back silently.
+- **Done:** `src/physics/rotor.js`:
+  - per-annulus residual, bracketing, fallback and evaluation counts, with a table `diagnostics` object;
+  - the λc grid halved in 0.10–0.60 (72 → 95 nodes);
+  - `rotorAero` validity fields (`validFlags` OFF_TABLE | VRS | NEG_THRUST | SOLVER | FOLDED, `tipMach`, `stallFrac`, `revFrac`);
+  - the simulator integrates exposure in weight-seconds and `validate.js` gates it.
+- **Evidence:**
+  - Sweep of 13 tables, 25,935 nodes, 414,960 annuli: 0 miss the 1e-11 tolerance, 0 are unbracketed, and multi-start solves agree to 4e-11.
+  - The dominant error was table interpolation, which biased cruise toward less power. Cruise power +0.19 / +0.12 / +0.27 %; the tailsitter's Wh/km advantage over the quadplane goes from −1.67 % to −1.53 %.
+  - The review fixed `omegaForThrust` (it returned a speed 0.12 rad/s low at zero inflow); hover drift with frozen inputs went from 0.3 °/s to 1e-6 °/s.
+- **Tests:** `tests/rotor-diagnostics.test.js`, `tests/rotor.test.js` (`omegaForThrust`).
+- **Disposition:** fixed. **Open:** tables interpolate linearly in μ starting from μ = 0, which puts a kink at hover. CT is even in μ, so dCT/dμ should be 0 there. Because of this kink, the hover linearisation of the authority screen fails its time-domain check (relative error 0.30–1.0 for tilt-2p2 hover, 0.60 for the tailsitter) (§7, G15).
+
+### F11: Parked, folding and windmilling rotors [P1, L/V]: confirmed (limitation) → needs hardware data
+- No model change.
+- Registry entries: `rotor.stoppedModel` (shared 0.62–1.61), `rotor.stoppedIndexing` (per design, median ×1.31) and `rotor.foldedCdA`.
+- The validity gate excludes parked-blade exposure (tableWeight 0, tip speed < 10 % of the hub airspeed) and reports it separately as `offTableStoppedBladeWs`. Before that exclusion, quadplane calm runs were flagged DOMAIN purely because of their four parked rotors.
+- **Measure:** stopped-prop drag against azimuth and incidence, with hub and nacelle installed, at 15–20 m/s (§6 #4). This is the item most likely to decide 2p2 vs quadplane: their trimmed gap of 6.1 W equals 14.7 cm² of drag area, and the quadplane parks four rotors where tilt-2p2 parks two.
+
+### F12: Rotor–rotor and rotor–wing interaction [P1, L]: confirmed (limitation) → deferred / needs hardware data
+- No model change. There is only a ±2–6 % `hover.installation` registry range.
+- **Measure:** installed hover (individual and total thrust, download, power) over spacing and tilt (§6 #4).
+- **Why deferred:** a coupled wake solver is not justified until installed data show the current download model is wrong by more than the registry range.
+
+### F14: Wing lift, induced drag and polars [P1, L/V]: confirmed → quantified and documented (calibration not applied)
+- **Verdict:** confirmed. `src/analysis/liftingline.js` is an independent finite-wing check: a Weissinger extended lifting line, plus a Glauert-series cross-check, with Kroo fuselage and viscous corrections.
+  - The strip model's lift slope is 4.1–4.4 % high, which is worth < 0.5 W.
+  - α_L0 agrees within 0.15°.
+  - The assumed Oswald factor over-charges lift-dependent drag by 5.2 / 5.1 / 9.2 % of the wing's induced + profile drag power, which is above the audit's 3 % threshold.
+  - Calibrated e = 0.87 (main wing) and 0.91 (tailsitter), against the assumed 0.80 / 0.78.
+- **Effect if applied** (re-trimmed): cruise −4.3 / −5.1 / −7.4 W, mission energy −3.2 / −3.9 / −5.5 Wh. The tailsitter's cruise deficit to tilt-2p2 shrinks by 3.2 W; quad−2p2 moves by −0.9 W.
+- **Not applied:** the values live in `src/vehicle/presets.js`. If adopted, both must change together (§7, G2).
+- **Tests:** `tests/liftingline.test.js` (elliptic e = 1, Jones/Helmbold slopes, grid convergence, washout, deflection sign, the presets' α_L0).
+- **Needs hardware data (§6 #6):** Reynolds-dependent polars for SD7062 / MH45 at the actual finish; glide or powered cruise drag polar.
+
+### F17: Installed drag budget [P1, L/V]: confirmed → fixed (tool)
+- **Verdict:** confirmed (no budget existed).
+- **Done:** `scripts/drag-budget.js` and `src/analysis/uncertainty.js` `cruiseDragBudget` give, for each item:
+  - CdA, equivalent CdA in the trimmed flow, drag power and bus-equivalent power;
+  - the re-trimmed cost of removing the item;
+  - the registry 5–95 % range and its source.
+  - The budget closes to P_bus.
+- **Evidence on this tree** (after the fix in §7, C1):
+  - Parasite CdA_eq is 149.5 / 171.6 / 138.2 cm².
+  - The quad−2p2 gap of 6.1 W is equivalent to 14.7 cm². Single uncertain items (stopped-rotor indexing, interference factor, gear) each span more than that.
+- **Tests:** `tests/uncertainty.test.js` (quadplane closure and removal; tilt-rotor closure, added in this review).
+- **Disposition:** the tool is fixed. `docs/DRAG_BUDGET.md` (generated 00:05, before F05) is stale and its tilt-2p2 nacelle rows are wrong. It must be regenerated (§7, G11).
+- **Needs hardware data (§6 #4, #6):** component and installed drag, especially the pod, gear, booms and stopped props.
+
+### F18: Motor/ESC fidelity [P1, L/V]: confirmed (limitation) → partly
+- **Done (with F01):**
+  - the exact energy balance V_t·I = QΩ + I²R + K_t·I₀·Ω;
+  - the ESC terminal voltage limited by the bus;
+  - ESC loss on the bus side;
+  - current limiting applied through the regulated current.
+- **Not done:** winding temperature and Rm(T), ESC efficiency against load, continuous/pulse phase-current limits, inductance (justifiably omitted).
+- **Registry:** `motor.Rm` (median ×1.13), `motor.I0`, `esc.eff`.
+- **Needs hardware data (§6 #2):** motor/ESC maps over voltage, RPM, torque and temperature, and a hover thermal soak.
+
+### F19: Battery SoC, transient voltage, thermal [P1, L/V]: confirmed → fixed (semantics) / needs hardware data
+- **Verdict:** confirmed. The OCV was read from the temperature-derated deliverable SoC, so warming the pack changed the "SoC" with no charge entering.
+- **Done:** `src/physics/battery.js`:
+  - the conserved state is the charge drawn, q;
+  - socEc = 1 − q/C_nom sets the OCV;
+  - socDel = 1 − q/C_del(T) sets the end-of-discharge resistance rise and exhaustion.
+- **Evidence** (iso tree, endurance in min): 15 °C 67.14 → 67.63 / 66.10 → 66.57 / 64.58 → 65.04; −10 °C isothermal 45.88 → 51.95 / 47.73 → 53.58 / 49.84 → 53.13. The −10 °C soaked values are in §1.1.
+- **Tests:** `tests/battery-limits.test.js` (warming leaves q, socEc and the OCV unchanged).
+- **Not done:** RC polarisation, OCV(T), entropic heat, ageing and imbalance.
+- **Needs hardware data (§6 #5):** OCV/SoC with rests, pulse resistance against T and SoC, heating and cooling in the actual enclosure (the hA value is assumed; registry range ×0.54–1.87).
+
+### F20: Endurance, reserve, mission equivalence [P1, L/V/R]: confirmed → fixed (with open items)
+- **Verdict:** confirmed.
+- **Done:** `src/analysis/performance.js`:
+  - an RK4 (q, T) budget engine that checks every stage for exhaustion, power feasibility, loaded cutoff and current limit, with events located by bisection;
+  - `status` (complete / infeasible / partial), `limitsOk` and `violations`;
+  - a defined charge reserve (20 % of usable charge, also given as 3.2–3.8 hover-minutes);
+  - the landing state with T/W at that state, and `missionProfileBudget`;
+  - `staticThrustToWeight` solves the plant bus root with k-shedding.
+- **Evidence on this tree:**
+  - Static T/W is in §1.1.
+  - **Landing-state T/W (new) is 1.813 / 1.726 / 1.749 at 15 °C** (moment-balanced 1.672 / 1.708 / 1.664). The quadplane and tailsitter fall below the 1.8 requirement at touchdown.
+  - The flown 45-min tilt-2p2 mission agrees with the budget to −0.24 % in energy.
+- **Tests:** `tests/battery-limits.test.js` (budget = `solveBus`, event-located cutoff, reserve semantics, partial status).
+- **Open:**
+  1. The reduced-order budget misses transients. Flown peak current is 122–159 A against 53–55 A in the budget, and minimum voltage is optimistic by 2–5 V, so a budget can say 'complete' while the flown mission hits limiting.
+  2. The simulator cannot start a flight at low SoC or at a chosen pack temperature (`Simulator.reset` calls `initialState` with neither), so low-SoC and cold landings are never flown (§7, G13).
+  3. `src/analysis/tradestudy.js` and `requirements.js` do not surface `landing.tw`, `reserve` or `limitsOk` (§7, G9).
+  4. `FLOWN_SPOT_CHECKS` in `scripts/trade-study.js` are still dated stored constants from the old physics (§7, G12).
+  5. The reference mission is time-based (SKY3-001: 45 min at each design's own cruise speed; the tailsitter flies 18 m/s). Equal-distance comparisons exist only as Wh/km and the composed G6 plans.
+
+### F21: Mass, CG, inertia inputs [P1, L/V]: confirmed (limitation) → needs hardware data
+- **Done:** pose-dependent mass properties (F07) and registry ranges for structure, avionics, wiring, miscellaneous mass, battery overhead and CG (±9 mm).
+- **Measure (§6 #1):** BOM masses and positions, CG over payload and tilt, pendulum inertias.
+- Several registry medians sit above the builder values (structure ×1.10, tilt hardware ×1.25, battery overhead 0.14 vs 0.10); see §7, G2.
+
+### F26: Design-specific uncertainty and rank robustness [P1, V]: confirmed → fixed (tool); final run pending
+- **Verdict:** confirmed.
+- **Done:**
+  - `src/analysis/uncertainty.js`: a registry of 42 entries (82 dimensions over the 3 designs), each with a distribution, scope (shared / design / component), provenance and justification.
+  - Latin-hypercube sampling with common random numbers.
+  - Infeasible draws count as +∞ energy and 0 endurance.
+  - Paired 90 % intervals, P(rank 1), P(requirement met), and Spearman / SRRC attribution.
+  - The rule "inconclusive when the 90 % interval contains 0".
+  - Files: `scripts/uncertainty-study.js`, `docs/PARAMETER_REGISTRY.md`.
+- **Evidence:** a *preliminary, stale* 96-draw run (generated 2026-12-22 23:57, before F05/F07/F15/F24 landed) finds every energy and endurance pair inconclusive. For example, quad − 2p2 mission energy is +11.6 Wh, 90 % interval [−12.5, +38.2], P(>0) 78 %. Conclusive: the tailsitter's lower hover power and MTOW, and the stall-speed advantage of 2p2 and quad over the tailsitter.
+- **Tests:** `tests/uncertainty.test.js` (LHS stratification, worker = serial, Wilson intervals, the infeasible-draw convention, quantile convergence, closure).
+- **Disposition:** the tool is fixed.
+  - **Final 512-draw run pending:** about 19 CPU-min at the old physics cost, more now.
+  - **Critical inconsistency found in this review (§7, G2):** the registry medians are not the builder nominal values, and they differ by design.
+
+---
+
+## 4. Milestone C: transition and control fidelity (P1/P2)
+
+### F13: Dynamic inflow, oblique loading, VRS [P1/P2, L]: confirmed (limitation) → partly
+- **Done (with F10):** rotor validity flags and exposure in weight-seconds for:
+  - VRS: descent ratio in (−2, −0.25) with μ < 1.5 λ_h, which is where the empirical curve replaces momentum theory;
+  - off-table, negative thrust, and tip Mach > 0.70.
+  - These are gated at 1.0 weight-s.
+- **Not done:** dynamic inflow, cyclic or non-uniform inflow, flapping.
+- **Evidence:** tilt-2p2 and quadplane wind and gust landings spend 1.3–3.4 weight-s in the VRS band. The tailsitter (higher disk loading) and calm runs stay below the gate.
+- **Disposition:** partly. **Needs hardware data (§6 #2, #9):** thrust-step response and descent-rate tests. The gate policy is a decision (§7, G1).
+
+### F15: Unsteady stall, flap effects, downwash lag [P1/P2, L]: confirmed → fixed (uncalibrated)
+- **Verdict:** confirmed (the stall model was quasi-steady).
+- **Done:** in `src/physics/aero.js` and `model.js`, all on by default through `params.aero`:
+  - Goman–Khrabrov separation states on every strip, with T1 = 3 and T2 = 1 convective times, integrated as RK4 states;
+  - a flap-dependent stall window (ΔCLmax ≈ 0.66 of the flap ΔCL; α_stall −2.8 to −4°);
+  - tail downwash lag τ = l_t/V.
+  - Steady flow recovers the static polar to 1e-7.
+- **Evidence** (calm, plus the G8 6.5 m/s cell of 5 directions × 3 seeds):
+  - tilt-2p2: G8 13/15 → 13/15.
+  - quadplane: G8 15/15 → 15/15.
+  - tailsitter: G8 2/15 → 6/15, validate 1/4 → 2/4, calm back-transition altitude loss 2.33 → 0.99 m.
+  - Trim cruise power changes < 0.01 %; stall speed +0.5 / +1.6 / +1.0 %.
+  - **tiltwing-tandem regresses from 4/4 to 0/4**, entirely from flapStall. The controller's stall reference (`_wingAlpha`) does not know the flap shift.
+  - The tilt-tri manual roll-reversal test showed an aileron-induced wing drop; it passes after the FW-policy fix.
+- **Tests:** `tests/unsteady-aero.test.js`. The authority linearisation now carries the downwash-lag state (the review fixed `authority.test.js` #113 and #114).
+- **Disposition:** fixed. **Needs hardware data (§6 #6, #9):** flap-deflected polars and pitch-rate or ramp tests. The constants are generic, and a transient-stall result is not a safe-flight boundary.
+
+### F16: Static trim vs stability and control authority [P1, V/L]: confirmed → fixed (screening)
+- **Verdict:** confirmed. Trim feasibility said nothing about remaining authority.
+- **Done:** `src/analysis/authority.js` and `scripts/authority.js`:
+  - attainable roll, pitch and yaw moment margins for each sign, from a nonlinear bounded least-squares solve on the full plant with the trim force held;
+  - real rotor, pack and governor limits; tilt within the controller band;
+  - requirement = the DEFAULT_CONTROL attitude-loop floor plus the SKY3-008/009 gust moment;
+  - collective margin;
+  - linear and rate-limited cross-checks;
+  - approximate open-loop modes, checked against the nonlinear plant in the time domain.
+- **Evidence** (current tree, `node scripts/authority.js --designs main --no-write`, 11:50 UTC):
+
+  | | tilt-2p2 | quadplane | tailsitter-quad |
+  |---|---|---|---|
+  | Points | 25 | 24 | 25 |
+  | Trim-feasible | 24 | 24 | 25 |
+  | Insufficient | 3 | 3 | 9 |
+  | Limited | 4 | 14 | 7 |
+  | Worst point | pitch 0.63 at end of conversion (14.5 m/s) | hover yaw 0.61 nominal, 0.49 cold | 0.54 at pitch-over 7 m/s |
+  | Hover collective | 0.89 g | 0.87 g | 0.86 g |
+  | Hover collective at +15 % mass | 0.64 g (below 0.8 g) | 0.63 g | 0.61 g |
+
+  - Cruise modes: spiral +0.117 / +0.118 / +0.117 1/s (unstable); tailsitter speed–pitch divergence +1.26 1/s.
+  - Cruise time-domain checks pass (≤ 0.013 relative), except the tailsitter u-perturbation at 0.13. **Hover modes are unverified:** their time-domain errors are 0.3–1.0 (F10 μ-kink, §7, G15).
+  - `docs/verification/control-authority.md` (00:09) predates the review's D1/D2 fixes and gives slightly different counts (2/6 and 8/7). Regenerate.
+- **Tests:** `tests/authority.test.js`.
+- **Disposition:** fixed as a screening tool. **Open:** back transition is not screened; reachable conversion branches and continuation are not traced; margins are instantaneous. **Needs SIL/HIL and flight data (§6 #8, #9).**
+
+### F22: Loaded tilt servos [P1/P2, L]: confirmed → fixed
+- **Verdict:** confirmed. Servo motion did not depend on load.
+- **Done:**
+  - `model.js` `hingeTorques`: Newton–Euler hinge torque at every RK4 stage (inertia, gyroscopic, weight, rotor reaction, aerodynamic moment about the pivot).
+  - A torque–speed–voltage servo line (`builder.js` `TILT_SERVO_DEFAULT`: 3.43 N·m stall, 7.5 rad/s, 7.4 V); the rate is limited by available torque and an overload back-drives the servo.
+  - Outputs: `evaluate().servoLoads`, `state.servoStats`, `summary.servoLoads`, and the `servo-overload` gate.
+- **Evidence** (tilt-2p2, 14 validation cases):
+  - peak sustained hinge moment 0.93 N·m (1.08 including a step-size-dependent inertial peak), a 3.3× margin on the default servo;
+  - a 0.72 N·m hinge stall torque saturates 3 s in the gust case;
+  - recommendation: ≥ 1.5 N·m at the hinge, ≥ 90 °/s under load.
+- **Tests:** `tests/servo-load.test.js`; momentum and energy cross-checks in `tests/moving-geometry.test.js`.
+- **Disposition:** fixed. Backlash, deadband, compliance and thermal derating are not modelled, and servo power comes from the BEC, not the propulsion bus. **Needs mechanism tests (§6 #7).**
+
+### F23: Atmosphere, turbulence, wind, ground effect, contact [P1/P2, L/V]: partly
+- **Done:**
+  - turbulence realisations are now identical at any dt (F04) and statistically unchanged (σu 1.19, σw 0.65);
+  - contact convergence is quantified (first order; tailsitter friction stability limit);
+  - wind reference height and direction are stated per case in `scripts/validate.js`.
+- **Not done:** spatially varying gusts, an installed ground-effect comparison, event localisation or substepping for contact, a peak gear load gate.
+- **Disposition:** deferred / needs hardware data (§6 #9). Contact convergence matters only if gear loads become a decision metric.
+
+### F24: Estimator, sensors and controller implementation [P1/P2, L/V]: confirmed → fixed (privileged truth removed)
+- **Verdict:** confirmed. The controller used filtered true wind and true gear contact.
+- **Done:**
+  - `src/sim/simulator.js` `SensorModel._windStep` estimates wind from ground velocity and pitot airspeed (zero-sideslip fusion above 0.9 V_s, held and flagged `windValid=false` in hover).
+  - `src/control/controller.js` adds a PX4-style 3-stage land detector from nav velocity, gyro and RPM-derived thrust, plus a ground-contact stage (upright attitude, 0.25 W thrust).
+  - The true contact is logged only. Legacy A/B switches are kept.
+- **Evidence:** before → after, 20 runs per design (5 cases × 4 seeds):
+
+  | | tilt-2p2 | quadplane | tailsitter-quad |
+  |---|---|---|---|
+  | Pass count | 20 → 20 | 20 → 20 | 11 → 11 |
+  | wind90 energy (Wh) | 20.88 → 23.13 (+10.8 %) | 19.83 → 20.97 (+5.7 %) | 19.00 → 18.93 |
+  | Land-detection delay, median | 0.05 → 0.94 s | 0.05 → 0.93 s | 0.12 → 0.99 s |
+
+  - The crosswind front transition starts with no wind knowledge, so the aircraft flies without crab: sideslip 40–75°, about 2 kW.
+  - In crosswind the tilt-2p2-vs-quadplane energy gap roughly doubles (1.05 → 2.16 Wh).
+- **Tests:** `tests/sensors-estimation.test.js`; `tests/control-navigation.test.js` and `tests/integration.test.js` (justified expected-value changes).
+- **Disposition:** fixed. **Open:** no hover wind estimate (EKF2 drag fusion is off by default); no GNSS dropout, magnetometer, vibration or timing jitter; no SIL/HIL (§6 #8). Whether the crosswind cost is accepted as a result is a decision (§7, G7).
+
+### F25: Robustness sampling and statistics [P1, V]: partly (already partly addressed)
+- **Already addressed before this work:** the 1,613-run campaign uses common seeds across designs, pre-registered rules and 95 % Wilson intervals (`docs/campaign/README.md`).
+- **Added:**
+  - F26 paired LHS for trim metrics;
+  - F29 per-run status;
+  - F04 seed-scatter evidence: 5 seeds give energy σ 0.8–6.8 %.
+- **Not done:** flown joint-perturbation sweeps with more than 3 seeds, boundary-seeking search, and independent controller tuning/test partitions.
+- **Disposition:** partly addressed; deferred.
+
+---
+
+## 5. Milestone D: safety substantiation
+
+### F27: Structure, flexibility, vibration, aeroelasticity [P2, L; safety gate]: confirmed (limitation) → deferred
+- Not modelled.
+- New inputs a structural process can use: F22 hinge loads, physics-step load factor (F29), and peak gear load (not converged at first order, F04).
+- The simulator's 2.5 g check is a flight-load proxy, not a strength assessment.
+- **Disposition:** deferred to a separate structural and safety process (§6 #7). It must not be inferred from simulation.
+
+### F28: Fault injection and contingency [P1/P2, L; safety gate]: partly (already partly addressed) → servo faults added
+- **Already addressed at `f834703`, after the audit revision:** motor/ESC 'fail' and 50 % blade 'degrade' faults (campaign group G12).
+- **Added:** `src/sim/faults.js` `servo-jam`, `servo-slow` and `servo-float` (surfaces only), applied to the plant copy only; the controller is not told (verified: `controller.js` has no fault access).
+- **Evidence:** 184 runs, one seed: tilt-2p2 safe 88/88; quadplane 64/64; tailsitter safe 30/32, with 2 losses from elevon jams in w90.
+- **Tests:** `tests/sim-faults.test.js`.
+- **Not done:**
+  - ESC stuck-on;
+  - battery disconnect injection (a brownout exists as a physics state);
+  - sensor failures (GNSS, magnetometer, pitot);
+  - communications delay;
+  - fault detection and fault-tolerant control (no design has any);
+  - multi-seed rates.
+- **Disposition:** partly. Hazard analysis and SIL/HIL are needed (§6 #8).
+
+---
+
+## 6. Exit gates and decision matrix
+
+### 6.1 Milestone exit gates (audit §8)
+
+| Milestone | Exit gate (audit) | Status | What is missing |
+|---|---|---|---|
+| **A** (F01–F04, F29 core) | No phantom power | **Met** in code and tests (residual ≈ 2e-12 flown; energy audit 7.5e-6) | — |
+| | Documented physical limits | **Implemented**, docs not merged | Merge the PHYSICS.md paragraphs; cell pulse/charge ratings from the real datasheet |
+| | Valid trim and consistent steady flight | **Met** for feasible trims (frozen-input drift tests) | Branch jumps below stall (F03 open) |
+| | Numerical error below agreed budget | **Met** (≤ 0.09 % at 2 ms vs 0.25 % target) | Regenerate `convergence.md` on the final code |
+| | Regression suite executed on pinned commit | **Not met** | Nothing committed; suite run on the working tree (553/554, golden expected) |
+| | Recompute baseline trade study | **Not met** | Regenerate validation → trade study → campaign |
+| | **Overall A** | **Implementation complete; gate open** on commit and regeneration (mechanical) | |
+| **B** (F05–F12, F14, F17–F21, F26) | Independently validate dominant power terms and battery margins | **Not met** | Only model-vs-model checks (lifting line, BEMT diagnostics); no hardware data |
+| | Pairwise uncertainty or explicit "inconclusive" | **Tool met; result pending** | 512-draw run on final code after the parameter-set decision (§7, G2, G10) |
+| | Same useful mission and requirements | **Partly** | Reference mission is time-based; Wh/km and G6 plans exist |
+| | **Overall B** | **Not met**: software items done (F05–F08, F10, F17 tool, F19/F20 semantics, F26 tool); F09, F11, F12, F14 calibration, F18, F19 characterisation and F21 need hardware | |
+| **C** (F13, F15, F16, F22–F25, F29 ext.) | Quantified transition-domain accuracy | **Not met** | No transition data; F15 constants generic |
+| | Demonstrated actuator/control margins | **Screened, not demonstrated** | Screen finds deficits (quadplane hover yaw 0.61; tailsitter pitch-over 0.54; tilt-2p2 end of conversion 0.63) |
+| | Validation against independent data | **Not met** | §6 #8, #9 |
+| | **Overall C** | **Not met** | |
+| **D** (F27, F28, flight test) | Accepted by responsible engineers / safety authority | **Not met** | F27 not started; F28 partial |
+
+### 6.2 Decision matrix (audit §2): rows that change
+
+None of the "not established" rows becomes established. Hardware data are the only way to close them.
+
+| Decision | Audit (Dec 22) | Now | Change and reason |
+|---|---|---|---|
+| Directional effect of mass or disk area | Yes | Yes | unchanged |
+| Preliminary wing sizing, gross control-authority screening | Yes, provisionally | **Yes, provisionally, now tool-supported** | Quantitative authority screen (F16) and an independent lifting-line check (F14); still uncalibrated |
+| Comparing large differences in conceptual designs | Screening, with sensitivity analysis | **Screening, with propagated paired uncertainty** | F26 tool; valid once the final run is done on a consistent parameter set (§7, G2) |
+| Selecting exact motor, propeller and ESC | Not without hardware | Not without hardware | unchanged (F09, F18) |
+| Final battery capacity and voltage | Provisional; validate landing power and reserve | **Provisional; landing state and reserve now computed** | Landing-state T/W 1.81 / 1.73 / 1.75 at 15 °C (quadplane and tailsitter < 1.8); limits enforced. Cell data still unverified (§6 #5) |
+| Guaranteeing 45-minute endurance | Not established | **Not established, and weaker** | Nominal 64.8–67.5 min, but at the registry-median parameters 49.2–52.6 min, and the preliminary 90 % lower bounds are ≈ 40–44 min |
+| Ranking 2+2 vs quadplane by energy | Not established | Not established | Preliminary paired interval [−12.5, +38.2] Wh; the nominal gap (3.6 Wh, 1.9 %) is inside every model-form sensitivity found |
+| Safe transition speed or maximum wind | Not established | Not established | Authority deficits at the end of conversion and pitch-over; F15 uncalibrated; VRS exposure in wind landings |
+| Structural integrity and fault tolerance | Not established | Not established | Servo-fault injection exists; no structure, no fault-tolerant control |
+
+The design-review gates of audit §9 are all still **not closed**. The concept shortlist (tilt-2p2 and quadplane) remains reasonable. Without measured stopped-rotor and installed drag, the tailsitter cannot be dismissed on energy (§7, G2).
+
+---
+
+## 7. Completeness critique: gaps against the audit and the design-decision goal
+
+### 7.1 Corrections made in this review
+- **C1. Tilt-rotor drag budget (F05 × F17).** `src/analysis/uncertainty.js` `cruiseDragBudget` still applied body-axis drag at the unmoved position, but tilt-nacelle CdA has been in hover-pose local axes since F05.
+  - On this tree the tilt-2p2 budget did not close: 12.0 W error, nacelles booked at 32.5 cm² each instead of 12.5 cm², parasite total 189.5 instead of 149.5 cm².
+  - **Fix:** the budget now uses `aero.bodyPose` at the trim servo positions and the plant's wake selector, and evaluates the drag law in local axes, matching `bodyDragForces`.
+  - It now closes to 0.000 W for all three designs. Quadplane and tailsitter numbers are unchanged.
+  - **Test:** a tilt-2p2 closure test in `tests/uncertainty.test.js`, which fails on the old code (closure 12.0 W). The uncertainty suite passes 16/16. The study's sampled metrics do not use this function, so `docs/uncertainty/` is unaffected; `docs/DRAG_BUDGET.md` must be regenerated.
+
+### 7.2 Gaps, prioritised
+
+**Before re-running the three-design comparison (blocking: these change the answer, not just its precision).**
+
+- **G1. How flown runs are scored (F29 × F13).**
+  - Campaign pass rates now use the gated status (`passCounts` → `m.pass`), and so does the trade study's robustness score.
+  - On this tree, tilt-2p2 and quadplane wind90 and gust runs are DOMAIN because of turbulence-driven descent-ratio excursions into the VRS band during the 1 m/s landing, even though their mission criteria pass. The tailsitter is never flagged, because of its disk loading.
+  - The G8–G11 robustness rows would therefore be decided by gate policy. The campaign README pre-registered "`evaluateRun` with its LIMITS, unchanged".
+  - **Recommendation:** score `missionPass` (the pre-registered criteria), and report status counts and VRS exposure as separate, pre-registered rows. Consider gating on the descent ratio averaged over a wake-transport time instead of the instantaneous value: real VRS needs the wake to build up.
+  - Decide this before any flight is run.
+- **G2. One best-estimate parameter set (F26 × F14 × F17 × F21).**
+  - The registry medians differ from the builder nominal, one-sidedly and by design: pod CdA ×1.60, nacelles ×1.25, gear ×1.40, stopped-rotor indexing ×1.31, booms ×1.15, interference ×1.15, finish ×1.10, Rm ×1.13, structure ×1.10, tilt hardware ×1.25, battery overhead 0.14 vs 0.10, extra hover 30 s. Oswald e goes the other way: 0.866 vs 0.80.
+  - Evaluated on this tree with every registry entry at its median:
+
+    | | Nominal (builder) | All registry medians |
+    |---|---|---|
+    | Mission energy (Wh) | 184.3 / 187.9 / 194.2 | **228.2 / 239.8 / 230.2** |
+    | Energy order | 2p2 < quad < ts | **2p2 ≈ ts < quad** (ts +0.9 %, quad +5.1 %) |
+    | Endurance (min) | 67.5 / 66.5 / 64.8 | **51.5 / 49.2 / 52.6** (tailsitter best) |
+    | Cruise power, drag medians only (W) | 218.1 / 224.2 / 233.8 | 248.3 / 265.6 / 259.7 |
+
+  - This shift is 5–10× larger than every physics fix combined, and it reorders the designs.
+  - **Recommendation:** review each one-sided entry. Then either move the builder value to the best estimate (and adopt the F14 e calibration in the same step), or re-centre the range on the builder value. Run the comparison at that single point, report the nominal-vs-median sensitivity, and keep `ops.extraHover` out of the design point.
+- **G3. Regenerate validation first.** `docs/validation/mission-matrix.json` and `robustness-seeds.json` must be regenerated with provenance. This makes the golden test meaningful again and lets `validate.js --check` pass. The trade study refuses a stale sweep and skips transition robustness until then.
+- **G4. Campaign bookkeeping.** `flownMetrics` changed (status, exposure fields), but `src/analysis/campaign.js` is excluded from the code-version hash. Bump `CAMPAIGN_VERSION` (still 'campaign-2'), even though the physics changes already invalidate the cache. Also re-check `BACK_CHECKS`-only classifications (`campaign.js` ≈ line 508), now that `failures` can contain DOMAIN/LIMIT names.
+- **G5. Runtime budget.** Physics cost is +29–40 % on the same machine, so the full campaign is about 4.4–4.8 CPU-h (75–90 min with 4 free workers) instead of 3.4 CPU-h.
+- **G6. Sensor RNG (F04 remainder).** Draw every normal every tick and use it only where it applies (`simulator.js` ≈ lines 317 and 370). This is a cheap fix. Do it before the re-run, because fixing it later invalidates the cache again.
+- **G7. Accept or reject the F24 crosswind cost explicitly.** It is a real consequence of removing privileged wind (front transition without wind knowledge). It changes G8 energy rows at 6.5 m/s. If the team intends to fly with a hover wind estimate or an into-wind transition policy, decide that before the run, not after.
+
+**With the re-run (report content; does not block the flights).**
+
+- **G8. Surface the new decision metrics in the comparison as pre-registered reported rows:**
+  - landing-state T/W (1.813 / 1.726 / 1.749; moment-balanced 1.672 / 1.708 / 1.664);
+  - endurance `status` / `limitsOk` / reserve in hover-minutes;
+  - battery limit exposure;
+  - authority fractions (quadplane hover yaw 0.61; tailsitter pitch-over 0.54; tilt-2p2 end-of-conversion pitch 0.63; +15 % mass collective 0.61–0.64 g);
+  - tailsitter speed–pitch divergence (+1.26 1/s);
+  - tilt-servo hinge loads;
+  - servo-fault outcomes.
+  - None of these appear in `docs/DESIGN_COMPARISON_REPORT.md` today.
+- **G9. Pipe the F20 fields into `src/analysis/tradestudy.js` and `requirements.js`** (`landing.tw`, `reserve`, `limitsOk`, trim `status`), and grade SKY3-009a at the landing state as well as at take-off. Add them to `scripts/physics-metrics.js` KEYS.
+- **G10. Final uncertainty study** (`node scripts/uncertainty-study.js --draws 512 --workers 3`, plus a `--seed 27` check) on the final code and the G2 parameter set. Use its paired intervals as the energy verdict.
+- **G11. Regenerate stale verification artefacts:**
+  - `docs/verification/convergence.md` (`node scripts/convergence.js --workers 2`, ≈ 17 min);
+  - `docs/verification/control-authority.*` (`node scripts/authority.js`; the committed counts are pre-review);
+  - `docs/DRAG_BUDGET.md` and `docs/verification/lifting-line.md` (`node scripts/drag-budget.js`, after C1);
+  - `docs/PARAMETER_REGISTRY.md`.
+  - All predate the final geometry, stall and rotor code.
+- **G12. Re-fly the three 45-min reference missions** and replace the stored `FLOWN_SPOT_CHECKS` constants (or have the script fly them). The campaign's "trim energy within 0.6 % of flown" claim is from the old physics.
+
+**After the re-run or longer term (fidelity and robustness).**
+
+- **G13. Initial SoC and pack temperature as Simulator options.** The plant already supports `battTempC` and `usedAh`; `reset()` does not pass them. Then fly low-SoC and cold-soaked landings, which are the audit's F02/F19/F20 acceptance cases and the binding battery case at touchdown. This should precede any battery-sizing decision.
+- **G14. Trim multistart and branch tracking (F03)** below V_stall. P(V) jumps by ±40 % under 0.01 K perturbations.
+- **G15. Rotor tables: an even extension in μ at hover** (interpolate in μ² in the first cell). It fixes the unverified hover linear modes and a small edgewise-thrust error (≈ 0.11 N per m/s on the tilt-2p2 lift rotor).
+- **G16. Physics cost over budget (+29–40 %).** No single hotspot (strip separation states, flap properties, solveBus, hinge torques, validity tick). Profile before adding more states.
+- **G17. Tiltwing-tandem:** make the controller's stall reference flap-aware, or accept the F15 result. Not a main design, but a known regression of an unrelated preset.
+- **G18. Controller gaps exposed by the fixes:** no sideslip loop (tilt-tri motor-out flies at β 13.6°, +14.8 % power); no hover wind estimate; FW-entry pull-up 2.37 g against the 2.5 g limit in crosswind.
+- **G19. Fault coverage (F28):** ESC stuck-on, battery disconnect, sensor faults, detection latency, and multi-seed servo-fault rates.
+- **G20. Contact (F04/F23):** event localisation or substepping and a friction regularisation inside the RK4 limit, if gear loads or tip-overs become decision metrics.
+- **G21. Process (F29 extended):** CI with the fast physics gates; merge the PHYSICS.md / CONTROL.md / VALIDATION.md paragraphs from the engineers' reports; UI display of run status and validity.
+- **G22. Hardware program (audit §6).** This is the only path to closing Milestones B and C. In order of value for this decision:
+  1. installed and stopped-rotor drag (§6 #4);
+  2. BOM and mass properties (§6 #1);
+  3. axial prop maps for the tilt-2p2 front prop vs the quadplane pusher (§6 #3);
+  4. pack tests including a low-SoC landing pulse (§6 #5).
+
+  Items 1–3 decide 2p2 vs quadplane; item 4 decides battery sizing.
+
+### 7.3 Claims in the engineers' reports that differ from the current tree
+
+All reports were otherwise consistent with the code.
+
+- **Landing T/W.** The electrical report gives 1.874 / 1.775 / 1.794, measured on an isolated tree. On the combined tree `enduranceEstimate` gives 1.813 / 1.726 / 1.749; §6 uses the current values. Reconcile when G9 surfaces the field.
+- **Authority counts.** The authority report gives 2/6 (tilt-2p2) and 8/7 (tailsitter) insufficient/limited points; after the review's D1/D2 fixes they are 3/4 and 9/7.
+- **Status counts.** The status report's "9 DOMAIN" predates the review's parked-rotor exclusion (D3); quadplane calm is now PASS.
+- **Electrical report open issue 3** (P(V) "infeasible at 11 m/s") no longer fails. The branch fragility behind it remains (G14).
+
+---
+
+## 8. Reproduction
+
+```sh
+npm test                                                     # 555 tests; only the golden spot check fails until G3
+node scripts/physics-metrics.js main --fly --compare <baseline-main.json>
+node scripts/validate.js tilt-2p2,quadplane,tailsitter-quad --cases calm,wind90,gust --seed 0 --no-write
+node scripts/validate.js --check                             # exits 3 until docs/validation is regenerated
+node scripts/authority.js --designs main --no-write
+node scripts/drag-budget.js --no-write
+node scripts/convergence.js --workers 2                      # ≈ 17 min
+node scripts/uncertainty-study.js --draws 512 --workers 3    # after G2
+```
