@@ -3,6 +3,12 @@
 //
 //   node scripts/fw-control-check.js [ids|main|all] [--policy auto|off|on|yaw] [--scenarios cruise,turn,climb,xwind,motorout]
 //                                    [--seed K] [--workers N] [--sensors realistic|ideal] [--json out.json] [--quiet]
+//                                    [--compare POLICY] [--out docs/verification]
+//
+//   --compare P  also fly every preset with policy P (e.g. 'on', the single weighted allocation that uses differential thrust
+//                on every axis) and report the policy comparison next to the default.
+//   --out DIR    write DIR/cruise-control.json (raw results + provenance) and the generated part of DIR/cruise-control.md
+//                (between the GENERATED markers; hand-written text around them is kept).
 //
 // Scenarios (every preset, heading 0, takeoff to 40 m, front transition, airplane mode at the preset cruise speed):
 //   cruise    calm steady cruise: 15 s settle after the FW entry, then a 20 s window
@@ -40,6 +46,7 @@ import { AUTHORITY_REQUIREMENTS } from '../src/analysis/authority.js';
 import { rotorMirrorGroups } from '../src/control/effectiveness.js';
 import { makeTrimContext, fwTrim } from '../src/analysis/trim.js';
 import { vCross, qToEuler } from '../src/core/math.js';
+import { provenance, provenanceLine } from './validate.js';
 
 const DEG = Math.PI / 180;
 export const SCENARIOS = ['cruise', 'turn', 'climb', 'xwind', 'motorout'];
@@ -287,19 +294,74 @@ export function printTable(results) {
   return lines.join('\n');
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const flag = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : null; };
-  const valued = new Set(['--policy', '--scenarios', '--seed', '--workers', '--sensors', '--json']);
-  const sel = args.find((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1]))) || 'all';
-  const ids = sel === 'all' ? PRESETS.map((p) => p.id) : sel === 'main' ? ['tilt-2p2', 'quadplane', 'tailsitter-quad'] : sel.split(',');
-  const opts = {
-    policy: flag('policy') && flag('policy') !== true ? flag('policy') : undefined,
-    scenarios: flag('scenarios') && flag('scenarios') !== true ? flag('scenarios').split(',') : SCENARIOS,
-    seed: Number(flag('seed') || 0), sensors: flag('sensors') || 'realistic',
-  };
-  const nW = Math.max(1, Math.min(ids.length, Number(flag('workers') || Math.min(2, os.cpus().length))));
-  const t0 = Date.now();
+// ------------------------------------------------------------------------------------------------ markdown report
+const AX = ['roll', 'pitch', 'yaw'];
+const pctS = (x) => (x == null || !Number.isFinite(x) ? '—' : `${(100 * x).toFixed(0)}`);
+const shortSv = (n) => n.replace(/aileron|elevator|rudder|ruddervator|elevon|flaperon|flap/, (m) => m.slice(0, 4));
+function maxServo(x) {
+  const e = Object.entries(x.servos || {});
+  if (!e.length) return '—';
+  const [n, o] = e.reduce((a, b) => (b[1].maxAbsDeg > a[1].maxAbsDeg ? b : a));
+  return `${f1(o.maxAbsDeg, 1)} (${shortSv(n)}; limit ${f1(o.limitDeg, 0)})`;
+}
+function pairTxt(x) { return x.pairs?.length ? x.pairs.map((p) => `${f1(p.meanAbsDiffN, 2)} / ${f1(p.maxAbsDiffN, 2)}`).join('; ') : 'no pair'; }
+function endTxt(x) { return `${x.endMode}${x.crashed ? ' (crashed)' : ''}${x.events?.length ? `; ${x.events.join(', ')}` : ''}${x.after ? `; after +25 s: ${x.after.endMode}${x.after.crashed ? ` crashed (${x.after.crashReason})` : ''}${x.after.events?.length ? ` [${x.after.events.join(', ')}]` : ''}` : ''}`; }
+
+export function cruiseControlMarkdown(main, cmp, meta) {
+  const L = [];
+  L.push(`Generated ${meta.generated.slice(0, 10)} by \`${meta.command}\` (${f1(meta.wallS, 0)} s wall; sensors ${meta.opts.sensors}, seed ${meta.opts.seed}).`, '');
+  if (meta.provenance) L.push(provenanceLine(meta.provenance), '');
+  L.push(`Policy flown: **${main.policyLabel}**${cmp ? `; comparison: **${cmp.policyLabel}**` : ''}. Surface share = Σ|M_surf| / (Σ|M_surf| + Σ|M_diff|) over the window, from the PLANT's actuator wrench (see the script header). |M_diff|/R = mean differential-thrust moment over the airplane-mode requirement R = I·α_floor. Stage 2 = mean engagement of the differential-thrust stage reported by the controller (0 = surfaces only, 1 = fully engaged). Pair |ΔT| = mean / max thrust difference within each running mirror pair (N).`, '');
+  L.push('### Effector split per scenario', '');
+  L.push('| Preset | Window | Surface share R / P / Y (%) | \\|M_diff\\|/R R / P / Y | Stage 2 R / P / Y | Pair \\|ΔT\\| mean / max (N) | P (W) | V (m/s) | β rms (°) | Max \\|δ\\| (°) | End mode / events |');
+  L.push('|---|---|---|---|---|---|---:|---:|---:|---|---|');
+  for (const r of main.results) {
+    for (const [w, x] of Object.entries(r.windows)) {
+      const a = x.axes;
+      L.push(`| ${r.preset} | ${w} | ${AX.map((k) => pctS(a[k].surfShare)).join(' / ')} | ${AX.map((k) => f1(a[k].diffMeanAbsOverReq, 3)).join(' / ')} | ${a.yaw.stage2Mean != null ? AX.map((k) => f1(a[k].stage2Mean, 2)).join(' / ') : '—'} | ${pairTxt(x)} | ${f1(x.powerW, 1)} | ${f1(x.airspeed, 1)} | ${f1(x.betaRmsDeg, 2)} | ${maxServo(x)} | ${endTxt(x)} |`);
+    }
+    for (const n of r.notes) L.push(`| ${r.preset} | note | ${n} | | | | | | | | |`);
+  }
+  L.push('');
+  L.push('### Cruise trim vs flight (calm, 20 s window)', '');
+  L.push('| Preset | V (m/s) | P trim / flown (W) | Δ | Surfaces trim / flown mean (°) | Trim differential thrust |', '|---|---:|---:|---:|---|---|');
+  for (const r of main.results) {
+    const t = r.trim;
+    if (!t) { L.push(`| ${r.preset} | — | — | — | no calm cruise window | — |`); continue; }
+    const sv = Object.entries(t.surfaces).map(([n, o]) => `${shortSv(n)} ${f1(o.trimDeg, 2)} / ${f1(o.flownDeg, 2)}`).join('; ');
+    L.push(`| ${r.preset} | ${f1(t.V, 2)} | ${f1(t.trimPowerW, 1)} / ${f1(t.flownPowerW, 1)} | ${t.trimPowerW > 0 ? `${(100 * (t.flownPowerW / t.trimPowerW - 1)).toFixed(2)} %` : '—'} | ${sv || '—'} | ${t.fwPolicy ? (typeof t.fwPolicy.diff === 'string' ? t.fwPolicy.diff : JSON.stringify(t.fwPolicy.diff)) : '—'} |`);
+  }
+  L.push('', 'Flown power is the window mean (it includes small climb / acceleration terms); trim is fwTrim at the window\'s mean airspeed and end-of-window state of charge, same policy.', '');
+  if (cmp) {
+    L.push(`### Policy comparison: ${main.policyLabel} vs ${cmp.policyLabel}`, '');
+    L.push(`| Preset | Window | Surface share yaw (%) | Pair \\|ΔT\\| mean (N) | P (W) | β rms (°) | End mode |`, '|---|---|---|---|---|---|---|');
+    for (const r of main.results) {
+      const c = cmp.results.find((x) => x.preset === r.preset);
+      for (const [w, x] of Object.entries(r.windows)) {
+        const y = c?.windows?.[w];
+        if (!y) { L.push(`| ${r.preset} | ${w} | ${pctS(x.axes.yaw.surfShare)} / — | ${pairTxt(x)} / — | ${f1(x.powerW, 1)} / — | ${f1(x.betaRmsDeg, 2)} / — | ${x.endMode} / — |`); continue; }
+        const dp = x.powerW > 0 && y.powerW > 0 ? ` (${(100 * (x.powerW / y.powerW - 1)).toFixed(2)} %)` : '';
+        L.push(`| ${r.preset} | ${w} | ${pctS(x.axes.yaw.surfShare)} / ${pctS(y.axes.yaw.surfShare)} | ${x.pairs?.length ? x.pairs.map((p) => f1(p.meanAbsDiffN, 2)).join('; ') : '—'} / ${y.pairs?.length ? y.pairs.map((p) => f1(p.meanAbsDiffN, 2)).join('; ') : '—'} | ${f1(x.powerW, 1)} / ${f1(y.powerW, 1)}${dp} | ${f1(x.betaRmsDeg, 2)} / ${f1(y.betaRmsDeg, 2)} | ${x.endMode}${x.after ? `→${x.after.endMode}` : ''} / ${y.endMode}${y.after ? `→${y.after.endMode}` : ''} |`);
+      }
+    }
+    L.push('', `Values: ${main.policyLabel} / ${cmp.policyLabel}; Δ P is ${main.policyLabel} relative to ${cmp.policyLabel}.`, '');
+  }
+  return L.join('\n') + '\n';
+}
+
+function writeGenerated(file, body) {
+  const B = '<!-- BEGIN GENERATED (scripts/fw-control-check.js) -->', E = '<!-- END GENERATED -->';
+  const gen = `${B}\n${body}${E}\n`;
+  let text = gen;
+  if (fs.existsSync(file)) {
+    const old = fs.readFileSync(file, 'utf8');
+    const i = old.indexOf(B), j = old.indexOf(E);
+    if (i >= 0 && j > i) text = old.slice(0, i) + gen + old.slice(j + E.length).replace(/^\n/, '');
+  }
+  fs.writeFileSync(file, text);
+}
+
+async function flyAll(ids, opts, nW, t0, quiet) {
   const results = new Array(ids.length);
   let next = 0;
   await new Promise((resolve, reject) => {
@@ -309,16 +371,49 @@ async function main() {
       const k = next++;
       live++;
       const w = new Worker(fileURLToPath(import.meta.url), { workerData: { id: ids[k], opts } });
-      w.on('message', (m) => { results[k] = m; if (!flag('quiet')) console.error(`  ${ids[k]} done (${((Date.now() - t0) / 1000).toFixed(0)} s)`); });
+      w.on('message', (m) => { results[k] = m; if (!quiet) console.error(`  ${ids[k]} [${opts.policy ?? 'preset'}] done (${((Date.now() - t0) / 1000).toFixed(0)} s)`); });
       w.on('error', reject);
       w.on('exit', () => { live--; launch(); });
     };
     for (let i = 0; i < nW; i++) launch();
   });
-  console.log(`FW effector check, policy ${opts.policy ?? 'preset default'}, sensors ${opts.sensors}, seed ${opts.seed} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  return results;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const flag = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : null; };
+  const valued = new Set(['--policy', '--scenarios', '--seed', '--workers', '--sensors', '--json', '--compare', '--out']);
+  const sel = args.find((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1]))) || 'all';
+  const ids = sel === 'all' ? PRESETS.map((p) => p.id) : sel === 'main' ? ['tilt-2p2', 'quadplane', 'tailsitter-quad'] : sel.split(',');
+  const opts = {
+    policy: flag('policy') && flag('policy') !== true ? flag('policy') : undefined,
+    scenarios: flag('scenarios') && flag('scenarios') !== true ? flag('scenarios').split(',') : SCENARIOS,
+    seed: Number(flag('seed') || 0), sensors: flag('sensors') || 'realistic',
+  };
+  const nW = Math.max(1, Math.min(ids.length, Number(flag('workers') || Math.min(2, os.cpus().length))));
+  const t0 = Date.now();
+  const prov = provenance({ presets: ids, policy: opts.policy ?? 'preset', scenarios: opts.scenarios, seed: opts.seed, sensors: opts.sensors }, { entries: ['scripts/fw-control-check.js'] });
+  const results = await flyAll(ids, opts, nW, t0, flag('quiet'));
+  const cmpPolicy = flag('compare') && flag('compare') !== true ? flag('compare') : null;
+  const cmpResults = cmpPolicy ? await flyAll(ids, { ...opts, policy: cmpPolicy }, nW, t0, flag('quiet')) : null;
+  const wallS = (Date.now() - t0) / 1000;
+  console.log(`FW effector check, policy ${opts.policy ?? 'preset default'}, sensors ${opts.sensors}, seed ${opts.seed} (${wallS.toFixed(0)} s)`);
   console.log(printTable(results));
+  if (cmpResults) { console.log(`\ncomparison policy ${cmpPolicy}`); console.log(printTable(cmpResults)); }
+  const doc = { generated: new Date().toISOString(), provenance: prov, wallS, opts, results, compare: cmpResults ? { policy: cmpPolicy, results: cmpResults } : null };
   const j = flag('json');
-  if (j && j !== true) fs.writeFileSync(j, JSON.stringify({ generated: new Date().toISOString(), opts, results }, null, 1));
+  if (j && j !== true) fs.writeFileSync(j, JSON.stringify(doc, null, 1));
+  const outDir = flag('out') && flag('out') !== true ? path.resolve(process.cwd(), flag('out')) : null;
+  if (outDir) {
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(path.join(outDir, 'cruise-control.json'), JSON.stringify(doc, null, 1) + '\n');
+    const label = (pol) => (pol ? `'${pol}'` : "preset default (control.fwDiffThrust, 'auto' on every preset)");
+    const md = cruiseControlMarkdown({ policyLabel: label(opts.policy), results }, cmpResults ? { policyLabel: label(cmpPolicy), results: cmpResults } : null,
+      { generated: doc.generated, command: prov.command, wallS, opts, provenance: prov });
+    writeGenerated(path.join(outDir, 'cruise-control.md'), md);
+    console.error(`wrote ${path.relative(process.cwd(), path.join(outDir, 'cruise-control.md'))} and cruise-control.json`);
+  }
 }
 
 if (!isMainThread && workerData && workerData.id) {

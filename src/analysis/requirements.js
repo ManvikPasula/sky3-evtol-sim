@@ -12,6 +12,8 @@
 //       field temperature, isothermal pack): nominal < 45 → fail. The reference-mission energy and battery
 //       margin (performance.missionEnergy) are reported in the note. Temperature corners are graded under 008.
 //       (A corner value below 45 min still turns 001 into 'warn', as before, so the 001 row flags it.)
+//       Endurance-budget status (F20, G9): a budget that broke a pack limit (metrics.enduranceLimitsOk false) is at
+//       least 'warn'; the touchdown reserve (hover minutes, Wh) is reported.
 //   004 limit load 2.5 g (ultimate 3.75 g with FoS 1.5): flown peak n_z, and the 10 m/s gust (SKY3-008) load
 //       at cruise speed (Pratt–Walker: Δn = K_g ρ U V a / (2 W/S), K_g = 0.88 μ/(5.3 + μ),
 //       μ = 2 (W/S)/(ρ c̄ a g)), capped by the stall-limited n = (V/V_s)²; V_A = V_s √2.5.
@@ -25,7 +27,10 @@
 //       insulated / heated box until take-off. 40 °C: endurance < 45 → warn; peak pack temperature in the
 //       mission > 60 °C (Li-ion discharge limit) → warn (mitigation: bay cooling air, shorter hover).
 //   009a static T/W ≥ 1.8: full throttle, motor/prop torque equilibrium, mid-charge with pack sag, field
-//       temperature (performance.staticThrustToWeight); fallback: the builder's estimate (flagged).
+//       temperature (performance.staticThrustToWeight); fallback: the builder's estimate (flagged). Also graded at the
+//       LANDING state of the endurance budget (metrics.twLanding: 20 % charge reserve, touchdown pack temperature; G9) in
+//       the same row: landing-state T/W < 1.8 → warn (off-reference state, as the 001 / 008 corners), moment-balanced
+//       landing-state T/W < 1.3 → fail (< 30 % control headroom, as 008).
 //   009b hold hover in gusts: flown hover-gust max horizontal error, the worse of the side (90°) and head-on
 //       (0°) gust when both were flown, graded on the WORST run when several turbulence seeds were flown
 //       (gustHoldMaxM, TRUE position incl. GNSS drift; the scored gustHoldErrM is the controller's seed-mean hold error
@@ -74,15 +79,24 @@ export function checkRequirements(model, metrics = {}, mission = null) {
     if (Number.isFinite(e)) {
       const corners = [['−10 °C', m.enduranceColdMin], ['40 °C', m.enduranceHotMin]].filter(([, v]) => Number.isFinite(v));
       const bad = corners.filter(([, v]) => v < 45);
-      const status = e < 45 ? 'fail' : bad.length ? 'warn' : 'pass';
-      const val = `${fmtMin(e)} min` + (corners.length ? ` (${corners.map(([k, v]) => `${k} ${fmtMin(v)}`).join(', ')})` : '');
+      let status = e < 45 ? 'fail' : bad.length ? 'warn' : 'pass';
+      let val = `${fmtMin(e)} min` + (corners.length ? ` (${corners.map(([k, v]) => `${k} ${fmtMin(v)}`).join(', ')})` : '');
+      // endurance-budget status and reserve (F20, G9; performance.js enduranceBudget): a budget that broke a pack limit on the
+      // way (current above the continuous rating, cutoff, temperature) is at least a warn; the reserve left at touchdown is shown
+      let budgetTxt = '';
+      if (m.enduranceStatus != null) {
+        if (m.enduranceLimitsOk === false && status === 'pass') status = 'warn';
+        if (Number.isFinite(m.reserveHoverMin)) val += `; reserve ${fmt(m.reserveHoverMin, 1)} hover-min`;
+        if (m.enduranceLimitsOk === false) val += ` (pack limits: ${(m.enduranceViolations || []).join(', ') || 'violated'})`;
+        budgetTxt = ` Budget ${m.enduranceStatus}${m.enduranceLimitsOk === false ? ', pack limits violated' : m.enduranceLimitsOk ? ', within pack limits' : ''}${Number.isFinite(m.reserveWh) ? `; reserve ${fmt(m.reserveWh, 1)} Wh at touchdown` : ''}.`;
+      }
       const mission = Number.isFinite(m.missionEnergyWh)
         ? ` Reference mission (climb 30 m, both transitions, 45 min cruise, landing): ${fmt(m.missionEnergyWh, 0)} Wh${m.missionEnergySource ? ` (${m.missionEnergySource})` : ''}${Number.isFinite(m.batteryMarginPct) ? `, battery margin ${m.batteryMarginPct >= 0 ? '+' : ''}${fmt(m.batteryMarginPct, 0)} % over the energy available above the reserve` : ''}.`
         : '';
       const coldTxt = Number.isFinite(m.enduranceColdWarmMin) ? ` −10 °C with a cold-soaked pack (self-heating included); pre-warmed (+20 °C) pack ${fmtMin(m.enduranceColdWarmMin)} min — see SKY3-008.` : ' Corner values below 45 min are graded under SKY3-008.';
       add('SKY3-001', t, status, val, '≥ 45 min',
         `Cruise at ${fmt(m.cruiseV ?? cruiseV, 1)} m/s${m.cruiseV == null ? ' (assumed design speed)' : ''} after hover and both transitions, 20 % reserve; energy to the cutoff voltage at the landing-hover current (sag and temperature included).`
-        + mission + (bad.length ? coldTxt : ''));
+        + budgetTxt + mission + (bad.length ? coldTxt : ''));
     } else add('SKY3-001', t, 'n/a', '—', '≥ 45 min', 'Run the analysis (power curve + endurance).');
   }
 
@@ -189,8 +203,27 @@ export function checkRequirements(model, metrics = {}, mission = null) {
       if (Number.isFinite(m.twBalanced)) extra.push(`moment-balanced ${fmt(m.twBalanced, 2)}`);
       if (Number.isFinite(m.fullThrottleCellA) && Number.isFinite(m.maxCellA)) extra.push(`full-throttle cell current ${fmt(m.fullThrottleCellA, 1)} A of ${fmt(m.maxCellA, 0)} A`);
       const over = Number.isFinite(m.fullThrottleCellA) && Number.isFinite(m.maxCellA) && m.fullThrottleCellA > m.maxCellA;
-      add('SKY3-009a', t, tw >= 1.8 ? (over ? 'warn' : 'pass') : 'fail', `${fmt(tw, 2)}${extra.length ? ` (${extra.join(', ')})` : ''}`, '≥ 1.8',
-        `Static, ${src}.${over ? ' Full throttle exceeds the cell current rating: a thrust cap is needed, which lowers the usable T/W.' : ''}`);
+      let status = tw >= 1.8 ? (over ? 'warn' : 'pass') : 'fail';
+      let value = `${fmt(tw, 2)}${extra.length ? ` (${extra.join(', ')})` : ''}`;
+      let note = `Static, ${src}.${over ? ' Full throttle exceeds the cell current rating: a thrust cap is needed, which lowers the usable T/W.' : ''}`;
+      // the same requirement at the LANDING state of the endurance budget (G9: charge drawn to the 20 % reserve, touchdown pack
+      // temperature; performance.js enduranceEstimate landing.tw) — the thrust left for a go-around or a gusty landing. Graded in
+      // the same row (one row per requirement id), with the convention of SKY3-001 / -008 for off-reference states: the take-off
+      // (mid-charge) value below 1.8 fails; the landing-state value below 1.8 is a warn; a moment-balanced landing-state value
+      // below 1.3 (< 30 % control headroom, as SKY3-008) fails
+      const twL = m.twLanding;
+      if (Number.isFinite(twL)) {
+        const xl = [];
+        if (Number.isFinite(m.twBalancedLanding)) xl.push(`moment-balanced ${fmt(m.twBalancedLanding, 2)}`);
+        if (Number.isFinite(m.twLandingMin) && m.twLandingMin < twL - 1e-9) xl.push(`worst temperature case ${fmt(m.twLandingMin, 2)}`);
+        if (Number.isFinite(m.landingSocEc)) xl.push(`SoC ${fmt(100 * m.landingSocEc, 0)} %`);
+        value = `take-off ${value}; landing state ${fmt(twL, 2)}${xl.length ? ` (${xl.join(', ')})` : ''}`;
+        const r = { pass: 1, warn: 2, fail: 3 };
+        const worse = (s) => { if (r[s] > r[status]) status = s; };
+        if (twL < 1.8) { worse('warn'); note += ` At the landing state (20 % charge reserve, touchdown pack temperature) T/W is ${fmt(twL, 2)} < 1.8.`; }
+        if (Number.isFinite(m.twBalancedLanding) && m.twBalancedLanding < 1.3) { worse('fail'); note += ` Moment-balanced T/W at the landing state ${fmt(m.twBalancedLanding, 2)} < 1.3 (less than 30 % control headroom).`; }
+      }
+      add('SKY3-009a', t, status, value, '≥ 1.8', note);
     } else add('SKY3-009a', t, 'n/a', '—', '≥ 1.8', 'Run the analysis.');
   }
 
@@ -220,7 +253,11 @@ export function checkRequirements(model, metrics = {}, mission = null) {
   // ---- SKY3-012 prop clearance
   if (d.propClearance) {
     const c = d.propClearance;
-    add('SKY3-012', 'Prop clearance to structure & ground', c.ok ? 'pass' : 'fail', `${fmt(c.minStructure * 1000, 0)} mm structure / ${fmt(c.minGround * 1000, 0)} mm ground`, '> 0', c.note || '');
+    // tilting rotors: the whole servo travel is swept (builder tiltClearanceSweep); a strike (disc clearance < 10 mm) inside the
+    // servo limits fails the requirement, and the value names the swept minimum and the strike-free range
+    const ts = c.tilt && c.tilt.servos && c.tilt.servos.length ? c.tilt.servos : null;
+    const tiltVal = ts ? `; tilt range ${fmt(Math.min(...ts.map((x) => (x.minClearance ?? Infinity))) * 1000, 0)} mm min over travel` : '';
+    add('SKY3-012', 'Prop clearance to structure & ground' + (ts ? ' (incl. tilt range)' : ''), c.ok ? 'pass' : 'fail', `${fmt(c.minStructure * 1000, 0)} mm structure / ${fmt(c.minGround * 1000, 0)} mm ground${tiltVal}`, ts ? '> 0 (tilt range ≥ 10 mm)' : '> 0', c.note || '');
   }
 
   // ---- SKY3-014 transport

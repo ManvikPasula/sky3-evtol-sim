@@ -243,7 +243,7 @@ add(
   num('battery.overheadFrac', 'Pack overhead fraction', '', 0, 0.3, 0.01, B, { help: 'Holder, wiring, BMS mass as a fraction of cell mass.' }),
   num('battery.cellCp', 'Cell specific heat', 'J/(kg·K)', 600, 1400, 10, B, { help: 'Optional (only present when set). Thermal model C_th = cells x c_p + overhead x 600 J/(kg K); default 1000 J/(kg K) (Li-ion / LiPo 900-1100).' }),
   num('battery.packH', 'Pack convection coefficient', 'W/(m²·K)', 3, 60, 1, B, { help: 'Optional (only present when set). hA = h x pack outer area. Default 15 (some cooling air); sealed / insulated about 5, ducted 30-50. Ignored when packHA is set.' }),
-  num('battery.packHA', 'Pack thermal conductance hA', 'W/K', 0.2, 10, 0.1, B, { help: 'Optional (only present when set): overrides h x area directly. Default about 0.9 W/K for 6S4P 21700 (thermal time constant about 32 min). Pack temperature is a simulated state that sets capacity and resistance; the initial pack temperature equals the ambient (environment) temperature, there is no separate parameter.' }),
+  num('battery.packHA', 'Pack thermal conductance hA', 'W/K', 0.2, 10, 0.1, B, { help: 'Optional (only present when set): overrides h x area directly. Default about 0.9 W/K for 6S4P 21700 (thermal time constant about 32 min). Pack temperature is a simulated state that sets capacity and resistance; by default the initial pack temperature equals the ambient (environment) temperature; a run can start from another pack temperature or state of charge with the Simulator options packTempC / initialSoc (cold-soak and low-charge cases).' }),
 );
 
 // ------------------------------------------------------------------------------------------ Transition

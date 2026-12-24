@@ -75,9 +75,12 @@ test('nav errors: the mismatch-bias case applies a constant attitude/heading bia
   assert.ok(Math.abs(e[0] - 1) < 0.05 && Math.abs(e[1] - 1) < 0.05 && Math.abs(e[2] - 2) < 0.05, `${e}`);
   // the heading error goes into the wind estimate (audit F24: ŵ from v̂ − V_pitot·û with the zero-sideslip assumption, as
   // EKF2's synthetic-sideslip fusion does; the former filtered TRUE wind showed it as 2° of apparent sideslip instead):
-  // |ŵ| ≈ V sin 2° = 0.59 m/s across the heading, and the nav air velocity has no apparent sideslip
+  // ŵ ≈ V sin 2° = 0.59 m/s ACROSS the (true, north) heading, and the nav air velocity has no apparent sideslip. The component
+  // along the heading carries the pitot scale error and white noise of the 'realistic' profile (0.3 m/s 1σ; with the fixed
+  // per-tick draw order of audit G6 this seed's first pitot sample is ≈ 1σ), so the heading-error signature is checked across
+  // the heading only
   assert.ok(Math.abs(Math.atan2(p.airVelBody[1], p.airVelBody[0]) / DEG) < 0.1, `β̂ ${Math.atan2(p.airVelBody[1], p.airVelBody[0]) / DEG}°`);
-  assert.ok(Math.abs(Math.hypot(p.windNED[0], p.windNED[1]) - 17 * 2 * Math.sin(DEG)) < 0.05, `|ŵ| ${Math.hypot(p.windNED[0], p.windNED[1])}`);
+  assert.ok(Math.abs(Math.abs(p.windNED[1]) - 17 * Math.sin(2 * DEG)) < 0.05, `ŵ_E ${p.windNED[1]}`);
 });
 
 test('nav errors: the UI "transition" command takes the heading from the navigation estimate, not the true attitude', () => {

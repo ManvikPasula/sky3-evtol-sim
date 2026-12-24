@@ -57,7 +57,10 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { PRESETS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
-import { runMission, RESULT_LIMITS, resultChecks, resultStatus } from '../src/sim/simulator.js';
+import { runMission, RESULT_LIMITS, resultChecks, resultStatus, scoreRun as scoreRunD, VRS_WAKE_REVS } from '../src/sim/simulator.js';
+// D-G1 scoring helpers (pass / missionPass / limit violation / domain-only, verdicts robust to the DOMAIN runs) for the campaign
+// and the trade study, which import this module
+export { scoreRun, domainRobustVerdict, statusCounts } from '../src/sim/simulator.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -109,7 +112,7 @@ export const LIMITS = {
   // [model-domain → invalid-model-domain] rotor validity exposure E = ∫ Σ_flagged |T_i| / (m g) dt (weight-seconds, control
   //   rate, rotorAero validity flags) above 1.0 s for: rotorOffTableWs (λc / μ outside the BEMT grid or blended to the stopped-
   //   blade model; a STOPPED rotor — tip speed < 10 % of its air speed — on the pure stopped-blade model is its designated model,
-  //   a drag force, and is reported as rotorValidity.offTableStoppedBladeWs but not counted), rotorVrsWs (−2 < V_c / v_h < −0.25 with μ < 1.5 λh: empirical vortex-ring induced-velocity curve instead
+  //   a drag force, and is reported as rotorValidity.offTableStoppedBladeWs but not counted), rotorVrsWs (−2 < V_c / v_h < −0.25 with μ < 1.5 λh, both AVERAGED (window sums of V_c, V_ip and v_h) over the last 20 rotor revolutions, the wake build-up time scale of Stack et al. 2005 — D-G1b, simulator VRS_WAKE_REVS; the instantaneous exposure is a diagnostic: empirical vortex-ring induced-velocity curve instead
   //   of momentum theory), rotorNegThrustWs (windmill / turbine branch), rotorTipMachWs (tip Mach > tipMachMax 0.70:
   //   incompressible polars). 1.0 s: a 20 % thrust error carried by the full weight for 1 s is ≈ 1 m of height error
   //   (½ · 0.2 g · 1 s²), a third of the 3 m transition / balloon gates — beyond that the verdict is model-limited.
@@ -130,6 +133,16 @@ export const LIMITS = {
 // status tags of the tables (error = the run threw: no result)
 const STATUS_TAG = { pass: 'PASS', 'mission-fail': 'FAIL', 'operational-limit-violation': 'LIMIT', 'invalid-model-domain': 'DOMAIN', 'solver-nonconvergence': 'SOLVER', 'numerical-failure': 'NUMERIC', error: 'ERROR' };
 const tag = (r) => STATUS_TAG[r.status] || (r.pass ? 'PASS' : 'FAIL');
+// D-G1 marker after the status tag: the tag shows only the FIRST applicable status, so a DOMAIN or FAIL tag can hide an
+// operational-limit violation (which is never a pass), and "mission criteria pass" alone does not say whether the run is
+// DOMAIN-only (scored on its mission criteria) or also broke a limit
+const dg1Note = (r) => {
+  if (r.pass || r.status === 'error') return '';
+  const s = scoreRunD(r);
+  if (!s) return '';
+  const lim = s.limitViolation && r.status !== 'operational-limit-violation' ? ' + LIMIT' : '';
+  return `${lim}${s.domainOnly ? ' (DOMAIN only: mission criteria pass)' : r.missionPass ? ' (mission criteria pass)' : ''}`;
+};
 
 /** Run one (preset, case) and reduce the summary to the matrix record. */
 export function runCase(presetId, caseName, sensors = 'realistic', seed = 0, extra = {}) {
@@ -190,7 +203,7 @@ function summaryRecord(s, alphaStallDeg = null) {
     integrity: s.integrity ? { ok: s.integrity.ok, checkedSteps: s.integrity.checkedSteps, firstFailure: s.integrity.firstFailure } : null,
     battery: s.battery ? { maxPowerBalanceResidualRel: s.battery.maxPowerBalanceResidualRel ?? null, limitsOk: s.battery.limitsOk ?? null } : null,
     limitExposure: s.limitExposure ?? null,
-    rotorValidity: rv ? { weightSeconds: rv.weightSeconds, offTableStoppedBladeWs: rv.offTableStoppedBladeWs ?? null, timeAnyS: rv.timeAnyS, domainWsByPhase: rv.domainWsByPhase, worstRotor: rv.worstRotor, maxTipMach: rv.maxTipMach, minVrsRatio: rv.minVrsRatio, maxStallFrac: rv.maxStallFrac, maxRevFrac: rv.maxRevFrac, verified: rv.verified, mismatches: rv.mismatches } : null,
+    rotorValidity: rv ? { weightSeconds: rv.weightSeconds, offTableStoppedBladeWs: rv.offTableStoppedBladeWs ?? null, timeAnyS: rv.timeAnyS, domainWsByPhase: rv.domainWsByPhase, worstRotor: rv.worstRotor, maxTipMach: rv.maxTipMach, minVrsRatio: rv.minVrsRatio, vrsAveraged: rv.vrsAveraged ?? null, maxStallFrac: rv.maxStallFrac, maxRevFrac: rv.maxRevFrac, verified: rv.verified, mismatches: rv.mismatches } : null,
     extrema: s.extrema ? { physicsStep: ps, peakPackCurrentA: s.extrema.peakPackCurrentA, peakChargeCurrentA: s.extrema.peakChargeCurrentA, peakCellCurrentA: s.extrema.peakCellCurrentA, peakMotorCurrentA: s.extrema.peakMotorCurrentA, rotorNames: s.extrema.rotorNames } : null,
     servoLoads: (s.servoLoads || []).map((x) => ({ name: x.name, stallNm: x.stallNm, peakHingeNm: x.peakHingeNm, peakStaticNm: x.peakStaticNm, staticTorqueFrac: x.staticTorqueFrac, peakTorqueFrac: x.peakTorqueFrac, timeSaturatedS: x.timeSaturatedS, timeOverloadS: x.timeOverloadS, energyJ: x.energyJ })),
     numerics: pv ? { integrator: pv.integrator, dt: pv.dt, ctrlHz: pv.ctrlHz, logHz: pv.logHz, seed: pv.seed, windSeed: pv.windSeed } : null,
@@ -433,7 +446,7 @@ function buildTables(results, ids, caseNames) {
   const dHead = ['preset', 'case', 'result', 'hover W', 'cruise W', 'front Wh', 'back Wh', 'front Δh − / +', 'back Δh − / +', 'AoA@V≥Vs front/back°', 'stall frac@V≥Vs front/back (back stall load @V≥1.1Vs)', 'V/Vs', 'td vz / |v| m/s, tilt°', 'gust m', 'nz', 'peak W', 'hover σP / rpm / servo', 'cruise σP / rpm / servo', 'failed checks'];
   const st = (s) => (s ? `${pct(s.powerStdFrac)} / ${pct(s.rpmRipple)} / ${s.servoRippleDeg.toFixed(2)}°` : '—');
   const dRows = results.map((r) => [
-    r.preset, r.case, `${tag(r)}${!r.pass && r.missionPass ? ' (mission criteria pass)' : ''}`, f(r.hoverW), f(r.cruiseW), f(r.frontWh, 2), f(r.backWh, 2),
+    r.preset, r.case, `${tag(r)}${dg1Note(r)}`, f(r.hoverW), f(r.cruiseW), f(r.frontWh, 2), f(r.backWh, 2),
     `${f(r.frontAltLoss, 2)} / ${f(r.frontAltGain, 2)}`, `${f(r.backAltLoss, 2)} / ${f(r.backAltGain, 2)}`, `${f(r.frontAlphaAtVs, 1)} / ${f(r.backAlphaAtVs, 1)}`, `${f(r.frontStallAtVs, 2)} / ${f(r.backStallAtVs, 2)} (${f(r.backStallLoad, 2)})`, f(r.speedMargin, 2),
     `${f(r.tdWorstVz, 2)} / ${f(r.tdWorstSpeed, 2)}, ${f(r.tdWorstTiltDeg, 1)}°`, f(r.gustMaxM, 2), `${f(r.minNz, 2)}..${f(r.maxNz, 2)}`, f(r.peakPowerW),
     st(r.hoverSteady), st(r.cruiseSteady),
@@ -444,18 +457,18 @@ function buildTables(results, ids, caseNames) {
 
 /** Result status and limit exposure per run (the inputs of the result-status gates; src/sim/simulator.js summary). */
 function statusTable(results) {
-  const sHead = ['preset', 'case', 'status', 'reasons', 'integrity (steps)', 'bus residual', 'rotor exposure W·s off-table / VRS / neg-T / tip-M (worst phase)', 'max tip M',
+  const sHead = ['preset', 'case', 'status', 'reasons', 'integrity (steps)', 'bus residual', 'rotor exposure W·s off-table / VRS instantaneous (time-averaged, gated) / neg-T / tip-M (worst phase)', 'max tip M',
     'cell A peak / cont., over-cont. s (contig.)', 'min loaded cell V, < cutoff s (contig.)', 'pack °C', 'brownouts', 'servo hinge Nm peak / stall, overload s', 'physics-step nz, |f| g', 'max body rate °/s'];
   const sRows = results.map((r) => {
     const w = r.rotorValidity?.weightSeconds, ph = r.rotorValidity?.domainWsByPhase, e = r.limitExposure?.battery, sv = r.servoLoads || [], ps = r.extrema?.physicsStep;
     const worstPh = ph ? Object.entries(ph).sort((a, b) => b[1] - a[1])[0] : null;
     const sw = sv.length ? sv.reduce((a, x) => (x.peakHingeNm / x.stallNm > a.peakHingeNm / a.stallNm ? x : a)) : null;
     return [
-      r.preset, r.case, tag(r) + (r.missionPass === false ? '' : r.pass ? '' : ' (mission ok)'),
+      r.preset, r.case, tag(r) + dg1Note(r),
       (r.reasons || []).map((x) => `${x.name} ${typeof x.value === 'number' ? x.value.toPrecision(3) : x.value ?? ''}`).join('; ') || '—',
       r.integrity ? `${r.integrity.ok ? 'ok' : 'FAIL'} (${r.integrity.checkedSteps})` : '—',
       r.battery?.maxPowerBalanceResidualRel != null ? r.battery.maxPowerBalanceResidualRel.toExponential(1) : '—',
-      w ? `${f(w.offTable, 2)} / ${f(w.vrs, 2)} / ${f(w.negThrust, 2)} / ${f(w.tipMach, 2)}${worstPh && worstPh[1] > 0 ? ` (${worstPh[0]} ${f(worstPh[1], 2)})` : ''}` : '—',
+      w ? `${f(w.offTable, 2)} / ${f(w.vrs, 2)}${r.rotorValidity?.vrsAveraged ? ` (${f(r.rotorValidity.vrsAveraged.weightSeconds, 2)})` : ''} / ${f(w.negThrust, 2)} / ${f(w.tipMach, 2)}${worstPh && worstPh[1] > 0 ? ` (${worstPh[0]} ${f(worstPh[1], 2)})` : ''}` : '—',
       f(r.rotorValidity?.maxTipMach, 2),
       r.extrema && e ? `${f(r.extrema.peakCellCurrentA, 1)} / ${f(e.continuousCellA, 0)}, ${f(e.timeAboveContinuousS, 2)} (${f(e.overCurrentEpisodeMaxS, 2)})` : '—',
       e ? `${f(e.minLoadedCellV, 3)}, ${f(e.timeBelowCutoffS, 2)} (${f(e.cutoffEpisodeMaxS, 2)})` : '—',
@@ -472,8 +485,18 @@ function statusCounts(results) {
   const c = {};
   for (const r of results) c[tag(r)] = (c[tag(r)] || 0) + 1;
   const order = ['PASS', 'LIMIT', 'FAIL', 'DOMAIN', 'SOLVER', 'NUMERIC', 'ERROR'];
-  return `${order.filter((k) => c[k]).map((k) => `${k} ${c[k]}`).join(', ')}; mission criteria passed ${results.filter((r) => r.missionPass ?? r.pass).length}/${results.length}`;
+  const sc = results.map((r) => (r.status === 'error' ? null : scoreRunD(r)));
+  const nDom = sc.filter((s) => s && s.domainOnly).length, nLim = sc.filter((s) => s && s.limitViolation).length;
+  const nPass = results.filter((r) => r.pass).length;
+  return `${order.filter((k) => c[k]).map((k) => `${k} ${c[k]}`).join(', ')}; mission criteria passed ${results.filter((r) => r.missionPass ?? r.pass).length}/${results.length}; ` +
+    `D-G1: ${nPass}/${results.length} pass with DOMAIN-only runs counted as fails, ${nPass + nDom}/${results.length} with them counted as passes (${nDom} DOMAIN-only), ${nLim} with an operational-limit or load-factor violation`;
 }
+/** D-G1 pass count of a run list: strict (DOMAIN-only = fail) and with the DOMAIN-only runs (mission criteria pass, no limit) as passes. */
+const passBothWays = (rs) => {
+  const strict = rs.filter((r) => r.pass).length;
+  return { strict, withDomain: strict + rs.filter((r) => r.status !== 'error' && scoreRunD(r)?.domainOnly).length };
+};
+const vrsAvgWs = (r) => r.rotorValidity?.vrsAveraged?.weightSeconds ?? null;
 
 const failed = (r) => (r.checks || []).filter((c) => !c.ok).map((c) => `${c.name} (${typeof c.value === 'number' ? c.value.toFixed(3) : c.value})`).join('; ') || '';
 
@@ -482,10 +505,12 @@ function buildSeedTables(results, ids, caseNames, seeds) {
   const head = ['preset', ...caseNames.map((c) => c.replace('mismatch-', 'mm-'))];
   const rows = ids.map((p) => [p, ...caseNames.map((c) => {
     const rs = results.filter((r) => r.preset === p && r.case === c);
-    const n = rs.filter((r) => r.pass).length;
-    return rs.length ? (n === rs.length ? `${n}/${rs.length}` : `**${n}/${rs.length}**`) : '·';
+    const { strict: n, withDomain: nd } = passBothWays(rs);
+    // D-G1: strict count (DOMAIN-only runs = fail); in brackets the count with the DOMAIN-only runs as passes, when it differs
+    const cell = `${n}/${rs.length}${nd !== n ? ` (${nd})` : ''}`;
+    return rs.length ? (n === rs.length ? cell : `**${cell}**`) : '·';
   })]);
-  const wHead = ['preset', 'case', 'pass', 'mission criteria pass', 'status', 'failed seeds (checks)', 'worst alt loss m', 'worst balloon m', 'worst td |v| m/s', 'worst td tilt°', 'worst gust m', 'min V/Vs', 'max back stall load@V≥1.1Vs'];
+  const wHead = ['preset', 'case', 'pass', 'pass incl. DOMAIN-only', 'mission criteria pass', 'status', 'failed seeds (checks)', 'worst alt loss m', 'worst balloon m', 'worst td |v| m/s', 'worst td tilt°', 'worst gust m', 'min V/Vs', 'max back stall load@V≥1.1Vs', 'max VRS W·s time-avg (gated) / instantaneous'];
   const wRows = [];
   for (const p of ids) for (const c of caseNames) {
     const rs = results.filter((r) => r.preset === p && r.case === c);
@@ -493,11 +518,13 @@ function buildSeedTables(results, ids, caseNames, seeds) {
     const mx = (fn) => { const v = rs.map(fn).filter((x) => x != null && Number.isFinite(x)); return v.length ? Math.max(...v) : null; };
     const mn = (fn) => { const v = rs.map(fn).filter((x) => x != null && Number.isFinite(x)); return v.length ? Math.min(...v) : null; };
     wRows.push([
-      p, c, `${rs.filter((r) => r.pass).length}/${rs.length}`, `${rs.filter((r) => r.missionPass ?? r.pass).length}/${rs.length}`, statusCounts(rs).split(';')[0],
+      p, c, `${rs.filter((r) => r.pass).length}/${rs.length}`, `${passBothWays(rs).withDomain}/${rs.length}`, `${rs.filter((r) => r.missionPass ?? r.pass).length}/${rs.length}`, statusCounts(rs).split(';')[0],
       rs.filter((r) => !r.pass).map((r) => `s${r.seed}: ${failed(r)}`).join('<br>') || '',
-      f(mx((r) => Math.max(r.frontAltLoss ?? -1, r.backAltLoss ?? -1)), 2), f(mx((r) => Math.max(r.frontAltGain ?? -1, r.backAltGain ?? -1)), 2),
+      // altitude loss / balloon are not applicable to the hover-gust cases (— there)
+      f(mx((r) => (r.frontAltLoss == null && r.backAltLoss == null ? null : Math.max(r.frontAltLoss ?? -1, r.backAltLoss ?? -1))), 2),
+      f(mx((r) => (r.frontAltGain == null && r.backAltGain == null ? null : Math.max(r.frontAltGain ?? -1, r.backAltGain ?? -1))), 2),
       f(mx((r) => r.tdWorstSpeed), 2), f(mx((r) => r.tdWorstTiltDeg), 1), f(mx((r) => r.gustMaxM), 2), f(mn((r) => r.speedMargin), 2),
-      f(mx((r) => r.backStallLoad), 2),
+      f(mx((r) => r.backStallLoad), 2), `${f(mx(vrsAvgWs), 2)} / ${f(mx((r) => r.rotorValidity?.weightSeconds?.vrs ?? null), 2)}`,
     ]);
   }
   return { head, rows, wHead, wRows };
@@ -508,7 +535,9 @@ function textTable(head, rows) {
   const line = (r) => r.map((x, i) => String(x).padEnd(w[i])).join('  ');
   return [line(head), w.map((n) => '-'.repeat(n)).join('  '), ...rows.map(line)].join('\n');
 }
-const mdTable = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n');
+// cells are escaped: a literal '|' (e.g. the '|v|' of the touchdown-speed headers) would otherwise split a markdown cell
+const mdCell = (x) => String(x).replace(/\|/g, '\\|');
+const mdTable = (head, rows) => [`| ${head.map(mdCell).join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map(mdCell).join(' | ')} |`)].join('\n');
 
 const criteriaText = () =>
   `Pass criteria: mission finished without crash (ground contact once airborne outside the landing = crash); every landing contact ` +
@@ -521,10 +550,14 @@ const criteriaText = () =>
 const statusText = () =>
   `Result status (first that applies): NUMERIC = numerical failure (non-finite or invariant-breaking state / force / bus value; the run stops at the last finite state), ` +
   `SOLVER = solver non-convergence (bus power-balance residual > ${LIMITS.busResidualRel} of the load, or BEMT nodes that missed their tolerance used under load), ` +
-  `DOMAIN = invalid rotor-model domain (> ${LIMITS.rotorVrsWs} weight-second off the BEMT table (stopped rotors on the stopped-blade model excluded), in the vortex-ring band, on the negative-thrust branch or above tip Mach ${LIMITS.tipMachMax}), ` +
+  `DOMAIN = invalid rotor-model domain (> ${LIMITS.rotorVrsWs} weight-second off the BEMT table (stopped rotors on the stopped-blade model excluded), in the vortex-ring band ` +
+  `(−2 < V_c/v_h < −0.25 with μ < 1.5 λ_h, the ratios averaged over the last ${VRS_WAKE_REVS} rotor revolutions — the wake build-up time scale, D-G1b; the status table lists the instantaneous exposure, a diagnostic, with the gated time-averaged one in brackets), on the negative-thrust branch or above tip Mach ${LIMITS.tipMachMax}), ` +
   `FAIL = a mission criterion failed, LIMIT = operational-limit violation (cell current above its continuous rating for > ${LIMITS.battOverCurrentS} s contiguous, any time at the ${'absolute'} cell-voltage floor, ` +
-  `> ${LIMITS.battCutoffS} s contiguous below the operating cutoff, pack outside ${LIMITS.packTempMinC}..${LIMITS.packTempMaxC} °C, a BMS brownout, a tilt servo back-driven > ${LIMITS.servoOverloadS} s), PASS = none. ` +
-  'NUMERIC / SOLVER / DOMAIN results are not valid predictions; "(mission criteria pass)" marks runs whose mission criteria alone pass. Thresholds and rationale: scripts/validate.js LIMITS.';
+  `> ${LIMITS.battCutoffS} s contiguous below the operating cutoff, pack outside ${LIMITS.packTempMinC}..${LIMITS.packTempMaxC} °C, a BMS brownout, a tilt servo back-driven > ${LIMITS.servoOverloadS} s, ` +
+  `any time (> ${LIMITS.propStrikeS} s) with a tilt servo beyond its prop-strike angle — rotor disc within 10 mm of the airframe), PASS = none. ` +
+  'The tag shows the first status that applies; "+ LIMIT" marks a run that also broke an operational limit. NUMERIC / SOLVER results are not valid predictions. ' +
+  'Scoring (lead decision D-G1): a run with an operational-limit or load-factor violation is not a pass; a DOMAIN-only run ("DOMAIN only: mission criteria pass" = mission criteria pass, no limit broken) ' +
+  'is scored on its mission criteria and every pass count is reported with the DOMAIN-only runs counted both as fails and as passes. Thresholds and rationale: scripts/validate.js LIMITS.';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -559,6 +592,9 @@ async function main() {
   const nWorkers = Math.max(1, Math.min(Number(flag('workers', Math.min(nCpu, 8))), jobs.length));
   const t0 = Date.now();
   process.stderr.write(`validate: ${ids.length} preset(s) × ${caseNames.length} case(s) × ${seeds.length} seed(s) = ${jobs.length} runs, sensors '${sensors}', seeds ${seeds.join(',')}, ${nWorkers} worker(s)\n`);
+  // the workers load the code when they start, the provenance below hashes it when the runs are done: an edit in between
+  // would record a hash of code that did not produce the results, so the start hash is kept and compared
+  const hashAtStart = codeHash().hash;
   const results = await runAll(jobs, nWorkers);
   const wall = (Date.now() - t0) / 1000;
   const nFail = results.filter((r) => !r.pass).length;
@@ -571,6 +607,10 @@ async function main() {
     seeds, sensors, presets: ids, cases: caseNames,
     caseSeeds: Object.fromEntries(caseNames.map((c) => [c, { windSeed: CASES[c].env.wind.seed ?? null, sensorSeed: 1, offsetBy: 'seed offset K' }])),
   });
+  if (prov.codeHash !== hashAtStart) {
+    Object.assign(prov, { codeHashAtStart: hashAtStart, codeChangedDuringRun: true });
+    process.stderr.write(`validate: WARNING the code changed during the run (hash ${hashAtStart.slice(0, 16)} at start, ${prov.codeHash.slice(0, 16)} now): the results are not reproducible from the recorded hash\n`);
+  }
 
   if (multi) {
     const { head, rows, wHead, wRows } = buildSeedTables(results, ids, caseNames, seeds);
@@ -589,7 +629,11 @@ async function main() {
         '',
         criteriaText(),
         '',
+        statusText(),
+        '',
         '## Pass count per preset and case (passed seeds / seeds)',
+        '',
+        'Strict D-G1 count (status PASS); in brackets, when different, the count with the DOMAIN-only runs (mission criteria pass, no limit broken) counted as passes. Bold = not every seed passed.',
         '',
         mdTable(head, rows),
         '',

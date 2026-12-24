@@ -161,10 +161,21 @@ test('F02 gating: every electrical / thermal / actuator limit is a separate oper
   // servo overload, model domain, solver: own categories and statuses
   const sv = evaluateRun({ ...s, limitExposure: { ...s.limitExposure, servo: { n: 2, overloadMaxS: 0.5 } } }, { mission: 'hover-gust' });
   assert.deepEqual([sv.status, sv.reasons[0].name], ['operational-limit-violation', 'servo-overload']);
-  for (const [flag, name] of [['offTable', 'rotor-off-table'], ['vrs', 'rotor-vrs'], ['negThrust', 'rotor-neg-thrust'], ['tipMach', 'rotor-tip-mach']]) {
+  for (const [flag, name] of [['offTable', 'rotor-off-table'], ['negThrust', 'rotor-neg-thrust'], ['tipMach', 'rotor-tip-mach']]) {
     const d = evaluateRun({ ...s, rotorValidity: { ...s.rotorValidity, weightSeconds: { ...s.rotorValidity.weightSeconds, [flag]: 1.5 } } }, { mission: 'hover-gust' });
     assert.deepEqual([d.status, d.reasons.map((r) => r.name), d.missionPass], ['invalid-model-domain', [name], true]);
   }
+  // VRS (D-G1b): gated on the TIME-AVERAGED exposure (rotorValidity.vrsAveraged.weightSeconds); the instantaneous weightSeconds.vrs
+  // is a diagnostic, and only a summary without vrsAveraged (older schema) falls back to it
+  const rv = s.rotorValidity;
+  assert.ok(rv.vrsAveraged && Number.isFinite(rv.vrsAveraged.weightSeconds));
+  const vAvg = evaluateRun({ ...s, rotorValidity: { ...rv, vrsAveraged: { ...rv.vrsAveraged, weightSeconds: 1.5 } } }, { mission: 'hover-gust' });
+  assert.deepEqual([vAvg.status, vAvg.reasons.map((r) => r.name), vAvg.missionPass, vAvg.reasons[0].value], ['invalid-model-domain', ['rotor-vrs'], true, 1.5]);
+  const vInst = evaluateRun({ ...s, rotorValidity: { ...rv, weightSeconds: { ...rv.weightSeconds, vrs: 1.5 } } }, { mission: 'hover-gust' });
+  assert.equal(vInst.status, 'pass', 'instantaneous VRS exposure alone is not gated');
+  const { vrsAveraged: _drop, ...rvOld } = rv;
+  const vOld = evaluateRun({ ...s, rotorValidity: { ...rvOld, weightSeconds: { ...rv.weightSeconds, vrs: 1.5 } } }, { mission: 'hover-gust' });
+  assert.deepEqual([vOld.status, vOld.reasons.map((r) => r.name)], ['invalid-model-domain', ['rotor-vrs']]);
   // stopped rotors on the stopped-blade model (offTableStoppedBladeWs, part of weightSeconds.offTable) are reported, not gated
   const offWs = (ws, stopped) => evaluateRun({ ...s, rotorValidity: { ...s.rotorValidity, weightSeconds: { ...s.rotorValidity.weightSeconds, offTable: ws }, offTableStoppedBladeWs: stopped } }, { mission: 'hover-gust' });
   assert.equal(offWs(1.5, 1.2).status, 'pass');
@@ -193,9 +204,13 @@ test('F10 / F22: rotor-validity exposure is reconstructed exactly from the plant
     assert.equal(rv.mismatches, 0, `${id}: reconstructed thrust = plant thrust (max rel ${rv.maxMismatchRel})`);
     assert.equal(rv.verified, true);
     for (const k of ['offTable', 'vrs', 'negThrust', 'solver', 'folded', 'tipMach']) assert.ok(Number.isFinite(rv.weightSeconds[k]) && rv.weightSeconds[k] >= 0, `${id} ${k}`);
+    // the phase split holds the GATED exposures: off-table, VRS time-averaged (D-G1b), windmill, tip Mach
     const phaseSum = Object.values(rv.domainWsByPhase).reduce((a, b) => a + b, 0);
-    const W = rv.weightSeconds, domSum = W.offTable + W.vrs + W.negThrust + W.tipMach;
-    assert.ok(phaseSum <= domSum + 1e-9 && phaseSum >= Math.max(W.offTable, W.vrs, W.negThrust, W.tipMach) - 1e-9, `${id}: phase split ${phaseSum} vs ${domSum}`);
+    const W = rv.weightSeconds, vA = rv.vrsAveraged.weightSeconds, domSum = W.offTable + vA + W.negThrust + W.tipMach;
+    assert.ok(phaseSum <= domSum + 1e-9 && phaseSum >= Math.max(W.offTable, vA, W.negThrust, W.tipMach) - 1e-9, `${id}: phase split ${phaseSum} vs ${domSum}`);
+    // (the averaged minimum may lie below the instantaneous minimum of the LOADED rotors: the 20-revolution window also holds the
+    // v_h-weighted samples of a lightly loaded rotor, e.g. a tilt rotor with a large axial flow early in the back transition)
+    assert.ok(vA >= 0 && rv.vrsAveraged.weightSecondsLongWindow >= 0 && rv.vrsAveraged.minDescentRatioAvg <= 0, `${id}: averaged VRS fields`);
     assert.ok(rv.maxTipMach > 0.1 && rv.maxTipMach < 1);
     if (id === 'tilt-2p2') {
       assert.equal(s.servoLoads.length, 2);

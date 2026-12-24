@@ -2,9 +2,12 @@
 /**
  * Figures and Markdown tables for the design-comparison campaign report.
  *
- *   node scripts/campaign-report.js [--in docs/campaign] [--out docs/campaign]
+ *   node scripts/campaign-report.js [--in docs/campaign-updated] [--out <in>] [--uncertainty <in>/../uncertainty/results.json]
  *
- * Reads <in>/summary.json and <in>/results.jsonl, writes <out>/figures/*.svg and <out>/tables.md.
+ * Reads <in>/summary.json and <in>/results.jsonl, writes <out>/figures/*.svg and <out>/tables.md. campaign-3: figures for
+ * G14 (servo faults), G15 (model-form sensitivity) and the uncertainty study (P(rank 1) and paired intervals); the
+ * uncertainty study is read from summary.json when the campaign attached it, else from --uncertainty (default
+ * <in>/../uncertainty/results.json) and attached here (src/analysis/campaign.js attachUncertainty); absent → no columns.
  * Nothing is simulated or re-scored here: every number comes from those two files (requirement thresholds are the
  * team's: SKY3-001 45 min, SKY3-009a T/W 1.8, 2 m hover hold limit of docs/campaign/README.md). A figure whose
  * data are absent is skipped. Self-contained SVG, no dependencies.
@@ -12,6 +15,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { attachUncertainty, reduceUncertainty, uncertaintyText, exposureText, statusText } from '../src/analysis/campaign.js';
 
 // Categorical slots 1–3 of the dataviz reference palette (validated all-pairs on a white surface); marker shape is
 // the secondary encoding. Order and colour follow the design in every figure.
@@ -416,11 +420,11 @@ function figVariants(s) {
   const rows = [];
   const names = { G1: 'Payload', G2: 'Empty-mass growth', G3: 'Battery pack', G4: 'Airframe size', G5: 'Cruise speed', G7: 'Temperature and elevation' };
   for (const id of Object.keys(names)) {
-    for (const r of rowsOf(s, id, 'pass rate (validate.js criteria)')) {
+    for (const r of rowsOf(s, id).filter((x) => /^pass rate/.test(x.metric || ''))) {
       rows.push({ section: names[id], label: r.scenario.replace(/ flown$/, ''), values: Object.fromEntries(IDS.map((d) => [d, fin(r.values[d]) && r.n?.[d] ? `${Math.round(r.values[d] * r.n[d])}/${r.n[d]}` : null])) });
     }
   }
-  return passMatrix('Flown off-design variants and conditions: passes', 'Transition mission in calm air and 6.5 m/s wind (battery and speed rows: calm only).', rows);
+  return passMatrix('Flown off-design variants and conditions: passes', 'Transition mission in calm air and 6.5 m/s wind (battery and speed rows: calm only); D-G1 scoring where the summary uses it.', rows);
 }
 function figFailures(s) {
   const t = table(s, 'G12', 'G12 outcomes');
@@ -466,13 +470,17 @@ function figFailures(s) {
     out + text(16, y + 20, 'Numbers: safe / hard / loss runs.', { size: 11 }) + foot);
 }
 
-const GROUP_NAME = { G1: 'Payload', G2: 'Mass growth', G3: 'Battery', G4: 'Size', G5: 'Cruise speed', G6: 'Mission', G7: 'Temp./elevation', G8: 'Wind', G9: 'Hover in wind', G10: 'Turbulence', G11: 'Mismatch/sensors', G12: 'Rotor failure', G13: 'Pack temperature' };
-const METRIC_SHORT = { 'pass rate (validate.js criteria)': 'pass rate', 'reference-mission energy': 'mission energy', 'max mean wind': 'wind envelope' };
+const GROUP_NAME = { G1: 'Payload', G2: 'Mass growth', G3: 'Battery', G4: 'Size', G5: 'Cruise speed', G6: 'Mission', G7: 'Temp./elevation', G8: 'Wind', G9: 'Hover in wind', G10: 'Turbulence', G11: 'Mismatch/sensors', G12: 'Rotor failure', G13: 'Pack temperature', G14: 'Servo faults', G15: 'Model form', G16: 'Low-charge landing', G17: 'Margins' };
+const METRIC_SHORT = {
+  'pass rate (validate.js criteria)': 'pass rate', 'pass rate (D-G1: mission criteria, no operational-limit violation)': 'pass rate', 'reference-mission energy': 'mission energy', 'max mean wind': 'wind envelope',
+  'safe-landing rate (D-G1)': 'safe-landing rate', 'hold success rate (D-G1)': 'hold success rate',
+};
 /** Decided rows → scenario families with win / tie / not-best counts per design. */
 export function families(s) {
   const out = new Map();
   for (const g of s.groups || []) {
     for (const r of g.rows || []) {
+      if (r.decision?.result === 'reported') continue;   // reported rows (G17) are not decisions
       const what = g.id === 'G6' ? r.scenario : METRIC_SHORT[r.metric] || r.metric;
       const key = `${g.id}|${what}`;
       if (!out.has(key)) out.set(key, { group: g.id, label: `${GROUP_NAME[g.id] || g.id}: ${what}`, n: 0, counts: Object.fromEntries(IDS.map((d) => [d, { win: 0, tie: 0 }])) });
@@ -509,11 +517,99 @@ function figWinners(s) {
   return svgDoc(800, y + 16, 'Which design comes out best, scenario by scenario', 'Pre-registered decision rules; W = rows won, T = rows tied for best, after the slash: rows in the family. Rows are not equally important.', out);
 }
 
+/** Outcome bars (safe / hard / loss) per design × role × condition from an outcomes table ('design', unit column, conditions…). */
+function outcomeBars(t, unitCol, roleOf, title, subtitle, roleName = (r) => r) {
+  if (!t || !t.rows.length) return null;
+  const conds = t.head.slice(2);
+  const agg = new Map();
+  for (const o of objects(t)) {
+    const d = idOf(o.design), role = roleOf(String(o[unitCol]));
+    if (!d) continue;
+    const key = `${d}|${role}`;
+    if (!agg.has(key)) agg.set(key, { d, role, units: 0, c: conds.map(() => [0, 0, 0]) });
+    const a = agg.get(key);
+    a.units++;
+    conds.forEach((p, i) => { const m = /(\d+)\s*\/\s*(\d+)\s*\/\s*(\d+)/.exec(String(o[p] ?? '')); if (m) for (let k = 0; k < 3; k++) a.c[i][k] += Number(m[k + 1]); });
+  }
+  if (!agg.size) return null;
+  const x = 196, cw = (800 - x - 12) / conds.length, rh = 34;
+  let out = '', y = 124, prev = null;
+  [['safe', 'safe landing'], ['hard', 'hard landing'], ['loss', 'loss of aircraft']].forEach(([k, l], i) => { out += rect(16 + i * 130, 56, 14, 14, OUTCOME[k], { rx: 2 }) + text(36 + i * 130, 68, l, { fill: INK }); });
+  conds.forEach((p, i) => { const [a, ...b] = String(p).split(' '); out += text(x + i * cw + cw / 2, 100, a, { anchor: 'middle', fill: INK, size: 11 }) + text(x + i * cw + cw / 2, 114, b.join(' '), { anchor: 'middle', fill: INK, size: 11 }); });
+  for (const a of agg.values()) {
+    if (a.d !== prev) { prev = a.d; y += 6; out += marker(a.d, 22, y + 13) + text(34, y + 17, STYLE[a.d].name, { size: 13, fill: INK, weight: 600 }); y += 24; }
+    out += text(34, y + 20, `${roleName(a.role)}${a.units > 1 ? ` (${a.units})` : ''}`, { fill: INK });
+    a.c.forEach((c, i) => {
+      const total = c[0] + c[1] + c[2];
+      let cx = x + i * cw + 3;
+      if (!total) { out += text(cx + cw / 2, y + 20, '·', { anchor: 'middle' }); return; }
+      ['safe', 'hard', 'loss'].forEach((k, j) => { const bw = (c[j] / total) * (cw - 6); if (bw > 0) out += rect(cx, y + 3, bw - (bw > 3 ? 2 : 0), 10, OUTCOME[k]); cx += bw; });
+      out += text(x + i * cw + cw / 2, y + 28, c.join(' / '), { anchor: 'middle', size: 10, fill: INK });
+    });
+    y += rh + 4;
+  }
+  return svgDoc(800, y + 34, title, subtitle, out + text(16, y + 20, 'Numbers: safe / hard / loss runs (outcome class; the D-G1 rates in the tables also require no operational-limit violation).', { size: 11 }));
+}
+function figServoFaults(s) {
+  const t = table(s, 'G14', 'G14 outcomes per servo');
+  const SR = { aileron: 'aileron', elevator: 'elevator', elevon: 'elevon', ruddervator: 'ruddervator', rudder: 'rudder', tilt: 'tilt servo' };
+  return outcomeBars(t, 'servo', (u) => (/\(([a-z-]+)\)\s*$/.exec(u) || [])[1] || u, 'Servo jam or slow-down: outcomes', 'No design has servo-fault detection. Calm and 6.5 m/s cross wind, three seeds; servos of one role pooled.', (r) => SR[r] || r);
+}
+/** G15: baseline vs switched success share per switch × cell family (dumbbells; filled = switched). */
+function figModelForm(s) {
+  const sens = (group(s, 'G15')?.sensitivity || []).filter((x) => x.design && x.baseN > 0);
+  if (!sens.length) return null;
+  const keys = [...new Set(sens.map((x) => `${x.switch}|${x.family}`))];
+  const x0 = 300, w = 440, rh = 46;
+  let out = '', y = 92;
+  out += marker(IDS[0], 16 + 6, 62, { hollow: true }) + text(30, 66, 'baseline (hollow)', { fill: INK }) + marker(IDS[0], 170, 62) + text(180, 66, 'switched (filled)', { fill: INK }) + legend(330, 66);
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) { out += line(x0 + v * w, y - 6, x0 + v * w, y + keys.length * rh, { stroke: GRID }) + text(x0 + v * w, y - 10, `${Math.round(v * 100)} %`, { anchor: 'middle', size: 11 }); }
+  keys.forEach((k, i) => {
+    const [sw, fam] = k.split('|');
+    const yy = y + i * rh;
+    const rs = sens.filter((x) => x.switch === sw && x.family === fam);
+    const same = rs.every((x) => x.decisionSame);
+    out += text(16, yy + 16, sw, { fill: INK, weight: 600 }) + text(16, yy + 31, `${fam === 'G8' ? 'transition cells' : 'hover-hold cells'}${same ? '' : ' — decision CHANGES'}`, { size: 11, fill: same ? INK2 : '#dc3c3d' });
+    IDS.forEach((d, j) => {
+      const r = rs.find((x) => x.design === d);
+      if (!r) return;
+      const yd = yy + 8 + j * 11, b = r.baseK / r.baseN, a = r.swN ? r.swK / r.swN : null;
+      if (a != null) out += line(x0 + b * w, yd, x0 + a * w, yd, { stroke: STYLE[d].color, width: 2 });
+      out += marker(d, x0 + b * w, yd, { hollow: true, r: 4 });
+      if (a != null) out += marker(d, x0 + a * w, yd, { r: 4 });
+    });
+  });
+  return svgDoc(800, y + keys.length * rh + 30, 'Model-form sensitivity: would another model form change the result?', 'Success share (D-G1) on the reduced wind / gust cells, baseline vs one switch at a time. Reported, not scored.', out);
+}
+/** Uncertainty study: P(rank 1) per metric (stacked) and the paired 90 % intervals with verdicts. */
+function figUncertainty(s) {
+  const u = s.uncertainty;
+  const rows = [];
+  for (const g of s.groups || []) for (const r of g.rows || []) if (r.uncertainty && r.uncertainty.metric && r.uncertainty.exact && r.uncertainty.rank1) rows.push({ g: g.id, r });
+  if (!u || !u.available || !rows.length) return null;
+  const seen = new Set(), use = [];
+  for (const x of rows) if (!seen.has(x.r.uncertainty.metric)) { seen.add(x.r.uncertainty.metric); use.push(x); }
+  const LAB = { missionEnergyWh: 'Reference-mission energy', enduranceMin: 'Endurance 15 °C', enduranceColdMin: 'Endurance −10 °C cold-soaked', enduranceIsoColdMin: 'Endurance −10 °C isothermal', cruisePowerW: 'Cruise power', hoverPowerW: 'Hover power' };
+  const x0 = 230, w = 260, rh = 58;
+  let out = legend(16, 66), y = 96;
+  for (const v of [0, 0.5, 1]) out += text(x0 + v * w, y - 6, `${Math.round(v * 100)} %`, { anchor: 'middle', size: 11 });
+  use.forEach(({ r }, i) => {
+    const yy = y + i * rh, uu = r.uncertainty;
+    out += text(16, yy + 18, LAB[uu.metric] || uu.metric, { fill: INK, weight: 600 }) + text(16, yy + 33, `row: ${r.label}`.slice(0, 40), { size: 10 });
+    let cx = x0;
+    for (const d of IDS) { const p = uu.rank1[d]; if (!(p > 0)) continue; out += rect(cx, yy + 6, p * w, 18, STYLE[d].color); if (p * w > 26) out += text(cx + (p * w) / 2, yy + 19, `${Math.round(p * 100)}`, { anchor: 'middle', size: 10, fill: '#ffffff' }); cx += p * w; }
+    (uu.pairs || []).forEach((pr, k) => { out += text(x0 + w + 16, yy + 12 + k * 13, `${STYLE[pr.a]?.name}−${STYLE[pr.b]?.name}: ${pr.interval ? `[${pr.interval[0].toFixed(1)}, ${pr.interval[1].toFixed(1)}]` : '—'} ${pr.verdict}`, { size: 10, fill: INK }); });
+  });
+  const flag = u.stale ? 'STUDY STALE against this campaign — ' : u.preliminary ? 'study marked preliminary — ' : '';
+  return svgDoc(800, y + use.length * rh + 24, 'Parameter uncertainty: probability of ranking first and paired intervals', `${flag}${u.draws ?? '?'} LHS draws of the parameter registry, nominal designs. Bars: P(rank 1); right: 90 % paired interval vs the row's best.`, out);
+}
+
 export const FIGURES = {
   'winner-matrix': figWinners, 'payload-sweep': figPayload, 'mass-growth': figGrowth, 'battery-size': figBattery, 'airframe-scale': figScale,
   'cruise-speed': figSpeed, 'mission-plans': figMissions, 'range-and-hover': figRangeHover, 'hover-crossover': figCrossover,
   'atmosphere-thrust-to-weight': figTW, 'atmosphere-endurance': figEnd, 'wind-transition': figWind, 'hover-hold-wind': figHover,
   'turbulence-success': figTurbulence, 'robustness-mismatch': figMismatch, 'variant-pass-rates': figVariants, 'rotor-failure-outcomes': figFailures,
+  'servo-fault-outcomes': figServoFaults, 'model-form-sensitivity': figModelForm, 'uncertainty-rank': figUncertainty,
 };
 export function buildFigures(summary, records = []) {
   const out = {};
@@ -524,19 +620,29 @@ export function buildFigures(summary, records = []) {
 // ---------------------------------------------------------------- tables.md
 const md = (v) => String(v ?? '—').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const mdTable = (head, rows) => [`| ${head.map(md).join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map(md).join(' | ')} |`)].join('\n');
-const verdict = (d) => (!d ? '—' : d.result === 'win' ? `**${STYLE[d.winner]?.name || d.winner}**` : d.result === 'tie' ? `tie: ${(d.tie || []).map((x) => STYLE[x]?.name || x).join(', ')}` : d.result);
+const verdict = (d) => (!d ? '—' : d.result === 'win' ? `**${STYLE[d.winner]?.name || d.winner}**` : d.result === 'tie' ? `tie: ${(d.tie || []).map((x) => STYLE[x]?.name || x).join(', ')}` : d.result === 'not established' ? 'not established (model domain)' : d.result === 'reported' ? 'reported (not scored)' : d.result);
 
 export function buildTables(summary) {
   const names = IDS.map((d) => STYLE[d].name);
   const out = ['# Campaign tables', '', `Generated by \`node scripts/campaign-report.js\` from summary.json (code version \`${summary.version ?? '—'}\`). Decision rules: README.md.`, ''];
+  if (summary.scoring) out.push(`Scoring: ${summary.scoring}`, '');
+  const u = summary.uncertainty;
+  if (u) out.push(u.available ? `Uncertainty study attached: ${u.draws} draws (${u.generated ?? '—'})${u.preliminary ? ', marked PRELIMINARY' : ''}${u.stale ? `; **STALE against this campaign's nominal trim**: ${(u.staleDetail || []).join('; ')}` : ''}.` : `Uncertainty study: ${u.note || 'absent'}`, '');
   if (summary.scoreboard) {
-    out.push('## Scoreboard (all decision rows; rows are not weighted)', '', mdTable(['design', 'rows won', 'rows tied for best', 'rows'], IDS.filter((d) => summary.scoreboard[d]).map((d) => [STYLE[d].name, summary.scoreboard[d].wins, summary.scoreboard[d].ties, summary.scoreboard[d].rows])), '');
+    const hasUnc = !!(u && u.available);
+    out.push('## Scoreboard (all decision rows; rows are not weighted)', '', mdTable(['design', 'rows won', 'rows tied for best', 'rows', 'not established (model domain)', ...(hasUnc ? ['energy wins robust to parameter uncertainty'] : [])], IDS.filter((d) => summary.scoreboard[d]).map((d) => [STYLE[d].name, summary.scoreboard[d].wins, summary.scoreboard[d].ties, summary.scoreboard[d].rows, summary.scoreboard[d].notEstablished ?? '—', ...(hasUnc ? [summary.scoreboard[d].winsRobustUnc ?? 0] : [])])), '');
   }
+  const ne = (summary.groups || []).flatMap((g) => (g.rows || []).filter((r) => r.decision?.result === 'not established').map((r) => [g.id, r.label, r.robust?.primary ?? '—', r.robust?.strict ?? '—']));
+  if (ne.length) out.push('## Rows not established (model domain)', '', 'The decision changes when the DOMAIN-only runs are counted as failures instead of passes (lead decision D-G1); these rows are not counted.', '', mdTable(['group', 'row', 'DOMAIN-only as pass', 'DOMAIN-only as fail'], ne), '');
   out.push('## Scenario winners by family', '', mdTable(['family', 'rows', ...names.map((n) => `${n} won / tied`)], families(summary).map((f) => [f.label, f.n, ...IDS.map((d) => `${f.counts[d].win} / ${f.counts[d].tie}`)])), '');
   for (const g of summary.groups || []) {
     out.push(`## ${g.id} ${g.title || ''}`, '');
+    if (g.status) out.push(`Result status of the flown runs: ${IDS.filter((d) => g.status[d]).map((d) => `${STYLE[d].name} ${statusText(g.status[d])}`).join('; ')}.`, '');
     if (g.rows?.length) {
-      out.push('### Decision rows', '', mdTable(['scenario', 'metric', ...names, 'verdict'], g.rows.map((r) => [r.scenario, `${r.metric}${r.unit ? ` (${r.unit})` : ''}`, ...IDS.map((d) => r.display?.[d] ?? '—'), verdict(r.decision)])), '');
+      const uncCol = g.rows.some((r) => r.rule === 'energy' && r.uncertainty !== undefined);
+      out.push('### Decision rows', '', mdTable(['scenario', 'metric', ...names, 'verdict', ...(uncCol ? ['uncertainty study'] : [])], g.rows.map((r) => [r.scenario, `${r.metric}${r.unit ? ` (${r.unit})` : ''}`, ...IDS.map((d) => r.display?.[d] ?? '—'), verdict(r.decision), ...(uncCol ? [r.rule === 'energy' ? uncertaintyText(r) : ''] : [])])), '');
+      const er = g.rows.filter((r) => r.exposure);
+      if (er.length) out.push('### Status, limit and VRS exposure of the rate rows (D-G1 reported rows)', '', mdTable(['row', ...names], er.map((r) => [r.scenario, ...IDS.map((d) => exposureText(r.exposure[d]))])), '');
     }
     for (const t of g.tables || []) {
       // long free-text crash reasons stay in summary.json
@@ -549,8 +655,24 @@ export function buildTables(summary) {
 }
 
 // ---------------------------------------------------------------- CLI
-export function generate(inDir, outDir) {
+/**
+ * Attach the uncertainty study when summary.json has none (the study may finish after the campaign): file = --uncertainty or
+ * <in>/../uncertainty/results.json. Returns the file used, or null.
+ */
+export function maybeAttachUncertainty(summary, inDir, file = null) {
+  if (summary.uncertainty && summary.uncertainty.available) return 'summary.json';
+  const f = file || join(inDir, '..', 'uncertainty', 'results.json');
+  if (!existsSync(f) || !summary.scoreboard) return null;
+  let unc = null;
+  try { unc = reduceUncertainty(JSON.parse(readFileSync(f, 'utf8'))); } catch { unc = null; }
+  if (!unc) return null;
+  attachUncertainty(summary, unc);
+  return f;
+}
+
+export function generate(inDir, outDir, opts = {}) {
   const summary = JSON.parse(readFileSync(join(inDir, 'summary.json'), 'utf8'));
+  maybeAttachUncertainty(summary, inDir, opts.uncertainty || null);
   const jsonl = join(inDir, 'results.jsonl');
   const records = existsSync(jsonl) ? readFileSync(jsonl, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)) : [];
   const figs = buildFigures(summary, records);
@@ -563,8 +685,8 @@ export function generate(inDir, outDir) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? resolve(process.argv[i + 1]) : null; };
-  const inDir = arg('--in') || join(root, 'docs/campaign');
+  const inDir = arg('--in') || join(root, 'docs/campaign-updated');
   const outDir = arg('--out') || inDir;
-  const names = generate(inDir, outDir);
+  const names = generate(inDir, outDir, { uncertainty: arg('--uncertainty') });
   console.log(`wrote ${names.length} figures (${names.join(', ')}) and tables.md to ${outDir}`);
 }

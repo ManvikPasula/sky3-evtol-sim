@@ -33,8 +33,9 @@
 // braking torque Kt²Ω/Rm vanishes with Ω. While V > 0 the generated power V·|I| flows back to the bus (regeneration);
 // at V = 0 it is all dissipated in the windings. A windmilling prop can therefore be stopped iff Kt·min(I_brake,
 // ΩKt/Rm) − Kt·I0 exceeds the windmilling torque at every Ω below the windmill speed: e.g. an 18×8 folding prop on an
-// MN501-S KV300 (Kt 0.032, Rm 45 mΩ, 40 A) in 26 m/s axial flow needs ≤ 0.85 N m (peak at Ω ≈ 300 rad/s) against
-// 1.27 N m available; near Ω = 0 the folding blades remove the windmilling torque (rotor.js), so the rotor stops and
+// MN501-S KV300 (Kt 0.032, 40 A; worked with Rm 45 mΩ, the best-estimate set now uses 63 mΩ, which only moves the
+// ΩKt/Rm branch below Ω ≈ 80 rad/s, where I_brake does not bind) in 26 m/s axial flow needs ≤ 0.85 N m (peak at
+// Ω ≈ 300 rad/s) against 1.27 N m available; near Ω = 0 the folding blades remove the windmilling torque (rotor.js), so the rotor stops and
 // folds (tests/motor.test.js). (Before: braking current clamped to −0.3·Imax = 0.38 N m ⇒ no stop above ≈ 18 m/s.)
 // rotor.escBrake: undefined/true/'active' = current-regulated braking (default); 'hold' = also V < 0 (holds Ω = 0
 // against a windmilling torque, drawing I²R from the bus); 'short' = passive brake-on-stop (Ω_cmd ≤ 0 ⇒ duty 0, phases

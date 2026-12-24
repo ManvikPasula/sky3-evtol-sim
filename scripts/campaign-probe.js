@@ -2,7 +2,7 @@
 // scripts/campaign-probe.js — UNSCORED controller-sensitivity probe of the tailsitter's robustness deficit.
 //
 //   node scripts/campaign-probe.js [--workers N] [--stages verify,select,confirm,energy,highwind,diagnose] [--settings S1]
-//                                  [--best Sx] [--no-write] [--force] [--cache DIR] [--list]
+//                                  [--best Sx] [--out docs/campaign-updated] [--no-write] [--force] [--cache DIR] [--list]
 //
 // How much of the tailsitter-quad's G8 / G9 deficit is this simulator's controller strategy / tuning rather than the
 // configuration? Re-flies the campaign's G8 tailsitter cells (calm, 3 / 5 / 6.5 / 8 m/s × 5 directions × seeds 0/5/9;
@@ -11,8 +11,13 @@
 // scores them with scripts/validate.js evaluateRun exactly like G8 (campaign flownMetrics), picks the best by the
 // pre-registered rule, confirms it (and the unmodified tailsitter) on two fresh seeds, flies its G6 energy flights, and
 // tabulates the existing G9 hover-hold records by wind direction (heading approximation; no new flights).
-// The pre-registration (candidates, reasons, rules) is the hand-written part of docs/campaign/probe.md, written before
-// any candidate was flown; this script fills its generated block and writes docs/campaign/probe.json.
+// The pre-registration (candidates, reasons, rules) is the hand-written part of <out>/probe.md, written before any
+// candidate was flown; this script reads the campaign records from <out>/results.jsonl, fills the generated block of
+// <out>/probe.md and writes <out>/probe.json (--out, default docs/campaign-updated: the re-run on the audited physics;
+// --out docs/campaign reproduces the original probe against the original records).
+// probe-2: success is the campaign's D-G1 rule (mission criteria AND no operational-limit violation; the hold rule of the
+// G9 heading table likewise) — identical to the old `m.pass` on records without limit categories; the selection cells stay
+// the pre-registered seeds 0/5/9 although the campaign's G8 now flies six seeds; --out.
 //
 // Stages (default all, in this order): verify (5 baseline cells re-flown with the probe executor must reproduce the
 // cached campaign metrics), select (6 settings × 63 cells), confirm (best + baseline × 42 fresh-seed cells), energy
@@ -38,7 +43,7 @@ const DEG = Math.PI / 180;
 
 // ------------------------------------------------------------------------------------------------ pre-registered set-up
 /** Bump when the probe's executor or diagnostics change (part of every probe cache key). */
-export const PROBE_VERSION = 'probe-1';
+export const PROBE_VERSION = 'probe-2';
 export const DESIGN = 'tailsitter-quad';
 /** Candidate settings (docs/campaign/probe.md §1.2, fixed before any of them was flown). Values in schema units. */
 export const CANDIDATES = Object.freeze([
@@ -52,7 +57,9 @@ export const CANDIDATES = Object.freeze([
 export const SELECT_WINDS = Object.freeze([0, 3, 5, 6.5, 8]);
 /** Selection metric: total passes over these winds (calm + 3 + 5 + 6.5 m/s, n = 48). */
 export const SCORE_WINDS = Object.freeze([0, 3, 5, 6.5]);
-export const FRESH_SEEDS = Object.freeze([17, 23]);   // never used: campaign 0/5/9, validate.js robustness 0/5/9/13
+export const FRESH_SEEDS = Object.freeze([17, 23]);   // never used: campaign G8 0/5/9/101/211/307, validate.js robustness 0/5/9/13
+/** Pre-registered selection seeds (the original campaign's G8 seeds; campaign-3 appended three more, not used here). */
+export const PROBE_SEEDS = Object.freeze([0, 5, 9]);
 /** Baseline cells re-flown with the probe executor (reproducibility check): [wind, dir, seed]. */
 export const VERIFY_CELLS = Object.freeze([[0, 0, 0], [3, 0, 5], [5, 45, 5], [6.5, 135, 0], [8, 90, 9]]);
 /** Diagnostic telemetry cases (nominal and best): [wind, dir, seed, kind]. */
@@ -68,9 +75,9 @@ const ci = (k, n) => { const w = C.wilson(k, n); return w.n ? `${k}/${n} [${pct(
 const overlap = (a, b) => a.lo <= b.hi && b.lo <= a.hi;
 
 // ------------------------------------------------------------------------------------------------ run specs
-/** G8 tailsitter cells (campaign specs) for the given winds and seeds (null = the campaign's 0/5/9). */
-export function g8Cells(versionTag, { winds = SELECT_WINDS, seeds = null } = {}) {
-  const ctx = C.makeContext({ versionTag, designs: [DESIGN], seeds: seeds ? [...seeds] : null });
+/** G8 tailsitter cells (campaign specs) for the given winds and seeds (default the pre-registered 0/5/9). */
+export function g8Cells(versionTag, { winds = SELECT_WINDS, seeds = PROBE_SEEDS } = {}) {
+  const ctx = C.makeContext({ versionTag, designs: [DESIGN], seeds: [...seeds] });
   return C.GROUPS.G8.expand(ctx).filter((s) => winds.includes(s.tags.w));
 }
 
@@ -226,7 +233,7 @@ async function runJobs(jobs, opt, label) {
     if (r.error) { process.stderr.write(`  [${done}/${todo.length}] ERROR ${j.spec.setting} ${j.spec.scenario} s${j.spec.seed}: ${r.error.split('\n')[0]}\n`); return; }
     results.set(id, r.out); writeCache(opt.cacheDir, j, r);
     const m = r.out;
-    const tag = j.kind === 'diag' ? 'diag' : m.pass ? 'pass' : `FAIL(${(m.failures || []).slice(0, 3).join(',')})`;
+    const tag = j.kind === 'diag' ? 'diag' : passOk(m) ? 'pass' : `FAIL(${(m.failures || []).slice(0, 3).join(',')})`;
     process.stderr.write(`  [${done}/${todo.length}] ${((Date.now() - t0) / 1000).toFixed(0)} s  ${String(j.spec.setting).padEnd(4)} ${j.spec.scenario.padEnd(24)} s${String(j.spec.seed).padEnd(3)} ${fmt(r.wallS, 1).padStart(6)} s  ${tag}\n`);
   };
   if (opt.workers <= 0) {
@@ -253,7 +260,9 @@ async function runJobs(jobs, opt, label) {
 }
 
 // ------------------------------------------------------------------------------------------------ aggregation
-const passOk = (m) => m && m.pass === true;
+/** D-G1 success (campaign rule): mission criteria AND no operational-limit violation / invalid run. */
+const dg1Pass = C.dg1Ok(C.missionOk);
+export const passOk = (m) => !!m && dg1Pass(m);
 /** Pass counts per wind for a list of { spec, m }. */
 export function perWind(rows, winds = SELECT_WINDS) {
   const o = {};
@@ -271,8 +280,10 @@ const BACK = ['back-alt-loss', 'back-balloon', 'back-stall'];
 /** Failure class of a run (not scored): which checks failed. */
 export function failureClass(m) {
   if (!m) return 'missing';
-  if (m.pass) return 'pass';
+  if (passOk(m)) return 'pass';
   const f = m.failures || [];
+  const lim = C.runFlags(m).limits;
+  if (C.missionOk(m) && lim.length) return `limit only: ${lim.join('+')}`;
   const ph = m.phases || [];
   if (climbAway(m)) return 'climb-away (not finished)';
   if (m.crashed) return `loss: ${String(m.crashReason || 'crash').replace(/ at [\d.]+ m\/s/, '')}`;
@@ -291,7 +302,8 @@ function mdTable(head, rows) { return [`| ${head.join(' | ')} |`, `|${head.map((
 export function g9Heading(versionTag, byKey) {
   const ctx = C.makeContext({ versionTag });
   const specs = C.GROUPS.G9.expand(ctx);
-  const ok = (m) => !!m && !m.crashed && m.finished && Number.isFinite(m.gustCtrlMaxM) && m.gustCtrlMaxM < C.RULES.holdLimitM;
+  const hold = C.dg1Ok((m) => !m.crashed && m.finished && Number.isFinite(m.gustCtrlMaxM) && m.gustCtrlMaxM < C.RULES.holdLimitM);
+  const ok = (m) => !!m && hold(m);
   const winds = [0, 4, 6.5, 8, 10, 12], gusts = [0, 3.5, 6], dirs = [0, 90, 180];
   const cell = (d, w, A, dir) => {
     const ms = specs.filter((s) => s.design === d && s.tags.w === w && (A == null || s.tags.A === A) && s.tags.dir === dir).map((s) => byKey.get(s.key)?.metrics).filter(Boolean);
@@ -317,7 +329,7 @@ export function g9Heading(versionTag, byKey) {
 
 // ------------------------------------------------------------------------------------------------ main
 export function parseArgs(argv) {
-  const o = { workers: 2, stages: ['verify', 'select', 'confirm', 'energy', 'highwind', 'diagnose'], settings: null, best: null, write: true, force: false, cache: '.campaign-cache/probe', list: false };
+  const o = { workers: 2, stages: ['verify', 'select', 'confirm', 'energy', 'highwind', 'diagnose'], settings: null, best: null, write: true, force: false, cache: '.campaign-cache/probe', list: false, out: 'docs/campaign-updated' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--workers') o.workers = Math.max(0, parseInt(next(), 10) || 0);
@@ -327,6 +339,7 @@ export function parseArgs(argv) {
     else if (a === '--no-write') o.write = false;
     else if (a === '--force') o.force = true;
     else if (a === '--cache') o.cache = next();
+    else if (a === '--out') o.out = next();
     else if (a === '--list') o.list = true;
     else if (a === '--help' || a === '-h') o.help = true;
     else throw new Error(`unknown argument ${a}`);
@@ -336,15 +349,23 @@ export function parseArgs(argv) {
 
 export async function main(argv = process.argv.slice(2)) {
   const opt = parseArgs(argv);
-  if (opt.help) { console.log(fs.readFileSync(SELF, 'utf8').split('\n').slice(1, 22).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); return 0; }
+  if (opt.help) { console.log(fs.readFileSync(SELF, 'utf8').split('\n').slice(1, 28).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); return 0; }
   const t0 = Date.now();
   const { codeVersionTag } = await import('./campaign.js');
   const versionTag = codeVersionTag();
   opt.cacheDir = path.resolve(ROOT, opt.cache);
   fs.mkdirSync(opt.cacheDir, { recursive: true });
-  const L = fs.readFileSync(path.join(ROOT, 'docs/campaign/results.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  if (opt.list) {
+    const cells0 = g8Cells(versionTag), nSet = CANDIDATES.filter((c) => !opt.settings || opt.settings.includes(c.id)).length;
+    console.log(`select: ${nSet} settings × ${cells0.length} cells = ${nSet * cells0.length} runs; confirm: 2 × ${g8Cells(versionTag, { seeds: FRESH_SEEDS }).length}; energy: 2; highwind: ${g8Cells(versionTag, { winds: [10, 12] }).length}; diagnose: ≤ ${3 * DIAG_CASES.length}`);
+    return 0;
+  }
+  const outDir = path.resolve(ROOT, opt.out);
+  const resultsFile = path.join(outDir, 'results.jsonl');
+  if (!fs.existsSync(resultsFile)) throw new Error(`${path.relative(ROOT, resultsFile)} not found: run the campaign first (node scripts/campaign.js --out ${opt.out})`);
+  const L = fs.readFileSync(resultsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const byKey = new Map(L.map((r) => [r.key, r]));
-  process.stderr.write(`probe ${PROBE_VERSION} on campaign code ${versionTag}; ${L.length} campaign records\n`);
+  process.stderr.write(`probe ${PROBE_VERSION} on campaign code ${versionTag}; ${L.length} campaign records from ${path.relative(ROOT, resultsFile)}\n`);
 
   // baseline = the scored campaign runs
   const cells = g8Cells(versionTag);
@@ -352,10 +373,6 @@ export async function main(argv = process.argv.slice(2)) {
   if (missing.length) throw new Error(`${missing.length} G8 baseline cells missing from results.jsonl (code version changed since the campaign?)`);
   const baseRows = cells.map((s) => ({ spec: s, m: byKey.get(s.key).metrics }));
   const settings = CANDIDATES.filter((c) => !opt.settings || opt.settings.includes(c.id));
-  if (opt.list) {
-    console.log(`select: ${settings.length} settings × ${cells.length} cells = ${settings.length * cells.length} runs; confirm: 2 × ${g8Cells(versionTag, { seeds: FRESH_SEEDS }).length}; energy: 2; highwind: ${g8Cells(versionTag, { winds: [10, 12] }).length}; diagnose: ≤ ${3 * DIAG_CASES.length}`);
-    return 0;
-  }
   const out = { probeVersion: PROBE_VERSION, campaignVersion: versionTag, generated: new Date().toISOString(), design: DESIGN, candidates: CANDIDATES, rules: { selectWinds: SELECT_WINDS, scoreWinds: SCORE_WINDS, freshSeeds: FRESH_SEEDS, g9Heading: G9_HEADING }, stages: {} };
   const md = [];
   const stat = (rows) => perWind(rows);
@@ -370,7 +387,7 @@ export async function main(argv = process.argv.slice(2)) {
     const rows = vs.map((s) => {
       const a = byKey.get(s.key).metrics, b = res.get(`run-${s.probeKey}`);
       const same = !!b && fields.every((f) => (a[f] === b[f]) || (Number.isFinite(a[f]) && Number.isFinite(b[f]) && Math.abs(a[f] - b[f]) < 1e-9)) && (a.failures || []).join() === (b.failures || []).join();
-      return { cell: `${s.tags.w} m/s from ${s.tags.dir}° s${s.seed}`, campaign: `${a.pass ? 'pass' : 'FAIL ' + a.failures.join('+')} ${fmt(a.totalWh, 4)} Wh`, probe: b ? `${b.pass ? 'pass' : 'FAIL ' + b.failures.join('+')} ${fmt(b.totalWh, 4)} Wh` : 'missing', identical: same };
+      return { cell: `${s.tags.w} m/s from ${s.tags.dir}° s${s.seed}`, campaign: `${passOk(a) ? 'pass' : 'FAIL ' + (a.failures || []).join('+')} ${fmt(a.totalWh, 4)} Wh`, probe: b ? `${passOk(b) ? 'pass' : 'FAIL ' + (b.failures || []).join('+')} ${fmt(b.totalWh, 4)} Wh` : 'missing', identical: same };
     });
     out.stages.verify = rows;
     md.push('### 2.1 Reproducibility check (baseline cells re-flown with the probe executor)', '', mdTable(['cell', 'campaign (results.jsonl)', 'probe re-flight', `identical (${fields.join(', ')}, failures)`], rows.map((r) => [r.cell, r.campaign, r.probe, r.identical ? 'yes' : '**NO**'])), '');
@@ -386,7 +403,7 @@ export async function main(argv = process.argv.slice(2)) {
       const rows = cells.map((s) => ({ spec: s, m: res.get(`run-${probeSpec(s, st, versionTag).probeKey}`) ?? null }));
       return { id: st.id, name: st.name, overrides: st.overrides, order: CANDIDATES.indexOf(st), rows, c: stat(rows) };
     });
-    out.stages.select = stats.map((x) => ({ id: x.id, name: x.name, overrides: x.overrides, perWind: x.c, runs: x.rows.map((r) => ({ w: r.spec.tags.w, dir: r.spec.tags.dir, seed: r.spec.seed, pass: r.m?.pass ?? null, failures: r.m?.failures ?? null, outcome: r.m?.outcome ?? null, totalWh: r.m?.totalWh ?? null, backAltLoss: r.m?.backAltLoss ?? null, backAltGain: r.m?.backAltGain ?? null, backStallLoad: r.m?.backStallLoad ?? null, hoverMaxTiltDeg: r.m?.hoverMaxTiltDeg ?? null, maxLoadG: r.m?.maxLoadG ?? null, tdWorstSpeed: r.m?.tdWorstSpeed ?? null, quadChutes: r.m?.quadChutes ?? null, aborts: r.m?.aborts ?? null })) }));
+    out.stages.select = stats.map((x) => ({ id: x.id, name: x.name, overrides: x.overrides, perWind: x.c, runs: x.rows.map((r) => ({ w: r.spec.tags.w, dir: r.spec.tags.dir, seed: r.spec.seed, pass: r.m ? passOk(r.m) : null, missionPass: r.m ? C.missionOk(r.m) : null, limitViolations: r.m ? C.runFlags(r.m).limits : null, failures: r.m?.failures ?? null, outcome: r.m?.outcome ?? null, totalWh: r.m?.totalWh ?? null, backAltLoss: r.m?.backAltLoss ?? null, backAltGain: r.m?.backAltGain ?? null, backStallLoad: r.m?.backStallLoad ?? null, hoverMaxTiltDeg: r.m?.hoverMaxTiltDeg ?? null, maxLoadG: r.m?.maxLoadG ?? null, tdWorstSpeed: r.m?.tdWorstSpeed ?? null, quadChutes: r.m?.quadChutes ?? null, aborts: r.m?.aborts ?? null })) }));
   }
   let best = null;
   if (opt.best) best = CANDIDATES.find((c) => c.id === opt.best) ?? null;
@@ -397,7 +414,7 @@ export async function main(argv = process.argv.slice(2)) {
     const bw = C.wilson(baseStat.score.k, baseStat.score.n);
     const all = [{ id: 'base', name: 'campaign (scored)', c: baseStat, rows: baseRows }, ...stats];
     const doneMean = (rows, w) => { const xs = rows.filter((r) => r.spec.tags.w === w).map((r) => C.doneWh(r.m)).filter((x) => x != null); return xs.length ? `${fmt(xs.reduce((a, b) => a + b, 0) / xs.length)} (${xs.length})` : '—'; };
-    md.push('### 2.2 Probe table — passes per wind (validate.js criteria, G8 cells, seeds 0/5/9), 95 % Wilson interval', '',
+    md.push('### 2.2 Probe table — passes per wind (D-G1: validate.js mission criteria and no operational-limit violation; G8 cells, seeds 0/5/9), 95 % Wilson interval', '',
       mdTable(['setting', 'calm', '3 m/s', '5 m/s', '6.5 m/s', '8 m/s', '**≤ 6.5 m/s total**', 'vs baseline (≤ 6.5)', 'losses of aircraft / 63', 'energy Wh at 6.5 m/s (completed runs)'],
         all.map((x) => { const w = C.wilson(x.c.score.k, x.c.score.n); return [`${x.id} ${x.name}${best && x.id === best.id ? ' ★' : ''}`, ci(x.c[0].k, x.c[0].n), ci(x.c[3].k, x.c[3].n), ci(x.c[5].k, x.c[5].n), ci(x.c[6.5].k, x.c[6.5].n), ci(x.c[8].k, x.c[8].n), `**${ci(x.c.score.k, x.c.score.n)}**`, x.id === 'base' ? '—' : overlap(w, bw) ? 'overlaps (not distinguishable)' : (w.p > bw.p ? '**better, disjoint**' : '**worse, disjoint**'), x.c.losses, doneMean(x.rows, 6.5)]; })),
       '', `★ = best by the pre-registered rule (most passes ≤ 6.5 m/s, then 8 m/s, then fewer losses, then list order)${best ? `: **${best.id} ${best.name}**` : ''}.`, '');
@@ -408,10 +425,10 @@ export async function main(argv = process.argv.slice(2)) {
     out.anatomy = anat;
     md.push('### 2.3 Failure anatomy, all 63 cells per setting (not scored)', '', mdTable(['setting', 'pass', ...cls], anat.map((a) => [`${a.id} ${a.name}`, a.cnt.pass || 0, ...cls.map((c) => a.cnt[c] || 0)])), '');
     // criterion sensitivity (NOT SCORED): passes if the back-stall check alone were set aside; safety of those runs
-    const stallOnly = (m) => !!m && !m.pass && (m.failures || []).length > 0 && m.failures.every((f) => f === 'back-stall');
+    const stallOnly = (m) => !!m && !passOk(m) && (m.failures || []).length > 0 && m.failures.every((f) => f === 'back-stall') && !C.runFlags(m).limits.length && !C.runFlags(m).invalid.length;
     const sens = all.map((x) => {
       const so = x.rows.filter((r) => stallOnly(r.m));
-      const k = (ws) => x.rows.filter((r) => ws.includes(r.spec.tags.w) && r.m && (r.m.pass || stallOnly(r.m))).length;
+      const k = (ws) => x.rows.filter((r) => ws.includes(r.spec.tags.w) && r.m && (passOk(r.m) || stallOnly(r.m))).length;
       const n = (ws) => x.rows.filter((r) => ws.includes(r.spec.tags.w) && r.m).length;
       return { id: x.id, name: x.name, stallOnly: so.length, safe: so.filter((r) => r.m.outcome === 'safe landing').length, qc: so.reduce((a, r) => a + (r.m.quadChutes || 0) + ((r.m.aborts || []).length), 0),
         maxStall: so.length ? Math.max(...so.map((r) => r.m.backStallLoad ?? 0)) : null, maxLoad: so.length ? Math.max(...so.map((r) => r.m.maxLoadG ?? 0)) : null, score: { k: k(SCORE_WINDS), n: n(SCORE_WINDS) }, w8: { k: k([8]), n: n([8]) }, w65: { k: k([6.5]), n: n([6.5]) } };
@@ -442,7 +459,7 @@ export async function main(argv = process.argv.slice(2)) {
     const rowsOf = (st) => fcells.map((s) => ({ spec: s, m: res.get(`run-${probeSpec(s, st, versionTag).probeKey}`) ?? null }));
     const b0 = rowsOf(null), b1 = rowsOf(best);
     const c0 = stat(b0), c1 = stat(b1);
-    out.stages.confirm = { seeds: FRESH_SEEDS, baseline: c0, best: c1, runs: { baseline: b0.map((r) => ({ w: r.spec.tags.w, dir: r.spec.tags.dir, seed: r.spec.seed, pass: r.m?.pass, failures: r.m?.failures, outcome: r.m?.outcome })), best: b1.map((r) => ({ w: r.spec.tags.w, dir: r.spec.tags.dir, seed: r.spec.seed, pass: r.m?.pass, failures: r.m?.failures, outcome: r.m?.outcome })) } };
+    out.stages.confirm = { seeds: FRESH_SEEDS, baseline: c0, best: c1, runs: { baseline: b0.map((r) => ({ w: r.spec.tags.w, dir: r.spec.tags.dir, seed: r.spec.seed, pass: r.m ? passOk(r.m) : null, failures: r.m?.failures, outcome: r.m?.outcome })), best: b1.map((r) => ({ w: r.spec.tags.w, dir: r.spec.tags.dir, seed: r.spec.seed, pass: r.m ? passOk(r.m) : null, failures: r.m?.failures, outcome: r.m?.outcome })) } };
     const w0 = C.wilson(c0.score.k, c0.score.n), w1 = C.wilson(c1.score.k, c1.score.n);
     // paired view: cells where exactly one of the two passed
     let up = 0, down = 0;
@@ -464,10 +481,10 @@ export async function main(argv = process.argv.slice(2)) {
     const rows = espec.map((s) => {
       const a = byKey.get(s.key).metrics, b = res.get(`run-${probeSpec(s, best, versionTag).probeKey}`);
       const seg = (m, n) => (m?.phases || []).filter((p) => p.name === n).reduce((x, p) => x + (p.energyWh || 0), 0);
-      return { flight: s.scenario, nominalWh: a.totalWh, bestWh: b?.totalWh ?? null, deltaPct: b ? 100 * (b.totalWh / a.totalWh - 1) : null, nominalBackWh: seg(a, 'back'), bestBackWh: seg(b, 'back'), nominalPass: a.pass, bestPass: b?.pass ?? null, bestFailures: b?.failures ?? null };
+      return { flight: s.scenario, nominalWh: a.totalWh, bestWh: b?.totalWh ?? null, deltaPct: b ? 100 * (b.totalWh / a.totalWh - 1) : null, nominalBackWh: seg(a, 'back'), bestBackWh: seg(b, 'back'), nominalPass: passOk(a), bestPass: b ? passOk(b) : null, bestFailures: b?.failures ?? null };
     });
     out.stages.energy = rows;
-    md.push(`### 2.6 Energy of ${best.id} ${best.name} (calm, energy sensors, seed 0) vs the campaign's nominal tailsitter`, '', mdTable(['flight', 'nominal Wh (campaign)', `${best.id} Wh`, 'Δ', 'back-transition Wh nominal → probe', 'validate.js pass nominal / probe'],
+    md.push(`### 2.6 Energy of ${best.id} ${best.name} (calm, energy sensors, seed 0) vs the campaign's nominal tailsitter`, '', mdTable(['flight', 'nominal Wh (campaign)', `${best.id} Wh`, 'Δ', 'back-transition Wh nominal → probe', 'pass (D-G1) nominal / probe'],
       rows.map((r) => [r.flight, fmt(r.nominalWh, 2), fmt(r.bestWh, 2), r.deltaPct == null ? '—' : `${r.deltaPct >= 0 ? '+' : ''}${r.deltaPct.toFixed(2)} %`, `${fmt(r.nominalBackWh, 3)} → ${fmt(r.bestBackWh, 3)}`, `${r.nominalPass ? 'pass' : 'FAIL'} / ${r.bestPass == null ? '—' : r.bestPass ? 'pass' : 'FAIL ' + (r.bestFailures || []).join('+')}`])), '');
   }
 
@@ -529,13 +546,14 @@ export async function main(argv = process.argv.slice(2)) {
   out.runtimeS = (Date.now() - t0) / 1000;
   const block = ['<!-- probe:generated:start -->', `## 2. Results (generated by \`node scripts/campaign-probe.js\`, probe ${PROBE_VERSION}, campaign code ${versionTag}, ${out.generated.slice(0, 10)})`, '', ...md, '<!-- probe:generated:end -->'].join('\n');
   if (opt.write) {
-    fs.writeFileSync(path.join(ROOT, 'docs/campaign/probe.json'), JSON.stringify(out, null, 1));
-    const mdPath = path.join(ROOT, 'docs/campaign/probe.md');
+    const mdPath = path.join(outDir, 'probe.md');
+    if (!fs.existsSync(mdPath)) throw new Error(`${path.relative(ROOT, mdPath)} (the hand-written pre-registration) not found`);
     const cur = fs.readFileSync(mdPath, 'utf8');
     const re = /<!-- probe:generated:start -->[\s\S]*<!-- probe:generated:end -->/;
     if (!re.test(cur)) throw new Error('probe.md has no generated-block markers');
+    fs.writeFileSync(path.join(outDir, 'probe.json'), JSON.stringify(out, null, 1));
     fs.writeFileSync(mdPath, cur.replace(re, block));
-    process.stderr.write('wrote docs/campaign/probe.json and the generated block of docs/campaign/probe.md\n');
+    process.stderr.write(`wrote ${path.relative(ROOT, path.join(outDir, 'probe.json'))} and the generated block of ${path.relative(ROOT, mdPath)}\n`);
   } else process.stdout.write(block + '\n');
   process.stderr.write(`done in ${(out.runtimeS / 60).toFixed(1)} min\n`);
   return 0;

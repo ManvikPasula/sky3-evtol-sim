@@ -10,6 +10,27 @@ Code: `src/analysis/campaign.js` (scenario registry, variant builders, executors
 rendering — a pure module), `scripts/campaign.js` (CLI, worker pool, resumable cache), `tests/campaign.test.js`.
 Outputs: `docs/campaign/results.jsonl`, `summary.json`, `summary.md`.
 
+> **campaign-3 (re-run on the audited physics).** This directory is the campaign-2 record on the earlier physics and
+> is not regenerated. The code is now `CAMPAIGN_VERSION = 'campaign-3'`, and its CLIs default to
+> `--out docs/campaign-updated`. The changes are documented in
+> [`docs/campaign-updated/README.md`](../campaign-updated/README.md):
+> - D-G1 scoring: success requires no operational-limit violation; DOMAIN-only runs are checked both ways, and a row
+>   whose decision changes reads "not established (model domain)";
+> - the time-averaged VRS gate (D-G1b);
+> - G8 with 6 seeds and G9 with 4 (appended, common random numbers);
+> - G11 joint registry draws;
+> - G12 scored with D-G1 under the `fwDiffThrust: 'auto'` policy;
+> - new groups G14 (servo faults), G15 (model-form sensitivity, not scored), G16 (low-charge, cold-soaked landing) and
+>   G17 (reported margins);
+> - the G6 flown reference-mission check;
+> - the uncertainty-study attachment on energy rows;
+> - a fix of the instant-back-hand-over "back checks only" filter.
+>
+> The rules below are otherwise unchanged. Where the audit showed one of them unsound — success ignoring battery, servo
+> and structural limits; G12's outcome-only safe landing; the back-check filter reading gate names — the campaign-3
+> README says so. To reproduce this directory's own numbers, check out the commit that wrote them: the cache keys
+> include the physics source hash.
+
 ## Reproduce
 
 ```sh

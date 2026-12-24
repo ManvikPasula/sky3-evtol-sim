@@ -53,7 +53,7 @@ import { createRng } from '../core/rng.js';
 import { createPhysics } from '../physics/model.js';
 import { createBattery } from '../physics/battery.js';
 import { kvToKt } from '../physics/motor.js';
-import { buildRotorTable, rotorAero, VALID_OFF_TABLE, VALID_VRS, VALID_NEG_THRUST, VALID_SOLVER, VALID_FOLDED } from '../physics/rotor.js';
+import { buildRotorTable, rotorAero, VALID_OFF_TABLE, VALID_VRS, VALID_NEG_THRUST, VALID_SOLVER, VALID_FOLDED, VRS_BAND } from '../physics/rotor.js';
 import { buildVehicle } from '../vehicle/builder.js';
 import { FlightController } from '../control/controller.js';
 import { buildMission, MissionSequencer, PLAN_MISSION_TYPES, estimateMissionTime } from './mission.js';
@@ -259,7 +259,7 @@ export class SensorModel {
    */
   _windStep(vel, q, Vm) {
     const c = this.cfg;
-    const st = this.windSt || (this.windSt = { valid: false, n: 0, fusing: false });
+    const st = this.windSt || (this.windSt = { valid: false, n: 0, fusing: false, resets: 0, resetDelta: [0, 0, 0] });
     st.fusing = false;
     const vs = this.model.derived && this.model.derived.vStall;
     const vThr = c.windFuseMinAirspeed ?? (vs > 0 ? (c.windFuseMinFrac ?? 0.9) * vs : Infinity);
@@ -274,7 +274,14 @@ export class SensorModel {
         if (Math.abs(alpha) <= (c.windFuseAlphaMaxDeg ?? 15) * DEG) {
           const ca = Math.cos(alpha), sa = Math.sin(alpha);
           const wN = vel[0] - Vm * (ca * xb[0] + sa * zb[0]), wE = vel[1] - Vm * (ca * xb[1] + sa * zb[1]);
-          if (!st.valid) { this.wEst[0] = wN; this.wEst[1] = wE; st.valid = true; st.n = 1; }
+          if (!st.valid) {
+            // RESET (EKF2 resetWindUsingAirspeed): the estimate jumps to the first sample. Published as a reset counter and
+            // the delta of ŵ (PX4 estimator reset convention, D-G7), so that the controller can shift its ŵ-dependent states
+            // instead of seeing the re-estimate as a step of the air velocity
+            st.resetDelta = [wN - this.wEst[0], wE - this.wEst[1], 0 - this.wEst[2]];
+            st.resets++;
+            this.wEst[0] = wN; this.wEst[1] = wE; st.valid = true; st.n = 1;
+          }
           else {
             st.n++;
             const a = Math.max(1 / st.n, c.windEstTau > 0 ? 1 - Math.exp(-1 / (this.hz * c.windEstTau)) : 1);
@@ -301,7 +308,13 @@ export class SensorModel {
     }
     const sg = Math.sqrt(c.gyroNoiseDensity ** 2 * bw + (c.gyroVibration * vib) ** 2);
     const sa = Math.sqrt(c.accelNoiseDensity ** 2 * bw + (c.accelVibration * vib) ** 2);
-    const omega = sg > 0 ? [s.omega[0] + sg * rng.normal(), s.omega[1] + sg * rng.normal(), s.omega[2] + sg * rng.normal()] : [...s.omega];
+    // Fixed draw order (audit G6): every standard normal of the tick is drawn every tick in the same order — gyro ×3, accel ×3,
+    // RPM ×nR, airspeed, AoA vane — and used only where it applies (a spinning rotor, a vane reading, a non-zero noise level).
+    // Draws conditioned on the state (stopped rotors, the vane's airspeed gate) shifted the stream, so a rotor stopping in
+    // cruise changed every later noise sample of the run and two runs differing in one decision lost common random numbers.
+    const nd = this._nd || (this._nd = new Float64Array(8 + nR));
+    for (let k = 0; k < nd.length; k++) nd[k] = rng.normal();
+    const omega = sg > 0 ? [s.omega[0] + sg * nd[0], s.omega[1] + sg * nd[1], s.omega[2] + sg * nd[2]] : [...s.omega];
     let sf = ev.specificForce;
     const ro = c.imuOffset;
     if (ro && ev.omegaDot) {
@@ -309,14 +322,14 @@ export class SensorModel {
       const a1 = vCross(ev.omegaDot, ro), a2 = vCross(s.omega, vCross(s.omega, ro));
       sf = [sf[0] + a1[0] + a2[0], sf[1] + a1[1] + a2[1], sf[2] + a1[2] + a2[2]];
     }
-    const specificForce = sa > 0 ? [sf[0] + sa * rng.normal(), sf[1] + sa * rng.normal(), sf[2] + sa * rng.normal()] : [...sf];
+    const specificForce = sa > 0 ? [sf[0] + sa * nd[3], sf[1] + sa * nd[4], sf[2] + sa * nd[5]] : [...sf];
     const gb = c.gyroBias, ab = c.accelBias;
     if (gb) for (let k = 0; k < 3; k++) omega[k] += gb[k];
     if (ab) for (let k = 0; k < 3; k++) specificForce[k] += ab[k];
     const rotorW = new Float64Array(nR);
-    for (let i = 0; i < nR; i++) rotorW[i] = s.rotorW[i] > 0 ? Math.max(0, s.rotorW[i] * (1 + c.rpmNoise * (c.rpmNoise > 0 ? rng.normal() : 0))) : 0;
+    for (let i = 0; i < nR; i++) rotorW[i] = s.rotorW[i] > 0 ? Math.max(0, s.rotorW[i] * (1 + (c.rpmNoise > 0 ? c.rpmNoise * nd[6 + i] : 0))) : 0;
     const V = ev.airspeed;
-    const nz = c.airspeedNoise > 0 ? c.airspeedNoise * rng.normal() : 0;
+    const nz = c.airspeedNoise > 0 ? c.airspeedNoise * nd[6 + nR] : 0;
     // navigation estimate: v̂ = v + δv, p̂ = p + δp, q̂ = δq ⊗ q (local-level small rotation e_N, e_E, e_ψ)
     let pos = s.pos, vel = s.vel, q = s.q;
     if (this.navOn) {
@@ -329,7 +342,7 @@ export class SensorModel {
     }
     const ks = this.nav.scale;
     let airVelBody, windNED, Vm;
-    let windValid = true, windFusing = false;
+    let windValid = true, windFusing = false, windResetCounter = 0, windResetDelta = null;
     if (c.windEstTau > 0 || c.pitot) {
       // pitot: true airspeed (incl. turbulence) × flow-angle response × calibration scale + noise, no reverse-flow reading
       Vm = c.pitot ? Math.max(0, ks * pitotReading(ev.airVelBody, V) + nz) : Math.max(0, ks * V + nz);
@@ -342,6 +355,7 @@ export class SensorModel {
       } else {
         const w = this._windStep(vel, q, Vm);
         windValid = w.valid; windFusing = w.fusing;
+        windResetCounter = w.resets; windResetDelta = w.resetDelta;
       }
       windNED = [...this.wEst];
       const rel = [vel[0] - windNED[0], vel[1] - windNED[1], vel[2] - windNED[2]];
@@ -358,6 +372,8 @@ export class SensorModel {
     const pkt = {
       t: s.t, pos: [...pos], vel: [...vel], q: [...q], omega, specificForce,
       airVelBody, airspeed: Vm, rotorW, servo: Float64Array.from(s.servo), rho: envNow.rho, windNED, windValid, windFusing,
+      // wind-estimate resets (D-G7): counter of resets so far and the ŵ jump (NED) of the latest one
+      windResetCounter, windResetDelta: windResetDelta ? [...windResetDelta] : null,
       Vbatt: ev.Vbatt,
       // TRUE gear contact: logging / diagnostics only (the controller's land detector does not read it)
       truthGearTouching: !!(ev.gear && ev.gear.touching),
@@ -367,7 +383,7 @@ export class SensorModel {
     // Not modelled: pitch-rate-induced flow at the vane station and wing upwash (calibrated out on a real installation).
     if (c.aoaVane) {
       const ab = ev.airVelBody;
-      pkt.aoaVane = V > 5 && ab[0] > 0 ? Math.atan2(ab[2], ab[0]) + (c.aoaVaneNoiseDeg ?? 0.5) * DEG * rng.normal() : null;
+      pkt.aoaVane = V > 5 && ab[0] > 0 ? Math.atan2(ab[2], ab[0]) + (c.aoaVaneNoiseDeg ?? 0.5) * DEG * nd[7 + nR] : null;
     }
     const d = c.delaySteps | 0;
     if (d <= 0) return pkt;
@@ -477,7 +493,8 @@ function minFrom(arr, i0 = 0) {
 //   limitExposure  battery: longest CONTIGUOUS time (physics steps) with the cell current above the continuous rating or held at
 //                  the enforced current limit (the demand exceeded the rating), time with the loaded voltage held at the
 //                  absolute cell floor (voltage limiting) or below it, longest contiguous time below the operating cutoff, pack
-//                  temperature range, BMS brownouts; tilt servos: time over the stall torque (back-driven) and saturated
+//                  temperature range, BMS brownouts; tilt servos: time over the stall torque (back-driven) and saturated, and
+//                  time beyond the tilt-range prop-strike angle (propStrike; builder tiltClearanceSweep, 10 mm disc margin)
 //   rotorValidity  rotor-model validity exposure (rotorAero validity flags, audit F10) in weight-seconds E = ∫ Σ_flagged |T_i| /
 //                  (m g) dt per flag, sampled at the control rate; the rotor evaluation is re-derived from the plant's own rotor
 //                  inputs and checked against the plant thrust (mismatches > 0 ⇒ verified = false)
@@ -513,10 +530,33 @@ export const RESULT_LIMITS = Object.freeze({
   // operational limits
   battOverCurrentS: 10, battVoltageFloorS: 0, battCutoffS: 1.0, packTempMaxC: 60, packTempMinC: -40, battBrownouts: 0,
   servoOverloadS: 0.1,
+  // tilt-range prop strike: any time a tilt servo is beyond the angle at which its rotor disc comes within the clearance margin
+  // (10 mm, builder TILT_STRIKE_MARGIN) of the airframe (model.derived.propClearance.tilt, swept over the servo travel)
+  propStrikeS: 0,
 });
 /** Numerics of a Simulator built without dt / ctrlHz / logHz options (for the provenance of studies that use the defaults). */
 export const SIM_DEFAULTS = Object.freeze({ integrator: 'RK4', dt: 0.002, ctrlHz: 250, logHz: 50 });
 const LOADED_ROTOR_FRAC = 0.02;   // a rotor carrying ≥ 2 % of the weight counts for rotorValidity.timeAnyS
+/**
+ * TIME-AVERAGED VRS GATE (D-G1b). A vortex ring is an ACCUMULATION of wake vorticity near the disc: the tip vortices are not
+ * convected away fast enough, the wake builds up over many revolutions and periodically breaks away (Johnson,
+ * NASA/TP-2005-213477, 2005). Towing-tank flow visualisations with long thrust records (Stack, Caradonna & Savaş, "Flow
+ * visualizations and extended thrust time histories of rotor vortex wakes in descent", JAHS 50(3), 2005, doi:10.4050/1.3092864)
+ * show the merged ring staying just above the rotor for 20–50 revolutions before it detaches, with thrust fluctuations of the
+ * same period; Ahlin & Brown (Univ. of Strathclyde) describe the ring vorticity building up over a number of revolutions
+ * before ejection. The wake build-up time scale is therefore taken as VRS_WAKE_REVS = 20 rotor revolutions (the lower end
+ * of the observed range; ≈ 0.2–0.25 s for these rotors at hover rpm) and 50 revolutions (VRS_WAKE_REVS_LONG) is reported as a
+ * sensitivity. The gate uses the descent ratio x̄ = ΣV_c / Σv_h and the edgewise ratio ΣV_ip / Σv_h over the last 20
+ * revolutions of each rotor (v_h = λh ΩR, the momentum induced velocity at the current thrust; ratio of window sums so that
+ * samples of a lightly loaded rotor with a tiny v_h do not dominate; at most VRS_AVG_MAX_S), inside the same band as the
+ * instantaneous flag (VRS_BAND, μ̄/λ̄h < 1.5): a turbulent vertical gust crossing the band edge for a few control ticks is not a
+ * vortex ring, a sustained steep descent is. The instantaneous flags stay a diagnostic (rotorValidity.weightSeconds.vrs).
+ * Johnson-type core boundary (diagnostic only): descent ratio inside VRS_CORE = (−1.5, −0.45), the TP-2005 UH-60A
+ * stability boundary (≈ −0.45 … −1.49 v_h) as reproduced in secondary sources (the primary report could not be re-read in
+ * this environment), reported with the minimum descent ratio, not gated.
+ */
+export const VRS_WAKE_REVS = 20, VRS_WAKE_REVS_LONG = 50, VRS_AVG_MAX_S = 2.0;
+export const VRS_CORE = Object.freeze([-1.5, -0.45]);
 const VALIDITY_FLAGS = [['offTable', VALID_OFF_TABLE], ['vrs', VALID_VRS], ['negThrust', VALID_NEG_THRUST], ['solver', VALID_SOLVER], ['folded', VALID_FOLDED]];
 const STATE_SCALARS = ['usedAh', 'usedJ', 'battTempC', 'usedChemJ', 'ohmicJ', 'regenEscJ', 'regenAcceptedJ', 'regenDissipatedJ', 'shedJ'];
 // aeroState (F15) included: a NaN in its first component would otherwise read as "not initialised" in the plant and be silently
@@ -549,7 +589,10 @@ export function resultChecks(s, L = RESULT_LIMITS, opts = {}) {
     // verdict scale with the number of parked lift rotors × cruise time (review of the audit fixes)
     const offGate = w.offTable == null || !Number.isFinite(w.offTable) ? w.offTable : Math.max(0, w.offTable - (Number.isFinite(rv.offTableStoppedBladeWs) ? rv.offTableStoppedBladeWs : 0));
     add('model-domain', 'rotor-off-table', le(offGate, L.rotorOffTableWs), offGate, L.rotorOffTableWs);
-    add('model-domain', 'rotor-vrs', le(w.vrs, L.rotorVrsWs), w.vrs, L.rotorVrsWs);
+    // VRS gated on the time-averaged descent ratio (D-G1b, VRS_WAKE_REVS); the instantaneous exposure w.vrs is a diagnostic
+    // (older summaries without rotorValidity.vrsAveraged fall back to it)
+    const vrsG = rv.vrsAveraged && rv.vrsAveraged.weightSeconds != null ? rv.vrsAveraged.weightSeconds : w.vrs;
+    add('model-domain', 'rotor-vrs', le(vrsG, L.rotorVrsWs), vrsG, L.rotorVrsWs);
     add('model-domain', 'rotor-neg-thrust', le(w.negThrust, L.rotorNegThrustWs), w.negThrust, L.rotorNegThrustWs);
     add('model-domain', 'rotor-tip-mach', le(w.tipMach, L.rotorTipMachWs), w.tipMach, L.rotorTipMachWs);
   }
@@ -566,6 +609,7 @@ export function resultChecks(s, L = RESULT_LIMITS, opts = {}) {
     add('operational-limit', 'batt-brownout', le(e.brownouts, L.battBrownouts), e.brownouts, L.battBrownouts);
   }
   if (x && x.servo && x.servo.n > 0) add('operational-limit', 'servo-overload', le(x.servo.overloadMaxS, L.servoOverloadS), x.servo.overloadMaxS, L.servoOverloadS);
+  if (x && x.propStrike && x.propStrike.servos.length) add('operational-limit', 'prop-strike', le(x.propStrike.timeBeyondStrikeS, L.propStrikeS ?? 0), x.propStrike.timeBeyondStrikeS, L.propStrikeS ?? 0);
   return out;
 }
 
@@ -577,6 +621,74 @@ export function resultStatus(checks) {
   const reasons = checks.filter((c) => !c.ok).map((c) => ({ status: CHECK_CATEGORY_STATUS[c.category] || 'mission-fail', category: c.category || 'mission', name: c.name, value: c.value ?? null, limit: c.limit ?? null }));
   const status = RESULT_STATUSES.find((st) => reasons.some((r) => r.status === st)) || 'pass';
   return { status, reasons };
+}
+
+/**
+ * SCORING RULE (lead decision D-G1) of one run verdict — { status, missionPass, reasons } as returned by scripts/validate.js
+ * evaluateRun / runCase (or a summary's resultStatus with missionPass) — for the campaign and the trade study:
+ *   pass              status 'pass' (mission criteria AND every gate)
+ *   missionPass       the mission criteria alone (crash / landing / transition / gust / load-factor checks)
+ *   limitViolation    an operational limit was broken (battery current / voltage / charge / temperature / brownout, servo
+ *                     overload, tilt prop strike) or the structural load factor (validate 'load' check): NOT a pass, whatever
+ *                     else holds
+ *   modelDomain       a rotor-model-domain gate failed (off-table, VRS time-averaged, windmill branch, tip Mach)
+ *   invalid           numerical failure or solver non-convergence: no prediction (neither pass nor fail is usable)
+ *   domainOnly        model domain is the only reason the run is not a pass (mission criteria pass, no limit violation)
+ *   passIgnoringDomain   the verdict with the model-domain gates ignored (= mission criteria and limits): DOMAIN-only runs
+ *                     are scored on the mission criteria this way, the strict verdict counts them as fail
+ *   outcome           'pass' | 'fail' | 'domain' (passes only if the model-domain flags are ignored) | 'invalid'
+ */
+export function scoreRun(v) {
+  if (!v) return null;
+  const reasons = v.reasons || v.failures || [];
+  const cat = (r) => r.category || (r.status && Object.keys(CHECK_CATEGORY_STATUS).find((k) => CHECK_CATEGORY_STATUS[k] === r.status)) || 'mission';
+  const cats = new Set(reasons.map(cat));
+  const status = v.status ?? (v.pass === true ? 'pass' : v.pass === false ? 'mission-fail' : null);
+  const missionPass = v.missionPass ?? (status === 'pass');
+  const loadFail = reasons.some((r) => cat(r) === 'mission' && r.name === 'load');
+  const limitViolation = cats.has('operational-limit') || loadFail;
+  const invalid = status === 'numerical-failure' || status === 'solver-nonconvergence' || cats.has('numerical') || cats.has('solver');
+  const modelDomain = cats.has('model-domain') || status === 'invalid-model-domain';
+  const passIgnoringDomain = !invalid && !!missionPass && !limitViolation;
+  const pass = status === 'pass';
+  const domainOnly = modelDomain && passIgnoringDomain;
+  return { status, pass, missionPass: !!missionPass, limitViolation, modelDomain, invalid, domainOnly, passIgnoringDomain,
+    outcome: invalid ? 'invalid' : pass ? 'pass' : domainOnly ? 'domain' : 'fail' };
+}
+
+/**
+ * Verdict over a set of run verdicts that must hold with the DOMAIN-only runs counted BOTH ways (D-G1): decide(passFlags)
+ * maps the per-run pass booleans (same order as `runs`) to a verdict value (e.g. a pass count ≥ k, a comparison label); it
+ * is evaluated with every domain-only run as a pass and as a fail. Equal → { verdict, established: true }; different →
+ * { verdict: 'not established (model domain)', established: false, optimistic, strict }. Invalid runs (numerical / solver)
+ * count as fail in both and are reported. Also returns the status counts and the counts of limit / domain / invalid runs.
+ */
+export function domainRobustVerdict(runs, decide) {
+  const sc = runs.map(scoreRun);
+  const optimistic = decide(sc.map((x) => !!x && (x.pass || x.domainOnly)));
+  const strict = decide(sc.map((x) => !!x && x.pass));
+  const same = JSON.stringify(optimistic) === JSON.stringify(strict);
+  return {
+    verdict: same ? strict : 'not established (model domain)', established: same, optimistic, strict,
+    counts: statusCounts(runs), domainOnly: sc.filter((x) => x && x.domainOnly).length,
+    limitViolations: sc.filter((x) => x && x.limitViolation).length, invalid: sc.filter((x) => x && x.invalid).length,
+  };
+}
+
+/** Counts per result status (RESULT_STATUSES order, plus 'unknown'), and missionPass / domainOnly / limitViolation counts. */
+export function statusCounts(runs) {
+  const out = Object.fromEntries(RESULT_STATUSES.map((k) => [k, 0]));
+  out.unknown = 0; out.missionPass = 0; out.domainOnly = 0; out.limitViolation = 0; out.n = 0;
+  for (const r of runs) {
+    const x = scoreRun(r);
+    out.n++;
+    if (!x || !x.status || !(x.status in out)) { out.unknown++; continue; }
+    out[x.status]++;
+    if (x.missionPass) out.missionPass++;
+    if (x.domainOnly) out.domainOnly++;
+    if (x.limitViolation) out.limitViolation++;
+  }
+  return out;
 }
 
 export class Simulator {
@@ -656,7 +768,18 @@ export class Simulator {
     this.battery = this.model.battery ? createBattery(this.model.battery, e.tempC) : null;
   }
 
-  reset() {
+  /**
+   * Reset to the start of the mission. opts (also accepted by the constructor; given here they replace the constructor's):
+   *   initialSoc  electrochemical state of charge at the start, 0…1 (default 1 = full): the plant's conserved charge drawn
+   *               starts at usedAh = (1 − initialSoc)·C_nom (C_nom = P·cellAh rated at 25 °C; battery.js CHARGE STATE)
+   *   packTempC   pack temperature at the start, °C (default null = the ambient temperature: a pack soaked at the field
+   *               temperature); e.g. a pack cold-soaked at −10 °C on a +15 °C day
+   */
+  reset(opts = {}) {
+    for (const k of ['initialSoc', 'packTempC']) if (opts[k] !== undefined) this.opts[k] = opts[k];
+    const soc0 = this.opts.initialSoc ?? 1;
+    if (!(soc0 >= 0 && soc0 <= 1)) throw new Error(`Simulator: initialSoc must be within 0…1 (got ${soc0})`);
+    if (this.opts.packTempC != null && !Number.isFinite(this.opts.packTempC)) throw new Error(`Simulator: packTempC must be finite (got ${this.opts.packTempC})`);
     // faults: restore the nominal plant rotor records and re-arm
     for (let i = 0; i < this._plantRotors0.length; i++) this.plantModel.rotors[i] = this._plantRotors0[i];
     for (let j = 0; j < this._plantServos0.length; j++) this.plantModel.servos[j] = this._plantServos0[j];
@@ -671,7 +794,10 @@ export class Simulator {
     const heading = this.opts.missionOpts.heading ?? 0;
     const q = qFromEuler(0, tail ? 90 * DEG : 0, heading);
     const z = this.physics.restingZ(q);
-    this.state = this.physics.initialState({ pos: [0, 0, z + 0.002], q });
+    this.state = this.physics.initialState({ pos: [0, 0, z + 0.002], q, battTempC: this.opts.packTempC != null ? this.opts.packTempC : NaN });
+    // initial charge state (opts.initialSoc): conserved charge drawn before the run
+    this._usedAh0 = this.battery && this.battery.nominalAh > 0 ? (1 - soc0) * this.battery.nominalAh : 0;
+    this.state.usedAh = this._usedAh0;
     // F29 reset reproducibility: FlightController.reset() alone leaves integrators, TECS / L1 and estimator filters set, so a
     // reused simulator diverged from a fresh one; a new controller instance (plus the simulator's own filter _vf and run
     // monitor) makes reset() equivalent to construction
@@ -1047,8 +1173,57 @@ export class Simulator {
       rv: {
         evals: 0, reconstructed: 0, mismatch: 0, maxMismatchRel: 0, ws: z(), tAny: z(), wsRotor: Array.from({ length: nR }, z), byPhase: {}, wsStoppedBlade: 0,
         maxTipMach: 0, minVrsRatio: 0, maxStallFrac: 0, maxRevFrac: 0,
+        // time-averaged VRS (D-G1b): per-rotor ring buffers of (V_c, V_ip, v_h, revolutions), windows of 20 and 50 revolutions
+        vrsAvg: this._newVrsAvg(nR), vrsAvgWs: 0, vrsAvgWsLong: 0, vrsCoreWs: 0, vrsCoreWsInst: 0, vrsAvgTAny: 0,
+        minDescentRatio: 0, minDescentRatioAvg: 0, vrsAvgByRotor: new Float64Array(nR),
       },
+      ps: this._newStrikeMonitor(),
     };
+  }
+
+  /**
+   * Tilt-range prop-strike monitor: per tilt servo of the builder's tilt-range clearance sweep (model.derived.propClearance.tilt,
+   * nominal geometry) the strike angles (disc clearance < margin) and contact angles (clearance ≤ 0) on both sides of the hover
+   * angle; _postStep accumulates the time each servo spends beyond them (physics steps) and the servo's angle range.
+   */
+  _newStrikeMonitor() {
+    const tl = this.model.derived && this.model.derived.propClearance && this.model.derived.propClearance.tilt;
+    const R = (d) => (d == null ? null : d * DEG);
+    const servos = tl && Array.isArray(tl.servos) ? tl.servos.filter((x) => x.servo != null && x.servo >= 0).map((x) => ({
+      servo: x.servo, name: x.name, strikeBack: R(x.strikeBackDeg), contactBack: R(x.contactBackDeg), strikeFwd: R(x.strikeFwdDeg), contactFwd: R(x.contactFwdDeg),
+      strikeBackDeg: x.strikeBackDeg ?? null, contactBackDeg: x.contactBackDeg ?? null, strikeFwdDeg: x.strikeFwdDeg ?? null, contactFwdDeg: x.contactFwdDeg ?? null,
+      tStrike: 0, tContact: 0, min: Infinity, max: -Infinity,
+    })) : [];
+    return { marginM: tl ? tl.marginM : null, servos, tStrike: 0, tContact: 0 };
+  }
+
+  /** Per-rotor sliding windows of the time-averaged VRS gate (D-G1b), see VRS_WAKE_REVS. */
+  _newVrsAvg(nR) {
+    const N = Math.max(2, Math.ceil(VRS_AVG_MAX_S / (this.opts.dt * this.opts.ctrlEvery)) + 1);
+    return Array.from({ length: nR }, () => ({
+      N, C: new Float64Array(N), P: new Float64Array(N), H: new Float64Array(N), Tr: new Float64Array(N), head: 0,
+      w: [VRS_WAKE_REVS, VRS_WAKE_REVS_LONG].map((len) => ({ len, start: 0, n: 0, sc: 0, sp: 0, sh: 0, st: 0 })),
+    }));
+  }
+
+  /**
+   * Push one control-rate sample of a rotor (descent velocity vc = λc ΩR, in-plane speed vp = μ ΩR, hover induced velocity
+   * vh = λh ΩR, all m/s; revolutions tr turned during the tick); returns the windows (sums over the last `len` revolutions).
+   */
+  _vrsAvgPush(b, vc, vp, vh, tr) {
+    const i = b.head;
+    b.C[i] = vc; b.P[i] = vp; b.H[i] = vh; b.Tr[i] = tr;
+    b.head = (i + 1) % b.N;
+    for (const w of b.w) {
+      w.sc += vc; w.sp += vp; w.sh += vh; w.st += tr; w.n++;
+      // drop the oldest samples while the rest still spans the window length (or the buffer is full)
+      while (w.n > 1 && (w.st - b.Tr[w.start] >= w.len || w.n > b.N - 1)) {
+        const j = w.start;
+        w.sc -= b.C[j]; w.sp -= b.P[j]; w.sh -= b.H[j]; w.st -= b.Tr[j]; w.n--;
+        w.start = (j + 1) % b.N;
+      }
+    }
+    return b.w;
   }
 
   /** First non-finite or invariant-breaking component of a plant state ({ component, value, kind }) or null. */
@@ -1150,6 +1325,19 @@ export class Simulator {
       if (next.battTempC > m.tMax) m.tMax = next.battTempC;
       if (next.battTempC < m.tMin) m.tMin = next.battTempC;
     }
+    const ps = m.ps;
+    if (ps.servos.length) {
+      let anyS = false, anyC = false;
+      for (const x of ps.servos) {
+        const a = next.servo[x.servo];
+        if (a < x.min) x.min = a;
+        if (a > x.max) x.max = a;
+        if ((x.strikeBack != null && a < x.strikeBack) || (x.strikeFwd != null && a > x.strikeFwd)) { x.tStrike += dt; anyS = true; }
+        if ((x.contactBack != null && a <= x.contactBack) || (x.contactFwd != null && a >= x.contactFwd)) { x.tContact += dt; anyC = true; }
+      }
+      if (anyS) ps.tStrike += dt;
+      if (anyC) ps.tContact += dt;
+    }
     return true;
   }
 
@@ -1189,11 +1377,12 @@ export class Simulator {
   _rotorValidityTick(ev) {
     const rv = this._mon.rv, ro = ev.rotors, s = this.state, L = RESULT_LIMITS;
     const W = this.plantModel.mass * G0, dtc = this.opts.dt * this.opts.ctrlEvery, w = s.omega;
-    let air = null, anyBits = 0, tipAny = false, domainWs = 0;
+    let air = null, anyBits = 0, tipAny = false, domainWs = 0, avgAny = false;
+    const fr0 = (o, Wt) => Math.abs(o.T) / Wt;
     rv.evals++;
     for (let i = 0; i < ro.length; i++) {
       const o = ro[i];
-      let flags = o.validFlags, tip = o.tipMach, x = o.vrsRatio, stall = o.stallFrac, rev = o.revFrac, tw = o.tableWeight;
+      let flags = o.validFlags, tip = o.tipMach, x = o.vrsRatio, stall = o.stallFrac, rev = o.revFrac, tw = o.tableWeight, lh = o.lamH, muI = o.mu;
       // hub air speed / tip speed (|V|/ΩR = √(λc² + μ²)); unknown ⇒ ∞ (the stopped-blade test below then uses tableWeight alone)
       let vRatio = o.mu != null && o.lamC != null ? Math.hypot(o.mu, o.lamC) : Infinity;
       if (flags == null) {
@@ -1211,6 +1400,25 @@ export class Simulator {
         if (!(err <= 1e-9)) rv.mismatch++;
         rv.reconstructed++;
         flags = a.validFlags; tip = a.tipMach; x = a.vrsRatio; stall = a.stallFrac; rev = a.revFrac; tw = a.tableWeight; vRatio = Math.hypot(a.mu, a.lamC);
+        lh = a.lamH; muI = a.mu;
+      }
+      // time-averaged VRS condition (D-G1b): window sums over the last 20 (and 50) revolutions of this rotor
+      const rr = this.plantModel.rotors[i], Rr = rr.R ?? rr.D / 2, Om = o.Omega > 0 ? o.Omega : 0;
+      const vh = lh > 0 ? lh * Om * Rr : 0;
+      const eI = lh > 0 && muI != null ? muI / lh : Infinity;
+      const win = this._vrsAvgPush(rv.vrsAvg[i], vh > 0 ? (x || 0) * vh : 0, vh > 0 && muI != null ? muI * Om * Rr : 0, vh, (Om * dtc) / (2 * Math.PI));
+      const avgOk = (k) => win[k].sh > 1e-9;
+      const xa = avgOk(0) ? win[0].sc / win[0].sh : 0, ea = avgOk(0) ? win[0].sp / win[0].sh : Infinity;
+      const xl = avgOk(1) ? win[1].sc / win[1].sh : 0, el = avgOk(1) ? win[1].sp / win[1].sh : Infinity;
+      const avgVrs = lh > 0 && avgOk(0) && xa > VRS_BAND[0] && xa < VRS_BAND[1] && ea < 1.5;
+      if (avgVrs) { rv.vrsAvgWs += fr0(o, W) * dtc; rv.vrsAvgByRotor[i] += fr0(o, W) * dtc; }
+      if (lh > 0 && avgOk(1) && xl > VRS_BAND[0] && xl < VRS_BAND[1] && el < 1.5) rv.vrsAvgWsLong += fr0(o, W) * dtc;
+      if (lh > 0 && avgOk(0) && xa > VRS_CORE[0] && xa < VRS_CORE[1] && ea < 1.5) rv.vrsCoreWs += fr0(o, W) * dtc;
+      if (lh > 0 && x > VRS_CORE[0] && x < VRS_CORE[1] && eI < 1.5) rv.vrsCoreWsInst += fr0(o, W) * dtc;
+      if (fr0(o, W) >= LOADED_ROTOR_FRAC && lh > 0) {
+        if (x < rv.minDescentRatio) rv.minDescentRatio = x;
+        if (avgOk(0) && xa < rv.minDescentRatioAvg) rv.minDescentRatioAvg = xa;
+        if (avgVrs) avgAny = true;
       }
       const fr = Math.abs(o.T) / W, wsi = fr * dtc, loaded = fr >= LOADED_ROTOR_FRAC, wr = rv.wsRotor[i];
       for (const [k, bit] of VALIDITY_FLAGS) if (flags & bit) { rv.ws[k] += wsi; wr[k] += wsi; if (loaded) anyBits |= bit; }
@@ -1225,8 +1433,10 @@ export class Simulator {
         if (stall > rv.maxStallFrac) rv.maxStallFrac = stall;
         if (rev > rv.maxRevFrac) rv.maxRevFrac = rev;
       }
-      if ((flags & (VALID_OFF_TABLE | VALID_VRS | VALID_NEG_THRUST)) || hiMach) domainWs += wsi;
+      // model-domain exposure by phase: the gated quantities (VRS time-averaged, D-G1b)
+      if ((flags & (VALID_OFF_TABLE | VALID_NEG_THRUST)) || avgVrs || hiMach) domainWs += wsi;
     }
+    if (avgAny) rv.vrsAvgTAny += dtc;
     for (const [k, bit] of VALIDITY_FLAGS) if (anyBits & bit) rv.tAny[k] += dtc;
     if (tipAny) rv.tAny.tipMach += dtc;
     if (domainWs > 0) { const ph = PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode; rv.byPhase[ph] = (rv.byPhase[ph] || 0) + domainWs; }
@@ -1587,7 +1797,10 @@ export class Simulator {
       timePowerLimitS: st.timePowerLimitS, timeRegenLimitedS: st.timeRegenLimitedS, timeBrownoutS: st.timeBrownoutS,
       minLoadedV: Number.isFinite(st.minLoadedV) ? st.minLoadedV : null, minLoadedCellV: Number.isFinite(st.minLoadedV) ? st.minLoadedV / S : null,
       cutoffCellV: b.cutoffPerCell ?? (b.cutoffV / S), timeBelowCutoffS: st.timeBelowCutoffS,
-      chargeUsedAh: s.usedAh, finalSocEc: b.nominalAh ? 1 - s.usedAh / b.nominalAh : null, finalSocDeliverable: capT ? 1 - s.usedAh / capT : null,
+      // chargeUsedAh: drawn during the run; initial* = the start state (Simulator opts initialSoc / packTempC)
+      chargeUsedAh: s.usedAh - (this._usedAh0 || 0), initialUsedAh: this._usedAh0 || 0, initialSocEc: b.nominalAh ? 1 - (this._usedAh0 || 0) / b.nominalAh : null,
+      initialPackTempC: this.opts.packTempC != null ? this.opts.packTempC : this.env0.tempC,
+      finalSocEc: b.nominalAh ? 1 - s.usedAh / b.nominalAh : null, finalSocDeliverable: capT ? 1 - s.usedAh / capT : null,
       terminalWh: s.usedJ / 3600, chemicalWh: (s.usedChemJ || 0) / 3600, ohmicLossWh: (s.ohmicJ || 0) / 3600,
       regenProducedWh: (s.regenEscJ || 0) / 3600, regenAcceptedWh: (s.regenAcceptedJ || 0) / 3600, regenDissipatedWh: (s.regenDissipatedJ || 0) / 3600,
       shedWh, maxShedW: st.maxPshedW, minShedFactor: st.minShedK,
@@ -1666,6 +1879,15 @@ export class Simulator {
           maxStaticTorqueFrac: sl.length ? Math.max(...sl.map((x) => x.staticTorqueFrac ?? 0)) : null,
           worst: sl.length ? sl.reduce((a, x) => ((x.staticTorqueFrac ?? 0) > (a.staticTorqueFrac ?? 0) ? x : a)).name : null,
         },
+        // tilt-range prop strike (physics steps): time with any tilt servo beyond its strike angle (disc clearance < marginM) /
+        // contact angle (clearance ≤ 0), per servo with the flown angle range; must be 0 (resultChecks 'prop-strike')
+        propStrike: {
+          marginM: m.ps.marginM, timeBeyondStrikeS: m.ps.tStrike, timeBeyondContactS: m.ps.tContact,
+          servos: m.ps.servos.map((x) => ({
+            servo: x.servo, name: x.name, strikeBackDeg: x.strikeBackDeg, contactBackDeg: x.contactBackDeg, strikeFwdDeg: x.strikeFwdDeg, contactFwdDeg: x.contactFwdDeg,
+            timeBeyondStrikeS: x.tStrike, timeBeyondContactS: x.tContact, minDeg: Number.isFinite(x.min) ? x.min / DEG : null, maxDeg: Number.isFinite(x.max) ? x.max / DEG : null,
+          })),
+        },
       },
       rotorValidity: {
         weightSeconds: { ...rv.ws }, timeAnyS: { ...rv.tAny }, domainWsByPhase: { ...rv.byPhase },
@@ -1674,6 +1896,17 @@ export class Simulator {
         offTableStoppedBladeWs: rv.wsStoppedBlade,
         worstRotor: { offTable: worst('offTable'), vrs: worst('vrs'), negThrust: worst('negThrust'), tipMach: worst('tipMach') },
         maxTipMach: rv.maxTipMach, minVrsRatio: rv.minVrsRatio, maxStallFrac: rv.maxStallFrac, maxRevFrac: rv.maxRevFrac,
+        // time-averaged VRS (D-G1b; the gated quantity, see VRS_WAKE_REVS): weight-seconds with the descent / edgewise ratios
+        // averaged over the last 20 rotor revolutions inside VRS_BAND, the 50-revolution sensitivity, the minimum
+        // descent ratio (instantaneous and averaged, loaded rotors) and the exposure inside the Johnson-type core boundary
+        vrsAveraged: {
+          weightSeconds: rv.vrsAvgWs, weightSecondsLongWindow: rv.vrsAvgWsLong, timeAnyS: rv.vrsAvgTAny,
+          windowRevolutions: VRS_WAKE_REVS, longWindowRevolutions: VRS_WAKE_REVS_LONG, maxWindowS: VRS_AVG_MAX_S, band: [...VRS_BAND],
+          minDescentRatio: rv.minDescentRatio, minDescentRatioAvg: rv.minDescentRatioAvg,
+          coreBoundary: [...VRS_CORE], coreWeightSeconds: rv.vrsCoreWs, coreWeightSecondsInstant: rv.vrsCoreWsInst,
+          worstRotor: (() => { let bi = -1, bv = 0; rv.vrsAvgByRotor.forEach((x, i) => { if (x > bv) { bv = x; bi = i; } }); return bi >= 0 ? { rotor: rotNames[bi], weightSeconds: bv } : null; })(),
+          instantaneousWeightSeconds: rv.ws.vrs,
+        },
         evaluations: rv.evals, reconstructed: rv.reconstructed, mismatches: rv.mismatch, maxMismatchRel: rv.maxMismatchRel, verified: rv.mismatch === 0,
         tipMachLimit: RESULT_LIMITS.tipMachMax, sampling: 'control rate', unit: 'weight-seconds: ∫ Σ_flagged |T_i| / (m g) dt',
       },
@@ -1689,6 +1922,7 @@ export class Simulator {
         schema: 'sky3-run-summary/2', integrator: 'RK4', dt: this.opts.dt, ctrlHz: this.ctrlHz, ctrlEvery: this.opts.ctrlEvery, logHz: this.opts.logHz,
         seed: this.opts.seed, windSeed: wind.seed ?? this.opts.seed, sensorProfile: this.sensorCfg.profile,
         env: { tempC: this.env0.tempC, elevation: this.env0.elevation ?? 0, windMeanSpeed: wind.meanSpeed ?? 0, windDirDeg: wind.meanDirDeg ?? 0, turbulence: wind.turbulence ?? 'none', gusts: (wind.gusts || []).length },
+        initialSoc: this.opts.initialSoc ?? 1, packTempC: this.opts.packTempC ?? null,
         missionType: this.opts.missionType, missionOpts: mo, plantPerturbation: this.plantPerturbation ? { ...this.plantPerturbation } : null, faults: this.faultSpecs.length,
       },
     };

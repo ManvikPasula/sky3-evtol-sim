@@ -75,9 +75,9 @@ import {
   G0, vAdd, vSub, vScale, vCross, vDot, vNorm, qRotate, qRotateInv, qDerivative, qNormalize,
   m3MulV, m3Inverse, clamp, DEG, vAccum,
 } from '../core/math.js';
-import { rk4Step } from '../core/integrator.js';
+import { rk4Workspace, rk4StepInto } from '../core/integrator.js';
 import { surfaceForces, bodyDragForces, DYN_STALL_DEFAULTS } from './aero.js';
-import { buildRotorTable, rotorAero, rotorWashVelocity, rotorAxisAndHub, resolveWashSelector } from './rotor.js';
+import { buildRotorTable, rotorAero, packRotorWash, rotorWashPackedInto, rotorAxisAndHub, resolveWashSelector } from './rotor.js';
 import { escPrepare, escAtBus } from './motor.js';
 import { solveBus } from './propulsion.js';
 import { EXHAUST_BAND } from './battery.js';
@@ -134,6 +134,11 @@ export function createPhysics(model) {
   const opBuf = model.rotors.map(() => ({}));        // escAtBus results (non-detail evaluations), reused
   const limBuf = {};                                 // battery.limitsAt result, reused (copied into the elec record)
   const aeroBuf = new Array(nR), axisBuf = new Array(nR), omBuf = new Float64Array(nR), gdBuf = new Float64Array(nR);
+  // result records reused by the non-detail evaluations (RK4 stages, wrenches: their results are consumed before the next
+  // call; the detailed evaluate() path allocates fresh records because its result is kept)
+  const aeroRec = model.rotors.map(() => ({ Hvec: [0, 0, 0], F: [0, 0, 0], wakeDir: [0, 0, 0], Mhub: [0, 0, 0] }));
+  const surfRec = { F: [0, 0, 0], M: [0, 0, 0], alphaMean: 0, sigmaMean: 0, eps: 0, epsQS: 0 };
+  const rsRec = model.rotors.map((r) => ({ hub: r.hub, axis: r.axis, R: r.R, vi: 0, wakeDir: [0, 0, 0], Vax: 0, name: r.name }));
   const NO_LIMITS = Object.freeze({ IdisCont: Infinity, IdisMax: Infinity, IchgMax: Infinity, Vcut: 0, Vmin: 0, Vmax: Infinity, exhausted: false, full: false, socDel: 1 });
 
   // ---- wake selectors (F08): compiled once per element (surface / drag body), honoured by every callback
@@ -147,7 +152,21 @@ export function createPhysics(model) {
     maskCache.set(key, { sel, mask });
     return mask;
   }
-  const washFn = (rotorStates) => (p, sel, owner) => rotorWashVelocity(rotorStates, p, washMask(sel, owner));
+  // the rotor states are packed once per closure (they are final when it is made); the returned wash vector is a scratch
+  // array of this closure (aero.js reads it before the next call; see its header)
+  // The packed field lives in one buffer of this physics instance (a fresh Float64Array per closure was a measurable
+  // off-heap allocation): a closure whose pack was overwritten by a later closure (generation check) repacks its states,
+  // so the result never depends on how closures interleave (they do not: each is used within the call that made it).
+  const washBuf = new Float64Array(14 * nR);
+  let washGen = 0;
+  const washFn = (rotorStates) => {
+    const out = [0, 0, 0], gen = ++washGen;
+    const P = packRotorWash(rotorStates, washBuf);   // = washBuf unless the list has another length (own array then)
+    return (p, sel, owner) => {
+      if (P === washBuf && washGen !== gen) { washGen = gen; packRotorWash(rotorStates, washBuf); }
+      return rotorWashPackedInto(P, p, washMask(sel, owner), out);
+    };
+  };
 
   // ---- moving assemblies (F07) and tilt-servo loads (F22)
   const asm = (model.assemblies || []).filter((a) => a && a.mass > 0 && a.servo >= 0 && a.servo < nS && a.hinge && a.pivot && a.cm && a.inertia)
@@ -286,8 +305,13 @@ export function createPhysics(model) {
 
   const ambientC = (env) => (env && Number.isFinite(env.tempC) ? env.tempC : 25);
 
-  function pack(s, env) {
-    const x = new Float64Array(N);
+  // reusable state / derivative buffers (performance: Float64Array(N) lives outside the JS heap, ~10 allocations per step):
+  // the RK4 workspace of step() and the evaluate() pair. Neither is re-entrant (step and evaluate never call themselves).
+  const rkWs = rk4Workspace(N), stepX0 = new Float64Array(N), evalX = new Float64Array(N), evalDx = new Float64Array(N);
+
+  /** State vector of `s` (into `out` when given: every element is written). */
+  function pack(s, env, out) {
+    const x = out || new Float64Array(N);
     x.set(s.pos, IP); x.set(s.vel, IV); x.set(s.q, IQ); x.set(s.omega, IW);
     x.set(s.rotorW, IR);
     x[IAH] = s.usedAh; x[IJ] = s.usedJ;
@@ -346,7 +370,7 @@ export function createPhysics(model) {
     const r20 = 2 * (qx * qz - qw * qy), r21 = 2 * (qy * qz + qw * qx), r22 = 1 - 2 * (qx * qx + qy * qy);
 
     const F = [0, 0, 0], M = [0, 0, 0], hRot = [0, 0, 0];
-    const rotorStates = new Array(nR);
+    const rotorStates = details ? new Array(nR) : rsRec;
     const rotorOut = details ? new Array(nR) : null;
     const wDot = new Float64Array(nR);
     let Pbus = 0;
@@ -369,7 +393,7 @@ export function createPhysics(model) {
         const hHub = -(posO[2] + r20 * hub[0] + r21 * hub[1] + r22 * hub[2]);
         gd = (hHub > 0 ? hHub : 0) / cz;
       }
-      const a = rotorAero(r, Om, vHub, axis, rho, gd);
+      const a = rotorAero(r, Om, vHub, axis, rho, gd, details ? undefined : aeroRec[i]);
       const OmCmd = cmd ? cmd.rotorOmegaCmd[i] : 0;
       escPrepare(r, OmCmd, Om, a.Q, preps[i]);            // bus-voltage-independent ESC/governor part
       aeroBuf[i] = a; axisBuf[i] = axis; omBuf[i] = Om; gdBuf[i] = gd;
@@ -390,7 +414,11 @@ export function createPhysics(model) {
         // tilt gyroscopics: −s J Ω ȧ, ȧ = δ̇ k × a
         vAccum(M, vCross(r.hinge || [0, -1, 0], axis), -sJO * tRate);
       }
-      rotorStates[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir, Vax: a.Vax, name: r.name };
+      if (details) rotorStates[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir, Vax: a.Vax, name: r.name };
+      else {
+        const rs = rsRec[i];
+        rs.hub = hub; rs.axis = axis; rs.R = r.R; rs.vi = a.vi; rs.wakeDir = a.wakeDir; rs.Vax = a.Vax; rs.name = r.name;
+      }
     }
     // ---- electrical network: simultaneous pack/bus/ESC solve at this rotor state (propulsion.solveBus), then the motor
     // currents, torques and rotor accelerations from the FINAL bus voltage
@@ -425,7 +453,7 @@ export function createPhysics(model) {
       if (wingRef.tiltServo >= 0) alphaWing += servo[wingRef.tiltServo];
       sigmaWing = sigmoidBlend(alphaWing, wingRef.airfoil.alphaStall);
     }
-    const ctx = { vBody: vO, omega: w, windBody, rho, servoPos: servo, servoRate, washAt, alphaWing, sigmaWing, hingeM: hingeAcc };
+    const ctx = { vBody: vO, omega: w, windBody, rho, servoPos: servo, servoRate, washAt, alphaWing, sigmaWing, hingeM: hingeAcc, noAlphaMean: true };
     // aerodynamic states (F15): dynamic when initialised, equilibrium output on request, static otherwise
     const dsActive = nAero > 0 && !dsInitBuf && x[IDS] === x[IDS];
     if (nAero > 0 && (dsActive || dsInitBuf)) {
@@ -440,7 +468,7 @@ export function createPhysics(model) {
       const det = details ? [] : undefined;
       if (ctx.ds) { ctx.dsOff = dsOffA[ksf]; ctx.dwOff = dwOffA[ksf]; ctx.dwArm = dwArmA[ksf]; }
       ksf++;
-      const r = surfaceForces(s, ctx, det);
+      const r = surfaceForces(s, ctx, det, details ? undefined : surfRec);
       vAccum(F, r.F); vAccum(M, r.M);
       if (hingeAcc && s.tiltServo >= 0 && servoAsm[s.tiltServo] >= 0) {
         // tilting surface: moment about its pivot M_O − p × F (F22)
@@ -477,9 +505,9 @@ export function createPhysics(model) {
       aeroBuf: nA ? aeroBuf : null, axisBuf: nA ? axisBuf : null, rotorOm: nA ? omBuf : null };
   }
 
-  /** State derivative from a forces() result. */
-  function derivFromForces(f) {
-    const dx = new Float64Array(N);
+  /** State derivative from a forces() result (into `out` when given: every element is written). */
+  function derivFromForces(f, out) {
+    const dx = out || new Float64Array(N);
     const aW = qRotate(f.q, vScale(f.F, 1 / m));
     dx[0] = f.vel[0]; dx[1] = f.vel[1]; dx[2] = f.vel[2];
     dx[3] = aW[0]; dx[4] = aW[1]; dx[5] = aW[2] + G0;
@@ -507,6 +535,7 @@ export function createPhysics(model) {
     dx[IEC] = e.Pchem; dx[IOH] = e.Pohm; dx[IRGM] = e.PescRegen; dx[IRG] = e.Pterm < 0 ? -e.Pterm : 0;
     dx[IDP] = e.Pdump; dx[ISH] = e.Pshed; dx[IBO] = 0;
     if (nAero && f.dsActive) dx.set(dsDot, IDS);   // aerodynamic states (F15); 0 when static
+    else if (out && nAero) dx.fill(0, IDS, N);
     return dx;
   }
 
@@ -524,7 +553,7 @@ export function createPhysics(model) {
    */
   function derivFactory(servo0, servo1, servoRate, cmd, env, t0, dt, onStage) {
     const moving = servoRate !== null && servo0 !== servo1;
-    return (t, x) => {
+    return (t, x, out) => {
       let sv = servo1;
       if (moving) {
         const fr = dt > 0 ? clamp((t - t0) / dt, 0, 1) : 1;
@@ -532,7 +561,7 @@ export function createPhysics(model) {
         for (let j = 0; j < nS; j++) sv[j] = servo0[j] + fr * (servo1[j] - servo0[j]);
       }
       const f = forces(x, sv, servoRate, cmd, env, false);
-      const dx = derivFromForces(f);
+      const dx = derivFromForces(f, out);
       if (onStage) onStage(f, dx);
       return dx;
     };
@@ -791,7 +820,7 @@ export function createPhysics(model) {
       const servoRate = new Float64Array(nS);
       let moving = false;
       for (let j = 0; j < nS; j++) { servoRate[j] = (servo[j] - servo0[j]) / dt; if (servoRate[j] !== 0) moving = true; }
-      const x0 = pack(state, env);
+      const x0 = pack(state, env, stepX0);
       if (nAero && !(x0[IDS] === x0[IDS])) initAeroStates(x0, servo0, state.servoRate || null, cmd, env);
       let servoAcc = null;
       if (nA) {
@@ -823,7 +852,7 @@ export function createPhysics(model) {
           nst++;
         }
       });
-      const x1 = rk4Step(deriv, state.t, x0, dt);
+      const x1 = rk4StepInto(deriv, state.t, x0, dt, rkWs);   // rkWs.out: copied into the new state below
       if (stages.length) lastIbatt = stages[stages.length - 1].I;
       const battStats = updateBattStats(state.battStats, stages, dt, x1[IAH], x1[IT], x1[IBO] > 0.5, env);
       const servoStats = nA ? updateServoStats(state.servoStats, dt, servoRate, hPeak, hMean, hLast, sinfo, hsPeak) : state.servoStats;
@@ -846,10 +875,10 @@ export function createPhysics(model) {
     },
     /** Full evaluation for sensors/telemetry. */
     evaluate(state, cmd, env) {
-      const x = pack(state, env);
+      const x = pack(state, env, evalX);
       const sr = state.servoRate || null;
       const f = forces(x, state.servo, sr, cmd, env, true);
-      const dx = derivFromForces(f);
+      const dx = derivFromForces(f, evalDx);   // scratch: everything returned below is copied out of it
       const specificForce = vScale(f.F, 1 / m); // all non-gravitational forces
       const V = vNorm(f.airVelBody);
       const alpha = Math.atan2(f.airVelBody[2], f.airVelBody[0]);
@@ -911,6 +940,14 @@ export function createPhysics(model) {
       };
     },
     /**
+     * { Fbody, Mbody } of evaluate(state, cmd, env), bit-identical: the same forces() evaluation without the per-element
+     * detail records and the telemetry (performance: the trim Jacobian's finite-difference columns read nothing else).
+     */
+    wrench(state, cmd, env) {
+      const f = forces(pack(state, env, evalX), state.servo, state.servoRate || null, cmd, env, false);
+      return { Fbody: f.F, Mbody: f.M };
+    },
+    /**
      * Static equilibrium of the aerodynamic states (F15) at the flow of `state` (separation states = static attached
      * weight, downwash angles = quasi-steady value): what step() starts from when state.aeroState is null. null when the
      * model has no aerodynamic states.
@@ -947,9 +984,9 @@ export function createPhysics(model) {
         alphaWing = Math.atan2(av[2], av[0]) + (wingRef.incidence || 0) + (wingRef.tiltServo >= 0 ? servo[wingRef.tiltServo] : 0);
         sigmaWing = sigmoidBlend(alphaWing, wingRef.airfoil.alphaStall);
       }
-      const ctx = { vBody, omega: state.omega, windBody, rho: env.rho, servoPos: servo, washAt, alphaWing, sigmaWing };
+      const ctx = { vBody, omega: state.omega, windBody, rho: env.rho, servoPos: servo, washAt, alphaWing, sigmaWing, noAlphaMean: true };
       for (const s of model.surfaces) {
-        const r = surfaceForces(s, ctx);
+        const r = surfaceForces(s, ctx, undefined, surfRec);
         vAccum(F, r.F); vAccum(M, r.M);
       }
       return { F, M };
@@ -965,10 +1002,10 @@ export function createPhysics(model) {
         alphaWing = Math.atan2(av[2], av[0]) + (wingRef.incidence || 0) + (wingRef.tiltServo >= 0 ? servo[wingRef.tiltServo] : 0);
         sigmaWing = sigmoidBlend(alphaWing, wingRef.airfoil.alphaStall);
       }
-      const ctx = { vBody, omega: state.omega, windBody, rho: env.rho, servoPos: servo, washAt, alphaWing, sigmaWing };
+      const ctx = { vBody, omega: state.omega, windBody, rho: env.rho, servoPos: servo, washAt, alphaWing, sigmaWing, noAlphaMean: true };
       const F = [0, 0, 0], M = [0, 0, 0];
       for (const k of surfaceIdx) {
-        const r = surfaceForces(model.surfaces[k], ctx);
+        const r = surfaceForces(model.surfaces[k], ctx, undefined, surfRec);
         vAccum(F, r.F); vAccum(M, r.M);
       }
       return { F, M };

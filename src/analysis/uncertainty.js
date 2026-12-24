@@ -140,10 +140,10 @@ export const REGISTRY = [
   },
   {
     id: 'drag.podExcrescence', label: 'Fuselage pod pressure drag / excrescences (axial CdA)', category: 'shared systematic', scope: 'shared', stage: 'model',
-    dist: D.uniform(1.0, 2.2), apply: (m, v) => scaleBodies(m, 'fuselage', v, [0]),
-    nominal: 'fuselage CdA_x ≈ 0.0025 m² (skin friction × form factor only)', correlation: 'shared: same pod construction (canopy seams, payload window, cooling) on every design',
-    justification: 'The builder pod CdA ≈ 0.0025 m² is a C_D,front ≈ 0.07 streamlined body; a UAV pod with a 300×200 payload bay is estimated at 0.005–0.009 m² (C_D,front 0.15–0.25). Upper bound 2.2× ≈ 0.0055 m² (lower end of that guide, the pod is faired).',
-    provenance: 'research 02 §5 CdA guide (fuselage pod 0.005–0.009 m²) [M/C]; DRAG_BUDGET.md', affects: ['cruise', 'energy', 'endurance'],
+    dist: D.uniform(0.6, 1.4), apply: (m, v) => scaleBodies(m, 'fuselage', v, [0]),
+    nominal: 'fuselage CdA_x ≈ 0.0037 m² (FUSE_MAIN: fully turbulent skin friction × Raymer form factor × 1.10)', correlation: 'shared: same pod construction (canopy seams, payload window, cooling) on every design',
+    justification: 'D-G2 (docs/PARAMETER_SET.md): the builder value now uses fully turbulent skin friction (no laminar run on a hand-built pod with hatches; Raymer §12.5.3 gives 20–35 % laminar fuselage flow even for a carefully built composite airframe, most aircraft fuselages are turbulent): ×1.49 on the old transitional value. What remains (non-circular section pressure drag, hatch seams, payload window) has no quantitative source (Götten et al. 2020: square sections have higher pressure drag than bodies of revolution, direction only; research 02 §5 guide 0.005–0.009 m² is an estimate) and is judgement: range re-centred on the builder value with the width of the earlier U[1, 2.2] (in old-builder units). Lower end ≈ a pod with ≈ 35 % laminar run.',
+    provenance: 'Raymer, Aircraft Design §12.5.3 (laminar fraction); Scholz, HAW Hamburg Aircraft Design ch. 13; Götten et al., J. Aircraft 2020 (doi 10.2514/1.C036032); research 02 §5 CdA guide — residual range assumed', affects: ['cruise', 'energy', 'endurance'],
   },
   {
     id: 'drag.fuselageShape', label: 'Fuselage geometry-specific drag', category: 'component', scope: 'component', stage: 'model',
@@ -154,44 +154,44 @@ export const REGISTRY = [
   },
   {
     id: 'drag.booms', label: 'Boom / pylon drag (estimate for the tube stock and end fittings)', category: 'shared systematic', scope: 'shared', stage: 'model',
-    applies: (ctx) => ctx.model0.bodies.some((b) => bodyKind(b) === 'boom'), dist: D.uniform(0.8, 1.5), apply: (m, v) => scaleBodies(m, 'boom', v),
-    nominal: 'C_f·1.1·πdL axial', correlation: 'shared: the same Ø22 carbon tube stock, clamps and end caps on every boom/pylon; design-specific junction effects are in drag.interferenceQ',
-    justification: 'Model boom CdA 0.0006 m² each is at the top of the guide (0.0003–0.0005 m² for Ø22×0.9 m); motor clamps and cable exits add, faired ends subtract.',
-    provenance: 'research 02 §5 CdA guide — range assumed', affects: ['cruise', 'energy'],
+    applies: (ctx) => ctx.model0.bodies.some((b) => bodyKind(b) === 'boom'), dist: D.uniform(0.71, 1.29), apply: (m, v) => scaleBodies(m, 'boom', v),
+    nominal: 'C_f·1.1·πdL ×1.10 + 0.0001 m² axial, fully turbulent C_f (D-G2)', correlation: 'shared: the same Ø22 carbon tube stock, clamps and end caps on every boom/pylon; design-specific junction effects are in drag.interferenceQ',
+    justification: 'D-G2: the builder value uses fully turbulent skin friction (motor clamps and cable exits trip transition; same rule as the pod), ≈ ×1.2 on the old transitional value. The rest (clamps, end caps, faired ends) is judgement: range re-centred on the builder value with the width of the earlier U[0.8, 1.5] (in old-builder units).',
+    provenance: 'Raymer, Aircraft Design §12.5.3 (laminar fraction); research 02 §5 CdA guide — residual range assumed', affects: ['cruise', 'energy'],
   },
   {
     id: 'drag.nacelles', label: 'Motor nacelle / hub drag (estimating method)', category: 'shared systematic', scope: 'shared', stage: 'model',
-    dist: D.uniform(0.8, 1.7), apply: (m, v) => scaleBodies(m, 'nacelle', v),
+    dist: D.uniform(0.55, 1.45), apply: (m, v) => scaleBodies(m, 'nacelle', v),
     nominal: 'hub 0.0012 m², nacelle 0.35·A_frontal + 0.0003 m²', correlation: 'shared: one estimating rule and the same exposed-outrunner construction on every design (the COUNT of nacelles is in the model); design-specific placement is in drag.interferenceQ',
-    justification: 'Exposed outrunner nacelle Ø55: 0.0012–0.002 m² each; the model sits at the low end.',
-    provenance: 'research 02 §5 CdA guide (exposed nacelle 0.0012–0.002 m²) [M/C]', affects: ['cruise', 'energy'],
+    justification: 'Exposed outrunner nacelle Ø55: 0.0012–0.002 m² each in the research guide (C_D,front 0.5–0.8), an engineering estimate without test data; the model (C_D,front ≈ 0.46 incl. mount) sits at its low end. D-G2: judgement, so the range is re-centred on the builder value with the width of the earlier U[0.8, 1.7]; lower end ≈ a spinner-faired pod (C_D,front ≈ 0.25).',
+    provenance: 'research 02 §5 CdA guide (exposed nacelle 0.0012–0.002 m²) [M/C] — range assumed', affects: ['cruise', 'energy'],
   },
   {
     id: 'drag.interferenceQ', label: 'Wing–boom/nacelle interference factor Q', category: 'design-specific installation', scope: 'design', stage: 'model',
-    dist: D.uniform(1.0, 1.3), apply: (m, v) => scaleBodies(m, ['boom', 'nacelle'], v),
-    nominal: '1.0 (only the fuselage carries ×1.10)', correlation: 'design-specific (number of junctions on the wing)',
-    justification: 'Interference factor Q = 1.0 (filleted) to 1.3 (booms or nacelles on the wing).',
-    provenance: 'research 02 §5 (Raymer Q factors)', affects: ['cruise', 'energy'],
+    dist: D.uniform(0.85, 1.15), apply: (m, v) => scaleBodies(m, ['boom', 'nacelle'], v),
+    nominal: '1.0 on nacelles/hubs, 1.10 in the builder on booms and the fuselage', correlation: 'design-specific (number of junctions on the wing)',
+    justification: 'Raymer §12.5.5 interference factors: a nacelle more than about one diameter from the wing Q = 1.0 (every nacelle and stopped-rotor hub here is ≥ 5 diameters from the wing), mounted directly on the wing 1.5; a boom crosses the wing over ≈ 20 % of its length, so the builder\'s 1.10 on booms is the pro-rated value. Which category a long boom or a tailsitter pylon belongs to is judgement (D-G2): range re-centred on the builder value with the width of the earlier U[1, 1.3].',
+    provenance: 'Raymer, Aircraft Design §12.5.5 (Q factors); research 02 §5 — pro-rating assumed', affects: ['cruise', 'energy'],
   },
   {
     id: 'drag.gear', label: 'Landing gear drag', category: 'component', scope: 'component', stage: 'model',
-    keys: (ctx) => [gearKey(ctx.params)], dist: D.uniform(0.8, 2.0), apply: (m, vals) => { for (const v of vals.values()) scaleBodies(m, 'gear', v); },
+    keys: (ctx) => [gearKey(ctx.params)], dist: D.uniform(0.4, 1.6), apply: (m, vals) => { for (const v of vals.values()) scaleBodies(m, 'gear', v); },
     nominal: 'default skids 0.0025 m²; tailsitter integrated 0.0005 m²', correlation: 'component: per gear type (tilt-2p2 and quadplane share the default skid gear; the tailsitter\'s fin-tip pads are their own draw)',
-    justification: 'Fixed skid / strut gear 0.002–0.005 m² (cylinders, C_D ≈ 1.1).',
-    provenance: 'research 02 §5 CdA guide', affects: ['cruise', 'energy'],
+    justification: 'Fixed skid / strut gear 0.002–0.005 m² (research guide estimate). The gear geometry is not specified: four round Ø10 mm legs ≈ 0.11 m below the pod give ≈ 0.005 m² (subcritical cylinders, C_D ≈ 1.1), streamlined struts ≈ 0.001 m². D-G2: judgement, range re-centred on the builder value with the width of the earlier U[0.8, 2]. The builder value is the research 05 §2.2 drag BUDGET for faired legs; the upper end (0.004 m²) is below bare round legs (0.005 m²; the builder\'s drawn legs, Ø12 mm × 0.23 m, would be 0.012 m² unfaired): the comparison holds only for faired gear (docs/PARAMETER_SET.md §11.3: the tilt-2p2 / tailsitter energy break-even is at 0.0053 m², the quadplane / tailsitter one at 0.0042 m²).',
+    provenance: 'research 02 §5 CdA guide; cylinder C_D (Hoerner, Fluid-Dynamic Drag ch. 3) — range assumed', affects: ['cruise', 'energy'],
   },
   {
     id: 'drag.misc', label: 'Antennas, pitot, payload window, cooling (common items)', category: 'shared systematic', scope: 'shared', stage: 'model',
-    dist: D.uniform(0.7, 1.6), apply: (m, v) => scaleBodies(m, 'misc', v),
+    dist: D.uniform(0.55, 1.45), apply: (m, v) => scaleBodies(m, 'misc', v),
     nominal: '0.0015 m²', correlation: 'shared: the same avionics antennas, pitot, payload window and cooling inlets on every design',
-    justification: 'Antennas, pitot, linkages, tilt servos: 0.001–0.002 m² (guide); the common items are most of it.',
+    justification: 'Antennas, pitot, linkages, tilt servos: 0.001–0.002 m² (guide); the common items are most of it. D-G2: judgement, range re-centred on the builder value with the width of the earlier U[0.7, 1.6].',
     provenance: 'research 02 §5 CdA guide — split shared / design assumed', affects: ['cruise', 'energy'],
   },
   {
     id: 'drag.miscDesign', label: 'Design-specific excrescences (tilt linkages, servo horns, cable exits)', category: 'design-specific installation', scope: 'design', stage: 'model',
-    dist: D.uniform(1.0, 1.3), apply: (m, v) => scaleBodies(m, 'misc', v),
+    dist: D.uniform(0.85, 1.15), apply: (m, v) => scaleBodies(m, 'misc', v),
     nominal: '1 (in the misc 0.0015 m²)', correlation: 'design-specific (tilt servos and linkages on the tilt design, elevon horns on the tailsitter, lift-rotor cable exits on the quadplane)',
-    justification: 'Exposed tilt linkages and servo horns can add up to ≈ 0.0005 m² on top of the common items (assumed +0…30 % of the misc CdA).',
+    justification: 'Exposed tilt linkages and servo horns can add up to ≈ 0.0005 m² on top of the common items (assumed +0…30 % of the misc CdA); D-G2: judgement, re-centred on the builder value (±15 %).',
     provenance: 'research 02 §5 CdA guide — range assumed', affects: ['cruise', 'energy'],
   },
   // ---------------------------------------------------------------- stopped / folded rotors
@@ -204,50 +204,50 @@ export const REGISTRY = [
   },
   {
     id: 'rotor.stoppedIndexing', label: 'Stopped-rotor parking azimuth / indexing (per design)', category: 'design-specific installation', scope: 'design', stage: 'model',
-    applies: (ctx) => ctx.stoppedIdx.length > 0, dist: D.triangular(0.6, 1.0, 2.5), apply: (m, v, ctx, acc) => { for (const i of ctx.stoppedIdx) acc.stopped[i] *= v; },
+    applies: (ctx) => ctx.stoppedIdx.length > 0, dist: D.triangular(0.294, 0.694, 2.194), apply: (m, v, ctx, acc) => { for (const i of ctx.stoppedIdx) acc.stopped[i] *= v; },
     nominal: '1 (random-azimuth average)', correlation: 'design-specific: tilt-2p2 2 stopped 20×6.5, quadplane 4 stopped 18×6.1',
-    justification: 'Indexed (aligned) blades: 0.0005–0.001 m² each (≈ 0.6–1.1× the model average); blades across the flow: 0.003–0.006 m² (≈ 4–7×); with N independent random azimuths the mean factor is ≈ 1–2.5 for the research guide values. Mode 1: research 02 requires indexing for the main design.',
+    justification: 'Indexed (aligned) blades: 0.0005–0.001 m² each (≈ 0.6–1.1× the model average); blades across the flow: 0.003–0.006 m² (≈ 4–7×); with N independent random azimuths the mean factor is ≈ 1–2.5 for the research guide values (engineering estimates, no test data). The model value is the random-azimuth average although both designs are specified to index their stopped rotors fore-aft. D-G2: judgement, the earlier Tri(0.6, 1, 2.5) (median 1.31) is shifted so that its median is the builder value (same width and shape).',
     provenance: 'research 02 §5 CdA guide and "rear props must be indexed" requirement; recommended C_D0 quadplane 0.040–0.050 (0.055 not aligned)', affects: ['cruise', 'energy'],
   },
   {
     id: 'rotor.foldedCdA', label: 'Folded-blade drag area', category: 'design-specific installation', scope: 'design', stage: 'model',
-    applies: (ctx) => ctx.foldedIdx.length > 0, dist: D.loguniform(0.6, 2.0), apply: (m, v, ctx, acc) => { for (const i of ctx.foldedIdx) acc.folded[i] *= v; },
+    applies: (ctx) => ctx.foldedIdx.length > 0, dist: D.loguniform(0.548, 1.826), apply: (m, v, ctx, acc) => { for (const i of ctx.foldedIdx) acc.folded[i] *= v; },
     nominal: 'rotor.js foldedBladeCdA ≈ 3.6e-4 m² per 18″ prop', correlation: 'design-specific (only the tailsitter parks folded props in cruise)',
-    justification: 'Chord-based flat-plate estimate with K_i = 1.5 is deliberately conservative (span-wise Re would give 0.6×); partial unfolding at low q and hinge yokes can double it.',
+    justification: 'Chord-based flat-plate estimate with K_i = 1.5 is deliberately conservative (span-wise Re would give 0.6×); partial unfolding at low q and hinge yokes can double it. D-G2: judgement, the earlier logU[0.6, 2] (median 1.095) is re-centred on the builder value (same log-width).',
     provenance: 'rotor.js folding header; research 02 §5 (nacelle + folded blades ≈ 8e-4 m²)', affects: ['cruise', 'energy'],
   },
   // ---------------------------------------------------------------- wing aerodynamics
   {
     id: 'aero.finish', label: 'Section profile drag: surface finish / low-Re bubble (all surfaces)', category: 'manufacturing', scope: 'shared', stage: 'params',
-    dist: D.uniform(1.0, 1.2), apply: (p, v) => { if (p.wing?.airfoil) p.wing.airfoil.cd0 *= v; if (p.tail?.airfoil) p.tail.airfoil.cd0 *= v; if (p.rearWing?.airfoil) p.rearWing.airfoil.cd0 *= v; },
+    dist: D.uniform(0.9, 1.1), apply: (p, v) => { if (p.wing?.airfoil) p.wing.airfoil.cd0 *= v; if (p.tail?.airfoil) p.tail.airfoil.cd0 *= v; if (p.rearWing?.airfoil) p.rearWing.airfoil.cd0 *= v; },
     nominal: 'airfoil c_d0 (smooth-model data)', correlation: 'shared: same builders, same construction method',
-    justification: 'Hand-built foam/composite wings at Re ≈ 2–4·10⁵ show c_d above smooth-model data (waviness, seams, transition strips); assumed 0–20 %.',
+    justification: 'Hand-built foam/composite wings at Re ≈ 2–4·10⁵ can show c_d above smooth-model data (waviness, seams, transition strips), and the section data are themselves wind-tunnel models of finite accuracy; no team data. D-G2: judgement, the earlier U[1, 1.2] is re-centred on the builder value (±10 %).',
     provenance: 'assumed (no team hardware data); research 02 §3 airfoil c_d0 ranges', affects: ['cruise', 'energy'],
   },
   {
     id: 'aero.airfoilCd0', label: 'Airfoil c_d0 data spread', category: 'component', scope: 'component', stage: 'params',
     keys: (ctx) => [ctx.params.wing?.airfoil?.name, ctx.params.tail?.airfoil?.name].filter(Boolean),
-    dist: (ctx, key) => (/SD7062/.test(key) ? D.uniform(0.91, 1.09) : /MH ?45/.test(key) ? D.uniform(0.84, 1.05) : D.uniform(0.9, 1.15)),
+    dist: (ctx, key) => (/SD7062/.test(key) ? D.uniform(0.91, 1.09) : /MH ?45/.test(key) ? D.uniform(0.895, 1.105) : D.uniform(0.875, 1.125)),
     apply: (p, vals) => {
       if (p.wing?.airfoil && vals.has(p.wing.airfoil.name)) p.wing.airfoil.cd0 *= vals.get(p.wing.airfoil.name);
       if (p.tail?.airfoil && vals.has(p.tail.airfoil.name)) p.tail.airfoil.cd0 *= vals.get(p.tail.airfoil.name);
     },
     nominal: 'SD7062 0.011, MH45 0.0095, NACA 0009 0.011', correlation: 'component: per airfoil (SD7062 shared by tilt-2p2 and quadplane wings)',
-    justification: 'SD7062 c_d0 0.010–0.012, MH45 0.008–0.010 at the cruise Reynolds number.',
+    justification: 'SD7062 c_d0 0.010–0.012, MH45 0.008–0.010 at the cruise Reynolds number (research 02 ranges, no primary polar cited for MH45 / NACA 0009). D-G2: the MH45 and NACA 0009 ranges are re-centred on the builder values (same widths); SD7062 was already centred.',
     provenance: 'research 02 (airfoil c_d0 ranges)', affects: ['cruise', 'energy'],
   },
   {
     id: 'wing.e', label: 'Main-wing Oswald factor (strip-model calibration, F14)', category: 'model-form', scope: 'shared', stage: 'params',
     dist: (ctx) => ctx.wingCal.dist, apply: (p, v) => { p.wing.e = v; },
-    nominal: 'e = 0.80 (main), 0.78 (tailsitter)', correlation: 'shared model-form: ONE quantile u for every wing (the same method error and viscous term K_v act on all of them); the distribution parameters come from each design\'s own wing and trim',
+    nominal: 'e = 0.87 (main wing, Osprey), 0.91 (tailsitter): the lifting-line calibration adopted by D-G2', correlation: 'shared model-form: ONE quantile u for every wing (the same method error and viscous term K_v act on all of them); the distribution parameters come from each design\'s own wing and trim',
     justification: 'Independent Weissinger lifting line × Kroo fuselage factor s = 1 − 2(d/b)² + Kroo viscous drag-due-to-lift (K_v 0.2–0.6 on the section c_d0) gives the value of params.wing.e that reproduces the lift-dependent drag at the cruise trim C_L, with the trim\'s control deflections seen by both models (docs/verification/lifting-line.md). Triangular: low end = min(current value, Weissinger at K_v 0.6, classical Prandtl lifting line at K_v 0.6), mode = Weissinger at K_v 0.38, high end = max(current, Weissinger at K_v 0.2). Computed at run time from the current geometry and trim.',
     provenance: 'src/analysis/liftingline.js (F14); Kroo AA241 / Raymer §12.6', affects: ['cruise', 'energy', 'endurance', 'vStall'],
   },
   {
     id: 'wing.eInstall', label: 'Span-loading loss at boom / pylon / nacelle junctions on the wing', category: 'design-specific installation', scope: 'design', stage: 'params',
-    dist: D.uniform(0.96, 1.0), apply: (p, v) => { p.wing.e *= v; },
+    dist: D.uniform(0.98, 1.02), apply: (p, v) => { p.wing.e *= v; },
     nominal: '1 (neither wing model represents the junctions)', correlation: 'design-specific (tilt-2p2: 2 booms + 2 tilt nacelles; quadplane: 2 booms; tailsitter: 4 pylons on the wing)',
-    justification: 'Junctions and nacelles on the span perturb the loading locally; a few per cent of e at most for faired junctions (assumed 0–4 %).',
+    justification: 'Junctions and nacelles on the span perturb the loading locally; a few per cent of e at most for faired junctions (assumed 0–4 %; tip-mounted bodies can also raise e). D-G2: judgement, re-centred on the builder value (±2 %).',
     provenance: 'assumed (no data); Kroo AA241 span-efficiency notes', affects: ['cruise', 'energy', 'endurance'],
   },
   {
@@ -255,7 +255,7 @@ export const REGISTRY = [
     keys: (ctx) => [wingKey(ctx.params)], dist: (ctx) => ctx.wingCal.clmaxDist,
     apply: (p, vals) => { for (const v of vals.values()) p.wing.clmaxFactor = (p.wing.clmaxFactor ?? 0.9) * v; },
     nominal: 'clmaxFactor 0.92 (main), 0.90 (tailsitter)', correlation: 'component: per wing planform',
-    justification: 'Critical-section lifting line gives 0.920 (main, agrees) and 0.927 (tailsitter, model 3 % low); 2-D c_l,max at Re ≈ 3·10⁵ is uncertain by about ±8 % (laminar separation).',
+    justification: 'Critical-section lifting line gives 0.920 (main, agrees) and 0.927 (tailsitter, model 3 % low); 2-D c_l,max at Re ≈ 3·10⁵ is uncertain by about ±8 % (laminar separation). D-G2: the bracket [0.92·min(1, r), 1.05·max(1, r)] (r = lifting line / model) keeps its width and is centred on the builder value.',
     provenance: 'liftingline.js clmaxCritical (F14); spread assumed', affects: ['vStall'],
   },
   // ---------------------------------------------------------------- propellers / motors / ESC
@@ -291,84 +291,85 @@ export const REGISTRY = [
   },
   {
     id: 'hover.installation', label: 'Hover installation (download / rotor–airframe interference) beyond the modelled wake', category: 'design-specific installation', scope: 'design', stage: 'model',
-    dist: (ctx) => (ctx.id === 'quadplane' ? D.uniform(0.98, 1.06) : ctx.id === 'tailsitter-quad' ? D.uniform(0.99, 1.03) : D.uniform(0.98, 1.05)),
+    dist: (ctx) => (ctx.id === 'quadplane' ? D.uniform(0.96, 1.04) : ctx.id === 'tailsitter-quad' ? D.uniform(0.98, 1.02) : D.uniform(0.965, 1.035)),
     apply: (m, v, ctx, acc) => { m.rotors.forEach((r, i) => { if (r.role !== 'cruise') acc.kH[i] *= v; }); },
     nominal: '1 (download from the skewed-cylinder wake on the wing strips and bodies)', correlation: 'design-specific',
-    justification: 'Download fraction estimates: 2+2 1–4 %, quadplane 2–6 %, tailsitter ≈ 0 % of thrust; power ∝ (1 + d)^1.5. The model computes download from its wake model; the factor is the model error band.',
+    justification: 'Download fraction estimates: 2+2 1–4 %, quadplane 2–6 %, tailsitter ≈ 0 % of thrust; power ∝ (1 + d)^1.5. The model computes download from its wake model; the factor is the model error band. D-G2: the estimates are formula-based (research 02 §6.2 [C]), not measured, so the bands are re-centred on the model value (same widths).',
     provenance: 'research 02 §6.2 (download table)', affects: ['hover', 'energy', 'tw'],
   },
   {
     id: 'motor.Rm', label: 'Motor winding resistance (temperature, tolerance)', category: 'component', scope: 'component', stage: 'params',
-    keys: (ctx) => rotorGroups(ctx.params).map(([, r]) => motorKey(r)), dist: D.uniform(0.95, 1.30),
+    keys: (ctx) => rotorGroups(ctx.params).map(([, r]) => motorKey(r)), dist: D.uniform(0.825, 1.175),
     apply: (p, vals) => { for (const [, r] of rotorGroups(p)) if (r.motor && vals.has(motorKey(r))) r.motor = { ...r.motor, Rm: r.motor.Rm * vals.get(motorKey(r)) }; },
-    nominal: 'datasheet R_m (≈ 25 °C)', correlation: 'component: per motor type',
-    justification: 'Copper +0.393 %/K: windings at 50–90 °C in hover are +10–25 % over the 25 °C datasheet value; datasheet tolerance ±5 %.',
-    provenance: 'copper temperature coefficient (physics); presets MOTORS datasheet values', affects: ['hover', 'cruise', 'tw'],
+    nominal: 'listed R_m (≈ 25 °C); MN501-S KV300 63 mΩ / KV360 45 mΩ, the per-variant listing (D-G2 review, docs/PARAMETER_SET.md §11)', correlation: 'component: per motor type',
+    justification: 'Copper +0.393 %/K (windings warm in hover, sit near the 15 °C field temperature at take-off and in light-load cruise) and datasheet tolerance ±5 %. MN501-S: the per-variant table (Electric Wingman: KV240 85, KV300 63, KV360 45 mΩ; KV300 63 also on three other reseller listings) is used for the two windings that fly, which agree with each other under R ∝ Kv⁻² (63·(300/360)² = 43.8 vs 45); the T-Motor store\'s 45 mΩ on the KV300 page duplicates its KV360 page. No winding-temperature measurement: D-G2 judgement, the earlier U[0.95, 1.3] is re-centred on the listed value (same width). The range spans the alternative R ∝ Kv⁻² scaling from the unused KV240 listing (KV300 54.4, KV360 37.8 mΩ), not the duplicated-page reading (KV300 45 → KV360 31 mΩ).',
+    provenance: 'copper temperature coefficient (physics); presets MOTORS (T-Motor / Electric Wingman / reseller listings, see docs/PARAMETER_SET.md §11) — temperature range assumed', affects: ['hover', 'cruise', 'tw'],
   },
   {
     id: 'motor.I0', label: 'Motor no-load current', category: 'component', scope: 'component', stage: 'params',
-    keys: (ctx) => rotorGroups(ctx.params).map(([, r]) => motorKey(r)), dist: D.loguniform(0.7, 1.5),
+    keys: (ctx) => rotorGroups(ctx.params).map(([, r]) => motorKey(r)), dist: D.loguniform(0.683, 1.464),
     apply: (p, vals) => { for (const [, r] of rotorGroups(p)) if (r.motor && vals.has(motorKey(r))) r.motor = { ...r.motor, I0: r.motor.I0 * vals.get(motorKey(r)) }; },
     nominal: 'presets I_0 (mostly [M], no measured value)', correlation: 'component: per motor type',
-    justification: 'I_0 is quoted at one test voltage; it grows with speed (iron losses). No measured data for these motors.',
+    justification: 'I_0 is quoted at one test voltage; it grows with speed (iron losses). No measured data for these motors, and the reseller listings conflict (0.9 / 1.1 / 1.4 A at 15 or 18 V). D-G2: judgement, re-centred on the builder value (geometric centre 1, same log width; was logU[0.7, 1.5], median 1.025).',
     provenance: 'presets MOTORS ([M] tags) — range assumed', affects: ['cruise', 'hover'],
   },
   {
     id: 'esc.eff', label: 'ESC efficiency', category: 'shared systematic', scope: 'shared', stage: 'params',
-    dist: D.uniform(0.92, 0.97), apply: (p, v) => { for (const [, r] of rotorGroups(p)) r.escEff = v; },
+    dist: D.uniform(0.925, 0.975), apply: (p, v) => { for (const [, r] of rotorGroups(p)) r.escEff = v; },
     nominal: '0.95 constant', correlation: 'shared: same ESC family',
-    justification: 'ESC efficiency 0.95–0.97 at mid–high load, falling to ~0.90 at low load (cruise motors run at light load).',
+    justification: 'ESC efficiency 0.95–0.97 at mid–high load, falling to ~0.90 at low load (cruise motors run at light load); research estimate [M], no ESC map. D-G2: re-centred on the builder value (same width).',
     provenance: 'research 01 summary table (ESC efficiency)', affects: ['hover', 'cruise', 'energy', 'endurance'],
   },
   {
     id: 'avionics.power', label: 'Avionics + payload power', category: 'shared systematic', scope: 'shared', stage: 'params',
-    dist: D.uniform(25, 40), apply: (p, v) => { p.avionics = { ...p.avionics, powerW: v }; },
+    dist: D.uniform(22.5, 37.5), apply: (p, v) => { p.avionics = { ...p.avionics, powerW: v }; },
     nominal: '30 W', correlation: 'shared: same avionics stack',
-    justification: 'Compute 15 W (RPi 5) to 30 W (Jetson Orin Nano) average (research 01 summary table); the model\'s 30 W presumes the Jetson. BEC conversion losses and servo holding/transients add an assumed 0–10 W on the battery side, and a lighter compute load an assumed −5 W: U[25, 40].',
+    justification: 'Compute 15 W (RPi 5) to 30 W (Jetson Orin Nano) average (research 01 summary table); the model\'s 30 W presumes the Jetson. BEC conversion losses and servo holding/transients add an assumed 0–10 W on the battery side (servo power is not on the modelled bus), and a lighter compute load an assumed −5 W. D-G2: judgement, the earlier U[25, 40] is re-centred on the builder 30 W (same width).',
     provenance: 'research 01 summary table and §6 avionics budget; BEC/servo share assumed', affects: ['cruise', 'energy', 'endurance'],
   },
   // ---------------------------------------------------------------- mass and CG
   {
     id: 'mass.structureShared', label: 'Structure areal/linear densities (method)', category: 'shared systematic', scope: 'shared', stage: 'params',
-    dist: D.uniform(0.95, 1.25), apply: (p, v) => { for (const k of STRUCT_FIELDS) if (isFin(p.structure?.[k])) p.structure[k] *= v; },
+    dist: D.uniform(0.85, 1.15), apply: (p, v) => { for (const k of STRUCT_FIELDS) if (isFin(p.structure?.[k])) p.structure[k] *= v; },
     nominal: 'presets STRUCTURE densities', correlation: 'shared: one estimating method, one construction method',
-    justification: 'Areal densities are estimates without a built article; first builds typically come out heavy (assumed −5…+25 %).',
+    justification: 'Areal densities are estimates without a built article (research 05: foam-core glass/carbon 1.25 kg/m², molded sandwich 0.8–1.1, EPO + CF spar 0.9–1.2); first builds often come out heavy, but no data quantify it for this construction. D-G2: judgement, the earlier U[0.95, 1.25] is re-centred on the builder densities (±15 %).',
     provenance: 'research 05 mass budget [M] — range assumed', affects: ['hover', 'cruise', 'energy', 'tw', 'vStall'],
   },
   {
     id: 'mass.structureDesign', label: 'Structure mass, design-specific', category: 'manufacturing', scope: 'design', stage: 'params',
-    dist: D.uniform(0.95, 1.10), apply: (p, v) => { for (const k of STRUCT_FIELDS) if (isFin(p.structure?.[k])) p.structure[k] *= v; },
+    dist: D.uniform(0.925, 1.075), apply: (p, v) => { for (const k of STRUCT_FIELDS) if (isFin(p.structure?.[k])) p.structure[k] *= v; },
     nominal: '1', correlation: 'design-specific (different load paths: boom-mounted tilt pods, flying-wing pylons)',
-    justification: 'Design-specific joints, reinforcements and load paths (assumed ±).',
+    justification: 'Design-specific joints, reinforcements and load paths (assumed ±); D-G2: re-centred on 1 (same width).',
     provenance: 'assumed', affects: ['hover', 'energy', 'tw'],
   },
   {
     id: 'mass.tiltHardware', label: 'Tilt mechanism mass', category: 'design-specific installation', scope: 'design', stage: 'params',
-    applies: (ctx) => ctx.model0.servos.some((s) => s.kind === 'tilt'), dist: D.uniform(0.9, 1.6),
+    applies: (ctx) => ctx.model0.servos.some((s) => s.kind === 'tilt'), dist: D.uniform(0.65, 1.35),
     apply: (p, v) => { if (p.structure) { p.structure.tiltHardware *= v; p.structure.tiltServo *= v; } },
     nominal: '81 g servo + 70 g hardware per tilt unit', correlation: 'design-specific (tilt designs only)',
-    justification: 'Tilt hinges, bearings and linkages are the least-mature mass items; assumed −10…+60 %.',
+    justification: 'Tilt hinges, bearings and linkages are the least-mature mass items (no BOM); D-G2: judgement, the earlier U[0.9, 1.6] is re-centred on the builder value (±35 %).',
     provenance: 'presets STRUCTURE (tiltServo, tiltHardware) — range assumed', affects: ['hover', 'energy', 'tw'],
   },
   {
     id: 'mass.avionics', label: 'Avionics mass', category: 'shared systematic', scope: 'shared', stage: 'params',
-    dist: D.uniform(0.95, 1.2), apply: (p, v) => { p.mass.avionics *= v; }, nominal: '0.554 kg', correlation: 'shared',
-    justification: 'Same stack on every design; cabling and mounts usually add.', provenance: 'presets MASS — range assumed', affects: ['hover', 'energy', 'tw'],
+    dist: D.uniform(0.875, 1.125), apply: (p, v) => { p.mass.avionics *= v; }, nominal: '0.554 kg', correlation: 'shared',
+    justification: 'Same stack on every design; cabling and mounts may add, a lighter compute module subtracts. D-G2: judgement, re-centred (same width).', provenance: 'presets MASS — range assumed', affects: ['hover', 'energy', 'tw'],
   },
   {
     id: 'mass.wiringFrac', label: 'Wiring mass fraction', category: 'design-specific installation', scope: 'design', stage: 'params',
-    dist: D.uniform(0.03, 0.06), apply: (p, v) => { p.mass.wiringFrac = v; }, nominal: '0.04', correlation: 'design-specific (wire runs to 4–5 motors, boom lengths)',
-    justification: 'Wiring 3–6 % of the known mass for small electric VTOL (assumed).', provenance: 'presets MASS (wiringFrac) — range assumed', affects: ['hover', 'energy', 'tw'],
+    dist: D.uniform(0.025, 0.055), apply: (p, v) => { p.mass.wiringFrac = v; }, nominal: '0.04', correlation: 'design-specific (wire runs to 4–5 motors, boom lengths)',
+    justification: 'Wiring 3–6 % of the known mass for small electric VTOL (assumed); D-G2: re-centred on 0.04 (same width).', provenance: 'presets MASS (wiringFrac) — range assumed', affects: ['hover', 'energy', 'tw'],
   },
   {
     id: 'mass.miscFrac', label: 'Miscellaneous mass fraction', category: 'shared systematic', scope: 'shared', stage: 'params',
-    dist: D.uniform(0.015, 0.04), apply: (p, v) => { p.mass.miscFrac = v; }, nominal: '0.02', correlation: 'shared: the same fasteners, connectors, adhesive and finish practice on every design (design-specific structure is in mass.structureDesign)',
-    justification: 'Fasteners, connectors, glue, paint (assumed).', provenance: 'presets MASS (miscFrac) — range assumed', affects: ['hover', 'energy', 'tw'],
+    dist: D.uniform(0.0075, 0.0325), apply: (p, v) => { p.mass.miscFrac = v; }, nominal: '0.02', correlation: 'shared: the same fasteners, connectors, adhesive and finish practice on every design (design-specific structure is in mass.structureDesign)',
+    justification: 'Fasteners, connectors, glue, paint (assumed); D-G2: re-centred on 0.02 (same width).', provenance: 'presets MASS (miscFrac) — range assumed', affects: ['hover', 'energy', 'tw'],
   },
   {
     id: 'mass.batteryOverhead', label: 'Battery pack overhead fraction', category: 'shared systematic', scope: 'shared', stage: 'params',
-    dist: D.uniform(0.10, 0.18), apply: (p, v) => { p.battery.overheadFrac = v; }, nominal: '0.10', correlation: 'shared: same 6S4P pack design',
-    justification: 'Pack overhead (21700): +12–18 % of cell mass; the presets use 10 %.', provenance: 'research 01 summary table (pack overhead)', affects: ['hover', 'energy', 'tw'],
+    dist: D.uniform(0.06, 0.14), apply: (p, v) => { p.battery.overheadFrac = v; }, nominal: '0.10', correlation: 'shared: same 6S4P pack design',
+    justification: 'Research 01 gives +12–18 % of cell mass for 21700 packs as an estimate [M]. A vendor-built 6S4P P45B pack is listed at ≈ 1834 g (fioparts.com), i.e. +9.2 % over 24 × 70 g cells (+11–12 % with the typical 67–69 g cells); the builder 24 × 70 g × 1.10 = 1848 g is within 1 % of it. D-G2: the data support the builder value; the range is re-centred on it (same width).',
+    provenance: 'vendor pack listing (fioparts.com, 6S4P P45B ≈ 1834 g); Molicel P45B data sheet (70 g max); research 01 summary table', affects: ['hover', 'energy', 'tw'],
   },
   {
     id: 'cg.x', label: 'CG position error (as built)', category: 'manufacturing', scope: 'design', stage: 'params',
@@ -379,29 +380,29 @@ export const REGISTRY = [
   // ---------------------------------------------------------------- battery
   {
     id: 'battery.cellAh', label: 'Cell capacity (lot, delivered at 1–2C)', category: 'component', scope: 'shared', stage: 'params',
-    dist: D.uniform(4.35, 4.6), apply: (p, v) => { p.battery.cellAh = v; }, nominal: '4.5 Ah', correlation: 'shared: same cells in every design',
-    justification: 'P45B rated 4.5 Ah; lot-to-lot and rate effects ±3 % (assumed).', provenance: 'presets P45B; research 01 §5', affects: ['energy', 'endurance'],
+    dist: D.uniform(4.375, 4.625), apply: (p, v) => { p.battery.cellAh = v; }, nominal: '4.5 Ah', correlation: 'shared: same cells in every design',
+    justification: 'P45B rated 4.5 Ah typical (4.3 Ah minimum); lot-to-lot and rate effects ±3 % (assumed). D-G2: re-centred on the typical value.', provenance: 'presets P45B; research 01 §5', affects: ['energy', 'endurance'],
   },
   {
     id: 'battery.cellR0', label: 'Cell DC resistance (25 °C)', category: 'component', scope: 'shared', stage: 'params',
-    dist: D.uniform(0.011, 0.018), apply: (p, v) => { p.battery.cellR0 = v; }, nominal: '15 mΩ', correlation: 'shared',
-    justification: '10-s DCR 12 mΩ (P45B/P50B class) new; ageing and connections raise it.', provenance: 'research 01 summary table (Li-ion DCR)', affects: ['endurance', 'tw'],
+    dist: D.uniform(0.0115, 0.0185), apply: (p, v) => { p.battery.cellR0 = v; }, nominal: '15 mΩ', correlation: 'shared',
+    justification: '10-s DCR 12 mΩ (P45B/P50B class) new, < 15 mΩ data-sheet maximum; ageing and connections raise it. D-G2: re-centred on the builder value (same width).', provenance: 'research 01 summary table (Li-ion DCR)', affects: ['endurance', 'tw'],
   },
   {
     id: 'battery.arrheniusB', label: 'Resistance temperature sensitivity B', category: 'component', scope: 'shared', stage: 'params',
-    dist: D.uniform(1500, 3000), apply: (p, v) => { p.battery.arrheniusB = v; }, nominal: '2000 K', correlation: 'shared',
-    justification: 'Allowed range for B: 1500–3000 K (impedance activation energies 20–31 kJ/mol).', provenance: 'research 01 §5.2', affects: ['endurance cold', 'tw cold'],
+    dist: D.uniform(1250, 2750), apply: (p, v) => { p.battery.arrheniusB = v; }, nominal: '2000 K', correlation: 'shared',
+    justification: 'Impedance activation energies 20–31 kJ/mol (B = 2400–3700 K, charge transfer); total DCR is less temperature-sensitive (ohmic part), so research 01 allows 1500–3000 K for the total. D-G2: no total-DCR data, judgement: re-centred on the builder 2000 K (same width).', provenance: 'research 01 §5.2', affects: ['endurance cold', 'tw cold'],
   },
   {
     id: 'battery.coldCapacity', label: 'Intrinsic capacity factor at −10 °C', category: 'component', scope: 'shared', stage: 'eval',
-    dist: D.triangular(0.86, 0.91, 0.95), apply: (o, v) => { o.coldCapacityScale = v / 0.90; }, nominal: '0.90 (battery.js CAP_T)', correlation: 'shared',
-    justification: 'Research table 0.93 at −10 °C; code 0.90; datasheet curves ≈ 0.85 include sag (double count). Applied as a cell-capacity scale in the −10 °C evaluations only (hook needed: battery.js has no capacity-table override).',
+    dist: D.triangular(0.853, 0.903, 0.943), apply: (o, v) => { o.coldCapacityScale = v / 0.90; }, nominal: '0.90 (battery.js CAP_T)', correlation: 'shared',
+    justification: 'Research table 0.93 at −10 °C; code 0.90; datasheet curves ≈ 0.85 include sag (double count). Applied as a cell-capacity scale in the −10 °C evaluations only (hook needed: battery.js has no capacity-table override). D-G2: shifted so that the median is the code value 0.90.',
     provenance: 'research 01 §5.2 capacity-vs-temperature table', affects: ['endurance cold'],
   },
   {
     id: 'battery.wiringR', label: 'Pack wiring / connector resistance', category: 'design-specific installation', scope: 'design', stage: 'params',
-    dist: D.uniform(0.002, 0.005), apply: (p, v) => { p.battery.wiringR = v; }, nominal: '3 mΩ', correlation: 'design-specific (lead lengths)',
-    justification: 'Connectors, leads and bus bars 2–5 mΩ (assumed).', provenance: 'battery.js default wiringR — range assumed', affects: ['endurance', 'tw'],
+    dist: D.uniform(0.0015, 0.0045), apply: (p, v) => { p.battery.wiringR = v; }, nominal: '3 mΩ', correlation: 'design-specific (lead lengths)',
+    justification: 'Connectors, leads and bus bars 2–5 mΩ (assumed); D-G2: re-centred on 3 mΩ (same width).', provenance: 'battery.js default wiringR — range assumed', affects: ['endurance', 'tw'],
   },
   {
     id: 'battery.packHA', label: 'Pack thermal conductance hA', category: 'design-specific installation', scope: 'design', stage: 'params',
@@ -410,17 +411,18 @@ export const REGISTRY = [
   },
   // ---------------------------------------------------------------- environment / operations
   {
-    id: 'ops.extraHover', label: 'Extra hover time per mission (gusty-day landings, re-approaches, position holds)', category: 'environment', scope: 'shared', stage: 'eval',
+    id: 'ops.extraHover', label: 'Extra hover time per mission (gusty-day landings, re-approaches, position holds) — SENSITIVITY ONLY, not sampled by default', category: 'environment', scope: 'shared', stage: 'eval',
+    sampled: false,   // D-G2: an operations scenario, not a parameter estimate; kept out of the design point and of the default study
     dist: D.uniform(0, 60), apply: (o, v) => { o.extraHoverS = v; },
-    nominal: '0 s (reference mission: calm-air hover segments)', correlation: 'shared: the same mission rules and weather for every design; its energy differs by design through the hover power',
-    justification: 'The reference mission and the endurance estimate assume calm-air hover segments; wind and gusts at the landing site, a go-around or a hold add hover time (assumed 0–60 s). Energy = P_hover·t, charged to mission energy and deducted from the energy available for cruise.',
+    nominal: '0 s (reference mission: calm-air hover segments; the design point)', correlation: 'shared: the same mission rules and weather for every design; its energy differs by design through the hover power',
+    justification: 'The reference mission and the endurance estimate assume calm-air hover segments; wind and gusts at the landing site, a go-around or a hold add hover time (assumed 0–60 s). Energy = P_hover·t, charged to mission energy and deducted from the energy available for cruise. D-G2: a one-sided operations scenario (it cannot be centred on 0 s), so it is reported as a separate sensitivity and not sampled in the default study (makePlan opts.only / opts.includeUnsampled adds it).',
     provenance: 'assumed; trade-study "hover exposure" break-even table (docs/trade-study/results.md)', affects: ['energy', 'endurance'],
   },
   // ---------------------------------------------------------------- transition
   {
     id: 'transition.energy', label: 'Transition energy (power-curve estimate vs flown)', category: 'model-form', scope: 'design', stage: 'eval',
-    dist: D.uniform(0.8, 1.4), apply: (o, v) => { o.transitionFactor = v; }, nominal: 'performance.transitionEnergyEstimate', correlation: 'design-specific (schedules differ)',
-    justification: 'The quick path integrates the trimmed power curve; the flown controller schedules (pitch-up, altitude hold, back-transition braking) add or save energy (assumed −20…+40 %).',
+    dist: D.uniform(0.7, 1.3), apply: (o, v) => { o.transitionFactor = v; }, nominal: 'performance.transitionEnergyEstimate', correlation: 'design-specific (schedules differ)',
+    justification: 'The quick path integrates the trimmed power curve; the flown controller schedules (pitch-up, altitude hold, back-transition braking) add or save energy (assumed −20…+40 %, no flown-vs-estimate comparison on the current physics yet). D-G2: re-centred on the estimate (±30 %).',
     provenance: 'assumed; compare transitionEnergyFlownWh in the campaign results', affects: ['energy', 'endurance'],
   },
 ];
@@ -452,7 +454,8 @@ export function wingCalibration(params, model, env = {}) {
   const r = isFin(llFactor) && modelFactor > 0 ? llFactor / modelFactor : 1;
   return {
     CL, servoPos, eModel, eCal, eCalPrandtl: pt.eCalPrandtl, eInv: pt.ll.eInv, dist: D.triangular(lo, eCal.nominal, hi),
-    clmaxLL: llFactor, clmaxModel: modelFactor, clmaxDist: D.uniform(0.92 * Math.min(1, r), 1.05 * Math.max(1, r)),
+    // D-G2: the bracket [0.92·min(1, r), 1.05·max(1, r)] keeps its width and is centred on the builder value (factor 1)
+    clmaxLL: llFactor, clmaxModel: modelFactor, clmaxDist: (() => { const w = 1.05 * Math.max(1, r) - 0.92 * Math.min(1, r); return D.uniform(1 - w / 2, 1 + w / 2); })(),
   };
 }
 
@@ -483,6 +486,10 @@ export function makePlan(presets, env = {}, opts = {}) {
   if (opts.only) reg = reg.filter((e) => opts.only.includes(e.id));
   if (opts.exclude) reg = reg.filter((e) => !opts.exclude.includes(e.id));
   reg = reg.filter((e) => e.enabled !== false);
+  // D-G2: entries marked sampled: false (operations scenarios such as ops.extraHover) stay in the registry table but get
+  // no LHS dimension unless named in opts.only or opts.includeUnsampled = true / [ids]
+  const inc = opts.includeUnsampled;
+  const unsampled = new Set(reg.filter((e) => e.sampled === false && !(opts.only && opts.only.includes(e.id)) && !(inc === true || (Array.isArray(inc) && inc.includes(e.id)))).map((e) => e.id));
   const designs = presets.map((p) => prepareDesign(p, env));
   const dims = [];
   const index = new Map();
@@ -493,6 +500,7 @@ export function makePlan(presets, env = {}, opts = {}) {
     if (!d.designs.includes(did)) d.designs.push(did);
   };
   for (const e of reg) {
+    if (unsampled.has(e.id)) continue;
     for (const ctx of designs) {
       if (e.applies && !e.applies(ctx)) continue;
       if (e.scope === 'shared') addDim(e, 'shared', ctx.id);
@@ -500,7 +508,7 @@ export function makePlan(presets, env = {}, opts = {}) {
       else for (const key of new Set(e.keys(ctx))) addDim(e, key, ctx.id);
     }
   }
-  return { env, designs, registry: reg, dims, index, ids: designs.map((d) => d.id) };
+  return { env, designs, registry: reg, dims, index, unsampled, ids: designs.map((d) => d.id) };
 }
 
 // ================================================================================================ sampling
@@ -523,6 +531,7 @@ export function drawValues(plan, ctx, u) {
   const vals = new Map();
   for (const e of plan.registry) {
     if (e.applies && !e.applies(ctx)) continue;
+    if (plan.unsampled && plan.unsampled.has(e.id)) continue;
     const distOf = (key) => (typeof e.dist === 'function' ? e.dist(ctx, key) : e.dist);
     if (e.scope === 'shared' || e.scope === 'design') {
       const k = plan.index.get(`${e.id}|${e.scope === 'shared' ? 'shared' : ctx.id}`);
@@ -660,8 +669,8 @@ export function evaluateDraw(plan, designId, u, evalExtra = {}) {
 // ================================================================================================ cruise drag budget (F17)
 
 const BODY_SOURCE = {
-  fuselage: 'builder: C_f·FF·S_wet ×1.10 (transitional flat-plate C_f, Raymer eq. 12.31 FF); broadside 0.7·projected area',
-  boom: 'builder: C_f·1.1·πdL ×1.10 + 0.0001 m² axial, 1.1·dL across (sub-critical cylinder; pylons faired: 0.1·dL)',
+  fuselage: 'builder: C_f·FF·S_wet ×1.10 (fully turbulent flat-plate C_f, Raymer eq. 12.31 FF); broadside 0.7·projected area',
+  boom: 'builder: C_f·1.1·πdL ×1.10 + 0.0001 m² axial (fully turbulent C_f), 1.1·dL across (sub-critical cylinder; pylons faired: 0.1·dL)',
   nacelle: 'builder: running-motor nacelle 0.35·A_motor + 0.0003 m² axial, 0.002 + 0.4·A_motor across (estimate)',
   hub: 'builder: stopped-rotor motor hub 0.0012 m² axial (estimate)',
   gear: 'builder default skids 0.0025 m² axial (or preset gear.CdA)',

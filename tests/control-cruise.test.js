@@ -65,7 +65,7 @@ test('steady power: the energy correction removes the settling bias of a 30 s cr
   assert.ok(eCorr < eRaw && eCorr < 0.015, `raw ${(100 * eRaw).toFixed(2)} %, corrected ${(100 * eCorr).toFixed(2)} %`);
 });
 
-test('partial-conversion cruise (opt-in control.cruiseTiltDeg): off by default; Osprey at 60° flies the trimmed ≈ 210 W instead of ≈ 290 W', async () => {
+test('partial-conversion cruise (opt-in control.cruiseTiltDeg): off by default; Osprey at 60° flies the trimmed ≈ 225 W instead of ≈ 295 W', async () => {
   const { Simulator } = await import('../src/sim/simulator.js');
   const { PRESETS } = await import('../src/vehicle/presets.js');
   // OFF in every preset (custom flight software beyond stock PX4/ArduPilot FW mode, SKY3-005)
@@ -84,5 +84,7 @@ test('partial-conversion cruise (opt-in control.cruiseTiltDeg): off by default; 
   const lg = sim.log.filter((f) => f.t >= cr.t0 + cr.duration / 2 && f.t <= cr.t1);
   const tilt = lg.reduce((a, f) => a + f.tiltDeg[0], 0) / lg.length;
   assert.ok(Math.abs(tilt - 30) < 1, `nacelle angle ${tilt.toFixed(1)}° from vertical`);
-  assert.ok(s.cruiseSteadyPowerW > 195 && s.cruiseSteadyPowerW < 225, `cruise ${s.cruiseSteadyPowerW.toFixed(1)} W`);
+  // band moved +5 W by the D-G2 best-estimate parameter set (docs/PARAMETER_SET.md: fully turbulent body C_f +6.5 W,
+  // Oswald e 0.82 → 0.87 −2.4 W at this point; 222.6 → 226.7 W). Was 195…225 W.
+  assert.ok(s.cruiseSteadyPowerW > 200 && s.cruiseSteadyPowerW < 230, `cruise ${s.cruiseSteadyPowerW.toFixed(1)} W`);
 });

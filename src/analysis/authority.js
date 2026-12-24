@@ -74,11 +74,12 @@
 //    guarantee. TIME-DOMAIN CHECK (timeDomainCheck): the nonlinear plant (physics.step, the simulator's RK4) flown from
 //    the trim with a small single-state perturbation and the same frozen commands, minus the unperturbed run, against the
 //    linear model. Cruise agrees within ≈ 1–3 % of the response over 1–1.5 s (the tailsitter's divergent u case ≈ 13 %).
-//    Hover edgewise perturbations (u, v; tailsitter body z) do NOT agree for the 2+2 and the tailsitter (20–70 %): the
-//    rotor tables interpolate linearly in μ from μ = 0, so the rotor thrust and hub moment grow with |μ| (a kink at hover,
-//    dT/d|V| ≈ 0.11 N per m/s for the 2+2 lift rotor below V ≈ 1.4 m/s) where the smooth physical function is even in μ
-//    (∝ μ²). The central-difference linearisation keeps the odd (physical) part; the kink is a plant artefact to fix in
-//    the rotor tables (physics/rotor.js), reported, not modelled here. Heave and yaw (axial inflow) agree within ≈ 2–7 %.
+//    Hover edgewise perturbations (u, v; tailsitter body z, v) agree within ≈ 2–10 % (2+2 ≈ 9 %, quadplane ≈ 2 %, tailsitter
+//    ≈ 5 %) since the rotor tables are even in μ at hover (physics/rotor.js lookup: CT / CQ / λi in μ² in the first cell,
+//    audit G15; before, a kink of dT/d|V| ≈ 0.11 N per m/s gave 20–100 %) and the downwash angle fades out smoothly below
+//    2 m/s (aero.js, ∝ V⁴ at hover). Heave and yaw agree within ≈ 0.2–10 % (2+2 heave ≈ 10 %), except the tailsitter's axial
+//    body-x case at 0.2 m/s (≈ 25 %): it is 3.5 % at 0.05 m/s and 74 % at 0.8 m/s, i.e. a strong physical nonlinearity of the
+//    axial response (the error shrinks with the amplitude), not a kink.
 //
 // Labels per point: TRIM-FEASIBLE (trim.js: converged, no actuator at a limit), STABILISABLE (screen: every moment axis
 // has a non-zero margin in both signs, so the attitude — through which every rigid-body mode is reached — is
@@ -419,6 +420,16 @@ export function authorityContext(model, env = {}) {
         ev.Fbody[0] += fb[0]; ev.Fbody[1] += fb[1]; ev.Fbody[2] += fb[2];
       }
       return ev;
+    },
+    // trim.js Jacobian columns use the light path (physics.wrench); it must carry the same d'Alembert force, or every
+    // column is offset by −m·a / step and accelerating corridor trims fail to converge
+    wrench(st, cmd, e) {
+      const w = real.wrench(st, cmd, e);
+      if (ext.Fw[0] || ext.Fw[1] || ext.Fw[2]) {
+        const fb = qRotateInv(st.q, ext.Fw);
+        w.Fbody[0] += fb[0]; w.Fbody[1] += fb[1]; w.Fbody[2] += fb[2];
+      }
+      return w;
     },
   };
   const I = model.inertia, Iinv = model.inertiaInv || m3Inverse(I);
@@ -1987,7 +1998,7 @@ export function authorityMarkdown(results, meta = {}) {
   push('- Quasi-steady, sharp-edged gust moments at frozen attitude and actuators: conservative (no penetration time, no aircraft response). In airplane mode the vertical-gust pitching moment of a statically stable airframe is itself restoring for the attitude loop; requiring the actuators to cancel it, as done here, is conservative — the floor-only fraction (`fraction.floorOnly` in the JSON) bounds the other side.');
   push('- Attitude, airspeed and acceleration are frozen while a margin is taken (instantaneous authority). Transition points are quasi-steady accelerating trims along the controller schedule (accelFront, pitchFront); back-transition (deceleration) is not screened.');
   push('- The held force rows follow the controller\'s allocation weights with a ±' + R.forceBandW + ' W band; a stricter or looser interpretation moves the margins of designs whose moment routes also produce force (collective-tilt pitch, elevon drag-yaw).');
-  push('- Open-loop linearisation: quasi-steady aerodynamics (no dynamic inflow, dynamic stall or downwash lag), rigid airframe, finite-difference steps; rotor dynamics residualised. Trends and clearly unstable modes only. The time-domain checks agree in cruise; in hover the edgewise (u, v; tailsitter body-z) responses of the 2+2 and the tailsitter do not, because the rotor tables interpolate linearly in μ from μ = 0 (thrust and hub moment ∝ |μ| below the first μ node, a kink at hover where the physical function is even and smooth). The linearisation keeps the odd part, which is the physical first-order term; the kink is a plant artefact (physics/rotor.js table interpolation), to be fixed there.');
+  push('- Open-loop linearisation: quasi-steady aerodynamics (no dynamic inflow, dynamic stall or downwash lag), rigid airframe, finite-difference steps; rotor dynamics residualised. Trends and clearly unstable modes only. The time-domain checks agree in cruise and, since the rotor tables are interpolated evenly in μ at hover (G15) and the downwash angle fades out smoothly at hover, in hover (within ≈ 10 %); the exception is the tailsitter\'s axial (body-x) hover response, whose linear prediction holds only for small amplitudes (3.5 % at 0.05 m/s, 25 % at 0.2 m/s: a physical nonlinearity, not a kink).');
   push('- The margins inherit every plant approximation (rotor tables, slipstream / skewed-wake tube on the strips, battery model); they are re-computed, not re-derived, when the plant changes.', '');
   for (const n of meta.notes || []) push(`- ${n}`);
   return L.join('\n') + '\n';

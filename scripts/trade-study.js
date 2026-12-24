@@ -2,7 +2,7 @@
 //
 //   node scripts/trade-study.js [--quick] [--out docs/trade-study] [--presets all|id1,id2,...] [--workers N]
 //                               [--samples N] [--temp C] [--gust-seeds 0,5,9,13] [--conversion-cruise-s S] [--no-write]
-//                               [--allow-stale-validation]
+//                               [--allow-stale-validation] [--spot-checks id1,id2|none]
 //
 //   full (default) flies, per preset, the transition-test mission (take-off 30 m → hover → front transition →
 //                  30 s cruise → back transition → hover → land; flown segment energies feed the reference-mission
@@ -13,6 +13,8 @@
 //                  a genuine partial conversion (Osprey) also fly the conversion-cruise FLOWN CHECK: the transition-test
 //                  mission with the full 45 min cruise in airplane mode and with control.cruiseTiltDeg (≈ 2 × 3 min;
 //                  --conversion-cruise-s S flies an S-second cruise instead, ≥ 60, for quick iterations).
+//   --spot-checks  designs whose reference-mission energy is checked against a complete FLOWN 45-min transition-test
+//                  mission (default tilt-2p2,quadplane,tailsitter-quad; 'none' skips; full mode only; ≈ 3–4 min per design).
 //   --quick        trim-only metrics (power curve, endurance incl. the cold corner with pack self-heating,
 //                  T/W, steady 10 m/s wind margin, estimated transition / mission energy). ≈ 1 s per preset.
 //
@@ -26,7 +28,8 @@
 // its justification, SKY3 requirement compliance matrix (src/analysis/requirements.js), hard failures, scores and
 // ranks under every weight profile (src/analysis/tradestudy.js WEIGHT_PROFILES), rank robustness (Monte-Carlo over
 // weights), sensitivity of the efficiency ranking to physical assumptions, the closed-loop validation sweep
-// (docs/validation/robustness-seeds.json, written by scripts/validate.js --seeds: its wind-transition pass fraction is
+// (docs/validation/robustness-seeds.json, written by scripts/validate.js --seeds: its wind-transition pass fraction,
+// counted by lead decision D-G1 with a strict both-ways check, is
 // the robustness-profile criterion transitionRobustness when the file covers every design, otherwise it is omitted
 // for all designs; a sweep whose recorded code hash differs from the current code — or that has none — is STALE and not
 // scored unless --allow-stale-validation), and a short factual summary. results.json meta.provenance / the results.md
@@ -41,14 +44,14 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { PRESETS, PRESET_IDS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
 import { checkRequirements } from '../src/analysis/requirements.js';
-import { coldEnduranceStudy, packThermalModel, conversionCruiseStudy } from '../src/analysis/performance.js';
+import { coldEnduranceStudy, packThermalModel, conversionCruiseStudy, missionEnergy } from '../src/analysis/performance.js';
 import * as BATTERY from '../src/physics/battery.js';
 import {
   evaluatePreset, scoreDesigns, rankRobustness, sensitivityStudy, hardFailures, efficiencyAttribution, efficiencyExposure, windTransitionRobustness, conversionCruiseVariant, propMatchingCheck,
   conversionFlightApplies, flyConversionCruise,
-  WEIGHT_PROFILES, CRITERIA, REQ, REFERENCE_MISSION, SENSITIVITY_CASES, GUST_SEEDS, CONVERSION_FLOWN_CRUISE_S,
+  WEIGHT_PROFILES, CRITERIA, REQ, REFERENCE_MISSION, SENSITIVITY_CASES, GUST_SEEDS, CONVERSION_FLOWN_CRUISE_S, MISSION_SENSORS,
 } from '../src/analysis/tradestudy.js';
-import { SIM_DEFAULTS } from '../src/sim/simulator.js';
+import { SIM_DEFAULTS, runMission, scoreRun } from '../src/sim/simulator.js';
 import { provenance, provenanceLine, checkStale } from './validate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -101,6 +104,7 @@ export function slimResult(r, requirements, extras = {}) {
     conversionCruise: slimConversion(extras.conversionCruise),
     conversionFlown: extras.conversionFlown ?? null,
     propMatch: extras.propMatch ?? null,
+    spotCheck: extras.spotCheck ?? null,
   });
 }
 
@@ -137,7 +141,45 @@ export function coldPackSensitivity(model, r, env = {}) {
   };
 }
 
-function evaluateOne(id, quick, env, gustSeeds = GUST_SEEDS, conversionCruiseS = CONVERSION_FLOWN_CRUISE_S) {
+/** Designs whose reference-mission energy is checked against a complete flown 45-min mission in every full run (audit G12). */
+export const SPOT_CHECK_DEFAULT = ['tilt-2p2', 'quadplane', 'tailsitter-quad'];
+
+/**
+ * FLOWN 45-min spot check of the reference-mission energy (audit response G12; replaces the dated FLOWN_SPOT_CHECKS record):
+ * the transition-test mission with the full REFERENCE_MISSION cruise (2700 s) at the design speed, the study's sensors
+ * (MISSION_SENSORS: realistic, no pitot scale error), seed 0, airplane mode. Flown Wh = the flown take-off, holds (scaled to
+ * the reference 4 s), transitions and landing (performance.missionEnergy with the flown summary) + the flown cruise energy
+ * (extended or trimmed to the reference cruise time at the flown steady power: a few seconds). studyWh = this run's
+ * reference-mission energy (flown VTOL segments of the 30 s-cruise mission + trimmed cruise power × 45 min).
+ * ≈ 3–4 min per design.
+ */
+function flySpotCheck(params, env, r) {
+  const V = r.metrics.cruiseV, tReq = REFERENCE_MISSION.cruiseMin * 60;
+  const model = buildVehicle(params);
+  const { summary: s } = runMission(model, { env, missionType: 'transition-test', sensors: { ...MISSION_SENSORS }, missionOpts: { cruiseSpeed: V, cruiseTime: tReq }, maxTime: tReq + 400 });
+  const aborts = (s.events || []).filter((e) => /abort/.test(e.type)).map((e) => `${e.type}${e.reason ? `(${e.reason})` : ''}`);
+  const ok = !!(s.finished && !s.crashed && s.front && s.back && !aborts.length);
+  const crs = (s.phases || []).filter((x) => x.name === 'cruise');
+  const crWh = crs.reduce((a, x) => a + x.energyWh, 0), crS = crs.reduce((a, x) => a + x.duration, 0);
+  const pc = s.cruiseSteadyPowerW;
+  let flownWh = null;
+  if (ok && Number.isFinite(pc) && crS > 0) {
+    const me = missionEnergy(model, { pHover: r.metrics.hoverPowerW, pCruise: pc, cruiseV: V, hoverEff: r.hoverEff ?? null, flown: s });
+    const other = me.segments.filter((x) => x.id !== 'cruise');
+    if (other.every((x) => Number.isFinite(x.wh))) flownWh = other.reduce((a, x) => a + x.wh, 0) + crWh + (pc * (tReq - crS)) / 3600;
+  }
+  const studyWh = r.metrics.missionEnergyWh;
+  const fin = (x) => (Number.isFinite(x) ? x : null);
+  return {
+    sensors: 'trade', seed: 0, cruiseV: V, ok, status: s.resultStatus?.status ?? null, statusReasons: s.resultStatus?.reasons ?? null, finished: !!s.finished, crashed: !!s.crashed, aborts,
+    cruiseS: fin(crS), cruiseWh: fin(crWh), cruiseSteadyPowerW: fin(pc), trimCruisePowerW: fin(r.metrics.cruisePowerW),
+    flownWh: fin(flownWh), studyWh: fin(studyWh), studySource: r.metrics.missionEnergySource ?? null,
+    diffPct: Number.isFinite(flownWh) && studyWh > 0 ? (100 * (flownWh - studyWh)) / studyWh : null,
+    simTimeS: fin(s.simTime), totalWh: fin(s.totalWh),
+  };
+}
+
+function evaluateOne(id, quick, env, gustSeeds = GUST_SEEDS, conversionCruiseS = CONVERSION_FLOWN_CRUISE_S, spotIds = []) {
   const t0 = Date.now();
   try {
     const params = getPreset(id);
@@ -158,7 +200,11 @@ function evaluateOne(id, quick, env, gustSeeds = GUST_SEEDS, conversionCruiseS =
         conversionFlown = flyConversionCruise(params, env, { tiltDeg: conversionCruise.design.shortOfCruiseDeg, cruiseV: r.metrics.cruiseV, pHover: r.metrics.hoverPowerW, hoverEff: r.hoverEff, cruiseTime: conversionCruiseS });
       } catch (e) { conversionFlown = { error: String((e && e.message) || e) }; }
     }
-    const out = slimResult(r, reqs, { coldSensitivity: coldPackSensitivity(model, r, env), conversionCruise, propMatch, conversionFlown });
+    let spotCheck = null;
+    if (!quick && spotIds.includes(id)) {
+      try { spotCheck = flySpotCheck(params, env, r); } catch (e) { spotCheck = { error: String((e && e.message) || e) }; }
+    }
+    const out = slimResult(r, reqs, { coldSensitivity: coldPackSensitivity(model, r, env), conversionCruise, propMatch, conversionFlown, spotCheck });
     out.wallS = (Date.now() - t0) / 1000;
     return out;
   } catch (e) {
@@ -170,13 +216,13 @@ function evaluateOne(id, quick, env, gustSeeds = GUST_SEEDS, conversionCruiseS =
 if (!isMainThread && workerData && workerData.tradeStudyWorker) {
   parentPort.on('message', (job) => {
     if (job === null) process.exit(0);
-    parentPort.postMessage(evaluateOne(job.id, job.quick, job.env, job.gustSeeds, job.conversionCruiseS));
+    parentPort.postMessage(evaluateOne(job.id, job.quick, job.env, job.gustSeeds, job.conversionCruiseS, job.spotIds || []));
   });
 }
 
 // ------------------------------------------------------------------------------------------------ main side
-async function runAll(ids, quick, env, nWorkers, log, gustSeeds = GUST_SEEDS, conversionCruiseS = CONVERSION_FLOWN_CRUISE_S) {
-  if (nWorkers <= 1) return ids.map((id) => { const r = evaluateOne(id, quick, env, gustSeeds, conversionCruiseS); log(r); return r; });
+async function runAll(ids, quick, env, nWorkers, log, gustSeeds = GUST_SEEDS, conversionCruiseS = CONVERSION_FLOWN_CRUISE_S, spotIds = []) {
+  if (nWorkers <= 1) return ids.map((id) => { const r = evaluateOne(id, quick, env, gustSeeds, conversionCruiseS, spotIds); log(r); return r; });
   return new Promise((resolve, reject) => {
     const results = new Array(ids.length);
     let next = 0, done = 0;
@@ -184,7 +230,7 @@ async function runAll(ids, quick, env, nWorkers, log, gustSeeds = GUST_SEEDS, co
     const feed = (w) => {
       if (next >= ids.length) { w.postMessage(null); return; }
       w.idx = next++;
-      w.postMessage({ id: ids[w.idx], quick, env, gustSeeds, conversionCruiseS });
+      w.postMessage({ id: ids[w.idx], quick, env, gustSeeds, conversionCruiseS, spotIds });
     };
     for (let k = 0; k < nWorkers; k++) {
       const w = new Worker(fileURLToPath(import.meta.url), { workerData: { tradeStudyWorker: true } });
@@ -322,6 +368,9 @@ export function propMatchSentence(designs) {
 
 /** Sentence on the unscored conversion-cruise variant (tradestudy.conversionCruiseVariant). */
 export function conversionSentence(c, designs = []) {
+  // audit F05: the builder attaches every tilting nacelle drag body to its tilt assembly, so the plant already carries the
+  // tilted-nacelle drag ('plant'); the legacy "nacelle-corrected" re-trim only applies to hand-built unattached models
+  const legacyNac = (id) => designs.find((d) => d.id === id)?.conversionCruise?.nacelleCorrection === true;
   if (!c) return null;
   const byHf = Object.fromEntries(designs.filter((d) => !d.error).map((d) => [d.id, (d.hardFails || []).map((h) => h.id)]));
   // baseline pre-warmed −10 °C endurance per design (read only: c is the study's plain data, never mutated here)
@@ -333,11 +382,11 @@ export function conversionSentence(c, designs = []) {
     const gone = (byHf[r.id] || []).filter((h) => !r.variant.hardFails.includes(h));
     const goneN = (byHf[r.id] || []).filter((h) => !r.variantNacelle.hardFails.includes(h));
     if (!gone.length) return '';
-    return `; its hard failure ${gone.join(', ')} disappears (${COLD} °C pre-warmed endurance ${fm(coldWarm[r.id])} → ${fm(r.variant.enduranceColdWarmMin)} min${goneN.length === gone.length ? `, nacelle-corrected ${fm(r.variantNacelle.enduranceColdWarmMin)} min` : ', but not with the nacelle correction'})`;
+    return `; its hard failure ${gone.join(', ')} disappears (${COLD} °C pre-warmed endurance ${fm(coldWarm[r.id])} → ${fm(r.variant.enduranceColdWarmMin)} min${!legacyNac(r.id) ? '' : goneN.length === gone.length ? `, nacelle-corrected ${fm(r.variantNacelle.enduranceColdWarmMin)} min` : ', but not with the nacelle correction'})`;
   };
-  const g = (r) => `${r.id} −${f(r.savingW, 1)} W (−${f(r.savingPct, 1)} %${r.kind === 'conversion' ? `; −${f(r.savingNacellePct, 1)} % with the tilted-nacelle drag the physics omits` : ''}) ${r.kind === 'conversion'
+  const g = (r) => `${r.id} −${f(r.savingW, 1)} W (−${f(r.savingPct, 1)} %${r.kind === 'conversion' && legacyNac(r.id) ? `; −${f(r.savingNacellePct, 1)} % with the tilted-nacelle drag the model omits` : ''}) ${r.kind === 'conversion'
     ? `by partial conversion (tilt servo ${f(r.tiltDeg, 0)}°, ${f(r.shortOfCruiseDeg, 0)}° short of airplane mode; rotors carry ${f(100 * r.rotorLiftShare, 0)} % of the weight)`
-    : 'by re-trimming the airplane-mode configuration (pitch / flaps; no conversion)'} → mission energy ${f(r.missionWh, 0)} → ${f(r.variantWh, 0)} Wh${r.kind === 'conversion' ? ` (${f(r.variantNacelleWh, 0)} Wh nacelle-corrected)` : ''}${hfChange(r)}`;
+    : 'by re-trimming the airplane-mode configuration (pitch / flaps; no conversion)'} → mission energy ${f(r.missionWh, 0)} → ${f(r.variantWh, 0)} Wh${r.kind === 'conversion' && legacyNac(r.id) ? ` (${f(r.variantNacelleWh, 0)} Wh nacelle-corrected)` : ''}${hfChange(r)}`;
   const fo = c.variantFlownOrder;
   const ord = c.changed || c.changedNacelle || c.changedFlown
     ? ` Mission-energy order of the designs without a hard failure: baseline ${c.baselineOrder.join(' < ')}; variant ${c.variantOrder.join(' < ')}${c.variantNacelleOrder.join() !== c.variantOrder.join() ? `; nacelle-corrected ${c.variantNacelleOrder.join(' < ')}` : ''}${fo && fo.join() !== c.variantOrder.join() ? `; with the flown saving ${fo.join(' < ')}` : ''}.`
@@ -356,7 +405,7 @@ export function conversionSection(study) {
   const byId = Object.fromEntries(study.designs.filter((d) => !d.error).map((d) => [d.id, d]));
   L.push('### Conversion-cruise variant (unscored)');
   L.push('');
-  L.push(`For every tilting design \`performance.conversionCruiseStudy\` trims, at 14–22 m/s and the design speed, airplane mode against the cheapest hover/transition-configuration trim (all candidate tilt families, then a fixed-pitch scan of the winner; same full-model physics and feasibility rules). "conversion" = rotors tilted ≥ 5° away from airplane mode; "re-trim" = the cheapest trim is the airplane-mode configuration itself with other pitch / flap settings. Every preset cruises in airplane mode (the controller's partial-conversion cruise, control.cruiseTiltDeg, is opt-in), so this does NOT enter endurance, mission energy or any score: variant mission energy = reference-mission energy − ΔP × ${REFERENCE_MISSION.cruiseMin} min (trim estimate). "nacelle drag rotated" re-trims both configurations with each motor nacelle's drag area turned with its rotor (the physics keeps the cruise-orientation nacelle CdA at every tilt, which flatters a tilted nacelle).`);
+  L.push(`For every tilting design \`performance.conversionCruiseStudy\` trims, at 14–22 m/s and the design speed, airplane mode against the cheapest hover/transition-configuration trim (all candidate tilt families, then a fixed-pitch scan of the winner; same full-model physics and feasibility rules). "conversion" = rotors tilted ≥ 5° away from airplane mode; "re-trim" = the cheapest trim is the airplane-mode configuration itself with other pitch / flap settings. Every preset cruises in airplane mode (the controller's partial-conversion cruise, control.cruiseTiltDeg, is opt-in), so this does NOT enter endurance, mission energy or any score: variant mission energy = reference-mission energy − ΔP × ${REFERENCE_MISSION.cruiseMin} min (trim estimate). ${Object.values(byId).some((d) => d.conversionCruise?.nacelleCorrection === true) ? '"nacelle drag rotated" re-trims both configurations with each motor nacelle\'s drag area turned with its rotor (hand-built models whose nacelle drag bodies are not attached to the tilt assembly).' : '"nacelle drag rotated" columns equal the plain ones: the plant moves and turns every tilting nacelle\'s drag body with its tilt assembly (audit F05), so the trims already carry the tilted-nacelle drag.'}`);
   L.push('');
   const cfg = (r) => !r.applicable ? `n/a (${r.reason ?? '—'})` : !(r.savingW > 0) ? 'airplane mode' : r.kind === 'conversion' ? `conversion, tilt servo ${f(r.tiltDeg, 0)}° (${f(r.shortOfCruiseDeg, 0)}° short), rotor lift ${f(100 * r.rotorLiftShare, 0)} %` : 're-trim (airplane configuration)';
   const hf = (ok, list) => (ok ? '' : ` (HF ${list.join(', ')})`);
@@ -434,8 +483,9 @@ function pitchRatio(d) {
 }
 
 /**
- * Dated spot checks of the reference-mission energy against complete flown 45-min missions (final review, Dec 2026; NOT
- * re-run by this script): transition-test mission with a 2700 s cruise, take-off → hover → front transition → cruise →
+ * HISTORICAL record (previous physics, final review Dec 2026, before the audit fixes): dated spot checks of the
+ * reference-mission energy against complete flown 45-min missions. Every full run now re-flies them (flySpotCheck,
+ * --spot-checks); this record is printed only when no spot check was flown: transition-test mission with a 2700 s cruise, take-off → hover → front transition → cruise →
  * back transition → hover → landing; flown Wh = the flown segments with the holds scaled to the reference 4 s.
  * sensors 'trade' = the study's MISSION_SENSORS (realistic, no pitot scale error); 'ideal' = node scripts/run-mission.js
  * <id> transition-test --cruiseTime 2700 --maxTime 3300 --sensors ideal. studyWh = this study's value at the time.
@@ -570,7 +620,12 @@ export function buildMarkdown(study) {
     L.push(`Break-even between the ${xp.top.length} lowest-energy feasible designs (${xp.top.join(', ')}): ${xp.pairs.map((p) => `${p.high} vs ${p.low} (${sgn(p.energyGapWh, 1)} Wh): ${Number.isFinite(p.breakEvenHoverMin) ? `${f(p.breakEvenHoverMin, 1)} min extra hover` : 'never on hover'}, ${Number.isFinite(p.breakEvenTransitionPairs) ? `${f(p.breakEvenTransitionPairs, 1)} extra transition pairs` : 'never on transitions'}`).join('; ')}.`);
     L.push('');
   }
-  L.push(`Flown 45-min spot check (dated record of the final review, not re-run by this script; FLOWN_SPOT_CHECKS in scripts/trade-study.js): complete transition-test missions with a 2700 s cruise give ${FLOWN_SPOT_CHECKS.map((x) => `${x.id} ${f(x.flownWh, 1)} Wh (${x.sensors === 'trade' ? "the study's sensors" : 'ideal sensors'}) vs ${f(x.studyWh, 1)} Wh here at the time (${sgn(100 * (x.flownWh / x.studyWh - 1), 2)} %)`).join(', ')}.`);
+  const spots = study.designs.filter((d) => !d.error && d.spotCheck);
+  if (spots.length) {
+    L.push(`Flown 45-min spot check (re-flown by this run, \`--spot-checks\`; seed 0, the study's sensors, airplane mode): the transition-test mission with the full ${REFERENCE_MISSION.cruiseMin}-min cruise gives ${spots.map((d) => { const x = d.spotCheck; return x.error ? `${d.id}: error ${x.error}` : !x.ok ? `${d.id}: mission not completed (${x.status ?? '—'}${x.aborts?.length ? `; ${x.aborts.join(', ')}` : ''})` : `${d.id} ${f(x.flownWh, 1)} Wh flown vs ${f(x.studyWh, 1)} Wh in this study (${sgn(x.diffPct, 2)} %; flown steady cruise ${f(x.cruiseSteadyPowerW, 1)} W vs trim ${f(x.trimCruisePowerW, 1)} W)`; }).join(', ')}. The previous physics' dated record (FLOWN_SPOT_CHECKS, Dec 2026, commit f834703 era) is kept in scripts/trade-study.js for reference.`);
+  } else {
+    L.push(`Flown 45-min spot check (dated record of the previous physics' final review, not re-run by this run; FLOWN_SPOT_CHECKS in scripts/trade-study.js): complete transition-test missions with a 2700 s cruise gave ${FLOWN_SPOT_CHECKS.map((x) => `${x.id} ${f(x.flownWh, 1)} Wh (${x.sensors === 'trade' ? "the study's sensors" : 'ideal sensors'}) vs ${f(x.studyWh, 1)} Wh then (${sgn(100 * (x.flownWh / x.studyWh - 1), 2)} %)`).join(', ')}.`);
+  }
   L.push('');
   L.push(...conversionSection(study));
   const segIds = ['takeoff', 'holdTakeoff', 'front', 'cruise', 'back', 'holdLanding', 'land'];
@@ -713,8 +768,18 @@ export function buildMarkdown(study) {
       : `The wind-transition pass fraction is not scored: ${meta.transitionRobustnessNote || 'the sweep does not cover every evaluated design'} (transitionRobustness dropped from every weight sum).`}`);
     L.push('');
     const pr = (x) => (x && x[1] ? `${x[0]}/${x[1]}` : '—');
-    L.push(table(['Design', 'wind 0°', 'wind 90°', 'wind 180°', 'all wind', 'transitionRobustness', 'all cases'], ok.filter((d) => val.rows[d.id]).map((d) => { const r = val.rows[d.id]; return [d.id, pr(r.wind0), pr(r.wind90), pr(r.wind180), pr(r.wind), scored ? p2(d.metrics.transitionRobustness) : '—', pr(r.all)]; })));
+    const prs = (x) => (x && x[1] && Number.isFinite(x[2]) ? `${x[2]}/${x[1]}` : '—');
+    L.push('Counting rule (lead decision D-G1, src/sim/simulator.js scoreRun): a run passes on its pre-registered mission criteria with no operational-limit or load-factor violation and a valid solution; a DOMAIN-only run (mission criteria met, only a rotor-model-domain flag such as the time-averaged VRS gate, D-G1b) is scored on its mission criteria. "strict" counts the DOMAIN-only runs as fails; a verdict that depends on the transition pass fraction stands only if it holds both ways.');
     L.push('');
+    L.push(table(['Design', 'wind 0°', 'wind 90°', 'wind 180°', 'all wind', 'all wind, strict', 'transitionRobustness', 'all cases', 'all cases, strict'], ok.filter((d) => val.rows[d.id]).map((d) => { const r = val.rows[d.id]; return [d.id, pr(r.wind0), pr(r.wind90), pr(r.wind180), pr(r.wind), prs(r.wind), scored ? p2(d.metrics.transitionRobustness) : '—', pr(r.all), prs(r.all)]; })));
+    L.push('');
+    const ck = meta.transitionRobustnessDG1Check;
+    if (scored) {
+      L.push(ck
+        ? `D-G1 both-ways check (robustness profile re-scored with the strict transition pass fraction): rank 1 with hard fails last ${ck.rank1.scored} → ${ck.rank1.strict} (${ck.stands ? 'verdict stands' : 'NOT established (model domain)'}); score only ${ck.rank1ScoreOnly.scored} → ${ck.rank1ScoreOnly.strict} (${ck.standsScoreOnly ? 'stands' : 'NOT established (model domain)'}). Strict robustness scores: ${ck.ignore.map((x) => `${x.id} ${f(x.score, 1)}`).join(', ')}. The rank-robustness Monte-Carlo uses the D-G1 count.`
+        : 'D-G1 both-ways check: no DOMAIN-only wind-transition run, so the strict and D-G1 counts are equal.');
+      L.push('');
+    }
   }
   L.push('## Notes');
   L.push('');
@@ -755,6 +820,21 @@ export function assembleStudy(results, meta = {}) {
   for (const [k, p] of Object.entries(WEIGHT_PROFILES)) {
     scores[k] = { label: p.label, weights: { ...p.weights }, rank: scoreDesigns(valid, p.weights, { hardFailMode: 'rank' }), ignore: scoreDesigns(valid, p.weights, { hardFailMode: 'ignore' }) };
   }
+  // D-G1 both-ways check: the robustness profile (the only one weighting transitionRobustness) re-scored with the
+  // DOMAIN-only wind-transition runs counted as fails; the verdict stands only if rank 1 is the same both ways
+  let dg1Check = null;
+  if (trScored && valid.some((d) => Number.isFinite(tr.rows[d.id]?.fractionStrict) && tr.rows[d.id].fractionStrict !== tr.rows[d.id].fraction)) {
+    const strictDesigns = valid.map((d) => ({ ...d, metrics: { ...d.metrics, transitionRobustness: tr.rows[d.id].fractionStrict ?? tr.rows[d.id].fraction } }));
+    const w = WEIGHT_PROFILES.robustness.weights;
+    const rk = scoreDesigns(strictDesigns, w, { hardFailMode: 'rank' }), ig = scoreDesigns(strictDesigns, w, { hardFailMode: 'ignore' });
+    const top = (l) => l.find((x) => x.rank === 1)?.id ?? null;
+    dg1Check = {
+      profile: 'robustness', rank: rk, ignore: ig,
+      rank1: { scored: top(scores.robustness.rank), strict: top(rk) }, rank1ScoreOnly: { scored: top(scores.robustness.ignore), strict: top(ig) },
+    };
+    dg1Check.stands = dg1Check.rank1.scored === dg1Check.rank1.strict;
+    dg1Check.standsScoreOnly = dg1Check.rank1ScoreOnly.scored === dg1Check.rank1ScoreOnly.strict;
+  }
   const rob = valid.length >= 2 ? rankRobustness(valid, { samples: meta.samples ?? 4000 }) : null;
   const sens = valid.length >= 2 ? sensitivityStudy(valid) : null;
   const eff = scores.efficiency ? efficiencyAttribution(valid, scores.efficiency.rank) : null;
@@ -766,6 +846,7 @@ export function assembleStudy(results, meta = {}) {
     meta: {
       generatedAt: new Date().toISOString(), quick: !!meta.quick, env: meta.env || {}, presets: ids, workers: meta.workers ?? 1, wallS: meta.wallS ?? null, node: process.version,
       gustSeeds: meta.gustSeeds ?? null, validation: meta.validation ?? null, transitionRobustnessScored: trScored, transitionRobustnessNote: trNote,
+      transitionRobustnessDG1Check: dg1Check,
       provenance: meta.provenance ?? null,
       referenceMission: REFERENCE_MISSION, req: REQ, criteria: CRITERIA, weightProfiles: WEIGHT_PROFILES, sensitivityCases: SENSITIVITY_CASES,
       presetNames: Object.fromEntries(PRESETS.filter((p) => ids.includes(p.id)).map((p) => [p.id, p.name])),
@@ -775,9 +856,34 @@ export function assembleStudy(results, meta = {}) {
 }
 
 /**
+ * Lead decision D-G1 (src/sim/simulator.js scoreRun): a flown run is scored on its pre-registered mission criteria; an
+ * operational-limit or load-factor violation is never a pass, an invalid (numerical / solver) run or an error never
+ * passes, and a run whose only problem is the model domain (DOMAIN only) is scored on its mission criteria. A sweep
+ * record's own `pass` is the strict status (DOMAIN-only = fail); it is kept for the D-G1 both-ways check.
+ */
+export function dg1Pass(r) {
+  if (!r || r.status === 'error') return false;
+  const sc = scoreRun(r);
+  return !!(sc && sc.passIgnoringDomain);
+}
+
+/**
+ * transitionRobustness under D-G1: tradestudy.windTransitionRobustness on the D-G1 pass of every run, plus the strict
+ * count (DOMAIN-only runs as fails) per design as passedStrict / fractionStrict for the both-ways check.
+ */
+export function windTransitionRobustnessDG1(runs, ids) {
+  const list = runs || [];
+  const out = windTransitionRobustness(list.map((r) => ({ ...r, pass: dg1Pass(r) })), ids);
+  const strict = windTransitionRobustness(list, ids);
+  for (const id of Object.keys(out.rows)) Object.assign(out.rows[id], { passedStrict: strict.rows[id].passed, fractionStrict: strict.rows[id].fraction });
+  return out;
+}
+
+/**
  * Pass counts of the closed-loop validation sweep (docs/validation/robustness-seeds.json, written by
  * `node scripts/validate.js --seeds …`) per preset: steady-wind transition missions (wind0/90/180) and all cases,
- * and `robustness` = tradestudy.windTransitionRobustness (pass fraction of the wind-transition runs, every seed):
+ * and `robustness` = windTransitionRobustnessDG1 (D-G1 pass fraction of the wind-transition runs, every seed, with the
+ * strict count alongside; counts are [D-G1 passes, runs, strict passes]):
  * assembleStudy scores it as the criterion transitionRobustness when it covers every evaluated design. The study's
  * own missions do not include transitions in wind; this file is the only source. null when the file is missing or
  * unreadable (the criterion is then omitted for all designs).
@@ -789,19 +895,20 @@ export function loadValidationSummary(ids, file = path.join(ROOT, 'docs/validati
     for (const id of ids) {
       const rs = (v.results || []).filter((r) => r.preset === id);
       if (!rs.length) continue;
-      const cnt = (pred) => { const l = rs.filter(pred); return [l.filter((r) => r.pass === true).length, l.length]; };
+      // [D-G1 passes, runs, strict passes (DOMAIN-only = fail)]
+      const cnt = (pred) => { const l = rs.filter(pred); return [l.filter(dg1Pass).length, l.length, l.filter((r) => r.pass === true).length]; };
       rows[id] = { wind0: cnt((r) => r.case === 'wind0'), wind90: cnt((r) => r.case === 'wind90'), wind180: cnt((r) => r.case === 'wind180'), wind: cnt((r) => /^wind/.test(r.case)), all: cnt(() => true) };
     }
     const st = checkStale(file);
     return Object.keys(rows).length ? {
-      file: path.relative(ROOT, file), generated: v.generated ?? null, seeds: v.seeds ?? null, rows, robustness: windTransitionRobustness(v.results || [], ids),
+      file: path.relative(ROOT, file), generated: v.generated ?? null, seeds: v.seeds ?? null, rows, robustness: windTransitionRobustnessDG1(v.results || [], ids),
       codeHash: v.provenance?.codeHash ?? null, gitCommit: v.provenance?.gitCommit ?? null, stale: st.stale, staleReason: st.reason, changedFiles: st.changed,
     } : null;
   } catch { return null; }
 }
 
 function parseArgs(argv) {
-  const a = { quick: false, out: path.join(ROOT, 'docs/trade-study'), presets: 'all', workers: null, samples: 4000, write: true, tempC: null, gustSeeds: GUST_SEEDS.slice(), conversionCruiseS: CONVERSION_FLOWN_CRUISE_S };
+  const a = { quick: false, out: path.join(ROOT, 'docs/trade-study'), presets: 'all', workers: null, samples: 4000, write: true, tempC: null, gustSeeds: GUST_SEEDS.slice(), conversionCruiseS: CONVERSION_FLOWN_CRUISE_S, spotChecks: SPOT_CHECK_DEFAULT.slice() };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const val = () => { const v = argv[++i]; if (v == null) throw new Error(`missing value for ${k}`); return v; };
@@ -813,6 +920,7 @@ function parseArgs(argv) {
     else if (k === '--temp') a.tempC = parseFloat(val());
     else if (k === '--gust-seeds') { a.gustSeeds = val().split(',').map((x) => parseInt(x, 10)).filter(Number.isFinite); if (!a.gustSeeds.length) throw new Error('--gust-seeds needs a comma-separated list of integers'); }
     else if (k === '--conversion-cruise-s') { a.conversionCruiseS = parseFloat(val()); if (!(a.conversionCruiseS >= 60)) throw new Error('--conversion-cruise-s needs a cruise of at least 60 s'); }
+    else if (k === '--spot-checks') { const v = val(); a.spotChecks = v === 'none' ? [] : v.split(',').map((x) => x.trim()).filter(Boolean); }
     else if (k === '--no-write') a.write = false;
     else if (k === '--allow-stale-validation') a.allowStaleValidation = true;
     else if (k === '--help' || k === '-h') a.help = true;
@@ -831,8 +939,8 @@ async function main() {
   const nWorkers = Math.max(1, Math.min(args.workers ?? Math.max(1, os.cpus().length), ids.length));
   const t0 = Date.now();
   process.stderr.write(`trade study (${args.quick ? 'quick' : `full, gust seeds ${args.gustSeeds.join(',')}`}) for ${ids.length} preset(s) on ${nWorkers} worker(s)\n`);
-  const results = await runAll(ids, args.quick, env, nWorkers, (r) => process.stderr.write(`  ${r.error ? 'ERROR' : 'done '} ${String(r.id).padEnd(16)} ${f(r.wallS, 1)} s${r.error ? ` ${r.error.split('\n')[0]}` : ''}\n`), args.gustSeeds, args.conversionCruiseS);
-  const prov = provenance({ ...SIM_DEFAULTS, quick: args.quick, presets: ids, gustSeeds: args.quick ? [] : args.gustSeeds, seeds: args.quick ? [] : args.gustSeeds, samples: args.samples, conversionCruiseS: args.conversionCruiseS, tempC: args.tempC }, { entries: ['scripts/trade-study.js'] });
+  const results = await runAll(ids, args.quick, env, nWorkers, (r) => process.stderr.write(`  ${r.error ? 'ERROR' : 'done '} ${String(r.id).padEnd(16)} ${f(r.wallS, 1)} s${r.error ? ` ${r.error.split('\n')[0]}` : ''}\n`), args.gustSeeds, args.conversionCruiseS, args.quick ? [] : args.spotChecks);
+  const prov = provenance({ ...SIM_DEFAULTS, quick: args.quick, presets: ids, gustSeeds: args.quick ? [] : args.gustSeeds, seeds: args.quick ? [] : args.gustSeeds, samples: args.samples, conversionCruiseS: args.conversionCruiseS, spotChecks: args.quick ? [] : args.spotChecks, tempC: args.tempC }, { entries: ['scripts/trade-study.js'] });
   const study = assembleStudy(results, { quick: args.quick, env, presets: ids, workers: nWorkers, wallS: (Date.now() - t0) / 1000, samples: args.samples, gustSeeds: args.quick ? [] : args.gustSeeds, validation: loadValidationSummary(ids), allowStaleValidation: !!args.allowStaleValidation, provenance: prov });
   const { summary } = study;
   const valid = study.designs.filter((r) => !r.error);

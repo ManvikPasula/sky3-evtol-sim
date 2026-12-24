@@ -32,6 +32,10 @@ re-implement vectors/quaternions).
 | Gravity | `G0 = 9.80665` m/s² (math.js). |
 | Time steps | Physics `dt = 0.002 s` (500 Hz, RK4). Controller 250 Hz (every 2nd physics step). Mission/mode logic at controller rate. Telemetry logged at 50 Hz. |
 
+> Correction (current code, physics audit):
+> - **Body origin:** the state `(pos, vel)` is the *instantaneous* vehicle CG. Geometric positions (hubs, strips, bodies, contacts) are relative to the airframe origin O, which is the CG of the `δ = 0` pose; tilting assemblies move the CG away from O (F07, PHYSICS.md §2). For fixed-geometry designs, O is the CG.
+> - **Rates:** `dt` and the controller rate are Simulator options (`dt`, `ctrlHz`; the decimation is derived from `ctrlHz`, and a non-integer one throws).
+
 ---------------------------------------------------------------------------------------------
 ## 1. Core (`src/core/`)
 
@@ -54,7 +58,7 @@ the field elevation, density from the ideal gas law (R = 287.053). Sutherland vi
 
 ### 1.4 `wind.js`
 
-> Correction (current code): `sample(t, posNED, airspeed, dt, velNED)`; when `velNED` is given the Dryden speed is max(|velNED − U_mean|, 1 m/s). `turbulence: 'auto'` means W20 = mean wind speed.
+> Correction (current code): `sample(t, posNED, airspeed, dt, velNED)`; when `velNED` is given the Dryden speed is max(|velNED − U_mean|, 1 m/s). `turbulence: 'auto'` means W20 = mean wind speed. The Dryden filters advance on a fixed 1 ms knot clock (`TURB_KNOT_DT`; five normals per knot in a fixed order, linear interpolation between knots), and the simulator samples wind at the step midpoint, so the wind is the same function of time for any `dt` (audit F04).
 ```js
 export function createWindModel({ meanSpeed, meanDirDeg /*direction wind comes FROM, met. convention*/,
   turbulence /*'none'|'light'|'moderate'|'severe' or sigma number*/, gusts /*array, see below*/,
@@ -77,6 +81,7 @@ WindModel.sample(t, posNED, airspeed /*m/s, >=1*/, dt) -> windNED [3]   // air v
 export function rk4Step(deriv /*(t, x: Float64Array) => Float64Array*/, t, x, dt) -> Float64Array
 export function eulerStep(deriv, t, x, dt) -> Float64Array
 ```
+> Correction (current code): the plant uses the allocation-free `rk4StepInto(deriv, t, x, dt, ws)` with a workspace from `rk4Workspace(n)`. It gives the same result as `rk4Step`.
 
 ### 1.6 `filters.js`
 ```js
@@ -92,6 +97,16 @@ export class RateLimiter { constructor(ratePerSec, initial); update(target, dt) 
 ### 2.1 Lifting surfaces — `aero.js`
 
 > Correction (current code): the flap moment factor comes from thin-airfoil theory for the flap chord (`flapMomentFactor`), not the fixed 0.6; downwash is applied as a vertical flow deflection; a `DragBody` may carry a fuselage Munk moment (`munk: { pitch, yaw }`).
+>
+> Correction (current code, physics audit):
+> - **`washFrom`** accepts `'all' | 'none' | [rotor ids, names or 'own'] | { only: [...] } | { exclude: [...] }`, compiled by `rotor.resolveWashSelector` (F08).
+> - **Moving bodies:** a `DragBody` attached to a tilt servo carries `tiltServo`, `pivot` and `hinge`. It moves and turns with its assembly, the drag law is applied in its local axes (`aero.bodyPose`), and the hinge velocity `δ̇ k × (r − p)` enters its air velocity, as for tilting strips (F05, F06).
+> - **Moments:** M from `surfaceForces` and `bodyDragForces` is about the airframe origin O; `model.js` moves it to the CG.
+> - **`liftingSurfaceCoeffs` signature:** `liftingSurfaceCoeffs(alpha, deltaEff, surface, tauStrip, out, xDyn, wDyn, maxDelay)`, where `xDyn` is the dynamic-stall separation state.
+> - **New context fields:** `ctx.ds` (aerodynamic-state access), `servoRate`, `hingeM` and `noAlphaMean`.
+> - **Flap-dependent stall:** `flapStallAlpha(surface, deltaEff, tau)` returns the flap-dependent stall edge (F15; the controller uses it, D-G17).
+> - **Defaults:** `DYN_STALL_DEFAULTS = { T1: 3, T2: 1, maxDelay: 15°, vLow: 1 m/s, tauMin: 2 ms }`.
+> - **Downwash:** faded to 0 below 2 m/s with a C¹ ramp in V², and lagged by `τ_d = l_t/V` when `model.aero.downwashLag`.
 
 A **Surface** (produced by the builder) is a lifting panel split into spanwise **strips**.
 
@@ -152,6 +167,12 @@ the incidence rotation about yAxis):
 ### 2.2 Rotors — `rotor.js`
 
 > Correction (current code): the table spans λc −0.30 to 3.0 and μ 0 to 0.9 and adds hub roll moment. Folding props (`fold`) blend to `foldedCdA` drag when stopped in forward axial flow. `rotorAero` takes an optional `groundDist` (ground effect). The wake is a skewed cylinder with mass-conservation contraction, faded between 5R and 8R.
+>
+> Correction (current code, physics audit):
+> - **Signature:** `rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist, out)`. The optional `out` record makes the call allocation-free.
+> - **Grid:** `defaultLamGrid()` has 95 nodes, refined to 0.01 and 0.0125 in the cruise band; `defaultMuGrid()` has 21 nodes. `CT`, `CQ` and `λi` are interpolated in μ² in the first μ cell (G15).
+> - **Extra outputs:** `lamH`, plus the validity fields `tableWeight, offTable, vrs, vrsRatio, negThrust, solverFlag, stallFrac, revFrac, foldFrac, tipMach` and `validFlags`, with bits `VALID_OFF_TABLE = 1, VALID_VRS = 2, VALID_NEG_THRUST = 4, VALID_SOLVER = 8, VALID_FOLDED = 16` and `VRS_BAND = [−2, −0.25]` (F10).
+> - **Wash:** `rotorWashVelocity(rotorStates, pBody, sel)` takes a compiled selector. `packRotorWash` and `rotorWashPackedInto` are a bit-identical packed fast path. No rotor's inflow contains another rotor's wake.
 
 ```js
 Rotor = {
@@ -198,6 +219,8 @@ export function rotorAxisAndHub(rotor, servoPos) -> { axis, hub }
 ### 2.3 Motor + ESC — `motor.js`
 
 > Correction (current code): current is clamped to [−I_brake, Imax] (not −0.3·Imax); the ESC actively brakes and regenerates, so bus power can be negative.
+>
+> Correction (current code, audit F01): the plant uses the bus-coupled split `escPrepare(rotor, OmegaCmd, Omega, Qload, out)`, which gives the voltage-independent part, and `escAtBus(prep, Vbus, k, powered, out)`, which gives the operating point at the solved bus voltage with the motoring current commands scaled by the shed factor `k`. `propulsion.solveBus(preps, n, net, out)` solves pack, bus and ESCs simultaneously; its status is `'ok' | 'limited' | 'regen-limited' | 'brownout'`. The motor energy balance `V_t·I = Q_m·Ω + I²R_m + K_t·I0·Ω` holds exactly, and the ESC loss is on the bus side. `escGovernor` and `motorCurrent` remain as the single-voltage form.
 ```js
 export const kvToKt = (Kv) => 60 / (2*Math.PI*Kv);          // N·m/A  (= V·s/rad)
 export function motorCurrent(motor, Vapplied, Omega) -> I   // (V − Ω·Kt)/Rm, clamp [−0.3·Imax, Imax]
@@ -212,6 +235,12 @@ export function omegaDot(rotor, Qm, Qaero) -> (Qm − Qaero)/J
 ### 2.4 Battery — `battery.js`
 
 > Correction (current code): resistance is Arrhenius with B = 2000 K (×2.44 at −10 °C), and the pack temperature is a state with a lumped thermal model (`packThermal`, `packTempRate`).
+>
+> Correction (current code, audit F02 / F19):
+> - **Charge state:** the conserved state is the charge drawn `usedAh`. `socEc(usedAh) = 1 − usedAh/C_nom` sets the OCV (`ocvQ`); `socDel(usedAh, T) = 1 − usedAh/C_del(T)` sets the resistance rise and exhaustion (`packRQ`, `terminalVoltageQ`, `stateAt`).
+> - **Limits:** `limitsAt(usedAh, T, out)` returns `{ IdisCont, IdisMax (enforced), IchgMax, Vcut, Vmin, Vmax, socDel, exhausted, full }`, shared by plant, trim, static T/W and budgets.
+> - **Spec fields:** `maxCellPulseA` (optional) and `minCellV` / `maxCellV` (chemistry defaults 2.5 / 4.20 V Li-ion).
+> - **Other API:** `chargeAtCutoff`, `usableWhQ` and `tempRateQ`. The one-SoC helpers (`soc`, `packOCV`, `packR`, `terminalVoltage`) keep their old form, exact at 25 °C.
 ```js
 export function createBattery(spec, tempC) -> BatteryState-less helper:
   { packOCV(soc), packR(), capacityAh, nominalWh, usableWh, terminalVoltage(soc, I), soc(usedAh), cutoffV, maxCurrent, mass }
@@ -248,6 +277,27 @@ Rigid body: `m v̇ = R(q)·F_b + m g`; `I ω̇ = M_b − ω×(Iω + h_rot)`, wit
 `h_rot = Σ s_i J_i Ω_i a_i` (gyroscopic) and motor reaction torque `−s_i Q_motor,i a_i` included in `M_b`.
 Servo positions update once per physics step outside RK4: first-order lag (τ) + rate limit + clamp.
 
+> Correction (current code, physics audit; PHYSICS.md §1–§7):
+> - **`SimState` fields:**
+>   - integrated: `battTempC`, the energy accumulators `usedChemJ, ohmicJ, regenEscJ, regenAcceptedJ, regenDissipatedJ, shedJ`, and `aeroState` (Float64Array of dynamic-stall and downwash-lag states; null = not initialised, i.e. static equilibrium);
+>   - discrete: `servoRate`, `servoLoad`, `servoAcc`, `servoHinge`, `servoStats`, `battStats` (protection state, latched brownout).
+> - **`initialState`** takes `{ pos, vel, q, omega, rotorW, servo, battTempC }`.
+> - **Moving assemblies (F07):** with them, `I(δ) ω̇ = M_cg − ω×(Iω + h_rel + h_rot) − İω − ḣ_rel − Σ s J Ω ȧ`, plus a momentum-conserving impulse at servo-rate changes.
+> - **Tilt-servo rate (F22):** a tilt servo's rate is also limited by its torque–speed line (`servo.actuator`).
+> - **Extra `Physics` methods:**
+>   - `wrench(state, cmd, env)` returns `{ Fbody, Mbody }`, bit-identical to `evaluate` without the detail records. The returned arrays are scratch buffers; copy them before the next call.
+>   - `aeroEquilibrium(state, cmd, env)` returns the static aerodynamic states.
+>   - `massProperties(servo, rate)` returns the CG offset, `I(δ)` and `h_rel`.
+>   - `restingZ(q, servo)`, `actuatorWrench(...)` and `surfacesWrench(...)` are the controller-side model.
+>   - `aeroStates` is the state layout.
+> - **Extra `Eval` fields:**
+>   - electrical: `elec { status, limit, Vbus, Ibatt, k, Preq, Pdelivered, Pshed, Pterm, Pchem, Pohm, Pdump, residualW, residualRel, limits }`, `usedAh`, `socEc`, `battOCV`, `battR`, `battProtection`, `battTempC`;
+>   - rotors: `rotorOmegaDot`;
+>   - mass and servos: `cgOffset`, `inertiaCG`, `servoLoads`, `servoStats`;
+>   - aerodynamics: `wingSeparation`, `stallLoad`, `aeroModel`, `aeroStateDot`.
+>   - The per-rotor records add `Pelec`, `Pshaft`, `Pcopper`, `Pnoload` and `Pesc`.
+> - **Switches:** `model.aero = { dynamicStall, downwashLag, flapStall, dsT1, dsT2, dsMaxDelay }` (builder `AERO_DEFAULTS`, all on).
+
 ---------------------------------------------------------------------------------------------
 ## 3. Vehicle (`src/vehicle/`)
 
@@ -272,6 +322,14 @@ Servo = { name, kind: 'surface'|'tilt', min, max, rate /*rad/s*/, tau /*s*/, ini
 ```
 Servo indices are stable: surfaces reference servos by index; tilt servos list `rotors` and
 `surfaces` they carry.
+
+> Correction (current code, physics audit):
+> - **`VehicleModel` additions:**
+>   - `assemblies: [{ servo, mass, cm, inertia, pivot, hinge, ... }]`: the rigid sub-assemblies each tilt servo turns (F07);
+>   - `aero` (the switches of §2.6).
+> - **`Servo` additions:** tilt servos carry `actuator` (`TILT_SERVO_DEFAULT`: 3.43 N·m stall, 7.5 rad/s, 7.4 V, 5 A, efficiency 0.9, merged with `params.….tilt.servo`; F22).
+> - **Tilt limits:** tilt-servo limits lie inside the strike-free range from `tiltClearanceSweep(model, { stepDeg, marginM, extendDeg })`, with `TILT_STRIKE_MARGIN = 0.010 m`. The range is reported in `derived.propClearance.tilt` and `derived.tiltOk`, and checked by SKY3-012.
+> - **Stall speed:** `derived.vStall` is the clean 1-g estimate from the 2-D airfoil `clmax`. The trim stall speed is `performance.powerCurve().vStall`.
 
 ### 3.2 Params & presets — `presets.js`, `schema.js`, `builder.js`, `massprops.js`
 * `PRESETS`: array of 7 param objects (ids below). `getPreset(id)` returns a deep copy.
@@ -382,6 +440,13 @@ allocated with WLS around the filtered actuator state; FW thrust row may be abso
 current actuator Fx). Mode weights (Wv) per mode: MC `[Fx:0|tailsitter 10, Fy:0, Fz:10|tailsitter 0, L:100, M:100, N:5]`,
 transition `[3,0,10,100,100,5]`, FW `[3,0,0,100,100,20]`.
 
+> Correction (current code, physics audit; CONTROL.md):
+> - **Sensor packet additions:** `windNED` (the estimate), `windValid`, `windFusing`, `windResetCounter`, `windResetDelta` (D-G7 reset convention) and `Vbatt`. `truthGearTouching` is logged only; the controller ignores it unless `control.landDetector = 'truth-contact'` (A/B).
+> - **Landing:** detected from measured signals (`control.landDetect`).
+> - **INDI:** adds `M_asm = −ḣ_rel,f` for moving assemblies.
+> - **Airplane-mode allocation** follows `control.fwDiffThrust` (`'auto' | 'off' | 'yaw' | 'on' | { roll, pitch, yaw }`; shared primitives `FW_POLICY`, `parseFwDiffThrust` and `surfaceAuthority` in `effectiveness.js`).
+> - **α protections** use `aero.flapStallAlpha` at the measured flap positions (D-G17).
+
 Transition params (per preset):
 ```js
 transition = { vTrans, vBlend, tiltP1 /*0..1 fraction of hover→cruise*/, tiltRate /*rad/s*/, tiltSchedule /*[[V, frac],...]*/,
@@ -392,7 +457,7 @@ transition = { vTrans, vBlend, tiltP1 /*0..1 fraction of hover→cruise*/, tiltR
 ---------------------------------------------------------------------------------------------
 ## 5. Simulation (`src/sim/`) (integration wave)
 
-> Correction (current code): the constructor option is `missionType` (plus `missionOpts`, `sensors`, `plant`). `SensorModel` adds noise, delay, pitot errors and navigation-estimate errors (profiles `realistic` default, `ideal`); `plant` perturbs the simulated aircraft only. See `docs/VALIDATION.md` §4. The summary object also differs from the sketch below: it has `totalWh`, `front`, `back`, `touchdownWorst`, `gustHold` and steady-power fields, and no `totals`, `landedVz` or `maxTiltErr` (see `Simulator.summary()`). `runMission` returns `{ sim, log, summary }`.
+> Correction (current code): the constructor option is `missionType` (plus `missionOpts`, `sensors`, `plant`). `SensorModel` adds noise, delay, pitot errors and navigation-estimate errors (profiles `realistic` default, `ideal`); `plant` perturbs the simulated aircraft only. See `docs/VALIDATION.md` §5. The summary object also differs from the sketch below: it has `totalWh`, `front`, `back`, `touchdownWorst`, `gustHold` and steady-power fields, and no `totals`, `landedVz` or `maxTiltErr` (see `Simulator.summary()`). `runMission` returns `{ sim, log, summary }`.
 ```js
 export class Simulator {
   constructor(model, { env: { tempC, elevation, wind: {...} }, mission, seed, realtime })
@@ -404,6 +469,16 @@ TelemetryFrame = { t, mode, phase, pos, vel, q, euler, omega, airspeed, groundsp
   rotors:[{rpm, thrust, power, current, duty}], servos:[rad], tiltDeg:[], Pbus, Pavionics, Vbatt, Ibatt, soc, usedWh,
   wingLift, rotorLift, wind:[3], saturation, transition }
 ```
+
+> Correction (current code, physics audit):
+> - **Simulator options:** `dt`, `ctrlHz` (or `ctrlEvery`), `logHz`, `initialSoc` (fraction of `C_nom`), `packTempC` (also accepted by `reset(opts)`), `faults` (rotor `{ rotor, kind: 'fail' | 'degrade', thrustFrac, at }` and servo `{ servo, kind: 'servo-jam' | 'servo-slow' | 'servo-float', rateFrac?, at }`, `src/sim/faults.js`), and the sensor profile `'degraded'`.
+> - **Summary additions:**
+>   - run checks: `integrity`, `extrema` (physics-step load factor, rates, rpm, peak currents), `limitExposure` (`battery`, `servo`, `propStrike`), `rotorValidity` (weight-seconds per flag, `offTableStoppedBladeWs`, `vrsAveraged`);
+>   - servos, landing and faults: `servoLoads`, `landDetection`, `faults`;
+>   - battery: `battery.initialSocEc`, `initialPackTempC`, `initialUsedAh`;
+>   - status: `resultStatus` (simulator-level checks only).
+> - **Exports:** `RESULT_STATUSES`, `RESULT_LIMITS`, `SIM_DEFAULTS`, `VRS_WAKE_REVS` (20), `VRS_WAKE_REVS_LONG` (50), `VRS_AVG_MAX_S`, `VRS_CORE`, `resultChecks(summary)`, `resultStatus(checks)`, `scoreRun(verdict)`, `domainRobustVerdict(runs, decide)` and `statusCounts(runs)`. These implement the status precedence and the D-G1 / D-G1b scoring of PHYSICS.md §12.
+> - **Validation:** `scripts/validate.js` `evaluateRun` adds the mission criteria; `--check` exits 3 when stored results are stale.
 
 ---------------------------------------------------------------------------------------------
 ## 6. Analysis (`src/analysis/`) (integration wave)
@@ -432,6 +507,15 @@ endurance & range estimate, T/W, disk loading, stall speed), `tradestudy.js` (sc
 user-adjustable weights), `requirements.js` (SKY3 compliance checks that the sim can evaluate:
 001 endurance, 002 autonomous transition both ways, 004 load factor, 007 CG/static margin, 008 temp
 & gust, 009 T/W ≥ 1.8 + hover gust hold, 012 prop clearance, 014 transport, 017 payload, 019 footprint, 020 touchdown ≤ 1.5 m/s).
+
+> Correction (current code, physics audit; PHYSICS.md §11):
+> - **Trim** (`trimAt`, `fwTrim`, `bestTrimAt`): returns `status: 'feasible' | 'infeasible' | 'not-converged'` with `statusReason`, normalised residuals and the violated constraints. Feasibility includes rotor (`|Ω̇|/Ω ≤ 1e-3 s⁻¹`) and electrical equilibrium (bus `'ok'`, `I ≤ IdisCont`, `V ≥ Vcut`, power residual ≤ 1e-6). Other entry points: `trimBranches(trims)` lists the distinct solutions, `fwMotorOutTrim(ctx, V, rotorsOut)` lets bank and sideslip vary, and `evaluateTrim` re-evaluates a converged point with full details. The cruise trim follows `control.fwDiffThrust`.
+> - **Budgets** (`enduranceEstimate`, `enduranceBudget`, `enduranceThermal`, `missionProfileBudget`): integrate charge and temperature with RK4 and bisection-located events. They return `status: 'complete' | 'infeasible' | 'partial'`, `limitsOk`, a charge reserve (`reserveFrac`, default 0.2, also in hover minutes and Wh) and the landing state with its static T/W.
+> - **Requirements:** SKY3-009a fails for take-off T/W < 1.8 or moment-balanced landing T/W < 1.3, and warns for landing T/W < 1.8. SKY3-012 includes the strike-free tilt range (≥ 10 mm). SKY3-001 turns a pass into a warn when the budget's `limitsOk` is false.
+> - **New modules:**
+>   - `authority.js`: `designAuthority`, `analysePoint`, `maxWrench`, `linearize`, `openLoopModes`, `timeDomainCheck`, `cruiseMotorOut`, `AUTHORITY_REQUIREMENTS`; control-authority screen.
+>   - `liftingline.js`: `weissinger`, `prandtlLiftingLine`, `compareWing`, `KROO_KV`; finite-wing cross-check.
+>   - `uncertainty.js`: `REGISTRY`, `makePlan`, `latinHypercube`, `evaluateDraw`, `summarize`, `cruiseDragBudget`, `wingCalibration`; parameter registry, uncertainty study and drag budget.
 
 ---------------------------------------------------------------------------------------------
 ## 7. UI (`src/ui/`, `index.html`)

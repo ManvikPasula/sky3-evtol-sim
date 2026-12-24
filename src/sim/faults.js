@@ -54,8 +54,9 @@
 //                 friction and the surface weight, and the surface stays where it was. The surface then follows the target
 //                 with the servo's own lag τ (a free surface at speed is aerodynamically stiff: its natural frequency is far
 //                 above the rigid-body modes) and stops at the travel limits. Flutter of a free surface is NOT modelled.
-//                 Surface servos only: a tilt mechanism's hinge moment (thrust line vs pivot, nacelle weight, gyroscopic and
-//                 aero moments) is not modelled, so 'servo-float' on a tilt servo is rejected.
+//                 Surface servos only: model.js computes the torque a tilt servo must apply to DRIVE its assembly (F22:
+//                 thrust line vs pivot, nacelle weight, gyroscopic and aero moments), but a FREE (floating) tilt assembly
+//                 would need its own pivot dynamics, which are not modelled, so 'servo-float' on a tilt servo is rejected.
 
 import { inducedInflow, buildRotorTable } from '../physics/rotor.js';
 
@@ -160,7 +161,7 @@ export function normalizeFaults(faults, model) {
         out.rateFrac = k;
       }
       if (kind === 'servo-float') {
-        if (model.servos[servo].kind === 'tilt') throw new Error(`${where}: 'servo-float' is modelled for control surfaces only (no tilt-mechanism hinge-moment model)`);
+        if (model.servos[servo].kind === 'tilt') throw new Error(`${where}: 'servo-float' is modelled for control surfaces only (no free tilt-assembly pivot dynamics)`);
         const r = f.floatRatio ?? FLOAT_RATIO, q = f.floatMinQ ?? FLOAT_MIN_Q;
         if (!(Number.isFinite(r) && r >= 0 && r <= 2)) throw new Error(`${where}: floatRatio must be in [0, 2]`);
         if (!(Number.isFinite(q) && q >= 0)) throw new Error(`${where}: floatMinQ must be ≥ 0 Pa`);

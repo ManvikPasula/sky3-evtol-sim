@@ -33,7 +33,7 @@ import { LowPass2Vec, LowPass1 } from '../core/filters.js';
 import { rotorAero, omegaForThrust, rotorAxisAndHub } from '../physics/rotor.js';
 import { kvToKt } from '../physics/motor.js';
 import { fullThrottleOmega } from '../physics/propulsion.js';
-import { liftingSurfaceCoeffs } from '../physics/aero.js';
+import { liftingSurfaceCoeffs, flapStallAlpha } from '../physics/aero.js';
 import { wlsAlloc } from './allocator.js';
 import { AttitudeController, attitudeFromThrustAndYaw } from './attitude.js';
 import { McPositionController } from './mc.js';
@@ -241,6 +241,29 @@ export class FlightController {
   }
 
   /**
+   * Wind-estimate RESET handling (D-G7, the PX4 estimator-reset convention: the estimator publishes a reset counter and the
+   * reset delta, and every consumer shifts its states / setpoints by the delta instead of treating the re-estimate as a
+   * change of the measured quantity). A wind reset (first airspeed fusion, SensorModel._windStep) re-estimates ŵ — the
+   * air does not change — so the controller's air-velocity filters (fAir, body axes: v̂_air = R(q̂)ᵀ(v̂ − ŵ)) are shifted by
+   * −R(q̂)ᵀ Δŵ: the filtered air velocity and the controller's wind (v̂ − R v̂_air) take the new estimate at once and no
+   * filtered transient (from the old to the new estimate) reaches the guidance — the along-track wind of the front
+   * transition passes continuously from the pitot-based value (wind invalid) to the estimate. Setpoints computed from ŵ
+   * (crab heading, along-track speed target) stay rate-limited as before; no gain changes. c.windResetHandling = false:
+   * the former behaviour (A/B only).
+   */
+  _windResetHandler(s) {
+    const rc = s.windResetCounter | 0;
+    if (rc === (this._windResets | 0)) return;
+    this._windResets = rc;
+    const d = s.windResetDelta;
+    if (!d || this.c.windResetHandling === false || !this.airInit) return;
+    const db = qRotateInv(s.q, d);
+    for (let k = 0; k < 3; k++) this.fAir[k].y -= db[k];
+    this.windResetLast = { t: s.t, delta: [...d], count: rc };
+    this.events.push({ t: s.t, type: 'wind-estimate-reset', delta: d.map((x) => +x.toFixed(3)) });
+  }
+
+  /**
    * Air data. `airspeed` (TECS, tilt schedule, transition triggers) is the pitot reading (body-x flow, no reverse-
    * flow reading), smoothed with τ = airTau. `airVelBody` (rotor inflow, surface effectiveness, crab, tailsitter
    * flight-path angle) is the nav filter's air-relative velocity v − ŵ, also smoothed; the wind estimate is kept
@@ -283,7 +306,11 @@ export class FlightController {
     this.tMode += dt;
     // LEGACY A/B switch only (c.landDetector = 'truth-contact'): the former true gear-contact flag; never used otherwise
     this._truthTouch = this.c.landDetector === 'truth-contact' ? !!sensorsIn.truthGearTouching : false;
+    this._windResetHandler(sensorsIn);
     const sensors = this._airData(dt, sensorsIn);
+    // measured servo positions of this tick for the flap-dependent wing-stall reference (_wingAlpha, D-G17)
+    this._waServo = sensorsIn.servo || null;
+    this._waTick = (this._waTick || 0) + 1;
     const R = (v) => qRotate(sensors.q, v);
     const Rt = (v) => qRotateInv(sensors.q, v);
     const euler = qToEuler(sensors.q);
@@ -307,7 +334,8 @@ export class FlightController {
 
     // ---- sensor processing + filtered INDI feedback
     const est = this._rotorEstimates(sensors);
-    const Tmeas = Float64Array.from(est.T, (x) => Math.max(0, x));
+    const Tmeas = new Float64Array(est.T.length);
+    for (let i = 0; i < Tmeas.length; i++) Tmeas[i] = Math.max(0, est.T[i]);
     const wG = Float64Array.from(this.fGyro.update(sensors.omega));
     const sfF = Float64Array.from(this.fSf.update(sensors.specificForce));
     const TF = this.fT.update(Tmeas);
@@ -350,7 +378,9 @@ export class FlightController {
     if (this.phys && this.phys.massProperties && this.model.assemblies && this.model.assemblies.length) {
       const SFc = Float64Array.from(SF);
       if (this.SFprev) {
-        const h = this.phys.massProperties(SFc, Float64Array.from(SFc, (x, j) => (x - this.SFprev[j]) / dt)).hRel;
+        const SFr = new Float64Array(SFc.length);
+        for (let j = 0; j < SFr.length; j++) SFr[j] = (SFc[j] - this.SFprev[j]) / dt;
+        const h = this.phys.massProperties(SFc, SFr).hRel;
         if (this.hRelPrev) for (let k = 0; k < 3; k++) Masm[k] = -(h[k] - this.hRelPrev[k]) / dt;
         this.hRelPrev = h;
       }
@@ -1469,7 +1499,7 @@ export class FlightController {
     let lo = -4 * DEG;
     if (this._polarAlphaMax === undefined) {
       let aMax = lo, cMax = -Infinity;
-      for (let a = lo; a <=this._wingAlpha().alphaLim + 6 * DEG; a += 0.25 * DEG) {
+      for (let a = lo; a <= this._wingAlpha().alphaLimClean + 6 * DEG; a += 0.25 * DEG) {
         const cl = pol.coeffs(a).CL;
         if (cl > cMax) { cMax = cl; aMax = a; }
       }
@@ -1602,25 +1632,69 @@ export class FlightController {
   }
 
   /**
-   * Wing stall reference (cached): α_lim = min over the lift-carrying surfaces ('wing', and 'rearwing' of a tandem)
-   * of (α_stall − incidence) − 3°, in terms of the body AoA plus the wing tilt servo angle (the physics adds the raw
+   * Wing stall reference: α_lim = min over the strips of the lift-carrying surfaces ('wing', and 'rearwing' of a tandem)
+   * of (α_stall,strip − incidence) − 3°, in terms of the body AoA plus the wing tilt servo angle (the physics adds the raw
    * tilt servo angle to the wing incidence). range = hover-to-cruise tilt travel (tilt-wing), vs = 1-g V_s (SL).
+   * α_stall,strip is the PLANT's flap-dependent stall angle (aero.js flapStallAlpha, F15: α0⁺ − k_s τ δ_K) at the measured
+   * flap / flaperon / aileron positions of this tick (D-G17): a TE-down flap stalls its strips earlier (plain flap E 0.25
+   * at 20°: ≈ 2.7°), and a reference built on the clean α_stall let the tilt-wing's α protections hold the flapped strips
+   * past their stall in the back transition (calm: stalled-load 0.47, 4.96 m balloon). alphaLimClean = the flap-free value.
+   * The surface list is cached; the flap part is re-evaluated once per control tick.
    */
   _wingAlpha() {
-    if (this._wa !== undefined) return this._wa;
-    let alphaLim = Infinity, range = 0, tiltServo = -1;
-    for (const sf of this.model.surfaces) {
-      if ((sf.group !== 'wing' && sf.group !== 'rearwing') || !sf.airfoil?.alphaStall) continue;
-      alphaLim = Math.min(alphaLim, sf.airfoil.alphaStall - (sf.incidence || 0) - 3 * DEG);
-      if (sf.tiltServo >= 0) {
-        if (tiltServo < 0) tiltServo = sf.tiltServo;
-        const sv = this.model.servos[sf.tiltServo];
-        range = Math.max(range, Math.abs((sv.hoverAngle ?? 0) - (sv.cruiseAngle ?? 0)));
+    if (this._wa === undefined) {
+      let alphaLim = Infinity, range = 0, tiltServo = -1;
+      const surf = [];
+      for (const sf of this.model.surfaces) {
+        if ((sf.group !== 'wing' && sf.group !== 'rearwing') || !sf.airfoil?.alphaStall) continue;
+        alphaLim = Math.min(alphaLim, sf.airfoil.alphaStall - (sf.incidence || 0) - 3 * DEG);
+        if (sf.flaps && sf.flaps.length) surf.push(sf);
+        if (sf.tiltServo >= 0) {
+          if (tiltServo < 0) tiltServo = sf.tiltServo;
+          const sv = this.model.servos[sf.tiltServo];
+          range = Math.max(range, Math.abs((sv.hoverAngle ?? 0) - (sv.cruiseAngle ?? 0)));
+        }
+      }
+      const vs = this.model.derived?.vStall;
+      this._waSurf = surf;
+      this._wa = Number.isFinite(alphaLim) && vs > 0 ? { alphaLim, alphaLimClean: alphaLim, range, vs, tiltServo } : null;
+    }
+    const wa = this._wa;
+    if (wa && this._waSurf.length && this._waAt !== this._waTick) {
+      this._waAt = this._waTick;
+      wa.alphaLim = wa.alphaLimClean;
+      const sp = this._waServo;
+      if (sp) {
+        for (const sf of this._waSurf) {
+          // per strip, exactly as the plant (aero.js surfaceForces): δ_eff = Σ τ·gain·δ over the flaps covering it; τ of the
+          // strip = the flap's τ, or for genuinely mixed τ the |δ|-weighted mean snapped to the plant's 1e-6 grid
+          const n = sf.strips ? sf.strips.length : 0;
+          if (!this._waBuf || this._waBuf.n < n) {
+            const m = Math.max(n, 64);
+            this._waBuf = { n: m, dE: new Float64Array(m), tW: new Float64Array(m), w: new Float64Array(m), t1: new Float64Array(m), mixed: new Uint8Array(m) };
+          }
+          const { dE, tW, w, t1, mixed } = this._waBuf;
+          for (let i = 0; i < n; i++) { dE[i] = 0; tW[i] = 0; w[i] = 0; mixed[i] = 0; }
+          for (const fl of sf.flaps) {
+            const d = (fl.gain === undefined ? 1 : fl.gain) * (sp[fl.servo] || 0);
+            if (!d) continue;
+            const ad = Math.abs(d);
+            for (const i of fl.strips) {
+              if (i < 0 || i >= n) continue;
+              if (w[i] === 0) t1[i] = fl.tau; else if (fl.tau !== t1[i]) mixed[i] = 1;
+              dE[i] += fl.tau * d; tW[i] += fl.tau * ad; w[i] += ad;
+            }
+          }
+          for (let i = 0; i < n; i++) {
+            if (!(dE[i] > 0)) continue;   // TE-up / no flap: the positive stall is not earlier
+            const tauS = mixed[i] ? Math.round((tW[i] / w[i]) * 1e6) * 1e-6 : t1[i];
+            const a = flapStallAlpha(sf, dE[i], tauS) - (sf.incidence || 0) - 3 * DEG;
+            if (a < wa.alphaLim) wa.alphaLim = a;
+          }
+        }
       }
     }
-    const vs = this.model.derived?.vStall;
-    this._wa = Number.isFinite(alphaLim) && vs > 0 ? { alphaLim, range, vs, tiltServo } : null;
-    return this._wa;
+    return wa;
   }
 
   // -------------------------------------------------------------------------------------------- allocation

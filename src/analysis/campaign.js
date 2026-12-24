@@ -18,12 +18,25 @@
 //
 // Every design flies at its own design cruise speed (tailsitter 18 m/s, others 17 m/s) unless the group varies speed.
 // Off-design variants keep each design's own motors and props. Nothing is tuned per design.
+//
+// campaign-3 (re-run on the audited physics, docs/campaign-updated/README.md):
+//   SCORING (lead decision D-G1)  every flown run records its result status, missionPass, operational-limit violations and VRS
+//                       exposure; success = the row's criterion (mission criteria, hold < 2 m, safe landing) AND no operational-
+//                       limit violation AND no numerical / solver failure; a run whose only problem is a rotor-model-domain
+//                       flag (DOMAIN-only) is scored on its criterion, and every decision is re-taken with those runs counted
+//                       as failures: a row whose verdict changes reads "not established (model domain)" and is not counted.
+//   NEW GROUPS          G14 servo faults, G15 model-form sensitivity (not scored), G16 low-charge cold-soaked landing,
+//                       G17 reported margins (not scored); G11 adds paired Latin-hypercube joint plant draws from the
+//                       uncertainty registry; G8 / G9 seeds 3 → 6 and 2 → 4 (appended; common random numbers).
+//   UNCERTAINTY         attachUncertainty(): the uncertainty study's paired interval and P(rank 1) next to every energy /
+//                       endurance row (docs/uncertainty/results.json; the 3 % tie floor stays the decision rule).
 
 import { G0 } from '../core/math.js';
 import { getPreset } from '../vehicle/presets.js';
 import { buildVehicle } from '../vehicle/builder.js';
 import { createBattery } from '../physics/battery.js';
-import { Simulator } from '../sim/simulator.js';
+import { Simulator, scoreRun, statusCounts } from '../sim/simulator.js';
+import { createPhysics } from '../physics/model.js';
 import { buildMission, estimateMissionTime } from '../sim/mission.js';
 import { makeTrimContext, trimHover, fwTrim } from './trim.js';
 import {
@@ -31,13 +44,22 @@ import {
 } from './performance.js';
 import { evaluatePreset, MISSION_SENSORS } from './tradestudy.js';
 import { checkRequirements } from './requirements.js';
+import { makePlan, latinHypercube, drawValues, applyValues, REGISTRY as UNC_REGISTRY } from './uncertainty.js';
+import { designAuthority } from './authority.js';
 
 // ------------------------------------------------------------------------------------------------ constants
 /** Bump when the run executors / metric extraction change (part of every cache key, with the simulator source hash). */
-export const CAMPAIGN_VERSION = 'campaign-2';
+export const CAMPAIGN_VERSION = 'campaign-3';
 export const DESIGNS = Object.freeze(['tilt-2p2', 'quadplane', 'tailsitter-quad']);
 export const DESIGN_SHORT = Object.freeze({ 'tilt-2p2': 'tilt-2p2', quadplane: 'quadplane', 'tailsitter-quad': 'tailsitter' });
 export const DEFAULT_SEEDS = Object.freeze([0, 5, 9]);
+/**
+ * campaign-3 seed extensions (appended; the first seeds are the campaign-2 ones, so every previously scored cell keeps its
+ * runs). New offsets avoid validate.js's robustness seeds (0/5/9/13), the probe's fresh seeds (17/23) and any collision of
+ * the per-direction wind seeds (base + offset, windEnv) with another direction's.
+ */
+export const G8_SEEDS = Object.freeze([0, 5, 9, 101, 211, 307]);
+export const G9_SEEDS = Object.freeze([0, 5, 101, 401]);
 export const OPS_WIND = 6.5;                 // m/s, normal-operations wind (team requirement)
 /** Decision rules (fixed before the campaign was run; docs/campaign/README.md §Statistics). */
 export const RULES = Object.freeze({
@@ -68,7 +90,7 @@ export function nominalInfo(id) {
     designCache.set(id, {
       id, mass: m.mass, cgX: m.cgDatum[0], cgZ: m.cgDatum[2], staticMargin: m.derived.staticMargin ?? m.derived.staticMarginEst ?? null,
       cruiseV: p.control?.cruiseSpeed ?? 17, payload: p.mass?.payload ?? 1.5, batteryP: p.battery?.P ?? null, batteryMass: m.derived.batteryMass, nRotors: m.rotors.length,
-      vStallCtrl: m.derived.vStall ?? null, fwVsFloor: m.control?.fwVsFloor ?? 1.25,
+      vStallCtrl: m.derived.vStall ?? null, fwVsFloor: m.control?.fwVsFloor ?? 1.25, fwDiffThrust: m.control?.fwDiffThrust ?? p.control?.fwDiffThrust ?? null,
     });
   }
   return designCache.get(id);
@@ -283,15 +305,29 @@ export function keyFields(spec) {
     env: spec.env ? canonicalEnv(spec.env) : null, mission: spec.mission ?? null, seed: spec.seed ?? 0,
     sensors: spec.sensors ?? null, faults: spec.faults?.length ? spec.faults : null, plant: spec.plant ?? null,
     maxTime: spec.maxTime ?? null, steady: !!spec.steady,
+    // campaign-3: model-form switches (G15: params paths set before the build) and the initial battery state (G16); absent
+    // (undefined, dropped by stableStringify) on every other run
+    modelForm: spec.modelForm ?? undefined, initial: spec.initial ?? undefined,
   };
 }
 export function runKey(spec, versionTag = CAMPAIGN_VERSION) { return hashString(`${versionTag}|${stableStringify(keyFields(spec))}`); }
 
-/** Rough wall-clock cost of a run (s, one core) for ETA and longest-first scheduling. */
+/**
+ * Wall-clock cost of a run (s, one core) for ETA and longest-first scheduling. Calibrated on the audited physics (campaign-3
+ * smoke run and the speed-up engineer's timing, one worker on this 4-core machine): flown = 0.6 s set-up + wall seconds per
+ * simulated second of the design (tilt-2p2 ≈ 0.089, quadplane ≈ 0.066, tailsitter ≈ 0.065: the tilt-2p2 has the most strips
+ * and servos); trim kinds measured (quick evaluatePreset ≈ 2.3–2.9 s; designAuthority 3–9 s).
+ */
+export const COST_FLOWN_S_PER_SIM_S = Object.freeze({ 'tilt-2p2': 0.089, quadplane: 0.066, 'tailsitter-quad': 0.065 });
+export const COST_TRIM_S = Object.freeze({ design: 3.2, speeds: 2.0, basis: 3.5, thermal: 2.5, margins: 9.5 });
+/** Pessimistic planning factor for --list (not part of any result): the two campaign-3 quick smokes (119 runs, 2 workers;
+ *  Σ run walls vs 776 s estimated) ran 1.35× (1047 s, other jobs holding the 4-core load average at ≈ 6.5) and 0.92×
+ *  (718 s, load ≈ 5) of this calibration on the shared machine. */
+export const COST_SHARED_FACTOR = 1.35;
 export function estimateCost(spec) {
-  if (spec.method === 'trim') return { design: 1.5, speeds: 1.2, basis: 2.5, thermal: 1.5 }[spec.trim?.kind] ?? 1.5;
+  if (spec.method === 'trim') return COST_TRIM_S[spec.trim?.kind] ?? 3;
   const t = spec.expectSimS ?? spec.maxTime ?? 120;
-  return 0.5 + t / 16;
+  return 0.6 + t * (COST_FLOWN_S_PER_SIM_S[spec.design] ?? 0.08) + (spec.plant?.joint ? 2 : 0);
 }
 
 /**
@@ -314,6 +350,7 @@ export function makeRun(o, versionTag = CAMPAIGN_VERSION) {
     trim: o.trim ?? null, env: o.env ? canonicalEnv(o.env) : null, mission: o.mission ?? null, seed: o.seed ?? 0,
     sensors: o.method === 'flown' ? (o.sensors ?? 'realistic') : null, faults: o.faults ?? [], plant: o.plant ?? null,
     maxTime: o.method === 'flown' ? (o.maxTime ?? 300) : null, steady: !!o.steady, tags: o.tags ?? {}, expectSimS: o.expectSimS ?? null,
+    ...(o.modelForm ? { modelForm: o.modelForm } : {}), ...(o.initial ? { initial: o.initial } : {}),
   };
   spec.key = runKey(spec, versionTag);
   spec.cost = estimateCost(spec);
@@ -347,6 +384,11 @@ export function trimDesignMetrics(design, variant, env, opts = {}) {
     transportOk: d.transport ? !!d.transport.ok : null, transportSummary: d.transport?.summary ?? null, transportFailures: d.transport?.failures ?? null,
     packagingOk: d.packaging ? !!d.packaging.ok : null, packagingIssues: d.packaging?.issues ?? [],
     packTempHotMaxC: m.packTempHotMaxC,
+    // campaign-3 (audit F20 / F25: landing-state thrust margin and endurance feasibility of the endurance study)
+    twLanding: fin(m.twLanding), twBalancedLanding: fin(m.twBalancedLanding), twLandingMin: fin(m.twLandingMin),
+    reserveHoverMin: fin(m.reserveHoverMin), reserveWh: fin(m.reserveWh), enduranceStatus: m.enduranceStatus ?? null,
+    enduranceLimitsOk: m.enduranceLimitsOk ?? null, enduranceViolations: m.enduranceViolations ?? [], landingSocEc: fin(m.landingSocEc),
+    landingPackTempC: fin(m.landingPackTempC), hoverTrimStatus: m.hoverTrimStatus ?? null, cruiseTrimStatus: m.cruiseTrimStatus ?? null,
     reqFail: reqs.filter((q) => q.status === 'fail').map((q) => q.id), reqWarn: reqs.filter((q) => q.status === 'warn').map((q) => q.id),
     variantInfo: info.growth ? { growth: info.growth } : null,
   };
@@ -464,6 +506,36 @@ export function trimThermalMetrics(design, opts = {}) {
 }
 
 /**
+ * G17: control-authority margins of the nominal design (src/analysis/authority.js designAuthority: trimmed points over the
+ * hover / transition corridor / airplane envelope, available ÷ required moment per axis, collective margin, linearised modes,
+ * cruise motor-out trim). Reduced to the reported quantities: hover yaw, +15 % mass collective, end-of-conversion pitch, the
+ * worst transition / airplane axis, the speed–pitch divergence of the cruise modes and the motor-out verdict.
+ */
+export function trimMarginsMetrics(design) {
+  const model = buildVehicle(getPreset(design));
+  const a = designAuthority(model, { buildVehicle });
+  const pt = (re) => (a.points || []).find((p) => re.test(p.label || '')) || null;
+  const fr = (p, k, side = 'min') => (p && p.fraction && Array.isArray(p.fraction[side]) ? fin(p.fraction[side][k]) : null);
+  const hn = pt(/^hover nominal/), hm = pt(/^hover \+15/), hc = pt(/^hover -10/), p2 = pt(/^P2 end/);
+  const ax = (s) => (s ? Object.fromEntries(['roll', 'pitch', 'yaw'].map((k) => [k, s[k] ? { fraction: fin(s[k].fraction), point: s[k].point ?? null } : null])) : null);
+  const sumOf = (k) => { const s = a.summary?.[k]; return s ? { ...ax(s), collectiveG: fin(s.collective?.g), collectivePoint: s.collective?.point ?? null, noTrim: s.noTrim ?? [], insufficient: (s.insufficient || []).map((x) => ({ point: x.point, axis: x.axis, fraction: fin(x.fraction) })) } : null; };
+  const lon = a.modes?.['cruise 1']?.longitudinal || [];
+  const div = lon.find((x) => x.stable === false && !(Math.abs(x.im) > 1e-9));
+  const mo = a.motorOut || null;
+  return {
+    hoverNominal: hn ? { roll: fr(hn, 0), pitch: fr(hn, 1), yaw: fr(hn, 2), collectiveG: fin(hn.collective?.g) } : null,
+    hoverMass15: hm ? { roll: fr(hm, 0), pitch: fr(hm, 1), yaw: fr(hm, 2), collectiveG: fin(hm.collective?.g) } : null,
+    hoverColdLowSoc: hc ? { roll: fr(hc, 0), pitch: fr(hc, 1), yaw: fr(hc, 2), collectiveG: fin(hc.collective?.g) } : null,
+    endOfConversion: p2 ? { label: p2.label, pitchUp: fr(p2, 1, 'pos'), pitchDown: fr(p2, 1, 'neg'), roll: fr(p2, 0), yaw: fr(p2, 2) } : null,
+    summary: { hover: sumOf('hover'), transition: sumOf('transition'), airplane: sumOf('airplane') },
+    speedPitchDivergence: div ? { label: div.label ?? null, sigma: fin(div.re), doubleS: fin(div.doubleS) } : null,
+    cruiseModes: lon.map((x) => ({ label: x.label ?? null, re: fin(x.re), im: fin(x.im), stable: !!x.stable, doubleS: fin(x.doubleS) })),
+    motorOut: mo ? { applicable: !!mo.applicable, rotorName: mo.rotorName ?? null, verdict: mo.verdict ?? null, reason: mo.reason ?? null, trimFeasible: mo.trim ? !!mo.trim.feasible : null, minFraction: fin(mo.fraction?.minAll), axis: mo.fraction?.axis ?? null, fwPolicy: mo.trim?.fwPolicy ? { mode: mo.trim.fwPolicy.mode ?? null, stage2: mo.trim.fwPolicy.stage2 ?? null } : null } : null,
+    authorityWallS: fin(a.wallS),
+  };
+}
+
+/**
  * Post-touchdown spin-down tip-over (diagnostic): crash 'inverted near ground' within 3 s after a touchdown whose first
  * contact was soft (≤ 1.5 m/s sink) and upright (≤ 15°) — the aircraft tipped over on its gear during the controller's
  * open-loop 'landed' collective ramp (see G12 sensitivity table), not in flight.
@@ -498,16 +570,24 @@ const BACK_CHECKS = new Set(['back-alt-loss', 'back-balloon', 'back-stall', 'tra
 const BACK_LIMIT_M = 3;   // validate.js LIMITS.backAltLoss / backAltGain (diagnostic comparison only; not used to score)
 
 /** Not-scored table: runs with an instant back hand-over, per design × condition (empty when there are none). */
-function instantBackTable(ctx, runs, condOf, title) {
+export function instantBackTable(ctx, runs, condOf, title) {
   const rows = [];
   const conds = [...new Set(runs.map(condOf))];
   for (const d of ctx.designs) for (const c of conds) {
     const ms = runs.filter((s) => s.design === d && condOf(s) === c).map((s) => M(ctx, s)).filter(Boolean);
     const ib = ms.map((m) => ({ m, h: instantBackHandover(m) })).filter((x) => x.h);
     if (!ib.length) continue;
-    const onlyBack = ib.filter(({ m }) => m.pass === false && (m.failures || []).length && m.failures.every((f) => BACK_CHECKS.has(f)) && !(m.aborts || []).length);
+    // campaign-3 (D-G1): failures can now hold operational-limit, model-domain, numerical and solver gate names next to the
+    // mission checks. "Failing only on the back checks" = every MISSION-category failure is a back-transition check, no
+    // operational-limit violation, no numerical / solver failure and no abort; a model-domain flag is ignored here as in the
+    // primary pass (the domain-robustness of the scored rows is checked on the rows themselves)
+    const onlyBack = ib.filter(({ m }) => {
+      const sc = scoreRun(m);
+      const mf = (m.reasons ? m.reasons.filter((r) => r.category === 'mission').map((r) => r.name) : (m.failures || []));
+      return !!sc && !sc.passIgnoringDomain && !sc.limitViolation && !sc.invalid && mf.length > 0 && mf.every((f) => BACK_CHECKS.has(f)) && !(m.aborts || []).length;
+    });
     const within = onlyBack.filter(({ h }) => h.hoverAltLoss != null && h.hoverAltLoss < BACK_LIMIT_M && h.hoverAltGain != null && h.hoverAltGain < BACK_LIMIT_M);
-    const k = ms.filter((m) => m.pass === true).length;
+    const k = ms.filter(passOk).length;
     const mx = (f) => fmt(Math.max(...ib.map(({ h }) => f(h) ?? -Infinity)), 1);
     rows.push([DESIGN_SHORT[d], c, `${ib.length}/${ms.length}`, `${onlyBack.length}`, `${mx((h) => h.hoverAltLoss)} / ${mx((h) => h.hoverAltGain)}`, `${k}/${ms.length} → ${k + within.length}/${ms.length}`]);
   }
@@ -586,25 +666,132 @@ export function flownMetrics(s, sim, log, spec, evaluateRun) {
   m.peakCellCurrentA = fin(s.extrema?.peakCellCurrentA);
   m.maxLoadGStep = fin(s.extrema?.physicsStep?.maxLoadGAir);
   m.outcome = outcomeClass(m);
+  // campaign-3 (D-G1 / D-G1b): scoring flags, limit violations, VRS exposure, servo loads and the initial battery state
+  const sc = m.pass == null && !m.status ? null : scoreRun(m);
+  m.score = sc ? { outcome: sc.outcome, passIgnoringDomain: sc.passIgnoringDomain, limitViolation: sc.limitViolation, modelDomain: sc.modelDomain, domainOnly: sc.domainOnly, invalid: sc.invalid } : null;
+  const fl = runFlags(m);
+  m.limitViolations = fl.limits; m.domainFlags = fl.domain;
+  const va = s.rotorValidity?.vrsAveraged;
+  m.vrs = va ? {
+    avgWs: fin(va.weightSeconds), longWs: fin(va.weightSecondsLongWindow), instWs: fin(va.instantaneousWeightSeconds), coreWs: fin(va.coreWeightSeconds),
+    coreInstWs: fin(va.coreWeightSecondsInstant), minDescentRatio: fin(va.minDescentRatio), minDescentRatioAvg: fin(va.minDescentRatioAvg), worstRotor: va.worstRotor?.rotor ?? null,
+  } : null;
+  m.servoLoads = (s.servoLoads || []).map((x) => ({
+    name: x.name, stallNm: r3(x.stallNm), peakHingeNm: r3(x.peakHingeNm), peakStaticNm: r3(x.peakStaticNm), peakTorqueFrac: r3(x.peakTorqueFrac),
+    staticTorqueFrac: r3(x.staticTorqueFrac), timeSaturatedS: r3(x.timeSaturatedS), timeOverloadS: r3(x.timeOverloadS),
+  }));
+  const b = s.battery;
+  m.battery = b ? {
+    initialSocEc: fin(b.initialSocEc), initialPackTempC: fin(b.initialPackTempC), finalSocEc: fin(b.finalSocEc), minLoadedCellV: fin(b.minLoadedCellV),
+    cutoffCellV: fin(b.cutoffCellV), timeBelowCutoffS: fin(b.timeBelowCutoffS), timeVoltageLimitS: fin(b.timeVoltageLimitS), timeAboveContinuousS: fin(b.timeAboveContinuousS),
+    timeAtCurrentLimitS: fin(b.timeAtCurrentLimitS), shedWh: fin(b.shedWh), packTempEndC: fin(b.packTempEndC), limitsOk: b.limitsOk ?? null,
+    protectionEvents: b.protectionEvents ?? null, brownout: !!b.brownout,
+  } : null;
+  m.plant = s.plant ? { massKg: fin(s.plant.massKg), nominalMassKg: fin(s.plant.nominalMassKg), cgShiftX: fin(s.plant.cgShiftX ?? s.plant.cgShift?.[0]), joint: s.plant.joint ?? null } : null;
   return m;
+}
+
+// ---- G11 joint plant draws (uncertainty registry, paired Latin hypercube)
+/** Registry entries that act on the evaluation only (eval stage: cold-capacity scale, extra hover, transition-energy factor): not flown. */
+export const JOINT_EXCLUDE = Object.freeze(UNC_REGISTRY.filter((e) => e.stage === 'eval').map((e) => e.id));
+const jointPlans = new Map();
+/**
+ * The joint-draw plan: makePlan over ALL three presets (independent of --designs, so a design's draw never depends on which
+ * other designs are selected) without the eval-stage entries, and an lhsN × dims Latin hypercube (seed lhsSeed). Draw i uses
+ * the same u row for every design: a shared-scope parameter takes the same quantile in every design (the same value unless
+ * its distribution is design-specific, e.g. an Oswald factor calibrated per wing), a component-scope one the same value in
+ * every design that uses that component, a design-scope one (installation items) is independent per design, exactly as in
+ * the uncertainty study (paired comparison, common random numbers).
+ */
+export function jointPlan(lhsN, lhsSeed) {
+  const k = `${lhsN}|${lhsSeed}`;
+  if (!jointPlans.has(k)) {
+    const plan = makePlan(DESIGNS.map((d) => getPreset(d)), {}, { exclude: [...JOINT_EXCLUDE] });
+    jointPlans.set(k, { plan, U: latinHypercube(lhsN, plan.dims.length, lhsSeed) });
+  }
+  return jointPlans.get(k);
+}
+/** Perturbed plant model of one design in joint draw joint.draw ({ lhsN, lhsSeed, draw }); values: Map entry → value. */
+export function jointPlantModel(design, joint) {
+  const { plan, U } = jointPlan(joint.lhsN, joint.lhsSeed);
+  const pctx = plan.designs.find((d) => d.id === design);
+  if (!pctx) throw new Error(`jointPlantModel: design ${design} not in the plan`);
+  if (!(joint.draw >= 0 && joint.draw < U.length)) throw new Error(`jointPlantModel: draw ${joint.draw} outside 0…${U.length - 1}`);
+  const values = drawValues(plan, pctx, U[joint.draw]);
+  const { model } = applyValues(plan, pctx, values);
+  return { plant: model, values };
+}
+
+/**
+ * Fly a different PLANT model than the controller's (the Simulator's opts.plant covers only the parametric mismatch cases of
+ * perturbPlantModel): the Simulator is built on the nominal model, then its plant side is replaced the way the constructor
+ * builds a perturbed plant — plant physics instance (the controller keeps its own instance of the nominal model), the plant
+ * rotor / servo records the faults restore on reset, the IMU lever arm (the IMU stays at the nominal CG: offset −Δcg) and
+ * the battery (Simulator._buildEnv builds it from the controller's model; here from the plant's pack). reset() then rebuilds
+ * the state, controller, sensors and mission from scratch. Pinned by tests/campaign.test.js (a plant rebuilt from the same
+ * params reproduces the nominal run exactly; a heavier plant draws more hover power).
+ */
+export function installPlant(sim, plant, info = {}) {
+  const model = sim.model;
+  const cg0 = model.cgDatum || [0, 0, 0], cg1 = plant.cgDatum || cg0;
+  const cgShift = [cg1[0] - cg0[0], cg1[1] - cg0[1], cg1[2] - cg0[2]];
+  let p = plant;
+  if (sim.faultSpecs && sim.faultSpecs.length) p = { ...p, rotors: p.rotors.map((r) => ({ ...r })), servos: p.servos.map((x) => ({ ...x })) };
+  sim.plantModel = p;
+  sim._plantRotors0 = p.rotors.slice();
+  sim._plantServos0 = p.servos.slice();
+  sim.physics = createPhysics(p);
+  sim.plantInfo = { ...info, massKg: p.mass, nominalMassKg: model.mass, cgShift, cgShiftX: cgShift[0], imuOffset: [-cgShift[0], -cgShift[1], -cgShift[2]] };
+  sim.plantPerturbation = { plantModel: info.label || 'replaced' };
+  sim.setSensors(sim.opts.sensors);
+  const base = Object.getPrototypeOf(sim)._buildEnv;
+  sim._buildEnv = function buildEnvPlantBattery() {
+    base.call(this);
+    this.battery = p.battery ? createBattery(p.battery, this.env0.tempC) : null;
+  };
+  sim.reset();
+  return sim;
+}
+
+/** Vehicle params with the run's model-form switches (G15: { 'aero.dynamicStall': false, ... } paths set before the build). */
+export function applyModelForm(params, modelForm) {
+  if (!modelForm) return params;
+  const p = clone(params);
+  for (const [path, v] of Object.entries(modelForm)) {
+    const ks = path.split('.');
+    let a = p;
+    for (let i = 0; i < ks.length - 1; i++) { if (a[ks[i]] == null || typeof a[ks[i]] !== 'object') a[ks[i]] = {}; a = a[ks[i]]; }
+    a[ks[ks.length - 1]] = v;
+  }
+  return p;
 }
 
 /**
  * Fly one mission. Uses the Simulator directly (= runMission) with two additions that do not change the physics:
  * a lower telemetry rate for long missions (memory) and, for fault runs, an early stop once the vehicle has been
- * landed for 5 s (a quad-chute landing would otherwise idle on the ground until maxTime).
+ * landed for 5 s (a quad-chute landing would otherwise idle on the ground until maxTime). campaign-3: spec.modelForm
+ * (model-form switches applied to the vehicle as built: plant and controller model alike, as a params.aero setting would be),
+ * spec.initial ({ soc, packTempC }: Simulator initialSoc / packTempC) and spec.plant.joint (a joint registry draw flown as the
+ * plant; the controller keeps the nominal model).
  */
 export function executeFlown(spec, deps = {}) {
   const { params } = applyVariant(getPreset(spec.design), spec.variant);
-  const model = buildVehicle(params);
+  const model = buildVehicle(applyModelForm(params, spec.modelForm));
   const longRun = (spec.expectSimS ?? spec.maxTime ?? 0) > 900;
   const opts = {
     env: spec.env, missionType: spec.mission.type, missionOpts: spec.mission.opts || {}, sensors: spec.sensors ?? 'realistic',
     seed: 1 + (spec.seed || 0), maxTime: spec.maxTime, logHz: longRun ? 2 : 10,
   };
-  if (spec.plant) opts.plant = spec.plant;
+  const joint = spec.plant && spec.plant.joint;
+  if (spec.plant && !joint) opts.plant = spec.plant;
   if (spec.faults && spec.faults.length) opts.faults = spec.faults;
+  if (spec.initial) { if (spec.initial.soc != null) opts.initialSoc = spec.initial.soc; if (spec.initial.packTempC != null) opts.packTempC = spec.initial.packTempC; }
   const sim = new Simulator(model, opts);
+  if (joint) {
+    if (Object.keys(spec.variant || {}).length || spec.modelForm) throw new Error('joint plant draws are defined on the nominal design only');
+    const { plant } = jointPlantModel(spec.design, joint);
+    installPlant(sim, plant, { label: `joint draw ${joint.draw} (LHS ${joint.lhsN}, seed ${joint.lhsSeed})`, joint: { ...joint } });
+  }
   sim.start();
   const maxTime = spec.maxTime ?? 400;
   let landedFor = 0;
@@ -630,6 +817,7 @@ export function executeRun(spec, deps = {}) {
     else if (k === 'speeds') metrics = trimSpeedMetrics(spec.design, spec.env, spec.trim.speeds);
     else if (k === 'basis') metrics = trimBasisMetrics(spec.design, spec.trim.extraSpeeds || []);
     else if (k === 'thermal') metrics = trimThermalMetrics(spec.design, spec.trim);
+    else if (k === 'margins') metrics = trimMarginsMetrics(spec.design);
     else throw new Error(`unknown trim kind ${k}`);
   } else if (spec.method === 'flown') metrics = executeFlown(spec, deps);
   else throw new Error(`unknown method ${spec.method}`);
@@ -926,8 +1114,70 @@ function opsEnv(name, seed, o = {}) {
 }
 const ENV_NAME = { calm: 'calm', w0: '6.5 m/s head (0°)', w90: '6.5 m/s cross (90°)', w180: '6.5 m/s tail (180°)' };
 
-/** Pass counts { design: { k, n, missing } } over runs (m.pass === true is a success). */
-function passCounts(ctx, runs, ok = (m) => m.pass === true) {
+// ---- D-G1 scoring (lead decision; src/sim/simulator.js scoreRun / domainRobustVerdict)
+/** Mission criteria of a flown run (validate.js evaluateRun missionPass; pre-F29 metrics: pass). */
+export const missionOk = (m) => (m.missionPass ?? m.pass) === true;
+/**
+ * D-G1 success of a flown run for a criterion crit(m) (mission criteria, hold < 2 m, safe landing ...): crit AND no
+ * operational-limit violation (battery current / voltage floor / cutoff / temperature / brownout, servo overload, tilt prop
+ * strike, structural load factor) AND no numerical / solver failure. strict = false (primary): a rotor-model-domain flag is
+ * ignored (DOMAIN-only runs are scored on the criterion); strict = true: it fails the run (the robustness check).
+ */
+export const dg1Ok = (crit = missionOk, strict = false) => (m) => {
+  const x = m ? scoreRun(m) : null;
+  return !!x && !x.invalid && !x.limitViolation && (!strict || !x.modelDomain) && !!crit(m);
+};
+/** Operational-limit violations (names) and rotor-model-domain flags of a flown run's metrics. */
+export function runFlags(m) {
+  const rs = (m && (m.reasons || (m.failures || []).map((n) => ({ name: n, category: 'mission' })))) || [];
+  return {
+    limits: rs.filter((r) => r.category === 'operational-limit' || (r.category === 'mission' && r.name === 'load')).map((r) => r.name),
+    domain: rs.filter((r) => r.category === 'model-domain').map((r) => r.name),
+    invalid: rs.filter((r) => r.category === 'numerical' || r.category === 'solver').map((r) => r.name),
+  };
+}
+const sameDecision = (a, b) => a.result === b.result && a.winner === b.winner && [...(a.tie || [])].sort().join() === [...(b.tie || [])].sort().join();
+/**
+ * D-G1 robustness: the primary decision (DOMAIN-only runs scored on their criterion) stands only if the decision with those
+ * runs counted as failures (or, for a value row, left out) is the same; otherwise 'not established (model domain)'.
+ */
+export function robustDecision(primary, strict) {
+  if (sameDecision(primary, strict)) return { decision: primary, robust: { established: true, primary: winnerText(primary), strict: winnerText(strict) } };
+  return {
+    decision: { result: 'not established', winner: null, tie: [], margin: null, text: `not established (model domain): DOMAIN-only runs as passes → ${winnerText(primary)} (${primary.text}); as failures → ${winnerText(strict)} (${strict.text})` },
+    robust: { established: false, primary: winnerText(primary), strict: winnerText(strict), primaryText: primary.text, strictText: strict.text },
+  };
+}
+const mx = (xs) => { const v = xs.filter(Number.isFinite); return v.length ? Math.max(...v) : null; };
+const mn = (xs) => { const v = xs.filter(Number.isFinite); return v.length ? Math.min(...v) : null; };
+/**
+ * Pre-registered reported rows next to every pass rate (D-G1): per design the result-status counts, the operational-limit
+ * violations and rotor-model-domain flags by name, and the VRS exposure (D-G1b: gated time-averaged 20-revolution weight-
+ * seconds; diagnostics: 50-revolution window, instantaneous, Johnson-core exposure, minimum averaged descent ratio).
+ */
+export function exposureOf(ctx, runs) {
+  const out = {};
+  for (const d of ctx.designs) {
+    const ms = runs.filter((s) => s.design === d).map((s) => M(ctx, s)).filter(Boolean);
+    const lim = {}, dom = {};
+    for (const m of ms) { const f = runFlags(m); for (const n of new Set(f.limits)) lim[n] = (lim[n] || 0) + 1; for (const n of new Set(f.domain)) dom[n] = (dom[n] || 0) + 1; }
+    const v = ms.map((m) => m.vrs).filter(Boolean);
+    const sc = statusCounts(ms);
+    out[d] = {
+      n: ms.length, status: sc, limits: lim, domain: dom,
+      vrs: v.length ? {
+        runsExposed: v.filter((x) => x.avgWs > 0).length, runsOverGate: ms.filter((m) => runFlags(m).domain.includes('rotor-vrs')).length,
+        runsOverGateLong: v.filter((x) => x.longWs > 1.0).length, runsOverGateInstant: v.filter((x) => x.instWs > 1.0).length,
+        maxAvgWs: mx(v.map((x) => x.avgWs)), maxLongWs: mx(v.map((x) => x.longWs)), maxInstWs: mx(v.map((x) => x.instWs)),
+        maxCoreWs: mx(v.map((x) => x.coreWs)), minDescentRatioAvg: mn(v.map((x) => x.minDescentRatioAvg)), minDescentRatio: mn(v.map((x) => x.minDescentRatio)),
+      } : null,
+    };
+  }
+  return out;
+}
+
+/** Success counts { design: { k, n, missing } } over runs (default: D-G1 primary pass). */
+function passCounts(ctx, runs, ok = dg1Ok()) {
   const c = {};
   for (const d of ctx.designs) c[d] = { k: 0, n: 0, missing: 0 };
   for (const s of runs) {
@@ -941,15 +1191,20 @@ function passCounts(ctx, runs, ok = (m) => m.pass === true) {
 }
 const fmt = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : '—');
 
-function rateRow(ctx, scenario, label, runs, metric = 'pass rate (validate.js criteria)', ok) {
-  const c = passCounts(ctx, runs, ok);
+/**
+ * Rate row (Wilson rule) on the D-G1 success of crit (default: the mission criteria): primary decision with DOMAIN-only runs
+ * as successes, robustness decision with them as failures; display k/n (+ the strict count where it differs).
+ */
+function rateRow(ctx, scenario, label, runs, metric = 'pass rate (D-G1: mission criteria, no operational-limit violation)', crit = missionOk) {
+  const c = passCounts(ctx, runs, dg1Ok(crit)), cs = passCounts(ctx, runs, dg1Ok(crit, true));
   const values = {}, display = {}, n = {};
   for (const d of ctx.designs) {
     values[d] = c[d].n ? c[d].k / c[d].n : null;
-    display[d] = c[d].n ? `${c[d].k}/${c[d].n}` + (c[d].missing ? ` (+${c[d].missing} missing)` : '') : '—';
+    display[d] = c[d].n ? `${c[d].k}/${c[d].n}` + (cs[d].k !== c[d].k ? ` (${cs[d].k} if DOMAIN-only fail)` : '') + (c[d].missing ? ` (+${c[d].missing} missing)` : '') : '—';
     n[d] = c[d].n;
   }
-  return { scenario, label, metric, unit: '', better: 'high', rule: 'rate', values, display, n, decision: decideRate(c) };
+  const rd = robustDecision(decideRate(c), decideRate(cs));
+  return { scenario, label, metric, unit: '', better: 'high', rule: 'rate', values, display, n, decision: rd.decision, robust: rd.robust, exposure: exposureOf(ctx, runs) };
 }
 
 function energyRow(ctx, scenario, label, valuesIn, metric, unit, better = 'low', displayFn = null, notes = null, d = 1) {
@@ -961,20 +1216,71 @@ function energyRow(ctx, scenario, label, valuesIn, metric, unit, better = 'low',
   }
   const none = ctx.designs.filter((x) => values[x] == null);
   if (none.length && none.length < ctx.designs.length) notes = [notes, `no value for ${none.map((x) => DESIGN_SHORT[x] || x).join(', ')} (infeasible, no trim, or run missing): excluded from the decision`].filter(Boolean).join('; ');
-  return { scenario, label, metric, unit, better, rule: 'energy', values, display, n, decision: decideEnergy(values, better), notes };
+  const dec = decideEnergy(values, better);
+  return { scenario, label, metric, unit, better, rule: 'energy', values, display, n, decision: dec, robust: { established: true, basis: 'trim / composed (no flown model-domain flags)', primary: winnerText(dec), strict: winnerText(dec) }, notes };
+}
+
+/** Uncertainty-study metric of an energy-class row (attachUncertainty); exact = the row is the study's own quantity (nominal design). */
+function markUc(row, metric, exact = false) { row.ucMetric = metric; row.ucExact = !!exact; return row; }
+
+/**
+ * Energy-rule row on flown runs: mean of pick(m) over the runs where it is defined (completed flights for doneWh), numerical /
+ * solver failures left out; the robustness decision leaves the rotor-model-domain-flagged runs out as well (D-G1).
+ */
+function flownEnergyRow(ctx, scenario, label, runs, pick, metric, unit, better = 'low', d = 1) {
+  const vals = {}, valsS = {}, nUsed = {}, nAll = {}, display = {}, n = {};
+  for (const x of ctx.designs) {
+    const ms = runs.filter((s) => s.design === x).map((s) => M(ctx, s)).filter(Boolean);
+    const ok = ms.filter((m) => { const sc = scoreRun(m); return !(sc && sc.invalid) && Number.isFinite(pick(m)); });
+    const okS = ok.filter((m) => !(scoreRun(m)?.modelDomain));
+    vals[x] = mean(ok.map(pick)); valsS[x] = mean(okS.map(pick)); nUsed[x] = ok.length; nAll[x] = ms.length;
+    display[x] = vals[x] != null ? `${vals[x].toFixed(d)} (${ok.length}/${ms.length})${okS.length !== ok.length ? ` [${fmt(valsS[x], d)} w/o DOMAIN-flagged]` : ''}` : '—';
+    n[x] = ok.length;
+  }
+  const rd = robustDecision(decideEnergy(vals, better), decideEnergy(valsS, better));
+  return { scenario, label, metric, unit, better, rule: 'energy', values: vals, display, n, decision: rd.decision, robust: rd.robust };
 }
 
 function contRow(ctx, scenario, label, runs, pick, metric, unit, better = 'low', d = 2) {
-  const samples = {}, values = {}, display = {}, n = {};
-  for (const x of ctx.designs) samples[x] = [];
-  for (const s of runs) { const m = M(ctx, s); if (m && samples[s.design]) { const v = pick(m); if (Number.isFinite(v)) samples[s.design].push(v); } }
+  const samples = {}, samplesS = {}, values = {}, display = {}, n = {};
+  for (const x of ctx.designs) { samples[x] = []; samplesS[x] = []; }
+  for (const s of runs) {
+    const m = M(ctx, s);
+    if (!m || !samples[s.design]) continue;
+    const sc = scoreRun(m);
+    if (sc && sc.invalid) continue;
+    const v = pick(m);
+    if (!Number.isFinite(v)) continue;
+    samples[s.design].push(v);
+    if (!(sc && sc.modelDomain)) samplesS[s.design].push(v);
+  }
   for (const x of ctx.designs) {
     const xs = samples[x];
     values[x] = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
-    display[x] = xs.length ? `${values[x].toFixed(d)} [${Math.min(...xs).toFixed(d)}–${Math.max(...xs).toFixed(d)}]` : '—';
+    display[x] = xs.length ? `${values[x].toFixed(d)} [${Math.min(...xs).toFixed(d)}–${Math.max(...xs).toFixed(d)}]${samplesS[x].length !== xs.length ? ` (${xs.length - samplesS[x].length} DOMAIN-flagged)` : ''}` : '—';
     n[x] = xs.length;
   }
-  return { scenario, label, metric, unit, better, rule: 'continuous', values, display, n, decision: decideContinuous(samples, better) };
+  const rd = robustDecision(decideContinuous(samples, better), decideContinuous(samplesS, better));
+  return { scenario, label, metric, unit, better, rule: 'continuous', values, display, n, decision: rd.decision, robust: rd.robust };
+}
+
+/** Envelope row (decideEnvelope) on the D-G1 success of crit, primary and robustness (DOMAIN-only as failures). */
+function envelopeRow(ctx, scenario, label, runs, winds, crit, metric = 'max mean wind') {
+  const envs = {}, pooled = {}, envsS = {}, pooledS = {}, worst = {};
+  for (const d of ctx.designs) {
+    const e = windEnvelope(ctx, runs, d, winds, dg1Ok(crit)), es = windEnvelope(ctx, runs, d, winds, dg1Ok(crit, true));
+    envs[d] = e.env; pooled[d] = e.pooled; worst[d] = e.worstDir; envsS[d] = es.env; pooledS[d] = es.pooled;
+  }
+  const lab = (v) => (v == null ? `< ${winds[0]}` : `${v}`);
+  const rd = robustDecision(decideEnvelope(envs, winds, pooled), decideEnvelope(envsS, winds, pooledS));
+  return {
+    row: {
+      scenario, label, metric, unit: 'm/s', better: 'high', rule: 'envelope', values: envs,
+      display: Object.fromEntries(ctx.designs.map((d) => [d, lab(envs[d]) + (envsS[d] !== envs[d] ? ` (${lab(envsS[d])} if DOMAIN-only fail)` : '')])),
+      n: Object.fromEntries(ctx.designs.map((d) => [d, runs.filter((s) => s.design === d && M(ctx, s)).length])), decision: rd.decision, robust: rd.robust,
+    },
+    envs, envsStrict: envsS, pooled, worst,
+  };
 }
 
 const byTag = (runs, pred) => runs.filter((s) => pred(s.tags || {}, s));
@@ -1010,7 +1316,7 @@ const defGroup = (g) => { GROUPS[g.id] = g; };
 // ---- G1 payload
 defGroup({
   id: 'G1', title: 'Payload (fixed hardware)', question: 'How does each design cope with less or more payload than the 1.5 kg design point, on the same motors, props and pack?',
-  method: 'trim: quick evaluatePreset (power curve, endurance with sag and temperature, graded static T/W with pack sag, full-throttle cell current, 10 m/s wind hover trim, reference-mission energy with estimated transitions) and checkRequirements; flown: transition-test (30 s cruise), validate.js pass criteria',
+  method: 'trim: quick evaluatePreset (power curve, endurance with sag and temperature, graded static T/W with pack sag, full-throttle cell current, 10 m/s wind hover trim, reference-mission energy with estimated transitions) and checkRequirements; flown: transition-test (30 s cruise), D-G1 scoring (validate.js mission criteria AND no operational-limit violation)',
   grid(ctx) { return { trim: ctx.quick ? [1.5, 3.0] : [0, 0.5, 1, 1.5, 2, 2.5, 3], flown: ctx.quick ? [3.0] : [0, 1.5, 2.5, 3], envs: ctx.quick ? ['calm'] : ['calm', 'w0', 'w90', 'w180'], seeds: seedsFor(ctx) }; },
   metrics: ['reference-mission energy (Wh) — deciding (trim)', 'pass rate — deciding (flown)', 'MTOW, hover / cruise W, T/W, cell current vs rating, endurance 15 °C, battery margin, V_s, wind margin, requirement status'],
   expand(ctx) {
@@ -1030,7 +1336,7 @@ defGroup({
     for (const kg of g.trim) {
       const rs = trim.filter((s) => s.tags.kg === kg), vals = {}, notes = [];
       for (const s of rs) { const m = M(ctx, s); vals[s.design] = m?.missionEnergyWh; if (m) { const f = (m.reqFail || []).filter((id) => id !== 'SKY3-017'); if (f.length) notes.push(`${DESIGN_SHORT[s.design]}: fails ${f.join(', ')}`); } }
-      rows.push(energyRow(ctx, `payload ${kg} kg`, `payload ${kg} kg (trim)`, vals, 'reference-mission energy', 'Wh', 'low', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.missionEnergyWh)} (margin ${fmt(m.batteryMarginPct, 0)} %, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null));
+      rows.push(markUc(energyRow(ctx, `payload ${kg} kg`, `payload ${kg} kg (trim)`, vals, 'reference-mission energy', 'Wh', 'low', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.missionEnergyWh)} (margin ${fmt(m.batteryMarginPct, 0)} %, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null), 'missionEnergyWh', ctx.designs.every((d) => Math.abs(nominalInfo(d).payload - kg) < 1e-9)));
     }
     tables.push(tbl('G1 trim detail (SKY3-017 fails by construction below 1.5 kg and is not listed in the row notes)', TRIM_DETAIL_HEAD, trimDetailRows(ctx, trim, (s) => `${s.tags.kg} kg`)));
     const flown = byTag(runs, (t) => t.part === 'flown');
@@ -1064,7 +1370,7 @@ defGroup({
     for (const gr of g.trim) {
       const rs = trim.filter((s) => s.tags.gr === gr), vals = {}, notes = [];
       for (const s of rs) { const m = M(ctx, s); vals[s.design] = m?.missionEnergyWh; if (m && (m.reqFail || []).length) notes.push(`${DESIGN_SHORT[s.design]}: fails ${m.reqFail.join(', ')}`); }
-      rows.push(energyRow(ctx, `growth +${Math.round(gr * 100)} %`, `empty mass +${Math.round(gr * 100)} % (trim)`, vals, 'reference-mission energy', 'Wh', 'low', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.missionEnergyWh)} (margin ${fmt(m.batteryMarginPct, 0)} %, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null));
+      rows.push(markUc(energyRow(ctx, `growth +${Math.round(gr * 100)} %`, `empty mass +${Math.round(gr * 100)} % (trim)`, vals, 'reference-mission energy', 'Wh', 'low', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.missionEnergyWh)} (margin ${fmt(m.batteryMarginPct, 0)} %, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null), 'missionEnergyWh', gr === 0));
     }
     tables.push(tbl('G2 trim detail', TRIM_DETAIL_HEAD, trimDetailRows(ctx, trim, (s) => `+${Math.round(s.tags.gr * 100)} %`)));
     const flown = byTag(runs, (t) => t.part === 'flown');
@@ -1135,7 +1441,7 @@ defGroup({
     for (const lab of labs) {
       const rs = trim.filter((s) => s.tags.lab === lab), vals = {}, notes = [];
       for (const s of rs) { const m = M(ctx, s); vals[s.design] = m?.missionEnergyWh; if (m && (m.reqFail || []).length) notes.push(`${DESIGN_SHORT[s.design]}: fails ${m.reqFail.join(', ')}`); if (m && m.packagingOk === false) notes.push(`${DESIGN_SHORT[s.design]}: packaging ✗`); }
-      rows.push(energyRow(ctx, lab, `${lab} (trim)`, vals, 'reference-mission energy', 'Wh', 'low', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.missionEnergyWh)} (V_s ${fmt(m.vStall)}, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null));
+      rows.push(markUc(energyRow(ctx, lab, `${lab} (trim)`, vals, 'reference-mission energy', 'Wh', 'low', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.missionEnergyWh)} (V_s ${fmt(m.vStall)}, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null), 'missionEnergyWh', lab === 'scale ×1' || lab === 'span 0 m' || lab === 'span +0 m'));
     }
     tables.push(tbl('G4 geometry checks', ['variant', 'design', 'MTOW kg', 'span m', 'wing m²', 'V_s m/s', 'SM % MAC', 'prop clearance (struct / ground / rotor mm)', 'SKY3-012', 'SKY3-014 transport', 'packaging', 'endurance min', 'fails'],
       trim.map((s) => { const m = M(ctx, s); return m ? [s.tags.lab, DESIGN_SHORT[s.design], fmt(m.mtow, 2), fmt(m.span, 2), fmt(m.wingArea, 3), fmt(m.vStall), fmt(m.staticMarginPct, 1), `${fmt(m.clearanceStructMm, 0)} / ${fmt(m.clearanceGroundMm, 0)} / ${fmt(m.clearanceRotorMm, 0)}`, yes(m.propClearanceOk), m.transportOk ? '✓' : `✗ ${(m.transportFailures || []).slice(0, 2).join('; ')}`, m.packagingOk ? '✓' : `✗ ${(m.packagingIssues || []).join('; ')}`, fmt(m.enduranceMin), (m.reqFail || []).join(' ') || '—'] : [s.tags.lab, s.design, 'missing']; })));
@@ -1306,6 +1612,9 @@ defGroup({
   expand(ctx) {
     const out = [];
     for (const d of ctx.designs) { const b = g6BasisSpecs(ctx, d); out.push(...Object.values(b)); }
+    // campaign-3 (audit G12): the trim reference-mission energy of the nominal design (same key as G1's design-point trim) is
+    // compared with the FLOWN 45-min reference plan below (it used to be compared with stored constants)
+    for (const d of ctx.designs) out.push(R(ctx, { group: 'G6', scenario: 'trim nominal (reference-mission energy estimate)', design: d, variant: {}, method: 'trim', trim: { kind: 'design' }, env: calmEnv(), tags: { part: 'trim-nominal' } }));
     const verifier = ctx.designs.includes('tilt-2p2') ? 'tilt-2p2' : ctx.designs[0];
     for (const d of ctx.designs) {
       const mod = g6Model(ctx, d);
@@ -1382,6 +1691,19 @@ defGroup({
     }
     tables.push(tbl(`G6 verification: composed vs full flown plan (flag > ${100 * RULES.verifyTolFrac} %)`, ['plan', 'design', 'composed Wh', 'flown Wh', 'error %', 'composed / flown min', 'within tolerance'],
       ver.map((v) => [v.plan, DESIGN_SHORT[v.design], fmt(v.composedWh), fmt(v.flownWh), fmt(v.errPct, 2), `${fmt(v.composedMin, 1)} / ${fmt(v.flownMin, 1)}`, v.finished === false ? '✗ flight did not finish' : yes(v.ok)])));
+    // audit G12: trim reference-mission energy (quick evaluatePreset, estimated transitions) vs the FLOWN 45-min reference plan
+    const exp = this.expand(ctx);
+    const referenceCheck = ctx.designs.map((d) => {
+      const t = M(ctx, exp.find((s) => s.design === d && s.tags.part === 'trim-nominal') || {});
+      const f = M(ctx, vruns.find((s) => s.design === d && s.tags.plan === 'reference') || {});
+      const v = ver.find((x) => x.design === d && x.plan === 'reference');
+      const flownWh = f && f.finished && !f.crashed ? f.totalWh : null;
+      return { design: d, trimWh: t?.missionEnergyWh ?? null, trimSource: t?.missionEnergySource ?? null, composedWh: v?.composedWh ?? comp[d]?.reference?.comp?.energyWh ?? null, flownWh, status: f?.status ?? (ctx.quick ? 'not flown in a quick run' : null),
+        trimErrPct: flownWh && Number.isFinite(t?.missionEnergyWh) ? 100 * (t.missionEnergyWh / flownWh - 1) : null, composedErrPct: v?.errPct ?? null };
+    });
+    tables.push(tbl('G6 reference mission (45 min cruise at the design speed): trim estimate vs composed vs FLOWN', ['design', 'trim estimate Wh (source)', 'composed Wh', 'flown Wh (status)', 'trim vs flown %', 'composed vs flown %'],
+      referenceCheck.map((r) => [DESIGN_SHORT[r.design], `${fmt(r.trimWh)} (${r.trimSource ?? '—'})`, fmt(r.composedWh), `${fmt(r.flownWh)} (${r.status ?? 'missing'})`, fmt(r.trimErrPct, 2), fmt(r.composedErrPct, 2)]),
+      'The trim estimate is the reference-mission energy of the trade study (tradestudy.evaluatePreset quick path: power curve, estimated transitions, 20 % reserve not included in the energy); the flown value is the full 45-min reference plan flown by this campaign (energy sensors, calm, seed 0). This replaces the stored flown spot checks the trim-vs-flown claim used to rest on (audit G12).'));
     // crossovers (reference plan as the base)
     const ref = Object.fromEntries(ctx.designs.map((d) => [d, comp[d].reference]));
     const xs = [];
@@ -1392,7 +1714,7 @@ defGroup({
     add('cruise distance after the reference VTOL segments', 'km', mk((d, r) => ({ E0: r.comp.vtolWh, a: r.seg.pTrim / (3.6 * mods[d].basis.Vd) })), 1000);
     tables.push(tbl('G6 crossovers: where the energy order of two designs flips (linear in the added quantity)', ['added quantity', 'pair', 'crossover', 'order'], xs.length ? xs : [['—', '—', 'no crossover in range', '—']],
       'Slopes: hover minute = P_H/60; transition pair = E_front + E_back + P_H × gate wait; cruise distance = P_cruise(V_d)/(3.6 V_d) from zero cruise. Ranges: ≤ 120 min, ≤ 200 pairs, ≤ 1000 km.'));
-    return { rows, tables, notes, verification: ver, crossovers: xs };
+    return { rows, tables, notes, verification: ver, crossovers: xs, referenceCheck };
   },
 });
 
@@ -1423,7 +1745,8 @@ function windEnvelope(ctx, runs, design, winds, ok) {
   }
   return { env, pooled, worstDir };
 }
-const passOk = (m) => m.pass === true;
+/** D-G1 primary pass (mission criteria, no operational-limit violation, no numerical / solver failure; DOMAIN-only scored on the mission criteria). */
+const passOk = dg1Ok(missionOk);
 const holdOk = (key) => (m) => !m.crashed && m.finished && Number.isFinite(m[key]) && m[key] < RULES.holdLimitM;
 
 // ---- G7 temperature × elevation
@@ -1454,7 +1777,7 @@ defGroup({
     for (const T of g.temps) for (const h of g.elevs) {
       const rs = trim.filter((s) => s.tags.T === T && s.tags.h === h), vals = {}, notes = [];
       for (const s of rs) { const m = M(ctx, s); vals[s.design] = m?.enduranceMin; if (m && m.tw < 1.8) notes.push(`${DESIGN_SHORT[s.design]}: T/W ${fmt(m.tw, 2)} < 1.8`); if (m && m.currentLimitOk === false) notes.push(`${DESIGN_SHORT[s.design]}: cell current over rating`); }
-      rows.push(energyRow(ctx, `${T} °C ${h} m`, `${T} °C, ${h} m (trim)`, vals, 'cruise endurance', 'min', 'high', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.enduranceMin)} (hover ${fmt(m.hoverW, 0)} W, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null));
+      rows.push(markUc(energyRow(ctx, `${T} °C ${h} m`, `${T} °C, ${h} m (trim)`, vals, 'cruise endurance', 'min', 'high', (d) => { const m = M(ctx, rs.find((s) => s.design === d) || {}); return m ? `${fmt(m.enduranceMin)} (hover ${fmt(m.hoverW, 0)} W, T/W ${fmt(m.tw, 2)})` : '—'; }, notes.join('; ') || null), T === -10 ? 'enduranceIsoColdMin' : 'enduranceMin', h === 0 && (T === 15 || T === -10)));
     }
     tables.push(tbl('G7 trim detail', ['condition', 'design', 'hover W', 'cruise W', 'T/W', 'cell A / rating', 'endurance min', 'ref. mission Wh', 'margin %', 'peak pack °C (full-endurance mission)', 'V_s m/s', 'fails'],
       trim.map((s) => { const m = M(ctx, s); return m ? [`${s.tags.T} °C ${s.tags.h} m`, DESIGN_SHORT[s.design], fmt(m.hoverW, 0), fmt(m.cruiseW, 0), `${fmt(m.tw, 2)}${m.tw < 1.8 ? ' ✗' : ''}`, `${fmt(m.cellA, 1)}/${fmt(m.maxCellA, 0)}${m.currentLimitOk === false ? ' ✗' : ''}`, fmt(m.enduranceMin), fmt(m.missionEnergyWh), fmt(m.batteryMarginPct, 0), fmt(m.packTempMaxC, 1), fmt(m.vStall), (m.reqFail || []).join(' ') || '—'] : [`${s.tags.T} °C ${s.tags.h} m`, s.design, 'missing']; })));
@@ -1469,8 +1792,8 @@ defGroup({
 // ---- G8 wind envelope (transition-test)
 defGroup({
   id: 'G8', title: 'Wind envelope (transition mission)', question: 'Up to which mean wind does each design complete the transition mission from every direction, and how heading-sensitive is it?',
-  method: 'transition-test (30 s cruise at the design speed) with mean wind from 0/45/90/135/180°, Dryden turbulence \'auto\' (MIL-HDBK-1797 intensity from the mean wind), seeds 0/5/9 (common random numbers); validate.js pass criteria',
-  grid(ctx) { return { winds: ctx.quick ? [6.5] : [0, 3, 5, 6.5, 8, 10, 12], dirs: ctx.quick ? [90] : [0, 45, 90, 135, 180], seeds: seedsFor(ctx) }; },
+  method: 'transition-test (30 s cruise at the design speed) with mean wind from 0/45/90/135/180°, Dryden turbulence \'auto\' (MIL-HDBK-1797 intensity from the mean wind), seeds 0/5/9 + 101/211/307 (campaign-3: 6 seeds, appended; common random numbers); D-G1 scoring (validate.js mission criteria, no operational-limit violation; DOMAIN-only runs scored on the mission criteria, every decision re-taken with them as failures)',
+  grid(ctx) { return { winds: ctx.quick ? [6.5] : [0, 3, 5, 6.5, 8, 10, 12], dirs: ctx.quick ? [90] : [0, 45, 90, 135, 180], seeds: seedsFor(ctx, G8_SEEDS) }; },
   metrics: ['pass rate per wind (all directions × seeds) — deciding', 'wind envelope: max wind with ≥ 2/3 success from every direction (and at every lower wind) — deciding', 'altitude loss in the transitions (continuous rule)', 'energy, transition time, touchdown speed and position error, max load, quad-chutes, heading sensitivity'],
   expand(ctx) {
     const g = this.grid(ctx), out = [];
@@ -1483,15 +1806,13 @@ defGroup({
   aggregate(ctx) {
     const runs = this.expand(ctx), g = this.grid(ctx), rows = [], tables = [];
     for (const w of g.winds) rows.push(rateRow(ctx, `${w} m/s`, `${w} m/s, ${w === 0 ? 'calm' : `${g.dirs.length} directions`} × ${g.seeds.length} seeds`, runs.filter((s) => s.tags.w === w)));
-    const envs = {}, pooled = {}, worst = {};
-    for (const d of ctx.designs) { const e = windEnvelope(ctx, runs, d, g.winds, passOk); envs[d] = e.env; pooled[d] = e.pooled; worst[d] = e.worstDir; }
-    rows.push({ scenario: 'envelope', label: 'wind envelope (≥ 2/3 pass from every direction)', metric: 'max mean wind', unit: 'm/s', better: 'high', rule: 'envelope', values: envs, display: Object.fromEntries(ctx.designs.map((d) => [d, envs[d] == null ? `< ${g.winds[0]}` : `${envs[d]}`])), n: Object.fromEntries(ctx.designs.map((d) => [d, runs.filter((s) => s.design === d && M(ctx, s)).length])), decision: decideEnvelope(envs, g.winds, pooled) });
+    const er = envelopeRow(ctx, 'envelope', 'wind envelope (≥ 2/3 pass from every direction)', runs, g.winds, missionOk);
+    rows.push(er.row);
+    const envs = er.envs, worst = er.worst;
     for (const w of g.winds.filter((x) => x === OPS_WIND || x === 10)) rows.push(contRow(ctx, `${w} m/s alt loss`, `${w} m/s: worst transition altitude loss (per run)`, runs.filter((s) => s.tags.w === w), (m) => m.altLossMax, 'transition altitude loss', 'm'));
     for (const w of g.winds.filter((x) => x === OPS_WIND)) {
       rows.push(contRow(ctx, `${w} m/s touchdown`, `${w} m/s: worst touchdown speed`, runs.filter((s) => s.tags.w === w), (m) => m.tdWorstSpeed, 'touchdown speed', 'm/s'));
-      const vals = {}, nDone = {}, nAll = {};
-      for (const d of ctx.designs) { const ms = runs.filter((s) => s.design === d && s.tags.w === w).map((s) => M(ctx, s)).filter(Boolean); vals[d] = mean(ms.map(doneWh)); nDone[d] = ms.filter((m) => doneWh(m) != null).length; nAll[d] = ms.length; }
-      rows.push(energyRow(ctx, `${w} m/s energy`, `${w} m/s: mission energy (mean over the completed runs, directions × seeds)`, vals, 'transition-test energy', 'Wh', 'low', (d) => (vals[d] != null ? `${fmt(vals[d])} (${nDone[d]}/${nAll[d]} completed)` : '—')));
+      rows.push(flownEnergyRow(ctx, `${w} m/s energy`, `${w} m/s: mission energy (mean over the completed runs, directions × seeds; completed/flown in brackets)`, runs.filter((s) => s.tags.w === w), doneWh, 'transition-test energy', 'Wh', 'low'));
     }
     tables.push(tbl('G8 passes by wind and direction', ['design', 'wind m/s', ...g.dirs.map((x) => `${x}°`), 'worst direction'],
       ctx.designs.flatMap((d) => g.winds.map((w) => [DESIGN_SHORT[d], `${w}`, ...g.dirs.map((dir) => { const c = cellCounts(ctx, runs.filter((s) => s.design === d && s.tags.w === w && s.tags.dir === dir), passOk); return c.n ? `${c.k}/${c.n}` : '·'; }), worst[d][w] != null ? `${worst[d][w]}°` : '—']))));
@@ -1509,7 +1830,7 @@ defGroup({
     tables.push(tbl('G8 heading sensitivity (per-direction means)', ['design', 'wind m/s', 'energy range Wh', 'energy spread', 'alt-loss range m', 'worst alt-loss direction'], hs));
     const ibt = instantBackTable(ctx, runs, (s) => `${s.tags.w} m/s from ${s.tags.dir}°`, 'G8 instant back hand-over (not scored)');
     if (ibt) tables.push(ibt);
-    return { rows, tables, envelopes: { transition: envs } };
+    return { rows, tables, envelopes: { transition: envs, transitionStrict: er.envsStrict } };
   },
 });
 
@@ -1517,8 +1838,8 @@ defGroup({
 const G9_HOVER = { hoverTime: 40 };
 defGroup({
   id: 'G9', title: 'Hover position hold in wind and gusts', question: 'How well does each design hold position in hover with mean wind plus a discrete gust, and up to which wind does it stay within 2 m?',
-  method: 'hover-gust mission (40 s hover hold, validate.js gust case) with mean wind from 0/90/180°, Dryden \'auto\', a 1-cosine gust of 0 / 3.5 / 6 m/s at t = 25 s for 3 s from the wind direction; seeds 0/5; hold error over the hold = controller (navigation estimate vs the hold point, design-dependent) and true (adds the GNSS/EKF drift)',
-  grid(ctx) { return { winds: ctx.quick ? [6.5] : [0, 4, 6.5, 8, 10, 12], gusts: ctx.quick ? [3.5] : [0, 3.5, 6], dirs: ctx.quick ? [90] : [0, 90, 180], seeds: seedsFor(ctx, [0, 5]) }; },
+  method: 'hover-gust mission (40 s hover hold, validate.js gust case) with mean wind from 0/90/180°, Dryden \'auto\', a 1-cosine gust of 0 / 3.5 / 6 m/s at t = 25 s for 3 s from the wind direction; seeds 0/5 + 101/401 (campaign-3: 4 seeds, appended); hold error over the hold = controller (navigation estimate vs the hold point, design-dependent) and true (adds the GNSS/EKF drift); D-G1: hold success = hold < 2 m (not crashed, finished) AND no operational-limit violation, DOMAIN-only both ways',
+  grid(ctx) { return { winds: ctx.quick ? [6.5] : [0, 4, 6.5, 8, 10, 12], gusts: ctx.quick ? [3.5] : [0, 3.5, 6], dirs: ctx.quick ? [90] : [0, 90, 180], seeds: seedsFor(ctx, G9_SEEDS) }; },
   metrics: ['controller hold error (m, max over the hold; continuous rule) — deciding', 'max wind with < 2 m controller hold from every direction (≥ 2/3 of seeds) per gust amplitude — deciding', 'true hold error, max attitude, hover power, crashes'],
   expand(ctx) {
     const g = this.grid(ctx), out = [];
@@ -1533,17 +1854,16 @@ defGroup({
     for (const A of g.gusts) {
       const ra = runs.filter((s) => s.tags.A === A);
       for (const [key, lab] of [['gustCtrlMaxM', 'controller'], ['gustTrueMaxM', 'true']]) {
-        const envs = {}, pooled = {};
-        for (const d of ctx.designs) { const e = windEnvelope(ctx, ra, d, g.winds, holdOk(key)); envs[d] = e.env; pooled[d] = e.pooled; }
-        envelopes[`gust ${A} ${lab}`] = envs;
-        if (lab === 'controller') rows.push({ scenario: `gust ${A} envelope`, label: `max wind for < 2 m ${lab} hold, gust ${A} m/s`, metric: 'max mean wind', unit: 'm/s', better: 'high', rule: 'envelope', values: envs, display: Object.fromEntries(ctx.designs.map((d) => [d, envs[d] == null ? `< ${g.winds[0]}` : `${envs[d]}`])), n: Object.fromEntries(ctx.designs.map((d) => [d, ra.filter((s) => s.design === d && M(ctx, s)).length])), decision: decideEnvelope(envs, g.winds, pooled) });
+        const er = envelopeRow(ctx, `gust ${A} envelope`, `max wind for < 2 m ${lab} hold, gust ${A} m/s`, ra, g.winds, holdOk(key));
+        envelopes[`gust ${A} ${lab}`] = er.envs;
+        if (lab === 'controller') rows.push(er.row);
       }
     }
     for (const [w, A] of [[OPS_WIND, 3.5], [10, 3.5], [OPS_WIND, 6]]) {
       const rs = runs.filter((s) => s.tags.w === w && s.tags.A === A);
       if (rs.length) rows.push(contRow(ctx, `${w}+${A} hold`, `${w} m/s + ${A} m/s gust: controller hold error (crashed runs excluded — see the hold-success row)`, rs, (m) => (m.crashed ? null : m.gustCtrlMaxM), 'controller hold error (max)', 'm'));
     }
-    rows.push(rateRow(ctx, 'hold all', 'hold < 2 m (controller), all conditions', runs, 'hold success rate', holdOk('gustCtrlMaxM')));
+    rows.push(rateRow(ctx, 'hold all', 'hold < 2 m (controller), all conditions', runs, 'hold success rate (D-G1)', holdOk('gustCtrlMaxM')));
     const cell = (d, w, A, f, agg = mean) => { const ms = runs.filter((s) => s.design === d && s.tags.w === w && s.tags.A === A).map((s) => M(ctx, s)).filter(Boolean); return ms.length ? agg(ms.map(f)) : null; };
     const maxOf = (xs) => { const v = xs.filter(Number.isFinite); return v.length ? Math.max(...v) : null; };
     tables.push(tbl('G9 controller hold error, mean of max over the hold (m) [worst]', ['design', 'wind m/s', ...g.gusts.map((A) => `gust ${A}`)],
@@ -1559,7 +1879,7 @@ defGroup({
 // ---- G10 turbulence
 defGroup({
   id: 'G10', title: 'Turbulence intensity', question: 'How does turbulence intensity at the operations wind affect transition-mission success and altitude keeping?',
-  method: 'transition-test at 6.5 m/s mean wind from 0° and 90° with Dryden turbulence none / light / moderate / severe (MIL-HDBK-1797 W20 = 15 / 30 / 45 kt), seeds 0/5/9; validate.js pass criteria',
+  method: 'transition-test at 6.5 m/s mean wind from 0° and 90° with Dryden turbulence none / light / moderate / severe (MIL-HDBK-1797 W20 = 15 / 30 / 45 kt), seeds 0/5/9; D-G1 scoring (validate.js mission criteria AND no operational-limit violation)',
   grid(ctx) { return { levels: ctx.quick ? ['severe'] : ['none', 'light', 'moderate', 'severe'], dirs: ctx.quick ? [90] : [0, 90], seeds: seedsFor(ctx) }; },
   metrics: ['pass rate per level — deciding', 'worst transition altitude loss (continuous rule)', 'touchdown speed, max load, quad-chutes'],
   expand(ctx) {
@@ -1591,11 +1911,13 @@ const G11_PLANTS = [
   { id: 'CG 3 cm fwd', plant: { cgShiftX: 0.03 } }, { id: 'CG 3 cm aft', plant: { cgShiftX: -0.03 } },
   { id: 'inertia+20%', plant: { inertiaFrac: 0.2 } }, { id: 'inertia−20%', plant: { inertiaFrac: -0.2 } },
 ];
+/** G11 joint draws: N paired Latin-hypercube draws of the uncertainty registry (flight-acting entries), fixed seed. */
+export const G11_JOINT = Object.freeze({ lhsN: 12, lhsSeed: 3101 });
 defGroup({
   id: 'G11', title: 'Model mismatch and sensor quality', question: 'Does each design still fly when the real aircraft differs from the controller\'s model, or with worse sensors?',
-  method: 'plant perturbations of validate.js\'s mismatch cases (controller keeps the nominal model; realistic sensors) and sensor profiles ideal / realistic / degraded on the nominal plant; each calm (60 s cruise, steady-flight limit-cycle checks as validate.js) and 6.5 m/s from 90° (30 s cruise); seeds 0/5/9 (ideal sensors in calm air are deterministic: one run)',
-  grid(ctx) { return { plants: ctx.quick ? [G11_PLANTS[1]] : G11_PLANTS, sensors: ctx.quick ? ['degraded'] : ['ideal', 'realistic', 'degraded'], envs: ctx.quick ? ['calm'] : ['calm', 'w90'], seeds: seedsFor(ctx) }; },
-  metrics: ['pass rate per perturbation / sensor profile — deciding', 'failures'],
+  method: 'plant perturbations of validate.js\'s mismatch cases (controller keeps the nominal model; realistic sensors) and sensor profiles ideal / realistic / degraded on the nominal plant; each calm (60 s cruise, steady-flight limit-cycle checks as validate.js) and 6.5 m/s from 90° (30 s cruise); seeds 0/5/9 (ideal sensors in calm air are deterministic: one run). campaign-3 JOINT DRAWS: 12 paired Latin-hypercube draws of every flight-acting entry of the uncertainty registry (src/analysis/uncertainty.js: drag, airfoil / wing, rotor and propeller, motor, ESC, avionics power, mass, CG and battery entries; the eval-stage entries are not flown), the SAME draw (u row) for every design (shared parameters take the same value, component parameters the same value wherever that component is used), flown as the plant while the controller keeps the nominal model (IMU at the nominal CG); draw i uses seed i in every design (common random numbers); calm (60 s cruise, steady checks) and 6.5 m/s from 90°',
+  grid(ctx) { return { plants: ctx.quick ? [G11_PLANTS[1]] : G11_PLANTS, sensors: ctx.quick ? ['degraded'] : ['ideal', 'realistic', 'degraded'], envs: ctx.quick ? ['calm'] : ['calm', 'w90'], seeds: seedsFor(ctx), joint: { ...G11_JOINT, draws: ctx.quick ? 1 : G11_JOINT.lhsN } }; },
+  metrics: ['pass rate per perturbation / sensor profile — deciding', 'pass rate over the joint registry draws (calm, crosswind) — deciding', 'failures, paired outcome per draw'],
   expand(ctx) {
     const g = this.grid(ctx), out = [];
     const mk = (d, e, s, extra, tags, sensors = 'realistic') => {
@@ -1606,6 +1928,7 @@ defGroup({
     for (const d of ctx.designs) for (const e of g.envs) {
       for (const p of g.plants) for (const s of g.seeds) out.push(mk(d, e, s, { plant: p.plant }, { part: 'plant', case: p.id }));
       for (const sn of g.sensors) for (const s of (sn === 'ideal' && e === 'calm' ? g.seeds.slice(0, 1) : g.seeds)) out.push(mk(d, e, s, {}, { part: 'sensors', case: `sensors ${sn}` }, sn));
+      for (let i = 0; i < g.joint.draws; i++) out.push(mk(d, e, i, { plant: { joint: { lhsN: g.joint.lhsN, lhsSeed: g.joint.lhsSeed, draw: i } } }, { part: 'joint', case: 'joint draws', draw: i }));
     }
     return out;
   },
@@ -1614,6 +1937,14 @@ defGroup({
     for (const p of g.plants) rows.push(rateRow(ctx, p.id, `plant ${p.id} (${g.envs.join(' + ')})`, runs.filter((s) => s.tags.case === p.id)));
     if (g.plants.length > 1) rows.push(rateRow(ctx, 'all mismatch', 'all plant perturbations pooled', runs.filter((s) => s.tags.part === 'plant')));
     for (const sn of g.sensors) rows.push(rateRow(ctx, `sensors ${sn}`, `sensors ${sn} (${g.envs.join(' + ')})`, runs.filter((s) => s.tags.case === `sensors ${sn}`)));
+    const jr = runs.filter((s) => s.tags.part === 'joint');
+    for (const e of g.envs) rows.push(rateRow(ctx, `joint draws ${e}`, `joint registry draws (${g.joint.draws} paired LHS draws), ${ENV_NAME[e]}`, jr.filter((s) => s.tags.env === e)));
+    if (g.envs.length > 1) rows.push(rateRow(ctx, 'joint draws all', 'joint registry draws, calm + crosswind pooled', jr));
+    // paired outcomes per draw (same plant-parameter draw and seed in every design)
+    const outc = (m) => (!m ? '—' : dg1Ok()(m) ? 'pass' : (m.status === 'invalid-model-domain' && m.score?.passIgnoringDomain) ? 'pass (DOMAIN)' : m.crashed ? 'crash' : (m.limitViolations || []).length ? `limit: ${m.limitViolations.join(', ')}` : `fail: ${(m.reasons || []).filter((r) => r.category === 'mission').map((r) => r.name).join(', ') || m.status}`);
+    tables.push(tbl('G11 joint registry draws: paired outcome per draw (D-G1; plant mass Δ % / CG shift cm in brackets)', ['draw', 'environment', ...ctx.designs.map((d) => DESIGN_SHORT[d])],
+      [...Array(g.joint.draws).keys()].flatMap((i) => g.envs.map((e) => [`${i}`, ENV_NAME[e], ...ctx.designs.map((d) => { const m = M(ctx, jr.find((s) => s.design === d && s.tags.draw === i && s.tags.env === e) || {}); const pl = m?.plant; return m ? `${outc(m)}${pl && pl.massKg ? ` (${fmt(100 * (pl.massKg / pl.nominalMassKg - 1), 1)} % / ${fmt(100 * (pl.cgShiftX ?? 0), 1)} cm)` : ''}` : '—'; })])),
+      'Each draw perturbs every flight-acting registry entry at once (uncertainty.js makePlan without the eval-stage entries; Latin hypercube, lhsSeed 3101); the controller keeps the nominal model. A draw that one design passes and another fails is a paired difference of the design (same parameter draw, same seed).'));
     const cases = [...new Set(runs.map((s) => s.tags.case))];
     tables.push(tbl('G11 passes and failing checks', ['case', 'environment', ...ctx.designs.map((d) => DESIGN_SHORT[d])],
       cases.flatMap((c) => g.envs.map((e) => [c, ENV_NAME[e], ...ctx.designs.map((d) => { const rs = runs.filter((s) => s.design === d && s.tags.case === c && s.tags.env === e); const ms = rs.map((s) => M(ctx, s)).filter(Boolean); const k = ms.filter(passOk).length; const f = [...new Set(ms.flatMap((m) => m.failures || []))]; return ms.length ? `${k}/${ms.length}${f.length ? ` (${f.join(', ')})` : ''}` : '—'; })]))));
@@ -1632,7 +1963,7 @@ const G12_CONDITIONS = [
 ];
 defGroup({
   id: 'G12', title: 'Single rotor failure', question: 'What happens when one motor fails (or one prop loses half its blade area) in each flight phase? NOTE: no design has fault detection or fault-tolerant control; this measures the inherent tolerance of airframe + INDI/WLS allocation + quad-chute logic.',
-  method: 'transition-test (10 s hover so the hover fault fires 5 s into it, 30 s cruise) with a plant-only fault (src/sim/faults.js) on EVERY rotor in turn (each distinct role / side / position), at hover +5 s, front transition +2 s, cruise +10 s, back transition +2 s; 50 % blade-area degradation at hover and cruise; calm and 6.5 m/s from 90°; seeds 0/5; outcome: safe landing (landed — mission end or quad-chute landing — with touchdown ≤ 1.5 m/s and upright ≤ 15°), hard landing (landed upright faster), loss of aircraft (crash, tip-over or not landed)',
+  method: 'transition-test (10 s hover so the hover fault fires 5 s into it, 30 s cruise) with a plant-only fault (src/sim/faults.js) on EVERY rotor in turn (each distinct role / side / position), at hover +5 s, front transition +2 s, cruise +10 s, back transition +2 s; 50 % blade-area degradation at hover and cruise; calm and 6.5 m/s from 90°; seeds 0/5; outcome: safe landing (landed — mission end or quad-chute landing — with touchdown ≤ 1.5 m/s and upright ≤ 15°), hard landing (landed upright faster), loss of aircraft (crash, tip-over or not landed). campaign-3: the audited cruise policy is in effect (control.fwDiffThrust \'auto\': control surfaces first, differential thrust of a running mirror pair only as the stage-2 effector when the surfaces saturate); D-G1: success = safe landing AND no operational-limit violation AND no numerical / solver failure (DOMAIN-only both ways); the outcome classes alone are reported next to it',
   grid(ctx) { return { conditions: ctx.quick ? [G12_CONDITIONS[2]] : G12_CONDITIONS, envs: ctx.quick ? ['calm'] : ['calm', 'w90'], seeds: seedsFor(ctx, [0, 5]), rotors: ctx.quick ? 'first rotor of each role' : 'all' }; },
   metrics: ['safe-landing rate per fault condition (all rotors × environments × seeds; equal weight per rotor) — deciding', 'outcome counts per rotor role', 'alt loss, touchdown speed, max attitude'],
   expand(ctx) {
@@ -1658,9 +1989,23 @@ defGroup({
     const runs = all.filter((s) => !unfired.includes(s));
     notes.push(unfired.length ? `fault never fired in ${unfired.length} run(s), excluded: ${unfired.map((s) => `${DESIGN_SHORT[s.design]} ${s.scenario} seed ${s.seed}`).join('; ')}` : 'every fault fired (no run excluded)');
     const safe = (m) => m.outcome === 'safe landing';
-    for (const c of g.conditions) rows.push(rateRow(ctx, c.id, `${c.id}: every rotor × ${g.envs.length} env × ${g.seeds.length} seeds`, runs.filter((s) => s.tags.cond === c.id), 'safe-landing rate', safe));
+    const pol = ctx.designs.map((d) => `${DESIGN_SHORT[d]} ${nominalInfo(d).fwDiffThrust ?? '—'}`).join(', ');
+    notes.push(`cruise policy in effect (control.fwDiffThrust): ${pol}`);
+    for (const c of g.conditions) rows.push(rateRow(ctx, c.id, `${c.id}: every rotor × ${g.envs.length} env × ${g.seeds.length} seeds`, runs.filter((s) => s.tags.cond === c.id), 'safe-landing rate (D-G1)', safe));
     const fails = runs.filter((s) => s.tags.cond.startsWith('fail'));
-    if (g.conditions.length > 1) rows.push(rateRow(ctx, 'all motor failures', 'motor failure, all phases pooled', fails, 'safe-landing rate', safe));
+    if (g.conditions.length > 1) rows.push(rateRow(ctx, 'all motor failures', 'motor failure, all phases pooled', fails, 'safe-landing rate (D-G1)', safe));
+    // pre-registered outcome classes alone (campaign-2 definition, no limit gating) next to the D-G1 rates
+    tables.push(tbl('G12 safe-landing rate: D-G1 (no operational-limit violation) vs outcome class alone (campaign-2 definition)', ['condition', ...ctx.designs.map((d) => `${DESIGN_SHORT[d]}: D-G1 / outcome only (limit violations)`)],
+      g.conditions.map((c) => [c.id, ...ctx.designs.map((d) => { const ms = runs.filter((s) => s.design === d && s.tags.cond === c.id).map((s) => M(ctx, s)).filter(Boolean); if (!ms.length) return '—'; const lim = {}; for (const m of ms.filter(safe)) for (const n of m.limitViolations || []) lim[n] = (lim[n] || 0) + 1; return `${ms.filter(dg1Ok(safe)).length}/${ms.length} / ${ms.filter(safe).length}/${ms.length}${Object.keys(lim).length ? ` (${Object.entries(lim).map(([k, v]) => `${k} ×${v}`).join(', ')})` : ''}`; })])));
+    // cruise motor-out: did the vehicle continue wing-borne to the planned back transition, or convert / quad-chute early?
+    const crs = runs.filter((s) => s.tags.cond === 'fail cruise');
+    if (crs.length) {
+      const cls = (m) => ((m.aborts || []).some((a) => /quad-?chute/i.test(a)) ? 'quad-chute' : (m.aborts || []).length ? 'abort / early conversion' : m.crashed ? 'crash in airplane mode' : 'continued to the planned back transition');
+      const roles = [...new Set(crs.map((s) => `${s.design}|${s.tags.role}`))];
+      tables.push(tbl('G12 cruise motor failure: continue wing-borne vs convert (fwDiffThrust auto; counts over rotors × environments × seeds)', ['design', 'rotor role', 'continued', 'abort / early conversion', 'quad-chute', 'crash in airplane mode', 'safe landings (D-G1)'],
+        roles.map((k) => { const [d, role] = k.split('|'); const ms = crs.filter((s) => s.design === d && s.tags.role === role).map((s) => M(ctx, s)).filter(Boolean); const c = (lab) => ms.filter((m) => cls(m) === lab).length; return [DESIGN_SHORT[d], role, c('continued to the planned back transition'), c('abort / early conversion'), c('quad-chute'), c('crash in airplane mode'), `${ms.filter(dg1Ok(safe)).length}/${ms.length}`]; }),
+        'Classification from the run events: a quad-chute event, any other abort (early back transition), a crash while wing-borne, else the mission continued to its planned back transition. The quadplane pusher is its only cruise thrust: its failure leaves no thrust (authority.js motor-out: not applicable).'));
+    }
     const oc = (ms) => { const o = { 'safe landing': 0, 'hard landing': 0, 'loss of aircraft': 0 }; for (const m of ms) o[m.outcome] = (o[m.outcome] || 0) + 1; return `${o['safe landing']}/${o['hard landing']}/${o['loss of aircraft']}`; };
     const rk = [...new Set(runs.map((s) => `${s.design}|${s.tags.rotor}`))];
     tables.push(tbl('G12 outcomes per rotor (safe / hard / loss)', ['design', 'rotor', ...g.conditions.map((c) => c.id)],
@@ -1700,7 +2045,7 @@ defGroup({
     const tm = (d) => M(ctx, runs.find((s) => s.tags.part === 'trim' && s.design === d) || {});
     for (const T of g.temps) for (const [k, lab] of [['soakedMin', 'cold-soaked'], ['prewarmedMin', 'pre-warmed +20 °C']]) {
       const v = {}; for (const d of ctx.designs) v[d] = tm(d)?.cold?.[T]?.[k];
-      rows.push(energyRow(ctx, `${T} °C ${lab}`, `${T} °C, pack ${lab} (trim)`, v, 'cruise endurance', 'min', 'high'));
+      rows.push(markUc(energyRow(ctx, `${T} °C ${lab}`, `${T} °C, pack ${lab} (trim)`, v, 'cruise endurance', 'min', 'high'), k === 'soakedMin' && T === -10 ? 'enduranceColdMin' : T === -10 ? 'enduranceIsoColdMin' : 'enduranceMin', k === 'soakedMin' && T === -10));
     }
     const dT = {}; for (const d of ctx.designs) dT[d] = tm(d)?.hotHover?.dTC;
     rows.push(energyRow(ctx, '40 °C hover ΔT', `5-min hover at 40 °C: pack temperature rise (trim)`, dT, 'pack temperature rise', 'K', 'low', (d) => { const h = tm(d)?.hotHover; return h ? `+${fmt(h.dTC, 1)} K (peak ${fmt(h.TmaxC, 1)} °C, ${fmt(h.hoverW, 0)} W)` : '—'; }));
@@ -1717,6 +2062,244 @@ defGroup({
   },
 });
 
+// ---- G14 servo faults (campaign-3)
+export const G14_ROLES = Object.freeze(['aileron', 'elevator', 'elevon', 'ruddervator', 'rudder', 'tilt']);
+export const G14_KINDS = Object.freeze([{ id: 'jam', kind: 'servo-jam' }, { id: 'slow ×0.25', kind: 'servo-slow', rateFrac: 0.25 }]);
+export const G14_PHASES = Object.freeze([
+  { id: 'front', at: { phase: 'front', after: 2 } }, { id: 'cruise', at: { phase: 'cruise', after: 10 } }, { id: 'back', at: { phase: 'back', after: 2 } },
+]);
+/** Fault outcome counts 'safe/hard/loss' of a list of flown metrics. */
+const outcomeCounts = (ms) => { const o = { 'safe landing': 0, 'hard landing': 0, 'loss of aircraft': 0 }; for (const m of ms) o[m.outcome] = (o[m.outcome] || 0) + 1; return `${o['safe landing']}/${o['hard landing']}/${o['loss of aircraft']}`; };
+/** Runs whose faults all fired (a fault that never fired measures nothing about the fault). */
+const firedOnly = (ctx, specs) => { const unfired = specs.filter((s) => { const m = M(ctx, s); return m && !(m.faults || []).every((f) => f.fired); }); return { runs: specs.filter((s) => !unfired.includes(s)), unfired }; };
+defGroup({
+  id: 'G14', title: 'Servo faults', question: 'What happens when a control-surface or tilt servo jams near its trim position or slows down, in the front transition, in cruise and in the back transition? No design has servo-fault detection: this measures the inherent tolerance of airframe + allocation (control surfaces, differential thrust as the stage-2 effector) + quad-chute logic.',
+  method: 'transition-test (30 s cruise) with a plant-only servo fault (src/sim/faults.js, audit F28) on EVERY aileron, elevator / elevon / ruddervator, rudder and tilt servo in turn: servo-jam (output frozen at its position when the fault fires: the trim deflection in cruise, the scheduled position in a transition) and servo-slow (slew-rate limit × 0.25), injected 2 s into the front transition, 10 s into the cruise and 2 s into the back transition; calm and 6.5 m/s from 90°; seeds 0/5/9 (common random numbers); D-G1 success = safe landing AND no operational-limit violation; mission completion (D-G1 pass) reported',
+  grid(ctx) { return { kinds: ctx.quick ? [G14_KINDS[0]] : G14_KINDS, phases: ctx.quick ? [G14_PHASES[1]] : G14_PHASES, envs: ctx.quick ? ['calm'] : ['calm', 'w90'], seeds: seedsFor(ctx), servos: ctx.quick ? 'first servo of each role' : `every servo with role ${G14_ROLES.join(' / ')}` }; },
+  metrics: ['safe-landing rate (D-G1) per fault kind × phase (every servo × environments × seeds; equal weight per servo) — deciding', 'mission completion (D-G1 pass), outcome per servo, consequences'],
+  expand(ctx) {
+    const g = this.grid(ctx), out = [];
+    if (!ctx.servoRoles) return out;   // servo roles from src/sim/faults.js (loaded by the CLI)
+    for (const d of ctx.designs) {
+      let sv = (ctx.servoRoles[d] || []).filter((x) => G14_ROLES.includes(x.role));
+      if (ctx.quick) { const seen = new Set(); sv = sv.filter((x) => (seen.has(x.role) ? false : (seen.add(x.role), true))); }
+      for (const x of sv) for (const k of g.kinds) for (const ph of g.phases) for (const e of g.envs) for (const s of g.seeds) {
+        const mission = ttMission(d, ctx);
+        const fault = { servo: x.index, kind: k.kind, ...(k.rateFrac != null ? { rateFrac: k.rateFrac } : {}), at: ph.at };
+        out.push(R(ctx, { group: 'G14', scenario: `${k.id} ${ph.id} servo ${x.index} (${x.name}) ${e}`, design: d, method: 'flown', env: opsEnv(e, s), mission, seed: s, faults: [fault], maxTime: 300, expectSimS: ttExpect(mission), tags: { kind: k.id, phase: ph.id, cond: `${k.id} ${ph.id}`, servo: x.index, name: x.name, role: x.role, side: x.side, env: e } }));
+      }
+    }
+    return out;
+  },
+  aggregate(ctx) {
+    const all = this.expand(ctx), g = this.grid(ctx), rows = [], tables = [], notes = [];
+    if (!ctx.servoRoles) { notes.push('servo roles unavailable (src/sim/faults.js missing): group not run'); return { rows, tables, notes }; }
+    const { runs, unfired } = firedOnly(ctx, all);
+    notes.push(unfired.length ? `fault never fired in ${unfired.length} run(s), excluded: ${unfired.map((s) => `${DESIGN_SHORT[s.design]} ${s.scenario} seed ${s.seed}`).join('; ')}` : 'every fault fired (no run excluded)');
+    const safe = (m) => m.outcome === 'safe landing';
+    const conds = g.kinds.flatMap((k) => g.phases.map((ph) => `${k.id} ${ph.id}`));
+    for (const c of conds) rows.push(rateRow(ctx, `servo ${c}`, `servo ${c}: every servo × ${g.envs.length} env × ${g.seeds.length} seeds`, runs.filter((s) => s.tags.cond === c), 'safe-landing rate (D-G1)', safe));
+    if (conds.length > 1) rows.push(rateRow(ctx, 'all servo faults', 'servo faults, all kinds and phases pooled', runs, 'safe-landing rate (D-G1)', safe));
+    const sk = [...new Set(runs.map((s) => `${s.design}|${s.tags.servo}`))];
+    tables.push(tbl('G14 outcomes per servo (safe / hard / loss; D-G1 mission passes in brackets)', ['design', 'servo', ...conds],
+      sk.map((k) => { const [d, si] = k.split('|'); const r0 = runs.find((s) => s.design === d && String(s.tags.servo) === si); return [DESIGN_SHORT[d], `${si} ${r0.tags.name} (${r0.tags.role})`, ...conds.map((c) => { const ms = runs.filter((s) => s.design === d && String(s.tags.servo) === si && s.tags.cond === c).map((s) => M(ctx, s)).filter(Boolean); return ms.length ? `${outcomeCounts(ms)} (${ms.filter(passOk).length})` : '—'; })]; })));
+    tables.push(tbl('G14 consequences per condition (means; crash reasons)', ['design', 'condition', 'safe / hard / loss', 'D-G1 safe', 'mission passes (D-G1)', 'max attitude deg', 'max alt loss m', 'quad-chutes', 'limit violations', 'crash reasons'],
+      ctx.designs.flatMap((d) => conds.map((c) => { const ms = runs.filter((s) => s.design === d && s.tags.cond === c).map((s) => M(ctx, s)).filter(Boolean); const lim = [...new Set(ms.flatMap((m) => m.limitViolations || []))]; return [DESIGN_SHORT[d], c, ms.length ? outcomeCounts(ms) : '—', `${ms.filter(dg1Ok(safe)).length}/${ms.length}`, `${ms.filter(passOk).length}/${ms.length}`, fmt(mean(ms.map((m) => m.maxAttitudeDeg)), 0), fmt(mx(ms.map((m) => m.altLossMax)), 2), `${ms.reduce((a, m) => a + (m.quadChutes || 0), 0)}`, lim.join(', ') || '—', [...new Set(ms.map((m) => m.crashReason).filter(Boolean))].join('; ') || '—']; }))));
+    notes.push('Rates weight every servo equally (tilt-2p2 has 6 servos: 2 ailerons, elevator, rudder, 2 tilt; quadplane 4: 2 ailerons, 2 ruddervators; tailsitter 2 elevons): a design with fewer servos has fewer, individually more critical, failure cases.');
+    return { rows, tables, notes };
+  },
+});
+
+// ---- G15 model-form sensitivity (campaign-3; reported, NOT scored)
+export const G15_SWITCHES = Object.freeze([
+  { id: 'dynamic stall off', modelForm: { 'aero.dynamicStall': false } },
+  { id: 'downwash lag off', modelForm: { 'aero.downwashLag': false } },
+  { id: 'flap-aware stall window off', modelForm: { 'aero.flapStall': false } },
+  { id: 'wind estimator truth-lag', sensors: { profile: 'realistic', windEstimator: 'truth-lag' }, crosswindOnly: true },
+]);
+/** Baseline cells of G15 (identical specs, hence identical cache keys, to the G8 / G9 cells they reproduce). */
+/** Switches flown in a QUICK (smoke) run: the first aero switch and the estimator switch. */
+const g15Switches = (ctx) => (ctx.quick ? [G15_SWITCHES[0], G15_SWITCHES[G15_SWITCHES.length - 1]] : G15_SWITCHES);
+function g15Cells(ctx) {
+  const s8 = seedsFor(ctx, DEFAULT_SEEDS), s9 = seedsFor(ctx, [0, 5]);
+  const out = [];
+  for (const d of ctx.designs) {
+    for (const [w, dir] of ctx.quick ? [[OPS_WIND, 90]] : [[0, 0], [OPS_WIND, 0], [OPS_WIND, 90], [OPS_WIND, 180]]) for (const s of s8) {
+      const mission = ttMission(d, ctx);
+      out.push({ fam: 'G8', w, dir, s, base: { group: 'G15', scenario: `G8 cell ${w} m/s from ${dir}°`, design: d, method: 'flown', env: w === 0 ? calmEnv() : windEnv(w, dir, { seed: s }), mission, seed: s, expectSimS: ttExpect(mission), tags: { fam: 'G8', w, dir } } });
+    }
+    for (const dir of ctx.quick ? [90] : [0, 90, 180]) for (const s of s9) {
+      const gusts = [{ tStart: 25, duration: 3, amplitude: 3.5, dirDeg: dir }];
+      out.push({ fam: 'G9', w: OPS_WIND, dir, s, base: { group: 'G15', scenario: `G9 cell 6.5 m/s + gust 3.5 from ${dir}°`, design: d, method: 'flown', env: windEnv(OPS_WIND, dir, { seed: s, gusts, hover: true }), mission: { type: 'hover-gust', opts: G9_HOVER }, seed: s, maxTime: 150, expectSimS: 95, tags: { fam: 'G9', w: OPS_WIND, dir } } });
+    }
+  }
+  return out;
+}
+defGroup({
+  id: 'G15', title: 'Model-form sensitivity (not scored)', question: 'Would a different, defensible model form change a ranking? Dynamic stall, tail downwash lag and the flap-aware stall window switched off, the wind estimator replaced by the privileged truth-lag form (crosswind cells), and the VRS gate window (20 → 50 revolutions, re-scored).',
+  method: 'reduced G8 grid (calm and 6.5 m/s from 0/90/180°, seeds 0/5/9) and G9 grid (6.5 m/s + 3.5 m/s gust from 0/90/180°, seeds 0/5) re-flown with one model-form switch at a time (params.aero dynamicStall / downwashLag / flapStall = false on the vehicle as built; sensors windEstimator \'truth-lag\' only in the 90° crosswind cells); baselines are the identical G8 / G9 runs; VRS-gate window re-scored on every G8 / G9 run without new flights. Reported as sensitivity: no row is scored',
+  grid(ctx) { return { switches: g15Switches(ctx).map((x) => x.id), cells: ctx.quick ? 'G8 6.5 m/s 90°, G9 6.5+3.5 90°' : 'G8 calm + 6.5 m/s 0/90/180° (3 seeds), G9 6.5 m/s + 3.5 gust 0/90/180° (2 seeds)' }; },
+  metrics: ['D-G1 pass / hold-success counts baseline vs switched, Δ energy, Δ altitude loss, Δ hold error', 'does the decision of the cell family change (same Wilson rule)?', 'VRS gate: strict counts with the 20-revolution (gated), 50-revolution and instantaneous exposure'],
+  expand(ctx) {
+    const out = [];
+    for (const c of g15Cells(ctx)) {
+      out.push(R(ctx, c.base));
+      for (const sw of g15Switches(ctx)) {
+        if (sw.crosswindOnly && !(c.w > 0 && c.dir === 90)) continue;
+        out.push(R(ctx, { ...c.base, scenario: `${c.base.scenario} [${sw.id}]`, ...(sw.modelForm ? { modelForm: sw.modelForm } : {}), ...(sw.sensors ? { sensors: sw.sensors } : {}), tags: { ...c.base.tags, sw: sw.id } }));
+      }
+    }
+    return out;
+  },
+  aggregate(ctx) {
+    const tables = [], notes = [], sensitivity = [];
+    const cells = g15Cells(ctx);
+    const crit = { G8: missionOk, G9: holdOk('gustCtrlMaxM') };
+    for (const sw of g15Switches(ctx)) {
+      const trs = [];
+      for (const fam of ['G8', 'G9']) {
+        const cs = cells.filter((c) => c.fam === fam && (!sw.crosswindOnly || (c.w > 0 && c.dir === 90)));
+        if (!cs.length) continue;
+        const baseSpecs = cs.map((c) => R(ctx, c.base));
+        const swSpecs = cs.map((c) => R(ctx, { ...c.base, ...(sw.modelForm ? { modelForm: sw.modelForm } : {}), ...(sw.sensors ? { sensors: sw.sensors } : {}) }));
+        const cB = passCounts(ctx, baseSpecs, dg1Ok(crit[fam])), cS = passCounts(ctx, swSpecs, dg1Ok(crit[fam]));
+        const dB = decideRate(cB), dS = decideRate(cS);
+        const same = sameDecision(dB, dS);
+        for (const d of ctx.designs) {
+          const mb = baseSpecs.filter((s) => s.design === d).map((s) => M(ctx, s)).filter(Boolean), ms = swSpecs.filter((s) => s.design === d).map((s) => M(ctx, s)).filter(Boolean);
+          const eB = fam === 'G8' ? mean(mb.map(doneWh)) : mean(mb.map((m) => (m.crashed ? null : m.gustCtrlMaxM)));
+          const eS = fam === 'G8' ? mean(ms.map(doneWh)) : mean(ms.map((m) => (m.crashed ? null : m.gustCtrlMaxM)));
+          const aB = fam === 'G8' ? mean(mb.map((m) => m.altLossMax)) : null, aS = fam === 'G8' ? mean(ms.map((m) => m.altLossMax)) : null;
+          sensitivity.push({ switch: sw.id, family: fam, design: d, baseK: cB[d].k, baseN: cB[d].n, swK: cS[d].k, swN: cS[d].n, baseValue: eB, swValue: eS, valueKind: fam === 'G8' ? 'energyWh' : 'holdErrM', baseAltLoss: aB, swAltLoss: aS, decisionSame: same, baseWinner: winnerText(dB), swWinner: winnerText(dS) });
+          trs.push([fam === 'G8' ? 'transition (G8 cells)' : 'hover hold (G9 cells)', DESIGN_SHORT[d], `${cB[d].k}/${cB[d].n} → ${cS[d].k}/${cS[d].n}`,
+            fam === 'G8' ? `${fmt(eB)} → ${fmt(eS)} Wh (${eB && eS ? `${fmt(100 * (eS / eB - 1), 1)} %` : '—'})` : `${fmt(eB, 2)} → ${fmt(eS, 2)} m`,
+            fam === 'G8' ? `${fmt(aB, 2)} → ${fmt(aS, 2)}` : '—', `${winnerText(dB)} → ${winnerText(dS)}${same ? ' (same)' : ' (CHANGES)'}`]);
+        }
+      }
+      tables.push(tbl(`G15 ${sw.id}: baseline → switched (D-G1 counts; reported, not scored)`, ['cells', 'design', 'D-G1 successes', 'energy (completed) / controller hold error (mean)', 'max alt loss m (mean)', 'cell-family decision (Wilson rule)'], trs));
+    }
+    // VRS gate window (D-G1b): strict (DOMAIN-only as failure) counts with the gated 20-revolution, the 50-revolution and the
+    // instantaneous exposure, on every G8 / G9 run of this campaign (no new flights)
+    const g8 = GROUPS.G8.expand(ctx), g9 = GROUPS.G9.expand(ctx);
+    const strictWith = (crit2, key) => (m) => {
+      const x = scoreRun(m); if (!x || x.invalid || x.limitViolation || !crit2(m)) return false;
+      const dom = runFlags(m).domain.filter((n) => n !== 'rotor-vrs');
+      if (dom.length) return false;
+      const v = m.vrs; if (!v) return !runFlags(m).domain.includes('rotor-vrs');
+      return !((key === 'avg' ? v.avgWs : key === 'long' ? v.longWs : v.instWs) > 1.0);
+    };
+    const vr = [];
+    for (const [fam, specs, c2] of [['G8 transition (all cells)', g8, missionOk], ['G9 hover hold (all cells)', g9, holdOk('gustCtrlMaxM')]]) {
+      const cnt = (ok) => passCounts(ctx, specs, ok);
+      const P = cnt(dg1Ok(c2)), A = cnt(strictWith(c2, 'avg')), L = cnt(strictWith(c2, 'long')), I = cnt(strictWith(c2, 'inst'));
+      const dec = (c) => winnerText(decideRate(c));
+      vr.push([fam, ...ctx.designs.map((d) => `${P[d].k} / ${A[d].k} / ${L[d].k} / ${I[d].k} of ${P[d].n}`), `${dec(P)} / ${dec(A)} / ${dec(L)} / ${dec(I)}`]);
+      sensitivity.push({ switch: 'VRS gate window', family: fam, counts: Object.fromEntries(ctx.designs.map((d) => [d, { primary: P[d].k, avg20: A[d].k, long50: L[d].k, instant: I[d].k, n: P[d].n }])) });
+    }
+    tables.push(tbl('G15 VRS gate window: successes primary (DOMAIN ignored) / strict with the gated 20-rev average / strict with the 50-rev average / strict with the instantaneous flag', ['runs', ...ctx.designs.map((d) => DESIGN_SHORT[d]), 'pooled decision (Wilson) in the same order'], vr,
+      'Strict = a DOMAIN flag fails the run (the D-G1 robustness side). The gate (D-G1b) is the 20-revolution time-averaged descent ratio; the 50-revolution window and the instantaneous flag are the pre-registered sensitivity / diagnostic.'));
+    notes.push('Model-form switches apply to the vehicle as built (plant and the controller\'s model alike, as a params.aero setting would); the wind-estimator switch replaces the measured-signal estimator by a first-order lag of the TRUE wind (privileged information, audit F24) in the 90° crosswind cells only (lead decision D-G7).');
+    return { rows: [], tables, notes, sensitivity };
+  },
+});
+
+// ---- G16 low-charge, cold-soaked landing (campaign-3)
+export const G16_CASES = Object.freeze([
+  { id: 'SoC 0.25, pack 15 °C', tempC: 15, initial: { soc: 0.25 } },
+  { id: 'SoC 0.25, cold-soaked −10 °C', tempC: -10, initial: { soc: 0.25, packTempC: -10 } },
+]);
+defGroup({
+  id: 'G16', title: 'Low-charge, cold-soaked landing', question: 'Can each design still fly its back transition and landing from a nearly empty pack (25 % charge), warm and cold-soaked at −10 °C, in calm air and in the operations crosswind, without a battery protection event?',
+  method: 'transition-test (30 s cruise at the design speed) started at 25 % electrochemical state of charge (Simulator initialSoc 0.25: back transition and landing at ≈ 20–23 %), pack at 15 °C (15 °C day) or cold-soaked at −10 °C on a −10 °C day; calm and 6.5 m/s from 90°; seeds 0/5/9; D-G1 scoring: battery protection events (cutoff, voltage floor, over-current, brownout, temperature) are operational-limit violations',
+  grid(ctx) { return { cases: ctx.quick ? [G16_CASES[1]] : G16_CASES, envs: ctx.quick ? ['w90'] : ['calm', 'w90'], seeds: seedsFor(ctx) }; },
+  metrics: ['pass rate (D-G1) per case — deciding', 'minimum loaded cell voltage, voltage-floor / cutoff time, protection events, final charge, pack temperature'],
+  expand(ctx) {
+    const g = this.grid(ctx), out = [];
+    for (const d of ctx.designs) for (const c of g.cases) for (const e of g.envs) for (const s of g.seeds) {
+      const mission = ttMission(d, ctx);
+      out.push(R(ctx, { group: 'G16', scenario: `${c.id} ${e}`, design: d, method: 'flown', env: opsEnv(e, s, { tempC: c.tempC }), mission, seed: s, initial: c.initial, expectSimS: ttExpect(mission), tags: { case: c.id, env: e } }));
+    }
+    return out;
+  },
+  aggregate(ctx) {
+    const runs = this.expand(ctx), g = this.grid(ctx), rows = [], tables = [];
+    for (const c of g.cases) rows.push(rateRow(ctx, c.id, `${c.id}: transition-test, ${g.envs.join(' + ')} × ${g.seeds.length} seeds`, runs.filter((s) => s.tags.case === c.id)));
+    tables.push(tbl('G16 battery state and protection (per case and environment)', ['design', 'case', 'environment', 'D-G1 passes', 'min loaded cell V (cutoff)', 'voltage-floor s (max)', 'below cutoff s (max)', 'final SoC (min)', 'pack °C at end', 'limit violations', 'mission failures'],
+      ctx.designs.flatMap((d) => g.cases.flatMap((c) => g.envs.map((e) => {
+        const ms = runs.filter((s) => s.design === d && s.tags.case === c.id && s.tags.env === e).map((s) => M(ctx, s)).filter(Boolean);
+        const b = ms.map((m) => m.battery).filter(Boolean);
+        return [DESIGN_SHORT[d], c.id, ENV_NAME[e], `${ms.filter(passOk).length}/${ms.length}`, `${fmt(mn(b.map((x) => x.minLoadedCellV)), 2)} (${fmt(b[0]?.cutoffCellV, 2)})`, fmt(mx(b.map((x) => x.timeVoltageLimitS)), 2), fmt(mx(b.map((x) => x.timeBelowCutoffS)), 2), fmt(mn(b.map((x) => x.finalSocEc)), 3), fmt(mean(b.map((x) => x.packTempEndC)), 1), [...new Set(ms.flatMap((m) => m.limitViolations || []))].join(', ') || '—', [...new Set(ms.flatMap((m) => (m.reasons || []).filter((r) => r.category === 'mission').map((r) => r.name)))].join(', ') || '—'];
+      })))));
+    return { rows, tables };
+  },
+});
+
+// ---- G17 reported margins (campaign-3; reported, NOT scored)
+const REPORTED = Object.freeze({ result: 'reported', winner: null, tie: [], margin: null, text: 'reported, not scored' });
+/** A pre-registered reported row (no decision; excluded from the scoreboard). */
+function reportedRow(ctx, scenario, label, values, metric, unit, better, display) {
+  const v = {}, n = {}, disp = {};
+  for (const d of ctx.designs) { v[d] = fin(values[d]); n[d] = v[d] == null ? 0 : 1; disp[d] = display ? display(d) : v[d] == null ? '—' : String(+v[d].toFixed(3)); }
+  return { scenario, label, metric, unit, better, rule: 'reported', values: v, display: disp, n, decision: { ...REPORTED }, robust: null };
+}
+/** Every flown run of the selected groups other than G17 (deduplicated): input of the campaign-wide exposure rows. */
+function campaignFlown(ctx) {
+  const byKey = new Map();
+  for (const id of ctx.groups) { if (id === 'G17' || !GROUPS[id]) continue; for (const s of GROUPS[id].expand(ctx)) if (s.method === 'flown' && !byKey.has(s.key)) byKey.set(s.key, s); }
+  return [...byKey.values()];
+}
+defGroup({
+  id: 'G17', title: 'Reported margins (not scored)', question: 'Pre-registered reported quantities of the audit (no new flights): landing-state thrust margin, endurance feasibility and reserve, battery-limit exposure, control-authority fractions, the tailsitter speed–pitch divergence, tilt-servo hinge loads and servo-fault outcomes.',
+  method: 'trim: quick evaluatePreset of the nominal design (landing-state T/W plain and moment-balanced, endurance status / limitsOk / violations, reserve in hover minutes) and designAuthority (available ÷ required moment per axis and collective margin over hover, the transition corridor and the airplane envelope; linearised cruise modes; cruise motor-out trim); flown: limit, VRS and tilt-servo load exposure over every flown run of the campaign, servo-fault outcomes of G14',
+  grid() { return { kind: 'nominal designs' }; },
+  metrics: ['reported rows (no decision): landing T/W, reserve hover-minutes, hover yaw fraction, +15 % mass collective, end-of-conversion pitch, speed–pitch divergence, battery-limit and VRS exposure, tilt-servo torque fraction, servo-fault safe-landing rate'],
+  expand(ctx) {
+    const out = [];
+    for (const d of ctx.designs) {
+      out.push(R(ctx, { group: 'G17', scenario: 'trim nominal (= G1 payload at the design point)', design: d, variant: {}, method: 'trim', trim: { kind: 'design' }, env: calmEnv(), tags: { part: 'trim' } }));
+      out.push(R(ctx, { group: 'G17', scenario: 'control-authority margins', design: d, method: 'trim', trim: { kind: 'margins' }, tags: { part: 'margins' } }));
+    }
+    return out;
+  },
+  aggregate(ctx) {
+    const specs = this.expand(ctx), rows = [], tables = [], notes = [];
+    const tr = (d) => M(ctx, specs.find((s) => s.design === d && s.tags.part === 'trim') || {});
+    const mg = (d) => M(ctx, specs.find((s) => s.design === d && s.tags.part === 'margins') || {});
+    const V = (f) => Object.fromEntries(ctx.designs.map((d) => [d, f(d)]));
+    rows.push(reportedRow(ctx, 'landing T/W', 'landing-state T/W (end of the endurance study: reserve charge, landing pack temperature), moment-balanced', V((d) => tr(d)?.twBalancedLanding), 'moment-balanced T/W at landing', '', 'high', (d) => { const m = tr(d); return m ? `${fmt(m.twBalancedLanding, 2)} (plain ${fmt(m.twLanding, 2)}; worst corner ${fmt(m.twLandingMin, 2)})` : '—'; }));
+    rows.push(reportedRow(ctx, 'reserve', 'endurance reserve in hover minutes (20 % reserve at landing)', V((d) => tr(d)?.reserveHoverMin), 'reserve', 'hover-min', 'high', (d) => { const m = tr(d); return m ? `${fmt(m.reserveHoverMin, 1)} min (${fmt(m.reserveWh, 0)} Wh; endurance ${m.enduranceStatus ?? '—'}, limits ${yes(m.enduranceLimitsOk)}${(m.enduranceViolations || []).length ? ` ${m.enduranceViolations.join(', ')}` : ''})` : '—'; }));
+    rows.push(reportedRow(ctx, 'hover yaw', 'hover yaw authority (available ÷ required, nominal hover)', V((d) => mg(d)?.hoverNominal?.yaw), 'yaw authority fraction', '', 'high', (d) => { const m = mg(d); return m?.hoverNominal ? `${fmt(m.hoverNominal.yaw, 2)} (roll ${fmt(m.hoverNominal.roll, 2)}, pitch ${fmt(m.hoverNominal.pitch, 2)})` : '—'; }));
+    rows.push(reportedRow(ctx, '+15 % mass collective', '+15 % mass hover: collective margin', V((d) => mg(d)?.hoverMass15?.collectiveG), 'collective margin', 'g', 'high', (d) => { const m = mg(d)?.hoverMass15; return m ? `${fmt(m.collectiveG, 2)} g (min axis ${fmt(Math.min(m.roll ?? Infinity, m.pitch ?? Infinity, m.yaw ?? Infinity), 2)})` : '—'; }));
+    rows.push(reportedRow(ctx, 'end-of-conversion pitch', 'end of conversion (P2 end): nose-up pitch authority', V((d) => mg(d)?.endOfConversion?.pitchUp), 'pitch authority fraction', '', 'high', (d) => { const m = mg(d)?.endOfConversion; return m ? `${fmt(m.pitchUp, 2)} (${m.label})` : 'no P2 point (not a tilt conversion)'; }));
+    rows.push(reportedRow(ctx, 'transition worst axis', 'transition corridor: worst axis (available ÷ required)', V((d) => { const t = mg(d)?.summary?.transition; return t ? Math.min(...['roll', 'pitch', 'yaw'].map((k) => t[k]?.fraction ?? Infinity)) : null; }), 'authority fraction', '', 'high', (d) => { const t = mg(d)?.summary?.transition; if (!t) return '—'; const k = ['roll', 'pitch', 'yaw'].reduce((a, b) => ((t[b]?.fraction ?? Infinity) < (t[a]?.fraction ?? Infinity) ? b : a)); return `${k} ${fmt(t[k]?.fraction, 2)} at ${t[k]?.point ?? '—'}${t.insufficient?.length ? ` (${t.insufficient.length} point-axes < 1)` : ''}`; }));
+    rows.push(reportedRow(ctx, 'speed–pitch divergence', 'cruise (design speed) speed–pitch divergence: time to double', V((d) => mg(d)?.speedPitchDivergence?.doubleS), 'time to double', 's', 'high', (d) => { const m = mg(d); if (!m) return '—'; return m.speedPitchDivergence ? `${fmt(m.speedPitchDivergence.doubleS, 2)} s (σ ${fmt(m.speedPitchDivergence.sigma, 2)} 1/s)` : 'none (all cruise modes stable)'; }));
+    // campaign-wide flown exposure
+    const fl = campaignFlown(ctx);
+    const by = (d) => fl.filter((s) => s.design === d).map((s) => M(ctx, s)).filter(Boolean);
+    const battLim = (m) => (m.limitViolations || []).filter((n) => n.startsWith('batt-'));
+    rows.push(reportedRow(ctx, 'battery-limit exposure', 'flown runs with a battery protection / limit violation (all groups)', V((d) => { const ms = by(d); return ms.length ? ms.filter((m) => battLim(m).length).length / ms.length : null; }), 'share of flown runs', '', 'low', (d) => { const ms = by(d); if (!ms.length) return '—'; const c = {}; for (const m of ms) for (const n of battLim(m)) c[n] = (c[n] || 0) + 1; return `${ms.filter((m) => battLim(m).length).length}/${ms.length}${Object.keys(c).length ? ` (${Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`; }));
+    rows.push(reportedRow(ctx, 'VRS exposure', 'flown runs over the time-averaged VRS gate (D-G1b, all groups)', V((d) => { const ms = by(d); return ms.length ? ms.filter((m) => (m.domainFlags || []).includes('rotor-vrs')).length / ms.length : null; }), 'share of flown runs', '', 'low', (d) => { const ms = by(d); if (!ms.length) return '—'; const v = ms.map((m) => m.vrs).filter(Boolean); return `${ms.filter((m) => (m.domainFlags || []).includes('rotor-vrs')).length}/${ms.length} (max ${fmt(mx(v.map((x) => x.avgWs)), 2)} Ws avg, ${fmt(mx(v.map((x) => x.instWs)), 2)} instantaneous; ${v.filter((x) => x.longWs > 1).length} over at 50 rev)`; }));
+    const sl = (d) => by(d).flatMap((m) => m.servoLoads || []);
+    rows.push(reportedRow(ctx, 'tilt-servo load', 'tilt-servo peak static hinge moment ÷ stall torque (all flown runs)', V((d) => mx(sl(d).map((x) => x.staticTorqueFrac))), 'static torque fraction', '', 'low', (d) => { const x = sl(d); if (!x.length) return 'no tilt servo'; const w = x.reduce((a, b) => ((b.staticTorqueFrac ?? 0) > (a.staticTorqueFrac ?? 0) ? b : a)); return `${fmt(w.staticTorqueFrac, 2)} (${w.name}; peak ${fmt(mx(x.map((y) => y.peakTorqueFrac)), 2)}, overload max ${fmt(mx(x.map((y) => y.timeOverloadS)), 2)} s, saturated max ${fmt(mx(x.map((y) => y.timeSaturatedS)), 2)} s)`; }));
+    const g14 = ctx.groups.includes('G14') && GROUPS.G14 ? firedOnly(ctx, GROUPS.G14.expand(ctx)).runs : [];
+    if (g14.length) {
+      const safe = (m) => m.outcome === 'safe landing';
+      rows.push(reportedRow(ctx, 'servo-fault outcomes', 'servo faults (G14): safe landing without a limit violation', V((d) => { const ms = g14.filter((s) => s.design === d).map((s) => M(ctx, s)).filter(Boolean); return ms.length ? ms.filter(dg1Ok(safe)).length / ms.length : null; }), 'share of fault runs', '', 'high', (d) => { const ms = g14.filter((s) => s.design === d).map((s) => M(ctx, s)).filter(Boolean); return ms.length ? `${ms.filter(dg1Ok(safe)).length}/${ms.length} (safe/hard/loss ${outcomeCounts(ms)})` : '—'; }));
+    }
+    tables.push(tbl('G17 control authority (available ÷ required moment; ≥ 1 sufficient) and collective margin', ['design', 'hover nominal roll / pitch / yaw', 'hover +15 % mass roll / pitch / yaw, collective g', 'hover −10 °C SoC 0.2 yaw, collective g', 'end of conversion pitch up / down', 'transition worst', 'airplane worst', 'cruise motor-out'],
+      ctx.designs.map((d) => { const m = mg(d); if (!m) return [DESIGN_SHORT[d], 'missing']; const h = m.hoverNominal, h5 = m.hoverMass15, hc = m.hoverColdLowSoc, e = m.endOfConversion; const worst = (t) => { if (!t) return '—'; const k = ['roll', 'pitch', 'yaw'].reduce((a, b) => ((t[b]?.fraction ?? Infinity) < (t[a]?.fraction ?? Infinity) ? b : a)); return `${k} ${fmt(t[k]?.fraction, 2)} (${t[k]?.point ?? '—'})`; }; const mo = m.motorOut;
+        return [DESIGN_SHORT[d], h ? `${fmt(h.roll, 2)} / ${fmt(h.pitch, 2)} / ${fmt(h.yaw, 2)}` : '—', h5 ? `${fmt(h5.roll, 2)} / ${fmt(h5.pitch, 2)} / ${fmt(h5.yaw, 2)}, ${fmt(h5.collectiveG, 2)}` : '—', hc ? `${fmt(hc.yaw, 2)}, ${fmt(hc.collectiveG, 2)}` : '—', e ? `${fmt(e.pitchUp, 2)} / ${fmt(e.pitchDown, 2)}` : '—', worst(m.summary?.transition), worst(m.summary?.airplane), mo ? (mo.applicable ? `${mo.rotorName}: trim ${yes(mo.trimFeasible)}${mo.verdict ? `, ${mo.verdict}` : ''}${mo.minFraction != null ? `, min axis ${fmt(mo.minFraction, 2)}` : ''}` : `n/a (${mo.reason || '—'})`) : '—'];
+      }),
+      'src/analysis/authority.js designAuthority on the nominal model (15 °C sea level; the −10 °C / SoC 0.2 hover point is the cold low-charge corner). Fractions below 1 mean the axis cannot produce the required moment at that point with the configured allocation.'));
+    tables.push(tbl('G17 cruise longitudinal modes at the design speed (linearised)', ['design', 'modes'],
+      ctx.designs.map((d) => { const m = mg(d); return [DESIGN_SHORT[d], m ? (m.cruiseModes || []).map((x) => `${x.label}: ${fmt(x.re, 2)}${x.im ? ` ± ${fmt(Math.abs(x.im), 2)}i` : ''}${x.stable ? '' : ` UNSTABLE (doubles in ${fmt(x.doubleS, 2)} s)`}`).join('; ') : 'missing']; })));
+    tables.push(tbl('G17 landing-state thrust margin and endurance feasibility (quick evaluatePreset, nominal design)', ['design', 'static T/W / balanced', 'landing T/W / balanced', 'landing T/W worst corner', 'endurance min', 'status', 'limitsOk', 'violations', 'reserve hover-min (Wh)', 'landing SoC / pack °C', 'hover / cruise trim'],
+      ctx.designs.map((d) => { const m = tr(d); return m ? [DESIGN_SHORT[d], `${fmt(m.tw, 2)} / ${fmt(m.twBalanced, 2)}`, `${fmt(m.twLanding, 2)} / ${fmt(m.twBalancedLanding, 2)}`, fmt(m.twLandingMin, 2), fmt(m.enduranceMin, 1), m.enduranceStatus ?? '—', yes(m.enduranceLimitsOk), (m.enduranceViolations || []).join(', ') || '—', `${fmt(m.reserveHoverMin, 1)} (${fmt(m.reserveWh, 0)})`, `${fmt(m.landingSocEc, 3)} / ${fmt(m.landingPackTempC, 1)}`, `${m.hoverTrimStatus ?? '—'} / ${m.cruiseTrimStatus ?? '—'}`] : [DESIGN_SHORT[d], 'missing']; })));
+    notes.push(`campaign-wide exposure rows: ${fl.length} flown runs of the selected groups (G17 itself flies nothing).`);
+    return { rows, tables, notes };
+  },
+});
+
 // ------------------------------------------------------------------------------------------------ campaign assembly
 /** All run specs of the selected groups, deduplicated by cache key (a run shared by two groups is flown once). */
 export function expandAll(ctx) {
@@ -1729,21 +2312,145 @@ export function expandAll(ctx) {
   return [...byKey.values()];
 }
 
-/** Campaign context: { designs, groups, seeds, quick, versionTag, results: Map(key → { metrics }), roles }. */
+/** Campaign context: { designs, groups, seeds, quick, versionTag, results: Map(key → { metrics }), roles, servoRoles }. */
 export function makeContext(o = {}) {
   return {
     designs: o.designs ?? [...DESIGNS], groups: o.groups ?? Object.keys(GROUPS), seeds: o.seeds ?? null, quick: !!o.quick,
-    versionTag: o.versionTag ?? CAMPAIGN_VERSION, results: o.results ?? new Map(), roles: o.roles ?? null,
+    versionTag: o.versionTag ?? CAMPAIGN_VERSION, results: o.results ?? new Map(), roles: o.roles ?? null, servoRoles: o.servoRoles ?? null,
   };
 }
 
-const winnerText = (dec) => (dec.result === 'win' ? DESIGN_SHORT[dec.winner] || dec.winner : dec.result === 'tie' ? `tie (${dec.tie.map((d) => DESIGN_SHORT[d] || d).join(', ')})` : 'n/a');
+function winnerText(dec) {
+  if (!dec) return 'n/a';
+  if (dec.result === 'win') return DESIGN_SHORT[dec.winner] || dec.winner;
+  if (dec.result === 'tie') return `tie (${dec.tie.map((d) => DESIGN_SHORT[d] || d).join(', ')})`;
+  if (dec.result === 'not established') return 'not established (model domain)';
+  if (dec.result === 'reported') return 'reported (not scored)';
+  return 'n/a';
+}
+/** Rows that take part in the scoreboard: decided (win / tie) and established both ways (D-G1). */
+const scored = (r) => r.decision && (r.decision.result === 'win' || r.decision.result === 'tie');
 
-/** Aggregate every selected group + a scoreboard of wins / ties per design. */
+// ------------------------------------------------------------------------------------------------ uncertainty attachment
+/**
+ * Energy-class row → uncertainty-study metric (src/analysis/uncertainty.js METRICS): explicit row.ucMetric, else by unit /
+ * metric text. Rows with no study counterpart (pack temperature rise) get none.
+ */
+export function uncertaintyMetricOf(row) {
+  if (row.ucMetric) return row.ucMetric;
+  if (row.rule !== 'energy') return null;
+  const t = `${row.metric} ${row.label}`.toLowerCase();
+  if (row.unit === 'Wh') return 'missionEnergyWh';
+  if (row.unit === 'Wh/km' || row.unit === 'km') return 'cruisePowerW';
+  if (row.unit === 'min' && /hover/.test(t)) return 'hoverPowerW';
+  if (row.unit === 'min' && /endurance/.test(t)) return /cold-soaked/.test(t) && /−10|-10/.test(t) ? 'enduranceColdMin' : 'enduranceMin';
+  return null;
+}
+const UNC_DIRECTION = { missionEnergyWh: 'low', enduranceMin: 'high', enduranceColdMin: 'high', enduranceIsoColdMin: 'high', cruisePowerW: 'low', hoverPowerW: 'low' };
+
+/**
+ * Attach the uncertainty study (docs/uncertainty/results.json: { meta, nominal, summary: { N, rank1, pairs } }) to every
+ * energy-class row of a summary (aggregateAll output; mutated and returned): P(rank 1) per design and the paired 90 %
+ * interval of the difference to the row's best design, with the study's verdict. The decision rule stays the 3 % tie floor
+ * (audit F26); a WIN is additionally counted as "robust to parameter uncertainty" when every paired interval of the winner
+ * vs the others excludes zero in the winner's favour. The study evaluates the NOMINAL designs at 15 °C sea level: on any
+ * other row (variant, temperature, plan, flown energy) its interval is a proxy (ucExact false), flagged as such. Staleness:
+ * the study's nominal metrics are compared with this campaign's own nominal trim (summary.nominalTrim); > 0.5 % apart on any
+ * design → stale (the study was run on other code / parameters); a 'PRELIMINARY' note in the study meta is passed on.
+ * unc = null → every row gets uncertainty: null and summary.uncertainty = { available: false } (the report fills the columns
+ * when the file is present).
+ */
+export function attachUncertainty(summary, unc) {
+  const D = summary.designs;
+  if (!unc || !unc.summary) {
+    summary.uncertainty = { available: false, note: 'docs/uncertainty/results.json not found when this summary was written: the uncertainty columns are empty (scripts/campaign-report.js fills them once the study exists)' };
+    for (const g of summary.groups || []) for (const r of g.rows || []) if (r.rule === 'energy') r.uncertainty = null;
+    return summary;
+  }
+  const meta = unc.meta || {}, S = unc.summary;
+  const stale = [];
+  for (const d of D) {
+    const sn = unc.nominal?.[d]?.metrics, cn = summary.nominalTrim?.[d];
+    if (!sn || !cn) continue;
+    for (const k of ['missionEnergyWh', 'enduranceMin', 'cruisePowerW', 'hoverPowerW']) {
+      if (Number.isFinite(sn[k]) && Number.isFinite(cn[k]) && Math.abs(sn[k] / cn[k] - 1) > 0.005) stale.push(`${DESIGN_SHORT[d]} ${k}: study ${sn[k].toFixed(2)} vs campaign ${cn[k].toFixed(2)}`);
+    }
+  }
+  const preliminary = /prelim/i.test(meta.note || '');
+  summary.uncertainty = {
+    available: true, generated: meta.generated ?? null, draws: S.N ?? meta.draws ?? null, level: meta.level ?? 0.9, note: meta.note ?? null,
+    preliminary, stale: stale.length > 0, staleDetail: stale, checkedAgainstCampaign: !!summary.nominalTrim,
+  };
+  const pairOf = (a, b) => {
+    for (const p of S.pairs || []) {
+      if (p.a === a && p.b === b) return { p, sign: 1 };
+      if (p.a === b && p.b === a) return { p, sign: -1 };
+    }
+    return null;
+  };
+  for (const d of D) summary.scoreboard[d].winsRobustUnc = 0;
+  for (const g of summary.groups || []) {
+    for (const d of D) if (g.scoreboard?.[d]) g.scoreboard[d].winsRobustUnc = 0;
+    for (const r of g.rows || []) {
+      if (r.rule !== 'energy') continue;
+      const metric = uncertaintyMetricOf(r);
+      if (!metric) { r.uncertainty = { metric: null, note: 'no counterpart in the uncertainty study' }; continue; }
+      const rank1 = S.rank1?.[metric] ? Object.fromEntries(D.map((d) => [d, S.rank1[metric][d]?.p ?? null])) : null;
+      // reference design of the paired intervals: the winner, else the best value
+      const vals = D.filter((d) => Number.isFinite(r.values?.[d]));
+      const better = r.better === 'high' ? 'high' : 'low';
+      const best = r.decision?.winner || (vals.length ? vals.reduce((a, b) => ((better === 'low' ? r.values[b] < r.values[a] : r.values[b] > r.values[a]) ? b : a)) : null);
+      const dirStudy = UNC_DIRECTION[metric];
+      const pairs = [];
+      let robust = best != null && vals.length > 1;
+      for (const x of D) {
+        if (!best || x === best) continue;
+        const pr = pairOf(best, x);
+        const pm = pr?.p?.metrics?.[metric];
+        if (!pm) { robust = false; pairs.push({ a: best, b: x, interval: null, verdict: 'no study pair' }); continue; }
+        // difference best − x in study units (pair stored as A − B; sign −1 swaps it)
+        const iv = pm.interval ? (pr.sign === 1 ? pm.interval : [-pm.interval[1], -pm.interval[0]]) : null;
+        const pBestBetter = pm.pPositive == null ? null : (dirStudy === 'low' ? (pr.sign === 1 ? 1 - pm.pPositive : pm.pPositive) : (pr.sign === 1 ? pm.pPositive : 1 - pm.pPositive));
+        const bestBetter = iv ? (dirStudy === 'low' ? iv[1] < 0 : iv[0] > 0) : false;
+        if (!bestBetter) robust = false;
+        pairs.push({ a: best, b: x, interval: iv, level: pm.level ?? 0.9, nominal: pm.nominal == null ? null : pr.sign * pm.nominal, pBestBetter, verdict: bestBetter ? `${DESIGN_SHORT[best]} better` : (iv && (dirStudy === 'low' ? iv[0] > 0 : iv[1] < 0)) ? `${DESIGN_SHORT[x]} better` : 'inconclusive' });
+      }
+      const winRobust = r.decision?.result === 'win' && robust;
+      r.uncertainty = { metric, exact: !!r.ucExact, proxy: !r.ucExact, rank1, ref: best, pairs, winRobust, stale: stale.length > 0, preliminary };
+      if (winRobust && r.decision.winner) { summary.scoreboard[r.decision.winner].winsRobustUnc++; if (g.scoreboard?.[r.decision.winner]) g.scoreboard[r.decision.winner].winsRobustUnc++; }
+    }
+  }
+  return summary;
+}
+/** docs/uncertainty/results.json → the parts attachUncertainty reads ({ meta, nominal, summary: { N, rank1, pairs } }), or null. */
+export function reduceUncertainty(j) {
+  if (!j || !j.summary) return null;
+  const S = j.summary;
+  return {
+    meta: j.meta ?? null, nominal: j.nominal ?? null,
+    summary: {
+      N: S.N, rank1: S.rank1 ?? null,
+      pairs: (S.pairs || []).map((p) => ({ a: p.a, b: p.b, label: p.label, metrics: Object.fromEntries(Object.entries(p.metrics || {}).map(([k, v]) => [k, { nominal: v.nominal, mean: v.mean, median: v.median, interval: v.interval, level: v.level, interval95: v.interval95, pPositive: v.pPositive, verdict: v.verdict }])) })),
+    },
+  };
+}
+/** Compact text of a row's uncertainty attachment (summary.md / tables.md). */
+export function uncertaintyText(r) {
+  const u = r.uncertainty;
+  if (u === undefined) return '';
+  if (!u) return 'study absent';
+  if (!u.metric) return u.note || '—';
+  const p = u.rank1 ? Object.entries(u.rank1).map(([d, v]) => `${DESIGN_SHORT[d]} ${v == null ? '—' : v.toFixed(2)}`).join(', ') : '—';
+  const pr = (u.pairs || []).map((x) => `${DESIGN_SHORT[x.a]}−${DESIGN_SHORT[x.b]} ${x.interval ? `[${x.interval[0].toFixed(1)}, ${x.interval[1].toFixed(1)}]` : '—'} (${x.verdict})`).join('; ');
+  return `${u.metric}${u.exact ? '' : ' (proxy: nominal designs)'}; P(rank 1) ${p}; 90 % paired ${pr || '—'}${u.winRobust ? '; win robust to parameter uncertainty' : ''}${u.stale ? '; STUDY STALE' : u.preliminary ? '; study preliminary' : ''}`;
+}
+
+/** Aggregate every selected group + a scoreboard of wins / ties per design. extra.uncertainty: the uncertainty study (optional). */
 export function aggregateAll(ctx, extra = {}) {
   const groups = [];
   const board = {};
-  for (const d of ctx.designs) board[d] = { wins: 0, ties: 0, rows: 0 };
+  for (const d of ctx.designs) board[d] = { wins: 0, ties: 0, rows: 0, notEstablished: 0 };
+  const { uncertainty, ...rest } = extra;
   for (const id of ctx.groups) {
     const g = GROUPS[id];
     const specs = g.expand(ctx);
@@ -1751,63 +2458,106 @@ export function aggregateAll(ctx, extra = {}) {
     let agg;
     try { agg = g.aggregate(ctx); } catch (e) { agg = { rows: [], tables: [], notes: [`aggregation error: ${e && e.message}`] }; }
     const gb = {}; for (const d of ctx.designs) gb[d] = { wins: 0, ties: 0 };
-    let na = 0;
+    let decided = 0, notEst = 0, reported = 0;
     for (const r of agg.rows) {
       r.winner = winnerText(r.decision);
-      if (r.decision.result === 'n/a') { na++; continue; }
+      if (r.decision.result === 'not established') notEst++;
+      if (r.decision.result === 'reported') reported++;
+      if (!scored(r)) continue;
+      decided++;
       if (ctx.designs.length < 2) continue;   // a single design wins nothing
       for (const d of ctx.designs) {
         if (r.decision.winner === d) { gb[d].wins++; board[d].wins++; }
         if (r.decision.tie.includes(d)) { gb[d].ties++; board[d].ties++; }
       }
     }
-    for (const d of ctx.designs) board[d].rows += ctx.designs.length < 2 ? 0 : agg.rows.length - na;
-    groups.push({ id, title: g.title, question: g.question, method: g.method, metrics: g.metrics, grid: g.grid(ctx), runs: specs.length, runsDone: have, scoreboard: gb, rowsDecided: agg.rows.length - na, ...agg });
+    for (const d of ctx.designs) { board[d].rows += ctx.designs.length < 2 ? 0 : decided; board[d].notEstablished += notEst; }
+    // result-status counts of this group's flown runs per design (D-G1 pre-registered reported rows)
+    const status = {};
+    for (const d of ctx.designs) status[d] = statusCounts(specs.filter((s) => s.method === 'flown' && s.design === d).map((s) => M(ctx, s)).filter(Boolean));
+    groups.push({ id, title: g.title, question: g.question, method: g.method, metrics: g.metrics, grid: g.grid(ctx), runs: specs.length, runsDone: have, scoreboard: gb, rowsDecided: decided, rowsNotEstablished: notEst, rowsReported: reported, status, ...agg });
   }
   // result-status counts of the flown runs per design (validate.js evaluateRun status; missionPass = mission criteria alone)
   const resultStatus = {};
-  for (const d of ctx.designs) resultStatus[d] = { flown: 0, missionPass: 0 };
+  for (const d of ctx.designs) resultStatus[d] = { flown: 0, missionPass: 0, dg1Pass: 0, domainOnly: 0, limitViolation: 0 };
+  const seen = new Set();
   for (const id of ctx.groups) for (const sp of GROUPS[id].expand(ctx)) {
+    if (seen.has(sp.key)) continue;
+    seen.add(sp.key);
     const m = ctx.results.get(sp.key)?.metrics;
     if (sp.method !== 'flown' || !m || !resultStatus[sp.design]) continue;
     const c = resultStatus[sp.design], st = m.status ?? (m.pass === true ? 'pass' : m.pass === false ? 'mission-fail' : 'unknown');
     c.flown++; c[st] = (c[st] || 0) + 1; if (m.missionPass ?? m.pass) c.missionPass++;
+    const sc = scoreRun(m);
+    if (sc?.passIgnoringDomain) c.dg1Pass++;
+    if (sc?.domainOnly) c.domainOnly++;
+    if (sc?.limitViolation) c.limitViolation++;
   }
-  return { version: ctx.versionTag, designs: ctx.designs, quick: ctx.quick, seeds: ctx.seeds, rules: RULES, scoreboard: board, resultStatus, groups, ...extra };
+  // the campaign's own nominal trim (staleness check of the uncertainty study)
+  const nominalTrim = {};
+  for (const d of ctx.designs) {
+    const m = M(ctx, makeRun({ group: 'G1', scenario: 'nominal', design: d, variant: {}, method: 'trim', trim: { kind: 'design' }, env: calmEnv() }, ctx.versionTag));
+    if (m) nominalTrim[d] = { missionEnergyWh: m.missionEnergyWh, enduranceMin: m.enduranceMin, cruisePowerW: m.cruiseW, hoverPowerW: m.hoverW };
+  }
+  const sum = { version: ctx.versionTag, campaign: CAMPAIGN_VERSION, designs: ctx.designs, quick: ctx.quick, seeds: ctx.seeds, rules: RULES, scoring: SCORING_TEXT, scoreboard: board, resultStatus, nominalTrim: Object.keys(nominalTrim).length ? nominalTrim : null, groups, ...rest };
+  return attachUncertainty(sum, uncertainty ?? null);
 }
+export const SCORING_TEXT = 'D-G1: success = the row criterion (mission criteria / hold < 2 m / safe landing) AND no operational-limit violation (battery over-current, voltage floor, cutoff, temperature, brownout; servo overload; tilt prop strike; structural load factor) AND no numerical / solver failure; DOMAIN-only runs (a rotor-model-domain flag is the only problem) are scored on the criterion, and every decision is re-taken with them counted as failures (value rows: left out) — a row whose decision changes reads "not established (model domain)" and is excluded from the scoreboard. VRS gate (D-G1b): descent ratio time-averaged over 20 rotor revolutions (50 revolutions = sensitivity; instantaneous, minimum descent ratio and Johnson-core exposure = diagnostics).';
 
 const mdCell = (x) => String(x ?? '—').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 function mdTable(head, rows) {
   return [`| ${head.map(mdCell).join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${head.map((_, i) => mdCell(r[i])).join(' | ')} |`)].join('\n');
 }
+const ST_SHORT = [['pass', 'pass'], ['operational-limit-violation', 'limit'], ['mission-fail', 'fail'], ['invalid-model-domain', 'domain'], ['solver-nonconvergence', 'solver'], ['numerical-failure', 'numeric']];
+/** Status counts text { pass: n, ... } → 'pass 5, fail 1 …'. */
+export const statusText = (c) => (c && c.n ? ST_SHORT.filter(([k]) => c[k]).map(([k, l]) => `${l} ${c[k]}`).join(', ') + (c.domainOnly ? ` (DOMAIN-only ${c.domainOnly})` : '') : '—');
+/** Exposure text of one rate row × design (status, limit violations, domain flags, VRS). */
+export function exposureText(e) {
+  if (!e || !e.n) return '—';
+  const lim = Object.entries(e.limits || {}).map(([k, v]) => `${k} ${v}`).join(', ');
+  const dom = Object.entries(e.domain || {}).map(([k, v]) => `${k} ${v}`).join(', ');
+  const v = e.vrs;
+  const vt = v ? `VRS gate ${v.runsOverGate}/${e.n} (50-rev ${v.runsOverGateLong}, inst ${v.runsOverGateInstant}); max ${fmt(v.maxAvgWs, 2)} Ws avg / ${fmt(v.maxInstWs, 2)} inst / ${fmt(v.maxCoreWs, 2)} core; min x̄ ${fmt(v.minDescentRatioAvg, 2)}` : 'VRS —';
+  return `${statusText(e.status)}; limits: ${lim || 'none'}; domain: ${dom || 'none'}; ${vt}`;
+}
 
 /** Compact Markdown rendering of aggregateAll()'s summary. */
 export function renderSummaryMd(sum) {
   const D = sum.designs, out = [];
-  out.push('# Design-comparison campaign — summary', '');
+  out.push('# Design-comparison campaign (updated physics) — summary', '');
   out.push(`Designs: ${D.map((d) => DESIGN_SHORT[d]).join(', ')} (tilt-2p2 = main). ${sum.quick ? '**QUICK run (reduced grids, 1 seed) — not the campaign result.** ' : ''}Code version tag: \`${sum.version}\`.${sum.generated ? ` Generated ${sum.generated}.` : ''}`, '');
   const pv = sum.provenance;
-  if (pv) out.push(`Provenance: git ${pv.gitCommit ? pv.gitCommit.slice(0, 12) : 'unknown'}${pv.gitDirty ? ` + uncommitted changes in ${(pv.gitDirtyFiles || []).length} of its files` : ''}, code hash ${String(pv.codeHash).slice(0, 16)} (import closure of ${(pv.codeEntries || []).join(', ')}), node ${pv.node}, dt ${pv.dt} s, controller ${pv.ctrlHz} Hz, seeds ${(pv.seeds || []).join(',')}; command \`${pv.command}\`.`, '');
+  if (pv) out.push(`Provenance: git ${pv.gitCommit ? pv.gitCommit.slice(0, 12) : 'unknown'}${pv.gitDirty ? ` + uncommitted changes in ${(pv.gitDirtyFiles || []).length} of its files` : ''}, code hash ${String(pv.codeHash).slice(0, 16)} (import closure of ${(pv.codeEntries || []).join(', ')}), node ${pv.node}, dt ${pv.dt} s, controller ${pv.ctrlHz} Hz, seeds ${pv.seeds && pv.seeds.length ? pv.seeds.join(',') : 'per group (G8 ' + G8_SEEDS.join('/') + ', G9 ' + G9_SEEDS.join('/') + ', others ' + DEFAULT_SEEDS.join('/') + '; quick: first seed)'}; command \`${pv.command}\`.`, '');
   if (sum.resultStatus) {
-    const ST = [['pass', 'pass'], ['operational-limit-violation', 'limit'], ['mission-fail', 'fail'], ['invalid-model-domain', 'domain'], ['solver-nonconvergence', 'solver'], ['numerical-failure', 'numeric']];
-    out.push('Result status of the flown runs (validate.js evaluateRun; pass = no mission, numerical, solver, rotor-model-domain or operational-limit failure — the pass rates below use it; "mission criteria" = the mission checks alone): ' +
-      D.map((d) => { const c = sum.resultStatus[d] || {}; return `${DESIGN_SHORT[d]} ${ST.filter(([k]) => c[k]).map(([k, l]) => `${l} ${c[k]}`).join(', ') || '—'} of ${c.flown ?? 0} (mission criteria ${c.missionPass ?? 0})`; }).join('; ') + '.', '');
+    out.push('Result status of the flown runs (validate.js evaluateRun status, precedence numerical > solver > model domain > mission > operational limit > pass; "D-G1 pass" = mission criteria and no operational-limit violation, DOMAIN-only included): ' +
+      D.map((d) => { const c = sum.resultStatus[d] || {}; return `${DESIGN_SHORT[d]} ${ST_SHORT.filter(([k]) => c[k]).map(([k, l]) => `${l} ${c[k]}`).join(', ') || '—'} of ${c.flown ?? 0} (mission criteria ${c.missionPass ?? 0}, D-G1 pass ${c.dg1Pass ?? 0}, DOMAIN-only ${c.domainOnly ?? 0}, limit violation ${c.limitViolation ?? 0})`; }).join('; ') + '.', '');
   }
-  out.push('Decision rules (fixed before any result was looked at, docs/campaign/README.md): pass / success rates — a design wins only if its 95 % Wilson interval does not overlap the runner-up\'s, else tie; energy / power / endurance / range — win only if better by > 3 %, else tie; continuous robustness (hold error, altitude loss, touchdown speed) — win only if > 25 % better AND the seed spreads [min–max] do not overlap; envelopes — win if ≥ 2 grid steps higher, or 1 step with disjoint Wilson intervals at the runner-up\'s first failing point.', '');
+  out.push(`Scoring: ${sum.scoring || SCORING_TEXT}`, '');
+  out.push('Decision rules (fixed before any result was looked at, docs/campaign/README.md; unchanged in campaign-3): pass / success rates — a design wins only if its 95 % Wilson interval does not overlap the runner-up\'s, else tie; energy / power / endurance / range — win only if better by > 3 %, else tie (the uncertainty study\'s paired interval and P(rank 1) are attached, audit F26); continuous robustness (hold error, altitude loss, touchdown speed) — win only if > 25 % better AND the seed spreads [min–max] do not overlap; envelopes — win if ≥ 2 grid steps higher, or 1 step with disjoint Wilson intervals at the runner-up\'s first failing point.', '');
+  const u = sum.uncertainty;
+  if (u) out.push(u.available ? `Uncertainty study: ${u.draws} draws, ${u.generated ?? '—'}${u.preliminary ? ', marked PRELIMINARY by its author' : ''}${u.stale ? `; **STALE against this campaign's nominal trim** (${u.staleDetail.slice(0, 4).join('; ')}${u.staleDetail.length > 4 ? '; …' : ''}): its intervals are not on the same physics` : u.checkedAgainstCampaign ? '; nominal metrics agree with this campaign\'s nominal trim (≤ 0.5 %)' : ''}.` : `Uncertainty study: ${u.note}`, '');
   out.push('## Scoreboard (rows won / tied, all groups)', '');
-  out.push(mdTable(['group', ...D.map((d) => DESIGN_SHORT[d]), 'decided rows', 'runs'], [
-    ...sum.groups.map((g) => [`${g.id} ${g.title}`, ...D.map((d) => `${g.scoreboard[d].wins} / ${g.scoreboard[d].ties}`), g.rowsDecided, `${g.runsDone}/${g.runs}`]),
-    ['**all**', ...D.map((d) => `**${sum.scoreboard[d].wins} / ${sum.scoreboard[d].ties}**`), sum.groups.reduce((a, g) => a + g.rowsDecided, 0), sum.groups.reduce((a, g) => a + g.runs, 0)],
+  const hasUnc = !!(u && u.available);
+  out.push(mdTable(['group', ...D.map((d) => DESIGN_SHORT[d]), 'decided rows', 'not established (model domain)', 'reported (not scored)', 'runs'], [
+    ...sum.groups.map((g) => [`${g.id} ${g.title}`, ...D.map((d) => `${g.scoreboard[d].wins} / ${g.scoreboard[d].ties}${hasUnc ? ` (${g.scoreboard[d].winsRobustUnc ?? 0} unc.-robust)` : ''}`), g.rowsDecided, g.rowsNotEstablished ?? 0, g.rowsReported ?? 0, `${g.runsDone}/${g.runs}`]),
+    ['**all**', ...D.map((d) => `**${sum.scoreboard[d].wins} / ${sum.scoreboard[d].ties}**${hasUnc ? ` (${sum.scoreboard[d].winsRobustUnc ?? 0} unc.-robust)` : ''}`), sum.groups.reduce((a, g) => a + g.rowsDecided, 0), sum.groups.reduce((a, g) => a + (g.rowsNotEstablished ?? 0), 0), sum.groups.reduce((a, g) => a + (g.rowsReported ?? 0), 0), sum.groups.reduce((a, g) => a + g.runs, 0)],
   ]));
-  out.push('', 'Wins count rows where one design is decisively better; ties count rows where the design is among the statistically tied best. Rows differ in importance — read the group tables.', '');
+  out.push('', 'Wins count rows where one design is decisively better; ties count rows where the design is among the statistically tied best; rows whose decision depends on how DOMAIN-only runs are counted are listed as not established and not counted. "unc.-robust": energy-class wins whose paired 90 % interval of the uncertainty study excludes zero against every other design. Rows differ in importance — read the group tables.', '');
   for (const g of sum.groups) {
     out.push(`## ${g.id} — ${g.title}`, '', `**Question.** ${g.question}`, '', `**Method.** ${g.method}`, '');
+    if (g.status) out.push(`Result status of the flown runs: ${D.map((d) => `${DESIGN_SHORT[d]} ${statusText(g.status[d])}`).join('; ')}.`, '');
     if (g.rows.length) {
-      out.push(mdTable(['scenario', 'deciding metric', ...D.map((d) => DESIGN_SHORT[d]), 'winner', 'margin / rule', 'n runs'],
-        g.rows.map((r) => [r.label, `${r.metric}${r.unit ? ` (${r.unit})` : ''}${r.better === 'high' ? ' ↑' : ' ↓'}`, ...D.map((d) => r.display[d]), r.winner, r.decision.text, D.map((d) => r.n[d] ?? 0).join('/')])));
+      const uncCol = g.rows.some((r) => r.uncertainty !== undefined && r.rule === 'energy');
+      out.push(mdTable(['scenario', 'deciding metric', ...D.map((d) => DESIGN_SHORT[d]), 'winner', 'margin / rule', 'n runs', ...(uncCol ? ['uncertainty study'] : [])],
+        g.rows.map((r) => [r.label, `${r.metric}${r.unit ? ` (${r.unit})` : ''}${r.better === 'high' ? ' ↑' : ' ↓'}`, ...D.map((d) => r.display[d]), r.winner, r.decision.text, D.map((d) => r.n[d] ?? 0).join('/'), ...(uncCol ? [r.rule === 'energy' ? uncertaintyText(r) : ''] : [])])));
       const nn = g.rows.filter((r) => r.notes);
       if (nn.length) out.push('', ...nn.map((r) => `- ${r.label}: ${r.notes}`));
       out.push('');
+      const er = g.rows.filter((r) => r.exposure);
+      if (er.length) {
+        out.push(`**${g.id} status, limit and VRS exposure of the rate rows (pre-registered reported rows, D-G1)**`, '');
+        out.push(mdTable(['row', ...D.map((d) => DESIGN_SHORT[d])], er.map((r) => [r.label, ...D.map((d) => exposureText(r.exposure[d]))])), '');
+      }
     }
     for (const t of g.tables || []) { out.push(`**${t.title}**`, '', mdTable(t.head, t.rows)); if (t.note) out.push('', t.note); out.push(''); }
     if (g.notes && g.notes.length) out.push(...g.notes.map((n) => `- ${n}`), '');
@@ -1818,12 +2568,15 @@ export function renderSummaryMd(sum) {
 /** results.jsonl line of one run. */
 export function resultLine(spec, res) {
   const m = res?.metrics || null;
+  const sc = m && spec.method === 'flown' ? scoreRun(m) : null;
   return {
     group: spec.group, scenario: spec.scenario, design: spec.design, key: spec.key, method: spec.method,
     variant: spec.variant, variantLabel: variantLabel(spec.variant), env: spec.env, envLabel: spec.env ? envLabel(spec.env) : null,
     mission: spec.mission, seed: spec.seed, sensors: spec.sensors, faults: spec.faults, plant: spec.plant, trim: spec.trim, tags: spec.tags,
+    modelForm: spec.modelForm ?? null, initial: spec.initial ?? null,
     outcome: m ? (spec.method === 'flown' ? m.outcome : 'trim') : res?.error ? 'error' : 'missing', pass: m ? m.pass ?? null : null,
     status: m ? m.status ?? null : res?.error ? 'error' : null, missionPass: m ? m.missionPass ?? null : null,
+    dg1Pass: sc ? sc.passIgnoringDomain : null, domainOnly: sc ? sc.domainOnly : null, limitViolations: m ? m.limitViolations ?? null : null, vrs: m ? m.vrs ?? null : null,
     metrics: m, error: res?.error ?? null, wallS: res?.wallS ?? null,
   };
 }

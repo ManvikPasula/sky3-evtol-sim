@@ -380,6 +380,9 @@ export function evaluatePreset(params, env = {}, opts = {}) {
     cruiseBestPowerW: fin(pc.cruiseBest?.Pbus), cruiseBestMode: pc.cruiseBest?.mode ?? null, cruiseBestSavingW: fin(pc.cruiseBest?.savingW),
     hoverFM: fin(he?.FM), hoverIdealW: fin(he?.idealW), diskLoadingNm2: fin(he?.diskLoadingNm2), hoverPowerLoadingNkW: fin(he?.powerLoadingNkW),
     tw: fin(tw.tw), twNoSag: fin(tw.twNoSag), twBalanced: fin(tw.twBalanced),
+    // trim status of the hover and design-cruise points (feasible / infeasible / not-converged; G9)
+    hoverTrimStatus: pc.points?.find((p) => p.V === 0)?.status ?? (Number.isFinite(pc.pHover) ? 'feasible' : 'infeasible'),
+    cruiseTrimStatus: pc.cruise?.status ?? (Number.isFinite(pc.pCruise) ? 'feasible' : 'infeasible'),
     fullThrottleCurrentA: fin(tw.Ibus), fullThrottleCellA: fin(tw.cellCurrentA), maxCellA: fin(tw.maxCellA), currentLimitOk: tw.currentLimitOk,
     windOk: wind.ok, windAllDirOk: wind.allDirOk, windHeadOk: !!wind.head?.feasible, windSideOk: !!wind.side?.feasible,
     windHeadMargin: wind.head?.feasible ? wind.head.thrustMargin : null, windSideMargin: wind.side?.feasible ? wind.side.thrustMargin : null,
@@ -452,6 +455,21 @@ export function evaluatePreset(params, env = {}, opts = {}) {
   const es = enduranceStudy(model, env, { temps: [tField, ...temps], cruiseV, ctx, pHover: pc.pHover ?? undefined, pCruise: pc.pCruise ?? undefined, transitionEnergyWh: eTr });
   const nom = es.nominal;
   metrics.enduranceMin = nom.feasible ? nom.cruiseMinutes : 0;
+  // F20 budget fields (audit G9): budget status (complete / infeasible / partial), pack limits along the profile, the charge
+  // reserve (hover minutes / energy at touchdown) and the landing state with the static T/W there (SKY3-009a at landing)
+  metrics.enduranceStatus = nom.status ?? null;
+  metrics.enduranceLimitsOk = nom.limitsOk ?? null;
+  metrics.enduranceViolations = Array.isArray(nom.violations) ? nom.violations.map((v) => v.name) : [];
+  metrics.reserveHoverMin = fin(nom.reserve?.hoverMinutes);
+  metrics.reserveWh = fin(nom.reserve?.energyWh);
+  metrics.landingSocEc = fin(nom.landing?.socEc);
+  metrics.landingPackTempC = fin(nom.landing?.packTempC);
+  metrics.twLanding = fin(nom.landing?.tw);
+  metrics.twBalancedLanding = fin(nom.landing?.twBalanced);
+  {
+    const lt = es.cases.map((c) => c.landing?.tw).filter(Number.isFinite);
+    metrics.twLandingMin = lt.length ? Math.min(...lt) : null;   // worst over the temperature cases of the study
+  }
   metrics.enduranceTotalMin = nom.totalMinutes;
   metrics.rangeKm = nom.rangeKm;
   metrics.usableProfileWh = nom.usableWh;

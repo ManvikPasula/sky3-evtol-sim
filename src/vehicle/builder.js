@@ -70,8 +70,8 @@
 // contacts (along the resting gravity direction; nose-up for the tailsitter), k_i = N_i/δ_static (δ = 1.5 cm),
 // c_i = 2 ζ √(k_i N_i / g) (ζ = 0.6, per-contact effective mass N_i/g).
 //
-// DRAG BODIES (research 06 §4 build-up, ×1.10 interference): fuselage CdA_x = C_f·FF·S_wet with the transitional
-// flat-plate C_f = 0.074 Re^−0.2 − 1742/Re (Prandtl–Schlichting, Re at 17 m/s, floor = Blasius), FF = 1 + 60/f³ + f/400
+// DRAG BODIES (research 06 §4 build-up, ×1.10 interference): fuselage CdA_x = C_f·FF·S_wet with the fully turbulent
+// flat-plate C_f = 0.074 Re^−0.2 (Prandtl, Re at 17 m/s, floor = Blasius; D-G2: no laminar run), FF = 1 + 60/f³ + f/400
 // (Raymer eq. 12.31, f = L/√(WH)); broadside CdA = 0.7·projected area; booms C_f·1.1·πdL axially and 1.1·dL
 // across (sub-critical cylinder); motor nacelles; gear; misc (antennas, payload window, cooling).
 // Stopped-blade drag is modelled by rotor.js, so only motors/hubs of stopped rotors appear here.
@@ -105,6 +105,10 @@ const RHO0 = 1.225;
 const NU_AIR = 1.46e-5;          // kinematic viscosity, ISA sea level (m²/s)
 const V_REF = 17;                // reference cruise speed for skin-friction Reynolds numbers (m/s)
 const INTERFERENCE = 1.10;
+// Body skin friction is taken FULLY TURBULENT (D-G2, docs/PARAMETER_SET.md): no laminar run on a hand-built pod with hatches
+// and a payload window, or on booms with motor clamps (Raymer §12.5.3: even a carefully built composite airframe keeps only
+// ≈ 20–35 % laminar flow on the fuselage). Was the transitional C_f with laminar flow up to Re_x = 5·10⁵ (A = 1742).
+const BODY_CF_LAMINAR_A = 0;
 const K_PROP_NORMAL = 0.09;      // propeller normal-force slope per disk area (1/rad), BEMT at cruise J (see §12)
 export const TRUNK = { openingW: 0.995, openingH: 0.515, floorL: 1.065, floorW: 0.945, height: 0.515 };
 const SERVO_SURF_DEFAULT = { rate: 400 * DEG, tau: 0.03 };
@@ -252,7 +256,7 @@ function bladeFor(pr) {
 /** Transitional flat-plate skin friction (Prandtl–Schlichting, x_tr at Re 5·10⁵), floored at Blasius. */
 function skinFriction(Re) {
   const r = Math.max(Re, 1e4);
-  return Math.max(1.328 / Math.sqrt(r), 0.074 / Math.pow(r, 0.2) - 1742 / r);
+  return Math.max(1.328 / Math.sqrt(r), 0.074 / Math.pow(r, 0.2) - BODY_CF_LAMINAR_A / r);
 }
 
 /** x = argmin |A x − b|² + μ|x|² (A: m×n rows); μ scaled to the problem (min-norm when under-determined). */
@@ -1522,11 +1526,187 @@ function propClearance(model) {
     });
   }
   if (!Number.isFinite(minRotor)) minRotor = Infinity;
-  const ok = minStructure >= 0.015 && minGround >= 0.05 && minRotor >= 0.01;
+  // tilt-range sweep (every tilting rotor over its servo travel): a strike inside the servo limits fails the check
+  const tilt = tiltClearanceSweep(model);
+  const tiltNote = tilt.servos.filter((s) => !s.ok).map((s) => `${s.name}: strike ${s.strikeBackDeg != null && s.strikeBackDeg >= s.rangeDeg[0] ? s.strikeBackDeg : s.strikeFwdDeg}° inside [${s.rangeDeg.join(', ')}]° (strike-free ${s.strikeFreeRange.join('…')}°)`);
+  const ok = minStructure >= 0.015 && minGround >= 0.05 && minRotor >= 0.01 && tilt.ok;
   return {
-    ok, minStructure, minGround, minRotor: Number.isFinite(minRotor) ? minRotor : null, worst,
-    note: `closest: ${worst} ${fmtmm(minStructure)} mm; ground ${fmtmm(minGround)} mm${Number.isFinite(minRotor) ? `; rotor–rotor ${fmtmm(minRotor)} mm` : ''} (hover & cruise poses)`,
+    ok, minStructure, minGround, minRotor: Number.isFinite(minRotor) ? minRotor : null, worst, tilt, tiltOk: tilt.ok,
+    note: `closest: ${worst} ${fmtmm(minStructure)} mm; ground ${fmtmm(minGround)} mm${Number.isFinite(minRotor) ? `; rotor–rotor ${fmtmm(minRotor)} mm` : ''} (hover & cruise poses)` +
+      (tilt.servos.length ? (tilt.ok ? `; tilt range strike-free (≥ ${fmtmm(tilt.marginM)} mm)` : `; TILT-RANGE PROP STRIKE (< ${fmtmm(tilt.marginM)} mm): ${tiltNote.join('; ')}`) : ''),
   };
+}
+
+// ------------------------------------------------------------------------------------------ tilt-range prop clearance
+/** Disc-to-structure margin (m) that defines a tilt servo's strike angle and its strike-free range (placement-study E4 / F7):
+ *  the first servo angle, going from the hover angle towards either limit, at which a turning prop disc comes closer than
+ *  this to any structure (blade flex, rigging and servo overshoot). Contact = clearance ≤ 0. */
+export const TILT_STRIKE_MARGIN = 0.010;
+
+/**
+ * Tilt-range clearance sweep (physics audit follow-up F7 / placement-study extension E4). Every rotor carried by a tilt
+ * servo is swept over that servo's travel [min − extendDeg, max + extendDeg] in stepDeg steps, starting at the hover angle,
+ * against the structure: booms, wing / tail / fin panels (strips; a tilting wing turns with its servo), the fuselage, the
+ * nacelles and pod structure of the OTHER rotors (moving with their own servo) and the gear legs. Booms, nacelles and gear
+ * legs are capsules (segment + radius) whose distance to the disc is found by sampling at ≤ 20 mm and refining the closest
+ * sample by golden-section search, so the result does not depend on the sampling of the tube. The rotor's own motor / pod
+ * mount (within 45 mm of the hub axis and 150 mm along it) is excluded, as in the static-pose check. Other servos sit at
+ * their hover angle.
+ * opts: { stepDeg = 0.5, marginM = TILT_STRIKE_MARGIN, extendDeg = 0 }.
+ * Returns { ok, marginM, stepDeg, rotors: [{ rotor, servo, rangeDeg, strikeBackDeg, contactBackDeg, strikeFwdDeg, contactFwdDeg,
+ *   ownerBack, ownerFwd, minClearance, minAtDeg, minOwner, strikeFreeRange }], servos: [{ servo, name, rangeDeg, strikeBackDeg,
+ *   contactBackDeg, strikeFwdDeg, contactFwdDeg, strikeFreeRange, ok }] }. "Back" = from the hover angle towards the servo
+ * minimum, "Fwd" = towards the maximum; an angle is null when the swept range holds no strike / contact on that side.
+ * strikeFreeRange = [lo, hi] (deg): the largest whole-degree range inside the servo limits that contains the hover angle
+ * and keeps ≥ marginM at every swept angle (the limits themselves when nothing strikes inside them). ok: no strike inside
+ * any servo's limits.
+ */
+export function tiltClearanceSweep(model, opts = {}) {
+  const step = (opts.stepDeg ?? 0.5) * DEG, margin = opts.marginM ?? TILT_STRIKE_MARGIN, ext = (opts.extendDeg ?? 0) * DEG;
+  const servos = model.servos || [];
+  const hoverOf = (j) => { const s = servos[j]; return s && s.kind === 'tilt' ? (s.hoverAngle ?? s.init ?? 0) : 0; };
+  const poseAt = (j, sweptServo, d) => (j === sweptServo ? d : hoverOf(j));
+  // structure in the δ = 0 pose: capsules { a, b, pad, owner, servo, pivot, hinge } and points { q, pad, owner, servo, ... }
+  const caps = [], pts = [];
+  const parts = (model.geometry && model.geometry.parts) || [];
+  for (const pt of parts) {
+    if (pt.type === 'boom') caps.push({ a: pt.start, b: pt.end, pad: pt.radius || 0, owner: pt.id, servo: -1 });
+    else if (pt.type === 'nacelle') {
+      const half = vScale(pt.axis, 0.5 * (pt.length || 0));
+      caps.push({ a: vSub(pt.center, half), b: vAdd(pt.center, half), pad: pt.radius || 0, owner: pt.id, servo: pt.servo ?? -1, pivot: pt.pivot, hinge: pt.hinge, rotor: pt.rotor });
+    } else if (pt.type === 'gear' && Array.isArray(pt.points)) {
+      pt.points.forEach((q, k) => { const at = pt.attach && pt.attach[k]; if (at) caps.push({ a: at, b: q, pad: pt.radius || 0, owner: `${pt.id}-${k}`, servo: -1 }); });
+    } else if (pt.type === 'fuselage') {
+      const [cx, cy, cz] = pt.center;
+      for (let i = 0; i <= 10; i++) for (const [sy, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        pts.push({ q: [cx + pt.length * (i / 10 - 0.5), cy + 0.5 * sy * pt.width * 0.9, cz + 0.5 * sz * pt.height * 0.9], pad: 0, owner: 'fuselage', servo: -1 });
+      }
+    }
+  }
+  for (const s of model.surfaces || []) {
+    const tc = s.group === 'fin' ? 0.09 : 0.12;
+    for (const sp of s.strips) for (const f of [0.25, 0, -0.25, -0.5, -0.75]) {
+      pts.push({ q: vAdd(sp.pos, vScale(s.xAxis, f * sp.chord)), pad: 0.5 * tc * sp.chord, owner: `surface:${s.name}`, servo: s.tiltServo >= 0 ? s.tiltServo : -1, pivot: s.pivot, hinge: s.hinge });
+    }
+  }
+  const dg = (x) => Math.round((x / DEG) * 1e6) / 1e6;   // rad → deg, float noise removed
+  const moveQ = (q, o, ang) => (o.servo >= 0 && ang && o.pivot && o.hinge ? rotateAboutPivot(q, o.pivot, o.hinge, ang) : q);
+  const results = [];
+  model.rotors.forEach((r, ri) => {
+    const j = r.tiltServo;
+    if (!(j >= 0) || !servos[j] || servos[j].kind !== 'tilt' || !r.pivot || !r.hinge) return;
+    const sv = servos[j];
+    const h0 = hoverOf(j);
+    // structure that does not move with this servo: fixed for the whole sweep
+    const fixedCaps = [], movCaps = [], fixedPts = [], movPts = [];
+    // structure turned by the same servo about the same hinge line as the rotor (a tilting wing and its rotors) keeps its
+    // distance to the disc: evaluated once (rigidCaps / rigidPts at the hover angle) and used as a constant
+    const sameHinge = (o) => o.pivot && o.hinge && vNorm(vSub(o.pivot, r.pivot)) < 1e-9 && vNorm(vSub(o.hinge, r.hinge)) < 1e-9;
+    const rigidCaps = [], rigidPts = [];
+    for (const c of caps) {
+      if (c.rotor === ri) continue;   // own nacelle / motor
+      if (c.servo === j) (sameHinge(c) ? rigidCaps : movCaps).push(c);
+      else { const ang = poseAt(c.servo, j, 0); fixedCaps.push({ ...c, a: moveQ(c.a, c, ang), b: moveQ(c.b, c, ang) }); }
+    }
+    for (const p of pts) {
+      if (p.servo === j) (sameHinge(p) ? rigidPts : movPts).push(p);
+      else fixedPts.push({ ...p, q: moveQ(p.q, p, poseAt(p.servo, j, 0)) });
+    }
+    const fp = new Float64Array(4 * fixedPts.length);   // flat x, y, z, pad for the pruning bound
+    fixedPts.forEach((p, k) => { fp[4 * k] = p.q[0]; fp[4 * k + 1] = p.q[1]; fp[4 * k + 2] = p.q[2]; fp[4 * k + 3] = p.pad; });
+    let rigid = null;   // { c, owner } of the structure rigid with the rotor
+    const clearanceAt = (d) => {
+      const axis = d ? rodrigues(r.axis, r.hinge, d) : r.axis, hub = d ? rotateAboutPivot(r.hub, r.pivot, r.hinge, d) : r.hub;
+      let best = rigid ? rigid.c : Infinity, owner = rigid ? rigid.owner : '';
+      const f = (q, pad) => {
+        const dd = vSub(q, hub), ax = vDot(dd, axis);
+        const rad = vNorm(vSub(dd, vScale(axis, ax)));
+        if (rad < 0.045 && Math.abs(ax) < 0.15) return Infinity;   // own motor / pod mount
+        return (rad <= r.R ? Math.abs(ax) : Math.hypot(rad - r.R, ax)) - pad;
+      };
+      const capsule = (a, b, pad, own) => {
+        const L = vNorm(vSub(b, a)), n = Math.max(2, Math.ceil(L / 0.02));
+        const at = (t) => f(vAdd(a, vScale(vSub(b, a), t)), pad);
+        let kMin = 0, cMin = Infinity;
+        for (let k = 0; k <= n; k++) { const c = at(k / n); if (c < cMin) { cMin = c; kMin = k; } }
+        if (!Number.isFinite(cMin)) return;
+        // golden-section refinement on the bracketing interval of the closest sample
+        let lo = Math.max(0, (kMin - 1) / n), hi = Math.min(1, (kMin + 1) / n);
+        const gr = 0.6180339887498949;
+        let x1 = hi - gr * (hi - lo), x2 = lo + gr * (hi - lo), f1 = at(x1), f2 = at(x2);
+        for (let it = 0; it < 30 && hi - lo > 1e-5; it++) {
+          if (f1 < f2) { hi = x2; x2 = x1; f2 = f1; x1 = hi - gr * (hi - lo); f1 = at(x1); } else { lo = x1; x1 = x2; f1 = f2; x2 = lo + gr * (hi - lo); f2 = at(x2); }
+        }
+        const c = Math.min(cMin, f1, f2);
+        if (c < best) { best = c; owner = own; }
+      };
+      // lower bounds prune the exact evaluation: a disc of radius R is never closer to q than |q − hub| − R
+      const segLB = (a, b, pad) => {
+        const ab = vSub(b, a), L2 = vDot(ab, ab);
+        const t = L2 > 0 ? clamp(vDot(vSub(hub, a), ab) / L2, 0, 1) : 0;
+        return vNorm(vSub(vAdd(a, vScale(ab, t)), hub)) - r.R - pad;
+      };
+      if (!rigid) {
+        for (const p of rigidPts) { const q = moveQ(p.q, p, d); const c = f(q, p.pad); if (c < best) { best = c; owner = p.owner; } }
+        for (const c of rigidCaps) capsule(moveQ(c.a, c, d), moveQ(c.b, c, d), c.pad, c.owner);
+        rigid = { c: best, owner };
+      }
+      const hx = hub[0], hy = hub[1], hz = hub[2], R = r.R;
+      for (let k = 0, n = fixedPts.length; k < n; k++) {
+        const o = k * 4, dx = fp[o] - hx, dy = fp[o + 1] - hy, dz = fp[o + 2] - hz;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) - R - fp[o + 3] >= best) continue;
+        const p = fixedPts[k], c = f(p.q, p.pad);
+        if (c < best) { best = c; owner = p.owner; }
+      }
+      for (const p of movPts) { const q = moveQ(p.q, p, d); if (vNorm(vSub(q, hub)) - r.R - p.pad >= best) continue; const c = f(q, p.pad); if (c < best) { best = c; owner = p.owner; } }
+      for (const c of fixedCaps) if (segLB(c.a, c.b, c.pad) < best) capsule(c.a, c.b, c.pad, c.owner);
+      for (const c of movCaps) { const a = moveQ(c.a, c, d), b = moveQ(c.b, c, d); if (segLB(a, b, c.pad) < best) capsule(a, b, c.pad, c.owner); }
+      return { c: best, owner };
+    };
+    const res = { rotor: r.name, rotorIndex: ri, servo: j, servoName: sv.name, rangeDeg: [dg(sv.min), dg(sv.max)], hoverDeg: dg(h0), strikeBackDeg: null, contactBackDeg: null, strikeFwdDeg: null, contactFwdDeg: null, ownerBack: null, ownerFwd: null, minClearance: Infinity, minAtDeg: null, minOwner: null };
+    let lastClearLo = h0, lastClearHi = h0;
+    for (const [dir, lim] of [[-1, sv.min - ext], [1, sv.max + ext]]) {
+      const angles = [];
+      for (let k = 0; k < 2000; k++) {
+        const d = h0 + dir * k * step;
+        if (dir < 0 ? d < lim - 1e-9 : d > lim + 1e-9) { if (angles.length && Math.abs(angles[angles.length - 1] - lim) > 1e-9) angles.push(lim); break; }
+        angles.push(d);
+      }
+      let strikeSeen = false;
+      for (const d of angles) {
+        const { c, owner } = clearanceAt(d);
+        const inRange = d >= sv.min - 1e-9 && d <= sv.max + 1e-9;
+        if (inRange && c < res.minClearance) { res.minClearance = c; res.minAtDeg = dg(d); res.minOwner = owner; }
+        if (!strikeSeen && c < margin) {
+          strikeSeen = true;
+          if (dir < 0) { res.strikeBackDeg = dg(d); res.ownerBack = owner; } else { res.strikeFwdDeg = dg(d); res.ownerFwd = owner; }
+        }
+        if (c <= 0) { if (dir < 0) { if (res.contactBackDeg == null) res.contactBackDeg = dg(d); } else if (res.contactFwdDeg == null) res.contactFwdDeg = dg(d); }
+        if (!strikeSeen && inRange) { if (dir < 0) lastClearLo = d; else lastClearHi = d; }
+        if (strikeSeen && (dir < 0 ? res.contactBackDeg != null : res.contactFwdDeg != null)) break;
+      }
+    }
+    // largest whole-degree range inside the limits that keeps the margin (limits kept exactly where nothing strikes)
+    const lo = res.strikeBackDeg != null && res.strikeBackDeg * DEG >= sv.min - 1e-9 ? Math.ceil(dg(lastClearLo) - 1e-9) : dg(sv.min);
+    const hi = res.strikeFwdDeg != null && res.strikeFwdDeg * DEG <= sv.max + 1e-9 ? Math.floor(dg(lastClearHi) + 1e-9) : dg(sv.max);
+    res.strikeFreeRange = [lo, hi];
+    if (!Number.isFinite(res.minClearance)) res.minClearance = null;
+    results.push(res);
+  });
+  // per servo: the most restrictive of its rotors
+  const bySv = new Map();
+  for (const r of results) {
+    const s = bySv.get(r.servo) || { servo: r.servo, name: r.servoName, rangeDeg: r.rangeDeg.slice(), strikeBackDeg: null, contactBackDeg: null, strikeFwdDeg: null, contactFwdDeg: null, strikeFreeRange: r.rangeDeg.slice(), minClearance: null, rotors: [] };
+    const nearer = (a, b, dir) => (a == null ? b : b == null ? a : dir < 0 ? Math.max(a, b) : Math.min(a, b));
+    s.strikeBackDeg = nearer(s.strikeBackDeg, r.strikeBackDeg, -1); s.contactBackDeg = nearer(s.contactBackDeg, r.contactBackDeg, -1);
+    s.strikeFwdDeg = nearer(s.strikeFwdDeg, r.strikeFwdDeg, 1); s.contactFwdDeg = nearer(s.contactFwdDeg, r.contactFwdDeg, 1);
+    s.strikeFreeRange = [Math.max(s.strikeFreeRange[0], r.strikeFreeRange[0]), Math.min(s.strikeFreeRange[1], r.strikeFreeRange[1])];
+    if (r.minClearance != null) s.minClearance = s.minClearance == null ? r.minClearance : Math.min(s.minClearance, r.minClearance);
+    s.rotors.push(r.rotor);
+    bySv.set(r.servo, s);
+  }
+  const sv = [...bySv.values()].map((s) => ({ ...s, ok: s.strikeFreeRange[0] <= s.rangeDeg[0] + 1e-9 && s.strikeFreeRange[1] >= s.rangeDeg[1] - 1e-9 }));
+  return { ok: sv.every((s) => s.ok), marginM: margin, stepDeg: dg(step), extendDeg: dg(ext), rotors: results, servos: sv };
 }
 
 // ------------------------------------------------------------------------------------------ transport

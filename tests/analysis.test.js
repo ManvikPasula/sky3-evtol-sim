@@ -166,7 +166,11 @@ test('P(V) 0…26 m/s for all presets: hover > transition > bucket > rising, con
     for (let i = 1; i < g.length; i++) {
       if (!g[i].feasible || !g[i - 1].feasible) continue;
       if (Math.abs(g[i].Pbus - g[i - 1].Pbus) <= 0.3 * pc.pHover) continue;
-      const branchSwitch = g[i].mode !== g[i - 1].mode || Math.abs((g[i].chi ?? 0) - (g[i - 1].chi ?? 0)) >= 0.5;
+      // a tailsitter / sideways family has no nacelle fraction (χ ≡ 0): its configuration family is the pitch-attitude band
+      // (trim.js keys ts<θ> / sd<θ>, ± 12° each), so a family change with a pitch jump of at least one half band is its
+      // branch switch (G14: the robust trim finds the wing-borne ts6 branch at 13 m/s, 0.99·V_s, where it used to miss it)
+      const famSwitch = /^(ts|sd)/.test(g[i].key ?? '') && g[i].key !== g[i - 1].key && Math.abs(g[i].thetaDeg - g[i - 1].thetaDeg) >= 12;
+      const branchSwitch = g[i].mode !== g[i - 1].mode || Math.abs((g[i].chi ?? 0) - (g[i - 1].chi ?? 0)) >= 0.5 || famSwitch;
       const nearOnset = branchSwitch && g[i].V >= 0.85 * pc.vStall && g[i - 1].V <= pc.vStall + 1.5 * step;
       assert.ok(nearOnset, `${id}: jump ${g[i - 1].V}→${g[i].V}: ${g[i - 1].Pbus.toFixed(0)}→${g[i].Pbus.toFixed(0)} W (stall ${pc.vStall.toFixed(2)})`);
       onsetJumps++;

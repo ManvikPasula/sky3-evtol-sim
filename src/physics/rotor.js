@@ -789,20 +789,27 @@ function lookup(tb, lamC, mu) {
   const i = locate(lam, nL, l), j = locate(mug, nM, m);
   const tl = (l - lam[i]) / (lam[i + 1] - lam[i]);
   const tm = (m - mug[j]) / (mug[j + 1] - mug[j]);
+  // Even extension at hover (audit G15): CT, CQ and the induced inflow are even functions of the in-plane advance ratio
+  // (∝ μ² at small μ), so in the first cell from μ = 0 they are interpolated in μ²; linear in μ they grew with |μ| (a kink
+  // at hover, dT/d|V| ≈ 0.11 N per m/s on the tilt-2p2 lift rotor below the first node). CH and CM are magnitudes of
+  // in-plane VECTORS (H-force opposing V_ip, hub moment about û_ip) that are odd in V_ip and vanish at μ = 0: linear in μ
+  // they are linear in the velocity vector, which is the smooth physical first-order behaviour, so they stay linear.
+  const te = j === 0 && mug[0] === 0 ? tm * tm : tm;
   const i00 = i * nM + j, i01 = i00 + 1, i10 = i00 + nM, i11 = i10 + 1;
-  const w00 = (1 - tl) * (1 - tm), w01 = (1 - tl) * tm, w10 = tl * (1 - tm), w11 = tl * tm;
+  const w00 = (1 - tl) * (1 - te), w01 = (1 - tl) * te, w10 = tl * (1 - te), w11 = tl * te;   // even quantities
   _lx[0] = i00; _lx[1] = w00; _lx[2] = w01; _lx[3] = w10; _lx[4] = w11;
   _lx[5] = lamC < lam[0] || lamC > lam[nL - 1] || mu > mug[nM - 1] ? 1 : 0;
   let a = tb.CT;
   _lk[0] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
   a = tb.CQ;
   _lk[1] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
-  a = tb.CH;
-  _lk[2] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
   a = tb.LI;
   _lk[3] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
+  const v00 = (1 - tl) * (1 - tm), v01 = (1 - tl) * tm, v10 = tl * (1 - tm), v11 = tl * tm;   // odd (vector) quantities
+  a = tb.CH;
+  _lk[2] = v00 * a[i00] + v01 * a[i01] + v10 * a[i10] + v11 * a[i11];
   a = tb.CM;
-  _lk[4] = w00 * a[i00] + w01 * a[i01] + w10 * a[i10] + w11 * a[i11];
+  _lk[4] = v00 * a[i00] + v01 * a[i01] + v10 * a[i10] + v11 * a[i11];
   return _lk;
 }
 
@@ -858,7 +865,7 @@ export const VALID_OFF_TABLE = 1, VALID_VRS = 2, VALID_NEG_THRUST = 4, VALID_SOL
 /** Descent-ratio band flagged as vortex-ring / turbulent-wake state (x = V_c/v_h; with μ/λh < 1.5, see rotorAero). */
 export const VRS_BAND = [-2, -0.25];
 const A_SOUND_SL = 340.3;   // m/s, ISA sea level (tip-Mach indicator only)
-const _core = new Float64Array(14);
+const _core = new Float64Array(15);
 function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
   const R = rotor.R ?? rotor.D / 2;
   const A = PI * R * R;
@@ -870,7 +877,7 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
   if (mu > 1e6) mu = 1e6;
   const wt = OR > 1e-9 ? tableWeight(tb, lamC, mu) : 0;
   let T = 0, Q = 0, H = 0, vi = 0, Mr = 0, kGE = 1;
-  let vFlags = wt < 1 ? VALID_OFF_TABLE : 0, vStall = 0, vRev = 0, vX = 0, vFold = 0;
+  let vFlags = wt < 1 ? VALID_OFF_TABLE : 0, vStall = 0, vRev = 0, vX = 0, vFold = 0, vLh = 0;
   if (wt > 0) {
     const c = lookup(tb, lamC, mu);
     let cT = c[0], cQ = c[1], cH = c[2], cL = c[3], cM = c[4];
@@ -882,7 +889,7 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
       if (f[2]) vFlags |= VALID_SOLVER;
       if (cT > 0) {
         const lh = Math.sqrt(0.5 * cT);
-        vX = lamC / lh;
+        vX = lamC / lh; vLh = lh;
         if (vX > VRS_BAND[0] && vX < VRS_BAND[1] && mu < 1.5 * lh) vFlags |= VALID_VRS;
       } else vFlags |= VALID_NEG_THRUST;
     }
@@ -939,7 +946,7 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
     }
   }
   _core[0] = T; _core[1] = Q; _core[2] = H; _core[3] = vi; _core[4] = Mr; _core[5] = lamC; _core[6] = mu; _core[7] = kGE;
-  _core[8] = wt; _core[9] = vStall; _core[10] = vRev; _core[11] = vX; _core[12] = vFlags; _core[13] = vFold;
+  _core[8] = wt; _core[9] = vStall; _core[10] = vRev; _core[11] = vX; _core[12] = vFlags; _core[13] = vFold; _core[14] = vLh;
   return _core;
 }
 
@@ -952,6 +959,7 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
  * @param axis    unit thrust axis (body)
  * @param rho     air density (kg/m³)
  * @param groundDist optional hub-to-ground distance along −axis (m) for the ground effect (omit ⇒ none)
+ * @param out     optional record to fill and return instead of a new object (same fields; allocation-free use)
  * @returns { T, Q, Hvec, F, vi, lamC, mu, Pmech, wakeDir, Mhub, H, Vax, kGE, + validity fields below }
  *   T thrust along axis (N), Q aerodynamic torque absorbed (N m, ≥0 when absorbing power),
  *   Hvec in-plane force (opposes Vip), F = T·a + Hvec, vi induced velocity (m/s, along −a),
@@ -974,7 +982,7 @@ function rotorCore(rotor, tb, Omega, Vax, Vip, rho, gd) {
  *   tipMach      ΩR / 340.3 m/s (ISA sea-level speed of sound; indicator — compressibility is not modelled)
  *   validFlags   bit set of VALID_OFF_TABLE | VALID_VRS | VALID_NEG_THRUST | VALID_SOLVER | VALID_FOLDED
  */
-export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist) {
+export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist, out) {
   const tb = ensureTable(rotor);
   const ax = axis[0], ay = axis[1], az = axis[2];
   const Vax = vRelHub[0] * ax + vRelHub[1] * ay + vRelHub[2] * az;
@@ -995,6 +1003,21 @@ export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist) {
   const wn = Math.sqrt(wx * wx + wy * wy + wz * wz);
   if (wn > 1e-9) { wx /= wn; wy /= wn; wz /= wn; } else { wx = -ax; wy = -ay; wz = -az; }
   const Om = Omega > 0 ? Omega : 0;
+  if (out) {
+    // optional record to fill (allocation-free use; its arrays are overwritten by the next call with the same record)
+    out.T = T; out.Q = Q; out.H = H;
+    const hv = out.Hvec || (out.Hvec = [0, 0, 0]), fv = out.F || (out.F = [0, 0, 0]);
+    const wv = out.wakeDir || (out.wakeDir = [0, 0, 0]), mv = out.Mhub || (out.Mhub = [0, 0, 0]);
+    hv[0] = hx; hv[1] = hy; hv[2] = hz;
+    fv[0] = T * ax + hx; fv[1] = T * ay + hy; fv[2] = T * az + hz;
+    out.vi = vi; out.lamC = c[5]; out.mu = c[6]; out.Pmech = Q * Om;
+    wv[0] = wx; wv[1] = wy; wv[2] = wz; mv[0] = mx; mv[1] = my; mv[2] = mz;
+    out.Vax = Vax; out.kGE = kGE;
+    out.tableWeight = c[8]; out.offTable = (vFlags & VALID_OFF_TABLE) !== 0; out.vrs = (vFlags & VALID_VRS) !== 0; out.vrsRatio = c[11]; out.lamH = c[14];
+    out.negThrust = (vFlags & VALID_NEG_THRUST) !== 0; out.solverFlag = (vFlags & VALID_SOLVER) !== 0;
+    out.stallFrac = c[9]; out.revFrac = c[10]; out.foldFrac = c[13]; out.tipMach = (Om * (rotor.R ?? rotor.D / 2)) / A_SOUND_SL; out.validFlags = vFlags;
+    return out;
+  }
   return {
     T, Q, H,
     Hvec: [hx, hy, hz],
@@ -1006,7 +1029,7 @@ export function rotorAero(rotor, Omega, vRelHub, axis, rho, groundDist) {
     Vax,
     kGE,
     // validity / exposure (F10; see the rotorAero doc): plain numbers and booleans, no allocation
-    tableWeight: c[8], offTable: (vFlags & VALID_OFF_TABLE) !== 0, vrs: (vFlags & VALID_VRS) !== 0, vrsRatio: c[11],
+    tableWeight: c[8], offTable: (vFlags & VALID_OFF_TABLE) !== 0, vrs: (vFlags & VALID_VRS) !== 0, vrsRatio: c[11], lamH: c[14],
     negThrust: (vFlags & VALID_NEG_THRUST) !== 0, solverFlag: (vFlags & VALID_SOLVER) !== 0,
     stallFrac: c[9], revFrac: c[10], foldFrac: c[13], tipMach: (Om * (rotor.R ?? rotor.D / 2)) / A_SOUND_SL, validFlags: vFlags,
   };
@@ -1110,10 +1133,17 @@ export function resolveWashSelector(sel, rotors, owner) {
  * selector is resolved against rotorStates on every call).
  */
 export function rotorWashVelocity(rotorStates, pBody, sel) {
+  return rotorWashInto(rotorStates, pBody, sel, [0, 0, 0]);
+}
+/**
+ * rotorWashVelocity writing into `out` (a 3-array, returned; allocation-free form for the per-strip force loops, which read
+ * the result before the next call). Same arithmetic, operation for operation, as rotorWashVelocity.
+ */
+export function rotorWashInto(rotorStates, pBody, sel, out) {
   let mask = null;
   if (sel !== undefined && sel !== null && sel !== 'all') {
     mask = sel instanceof Uint8Array ? sel : resolveWashSelector(sel, rotorStates);
-    if (mask === WASH_NONE) return [0, 0, 0];
+    if (mask === WASH_NONE) { out[0] = 0; out[1] = 0; out[2] = 0; return out; }
   }
   let ox = 0, oy = 0, oz = 0;
   for (let i = 0; i < rotorStates.length; i++) {
@@ -1129,7 +1159,11 @@ export function rotorWashVelocity(rotorStates, pBody, sel) {
     const d = (dx * a[0] + dy * a[1] + dz * a[2]) / wa;
     if (d <= -1.5 * R || d >= 8 * R) continue;
     const ex = dx - d * w[0], ey = dy - d * w[1], ez = dz - d * w[2];
-    const rp = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    const e2 = ex * ex + ey * ey + ez * ez;
+    // conservative early exit (no effect on the result): Rw ≤ R·√2.5 for every d (vfac ≥ 0.4 below, Rw = R for vi < 0),
+    // so a footprint offset beyond R·√2.6 is outside the tube — the `rp >= Rw` test below would skip it
+    if (e2 > 2.6 * R * R) continue;
+    const rp = Math.sqrt(e2);
     const k = d / Math.sqrt(R * R + d * d);
     const vfac = 1 + k;
     let Rw = R;
@@ -1144,7 +1178,69 @@ export function rotorWashVelocity(rotorStates, pBody, sel) {
     const v = vi * vfac * fr * fa;
     ox -= a[0] * v; oy -= a[1] * v; oz -= a[2] * v;
   }
-  return [ox, oy, oz];
+  out[0] = ox; out[1] = oy; out[2] = oz;
+  return out;
+}
+
+/**
+ * Packed wake field of a rotor-state list for many rotorWashPackedInto calls (the per-strip loops of one force
+ * evaluation): per rotor [hub(3), axis(3), wakeDir(3), R, vi, Vn = max(0, Vax), wakeDir·axis (clamped as in
+ * rotorWashInto), active (state present and |vi| > 1e-6)]. A snapshot: build it after the states are final. Written into
+ * `buf` when it has the right length (14 per rotor), else into a new array; returned.
+ */
+const WP = 14;
+export function packRotorWash(rotorStates, buf) {
+  const n = rotorStates.length;
+  const P = buf && buf.length === WP * n ? buf : new Float64Array(WP * n);
+  for (let i = 0; i < n; i++) {
+    const s = rotorStates[i], o = WP * i;
+    if (!s || !(Math.abs(s.vi) > 1e-6)) { P[o + 13] = 0; continue; }
+    const w = s.wakeDir, h = s.hub, a = s.axis;
+    P[o] = h[0]; P[o + 1] = h[1]; P[o + 2] = h[2];
+    P[o + 3] = a[0]; P[o + 4] = a[1]; P[o + 5] = a[2];
+    P[o + 6] = w[0]; P[o + 7] = w[1]; P[o + 8] = w[2];
+    P[o + 9] = s.R; P[o + 10] = s.vi; P[o + 11] = s.Vax > 0 ? s.Vax : 0;
+    let wa = w[0] * a[0] + w[1] * a[1] + w[2] * a[2];
+    if (wa > -WAKE_WA_MIN && wa < WAKE_WA_MIN) wa = wa < 0 ? -WAKE_WA_MIN : WAKE_WA_MIN;
+    P[o + 12] = wa; P[o + 13] = 1;
+  }
+  return P;
+}
+/**
+ * rotorWashInto on a packed field (packRotorWash); sel: null (all), WASH_NONE or a compiled Uint8Array mask. Operation for
+ * operation the arithmetic of rotorWashInto, so the result is bit-identical.
+ */
+export function rotorWashPackedInto(P, pBody, mask, out) {
+  if (mask === WASH_NONE) { out[0] = 0; out[1] = 0; out[2] = 0; return out; }
+  const n = P.length / WP, p0 = pBody[0], p1 = pBody[1], p2 = pBody[2];
+  let ox = 0, oy = 0, oz = 0;
+  for (let i = 0; i < n; i++) {
+    const o = WP * i;
+    if (P[o + 13] === 0 || (mask && !mask[i])) continue;
+    const vi = P[o + 10], R = P[o + 9];
+    const a0 = P[o + 3], a1 = P[o + 4], a2 = P[o + 5];
+    const dx = p0 - P[o], dy = p1 - P[o + 1], dz = p2 - P[o + 2];
+    const d = (dx * a0 + dy * a1 + dz * a2) / P[o + 12];
+    if (d <= -1.5 * R || d >= 8 * R) continue;
+    const ex = dx - d * P[o + 6], ey = dy - d * P[o + 7], ez = dz - d * P[o + 8];
+    const e2 = ex * ex + ey * ey + ez * ez;
+    if (e2 > 2.6 * R * R) continue;   // outside the tube for every d (see rotorWashInto)
+    const rp = Math.sqrt(e2);
+    const k = d / Math.sqrt(R * R + d * d);
+    const vfac = 1 + k;
+    let Rw = R;
+    if (vi > 0) {
+      const Vn = P[o + 11];
+      Rw = R * Math.sqrt((Vn + vi) / (Vn + vi * Math.max(vfac, 0.4)));
+    }
+    if (rp >= Rw) continue;
+    const fr = 1 - smoothstep(0.8 * Rw, Rw, rp);
+    const fa = d > 5 * R ? 1 - smoothstep(5 * R, 8 * R, d) : d < -0.75 * R ? smoothstep(-1.5 * R, -0.75 * R, d) : 1;
+    const v = vi * vfac * fr * fa;
+    ox -= a0 * v; oy -= a1 * v; oz -= a2 * v;
+  }
+  out[0] = ox; out[1] = oy; out[2] = oz;
+  return out;
 }
 
 /** Thrust axis and hub (body frame) of a rotor at the current servo positions. */

@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { PRESETS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
 import { designAuthority, authorityMarkdown, AUTHORITY_REQUIREMENTS } from '../src/analysis/authority.js';
+import { codeHash } from './validate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAIN = ['tilt-2p2', 'quadplane', 'tailsitter-quad'];
@@ -58,7 +59,7 @@ function designList(spec) {
 function provenance(argv) {
   const sh = (c) => { try { return execSync(c, { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return null; } };
   const dirty = sh('git status --porcelain -- src scripts');
-  return { commit: sh('git rev-parse HEAD'), dirtySrc: dirty ? dirty.split('\n').length : 0, node: process.version, date: new Date().toISOString(), cpus: os.cpus().length,
+  return { commit: sh('git rev-parse HEAD'), dirtySrc: dirty ? dirty.split('\n').length : 0, codeHash: codeHash(['scripts/authority.js']).hash, node: process.version, date: new Date().toISOString(), cpus: os.cpus().length,
     command: `node scripts/authority.js ${argv.join(' ')}`.trim() };
 }
 
@@ -104,7 +105,7 @@ function main() {
   const out = { provenance: prov, requirements: AUTHORITY_REQUIREMENTS, wallS, designs: results };
   const md = authorityMarkdown(results, {
     command: prov.command, wallS,
-    generated: `${prov.date.slice(0, 10)} (commit ${prov.commit ? prov.commit.slice(0, 10) : '?'}${prov.dirtySrc ? ` + ${prov.dirtySrc} uncommitted src/scripts file(s)` : ''}, Node ${prov.node})`,
+    generated: `${prov.date.slice(0, 10)} (commit ${prov.commit ? prov.commit.slice(0, 10) : '?'}${prov.dirtySrc ? ` + ${prov.dirtySrc} uncommitted src/scripts file(s)` : ''}, code hash ${prov.codeHash.slice(0, 16)} (import closure of scripts/authority.js), Node ${prov.node})`,
   });
   if (args.json) fs.writeFileSync(args.json, JSON.stringify(out));
   if (args.write) {

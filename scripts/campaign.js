@@ -2,12 +2,17 @@
 // scripts/campaign.js — design-comparison campaign runner (tilt-2p2 vs quadplane vs tailsitter-quad).
 //
 //   node scripts/campaign.js [--groups G1,G8,...] [--designs tilt-2p2,quadplane,tailsitter-quad] [--seeds 0,5,9]
-//                            [--workers N] [--quick] [--out docs/campaign] [--no-write] [--force] [--cache DIR] [--list]
+//                            [--workers N] [--quick] [--out docs/campaign-updated] [--no-write] [--force] [--cache DIR] [--list]
+//                            [--uncertainty docs/uncertainty/results.json]
+//
+// campaign-3 (re-run on the audited physics): default output docs/campaign-updated/ (docs/campaign/ keeps the campaign-2
+// result untouched); G14 needs the servo roles (src/sim/faults.js servoRoles, loaded here with the rotor roles); the
+// uncertainty study (docs/uncertainty/results.json, optional) is attached to every energy-class row of the summary.
 //
 // Scenario registry, variant builders, executors, statistics and rendering live in src/analysis/campaign.js; this file is
 // the CLI, the worker-thread pool and the resumable cache:
 //   * every run has a stable key = hash(code version tag, design, variant, method, env, mission, seed, sensors, faults,
-//     plant, maxTime, steady); its result is stored in <cache>/<key>.json the moment it finishes, so an interrupted
+//     plant, maxTime, steady, and — only when set — modelForm / initial charge state); its result is stored in <cache>/<key>.json the moment it finishes, so an interrupted
 //     campaign resumes where it stopped. The code version tag = CAMPAIGN_VERSION + a hash of the simulator / analysis
 //     sources and scripts/validate.js (any physics, control or criteria change invalidates the cache). Errors are not cached.
 //   * runs are expanded in stages: G6's verification flights depend on the trim basis and the flown basis missions, so the
@@ -16,7 +21,8 @@
 //   * outputs (unless --no-write): <out>/results.jsonl (one line per run), summary.json (aggregates, winners, envelopes,
 //     crossovers, composed-energy verification), summary.md (compact tables). --no-write prints summary.md to stdout.
 //     summary.json / .md carry the provenance (git commit, code hash, node, command line, dt, controller rate, seeds) and the
-//     result-status counts per design; every results.jsonl line its status / missionPass (validate.js evaluateRun).
+//     result-status counts per design and group; every results.jsonl line its status / missionPass / D-G1 pass / limit
+//     violations / VRS exposure.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,7 +48,7 @@ if (!isMainThread && workerData && workerData.campaignWorker) {
 
 // ------------------------------------------------------------------------------------------------ helpers
 export function parseArgs(argv) {
-  const o = { groups: null, designs: null, seeds: null, workers: 2, quick: false, out: 'docs/campaign', write: true, force: false, cache: '.campaign-cache', list: false, maxStages: 6 };
+  const o = { groups: null, designs: null, seeds: null, workers: 2, quick: false, out: 'docs/campaign-updated', write: true, force: false, cache: '.campaign-cache', list: false, maxStages: 6, uncertainty: 'docs/uncertainty/results.json' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--groups') o.groups = next().split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
@@ -56,6 +62,7 @@ export function parseArgs(argv) {
     else if (a === '--cache') o.cache = next();
     else if (a === '--list') o.list = true;
     else if (a === '--max-stages') o.maxStages = parseInt(next(), 10) || 6;
+    else if (a === '--uncertainty') o.uncertainty = next();
     else if (a === '--help' || a === '-h') o.help = true;
     else throw new Error(`unknown argument ${a}`);
   }
@@ -82,16 +89,23 @@ export function codeVersionTag() {
   return `${C.CAMPAIGN_VERSION}-${h.digest('hex').slice(0, 12)}`;
 }
 
-async function loadRoles(designs) {
+/** Rotor roles (G12) and servo roles (G14) of the designs (src/sim/faults.js), or nulls with a warning. */
+export async function loadRoles(designs) {
   try {
-    const { rotorRoles } = await import('../src/sim/faults.js');
+    const { rotorRoles, servoRoles } = await import('../src/sim/faults.js');
     const { getPreset } = await import('../src/vehicle/presets.js');
     const { buildVehicle } = await import('../src/vehicle/builder.js');
-    return Object.fromEntries(designs.map((d) => [d, rotorRoles(buildVehicle(getPreset(d)))]));
+    const models = Object.fromEntries(designs.map((d) => [d, buildVehicle(getPreset(d))]));
+    return { roles: Object.fromEntries(designs.map((d) => [d, rotorRoles(models[d])])), servoRoles: typeof servoRoles === 'function' ? Object.fromEntries(designs.map((d) => [d, servoRoles(models[d])])) : null };
   } catch (e) {
-    process.stderr.write(`warning: rotor roles unavailable (${e.message}); G12 will be empty\n`);
-    return null;
+    process.stderr.write(`warning: rotor / servo roles unavailable (${e.message}); G12 and G14 will be empty\n`);
+    return { roles: null, servoRoles: null };
   }
+}
+
+/** The uncertainty study (docs/uncertainty/results.json) reduced to what attachUncertainty reads, or null when absent. */
+export function loadUncertainty(file) {
+  try { return C.reduceUncertainty(JSON.parse(fs.readFileSync(path.resolve(ROOT, file), 'utf8'))); } catch { return null; }
 }
 
 const mmss = (s) => { if (!Number.isFinite(s) || s < 0) return '--:--'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
@@ -159,6 +173,37 @@ async function runPool(specs, nWorkers, onResult) {
   });
 }
 
+/**
+ * --list text: per group runs, flown runs, simulated hours, runs to do, single-core estimate (estimateCost, calibrated on the
+ * audited physics), the stage-2 G6 plan flights that only appear once the stage-1 basis results exist (max-range and
+ * hover-only on the verifier design: their durations follow from the basis; bounded here by 90 min and 15 min of flight), and
+ * the wall estimate on N workers (longest-first greedy schedule).
+ */
+export function listText(specs, ctx, workers, stage = 1) {
+  const lines = [];
+  const by = {};
+  for (const s of specs) { const b = (by[s.group] ||= { runs: 0, flown: 0, todo: 0, cost: 0, todoCost: 0, simS: 0 }); b.runs++; if (s.method === 'flown') { b.flown++; b.simS += s.expectSimS ?? 0; } b.cost += s.cost; if (!ctx.results.has(s.key)) { b.todo++; b.todoCost += s.cost; } }
+  lines.push(`stage ${stage} expansion (later stages add G6 plans that depend on these results):`);
+  for (const [g, b] of Object.entries(by)) lines.push(`  ${g.padEnd(4)} ${String(b.runs).padStart(5)} runs (${String(b.flown).padStart(5)} flown, ${(b.simS / 3600).toFixed(1).padStart(5)} sim-h), ${String(b.todo).padStart(5)} to run, est. ${mmss(b.todoCost).padStart(8)} single-core`);
+  const todo = specs.filter((s) => !ctx.results.has(s.key));
+  // G6 verification flights (stage 2): every plan on tilt-2p2 + the reference on all designs, with their plan times
+  const extra = [];
+  if (ctx.groups.includes('G6') && !ctx.quick) {
+    const verifier = ctx.designs.includes('tilt-2p2') ? 'tilt-2p2' : ctx.designs[0];
+    const have = specs.filter((s) => s.group === 'G6' && s.tags?.part === 'verify' && s.design === verifier).map((s) => s.tags.plan);
+    for (const [plan, simS] of [['max-range', 5400 + 120], ['hover-only', 900 + 60]]) if (!have.includes(plan)) extra.push({ group: 'G6', design: verifier, method: 'flown', expectSimS: simS, cost: C.estimateCost({ method: 'flown', design: verifier, expectSimS: simS }), tags: { plan } });
+  }
+  const tc = todo.reduce((a, s) => a + s.cost, 0) + extra.reduce((a, s) => a + s.cost, 0);
+  if (extra.length) lines.push(`  G6   + ${extra.length} stage-2 plan flight(s) (${extra.map((s) => s.tags.plan).join(', ')} on ${extra[0].design}; ≤ ${(extra.reduce((a, s) => a + (s.expectSimS ?? 0), 0) / 3600).toFixed(1)} sim-h), est. ≤ ${mmss(extra.reduce((a, s) => a + s.cost, 0))} single-core (durations follow from the stage-1 basis)`);
+  const w = Math.max(1, workers);
+  const loads = new Array(w).fill(0);
+  for (const c of [...todo, ...extra].map((s) => s.cost).sort((a, b) => b - a)) { let i = 0; for (let k = 1; k < w; k++) if (loads[k] < loads[i]) i = k; loads[i] += c; }
+  const simH = [...specs, ...extra].reduce((a, s) => a + (s.method === 'flown' ? s.expectSimS ?? 0 : 0), 0) / 3600;
+  lines.push(`  total ${specs.length + extra.length} runs (${simH.toFixed(1)} sim-h), ${todo.length + extra.length} to run, est. ${mmss(tc)} single-core, ~${mmss(Math.max(...loads))} wall on ${w} worker(s) (longest-first schedule; the stage barrier before the G6 plans adds at most one long run)`);
+  if (todo.length + extra.length) lines.push(`  shared machine: the two campaign-3 quick smokes (119 runs, 2 workers) ran 0.92× and ${C.COST_SHARED_FACTOR}× of this calibration (other jobs: 4-core load average ≈ 5 and ≈ 6.5) → ~${mmss(C.COST_SHARED_FACTOR * Math.max(...loads))} wall on ${w} worker(s) at the heavier load`);
+  return lines.join('\n');
+}
+
 // ------------------------------------------------------------------------------------------------ main
 /**
  * Stage loop end: nothing left to run AND the last expansion added no run. A later stage's runs (G6 plans expanded from
@@ -173,8 +218,8 @@ export async function main(argv = process.argv.slice(2)) {
   const t0 = Date.now();
   const versionTag = codeVersionTag();
   const designs = opt.designs ?? [...C.DESIGNS];
-  const roles = await loadRoles(designs);
-  const ctx = C.makeContext({ designs, groups: opt.groups ?? Object.keys(C.GROUPS), seeds: opt.seeds, quick: opt.quick, versionTag, roles });
+  const { roles, servoRoles } = await loadRoles(designs);
+  const ctx = C.makeContext({ designs, groups: opt.groups ?? Object.keys(C.GROUPS), seeds: opt.seeds, quick: opt.quick, versionTag, roles, servoRoles });
   const cacheDir = path.resolve(ROOT, opt.cache);
   fs.mkdirSync(cacheDir, { recursive: true });
   const errors = new Map();
@@ -192,12 +237,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     const todo = specs.filter((s) => !ctx.results.has(s.key) && !errors.has(s.key));
     if (opt.list) {
-      const by = {};
-      for (const s of specs) { const b = (by[s.group] ||= { runs: 0, flown: 0, todo: 0, cost: 0, todoCost: 0, simS: 0 }); b.runs++; if (s.method === 'flown') { b.flown++; b.simS += s.expectSimS ?? 0; } b.cost += s.cost; if (!ctx.results.has(s.key)) { b.todo++; b.todoCost += s.cost; } }
-      console.log(`stage ${stage} expansion (later stages add G6 plans that depend on these results):`);
-      for (const [g, b] of Object.entries(by)) console.log(`  ${g.padEnd(4)} ${String(b.runs).padStart(5)} runs (${b.flown} flown, ${(b.simS / 3600).toFixed(1)} sim-h), ${String(b.todo).padStart(5)} to run, est. ${mmss(b.todoCost)} single-core`);
-      const tc = todo.reduce((a, s) => a + s.cost, 0);
-      console.log(`  total ${specs.length} runs, ${todo.length} to run, est. ${mmss(tc)} single-core, ~${mmss(tc / Math.max(1, opt.workers))} on ${Math.max(1, opt.workers)} worker(s)`);
+      console.log(listText(specs, ctx, opt.workers, stage));
       return 0;
     }
     if (stagesDone(todo.length, specs.length, prevSpecCount)) break;
@@ -235,7 +275,10 @@ export async function main(argv = process.argv.slice(2)) {
   const { provenance } = await import('./validate.js');
   const { SIM_DEFAULTS } = await import('../src/sim/simulator.js');
   const prov = provenance({ ...SIM_DEFAULTS, seeds: ctx.seeds, versionTag, designs, groups: ctx.groups, quick: !!opt.quick }, { entries: ['scripts/campaign.js'] });
+  const unc = opt.uncertainty ? loadUncertainty(opt.uncertainty) : null;
+  if (opt.uncertainty && !unc) process.stderr.write(`note: uncertainty study ${opt.uncertainty} not found or unreadable — the energy rows carry no uncertainty columns\n`);
   const summary = C.aggregateAll(ctx, {
+    uncertainty: unc, uncertaintyFile: unc ? opt.uncertainty : null,
     generated: new Date().toISOString(), provenance: prov, runtimeS: wall, runsTotal: specs.length, runsCached: cached, runsExecuted: ran,
     errors: [...errors].map(([key, e]) => { const s = specs.find((x) => x.key === key); return { key, group: s?.group, design: s?.design, scenario: s?.scenario, error: e.split('\n')[0] }; }),
   });

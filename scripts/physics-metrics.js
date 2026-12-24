@@ -17,7 +17,10 @@ const ids = sel === 'all' ? PRESETS.map((p) => p.id) : sel === 'main' ? ['tilt-2
 const fly = !!flag('fly');
 
 const KEYS = ['mtow', 'hoverW', 'cruiseW', 'cruiseV', 'vStall', 'missionEnergyWh', 'tw', 'twBalanced', 'twCold', 'twWorst',
-  'enduranceMin', 'enduranceColdMin', 'enduranceColdWarmMin', 'staticMarginPct', 'cellA', 'cruiseWhPerKm'];
+  'enduranceMin', 'enduranceColdMin', 'enduranceColdWarmMin', 'staticMarginPct', 'cellA', 'cruiseWhPerKm',
+  // F20 budget fields (G9): landing T/W (incl. moment-balanced, worst temperature case), reserve, pack limits, budget and trim status
+  'twLanding', 'twBalancedLanding', 'twLandingMin', 'reserveHoverMin', 'reserveWh', 'landingSocEc'];
+const STATUS_KEYS = ['enduranceStatus', 'enduranceLimitsOk', 'hoverTrimStatus', 'cruiseTrimStatus'];
 
 const out = {};
 for (const id of ids) {
@@ -31,6 +34,7 @@ for (const id of ids) {
   m.staticMarginPct = Number.isFinite(sm) ? 100 * sm : null;
   const row = {};
   for (const k of KEYS) row[k] = Number.isFinite(m[k]) ? m[k] : null;
+  for (const k of STATUS_KEYS) row[k] = m[k] ?? null;
   row.trimWallS = (Date.now() - t0) / 1000;
   if (fly) {
     const model = buildVehicle(params);
@@ -41,6 +45,10 @@ for (const id of ids) {
     row.flownWh = s.totalWh; row.flownFinished = !!s.finished && !s.crashed;
     row.flownHoverSteadyW = s.hoverSteadyPowerW ?? null; row.flownCruiseSteadyW = s.cruiseSteadyPowerW ?? null;
     row.flownTouchdownVz = s.touchdownVz ?? null; row.flownSimS = s.simTime;
+    // flown battery integrity / limits (summary.battery, F01/F02): pack limits respected, bus power-balance residual
+    row.flownLimitsOk = s.battery ? s.battery.limitsOk ?? null : null;
+    row.flownMaxPowerBalanceResidualRel = s.battery ? s.battery.maxPowerBalanceResidualRel ?? null : null;
+    row.flownStatus = s.resultStatus ? s.resultStatus.status : null;
     row.wallPerSimS = s.simTime > 0 ? wall / s.simTime : null;
   }
   out[id] = row;

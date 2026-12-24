@@ -4,7 +4,41 @@ A browser-based 6-DOF physics and flight-control simulator for the Stanford Stud
 
 **Nothing here has been validated against bench or flight data from team hardware.** Use it to compare designs and to decide what to measure next.
 
-**Design comparison:** [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md) compares tilt-2p2, quadplane and tailsitter-quad over 1,613 simulated runs in 13 scenario groups.
+**Design comparison:**
+- [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md) compares tilt-2p2, quadplane and tailsitter-quad with the physics-audit fixes and the best-estimate parameter set. The campaign writes this report.
+- [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md) is the pre-audit comparison (1,613 runs in 13 scenario groups), kept as the historical record. Its numbers are superseded.
+
+## What changed (physics audit)
+
+An external audit ([docs/PHYSICS_AUDIT.md](docs/PHYSICS_AUDIT.md), findings F01–F29) reviewed the plant, the analyses and how results were scored. [docs/PHYSICS_AUDIT_RESPONSE.md](docs/PHYSICS_AUDIT_RESPONSE.md) maps every finding to what changed, with before and after numbers. In short:
+
+- **Electrics:**
+  - Pack, bus and ESCs are solved together at every evaluation (F01).
+  - The battery's discharge current, voltage floor and charge acceptance are enforced, and regeneration it cannot accept is dissipated (F02).
+  - The battery state is the conserved charge, so temperature changes no longer change the charge or the OCV (F19).
+- **Trim and budgets:**
+  - A trim counts only if rotors and the bus are in equilibrium inside the battery limits; status is feasible, infeasible or not-converged (F03).
+  - Endurance budgets stop at the cutoff voltage or the current limit and report a charge reserve and the landing-state T/W (F20).
+- **Geometry and aerodynamics:**
+  - The CG and inertia move with tilting nacelles and wings, nacelle drag turns with them, and hinge velocity enters the airflow (F05–F07).
+  - Wake selection is per component (F08).
+  - Tilt-servo hinge loads and torque limits are modelled (F22).
+  - Dynamic stall, flap-dependent stall and downwash lag are modelled (F15).
+- **Numerics:** turbulence and sensor noise are the same function of time for any step size, and convergence is verified (F04, F10, G6). The rotor-table validity is reported.
+- **Faults and estimation:**
+  - Servo jam, slow and float faults can be injected (F28).
+  - The controller's wind estimate and landing detection use measured signals only (F24). Wind-estimate resets are handled PX4-style (D-G7).
+  - The tilt-wing's stall protection uses the flap-dependent stall model (D-G17).
+- **Cruise control:** the control surfaces fly the aircraft in airplane mode; differential thrust is used only where it is the better or the only effector (`control.fwDiffThrust`). The 3-D view animates every control surface.
+- **Cross-checks:** a lifting-line check of the strip wing (F14), a closed cruise drag budget (F17), a control-authority screen (F16), and a parameter registry with a paired uncertainty study (F26).
+- **Result status:** every run is NUMERIC, SOLVER, DOMAIN, FAIL, LIMIT or PASS, with provenance (F29).
+  - An operational-limit violation is not a pass.
+  - DOMAIN-only runs are counted both ways (D-G1).
+  - The vortex-ring gate uses the descent ratio averaged over 20 rotor revolutions (D-G1b).
+- **One best-estimate parameter set** for the comparison (D-G2, [docs/PARAMETER_SET.md](docs/PARAMETER_SET.md)): Oswald `e` 0.87 / 0.91, corrected motor resistances, fully turbulent body friction, battery-position CG re-balance, and no re-sizing.
+- **Tilt limits:** tilt servos stay inside each rotor's strike-free range, which lowers the hover-side limits of tilt-2p2, tilt-tri and tilt-quad.
+
+Several designs look worse with these changes. The quadplane and tailsitter now miss the take-off T/W ≥ 1.8 of SKY3-009a, and the tilt-wing fails most of the closed-loop matrix. These are results, not regressions to tune away.
 
 ## Quick start
 
@@ -21,7 +55,7 @@ A browser-based 6-DOF physics and flight-control simulator for the Stanford Stud
 2. Edit the design in the **Vehicle** tab. Derived metrics update live. The parameter editor can reset to the preset, import and export JSON.
 3. Set temperature, wind, turbulence and a discrete gust in the **Environment** tab.
 4. Choose a mission in the **Mission** tab, then press **Run Mission** (or Space). Speed goes from 0.25x to 16x.
-5. Watch the 3-D view (chase, orbit, side), strip charts, phase/energy table and event log.
+5. Watch the 3-D view (chase, orbit, side), strip charts, phase/energy table and event log. Every control surface moves in the 3-D view with its true servo deflection. The "Surf ×3" toggle draws the deflections three times larger, and the HUD's "Control surfaces" block always shows true degrees.
 
 Missions: `transition-test` (take-off, hover, both transitions, short cruise, land), `hover-gust` (position hold in wind), `circuit` (out, loiter, return, land at the pad), `endurance-sample` (long cruise; use time acceleration) and manual flight.
 
@@ -29,14 +63,14 @@ The Mission tab's cruise speed defaults to 18 m/s for every design. The trade st
 
 ### Manual flight keys
 
-Any flight key switches to Manual mode. The flight controller still stabilises the aircraft: sticks command velocity in hover, and speed, bank and climb rate on the wing.
+Any flight key switches to Manual mode. The flight controller still stabilises the aircraft. In hover the sticks command velocity. On the wing they follow PX4 altitude-mode semantics: climb rate (3 m/s at full stick), bank, and yaw rate (10 °/s); TECS holds the cruise speed.
 
 | Key | Action |
 |---|---|
 | `Space` | run / pause |
-| `W` `S` | pitch: forward / back (hover velocity, fixed-wing speed) |
+| `W` `S` | pitch: forward / back (hover velocity; fixed-wing climb rate, added to `R` `F`) |
 | `A` `D` | roll: left / right (hover velocity, fixed-wing bank) |
-| `Q` `E` | yaw left / right |
+| `Q` `E` | yaw left / right (fixed-wing: yaw rate on top of turn coordination) |
 | `R` `F` | climb / descend (`R` on the ground takes off) |
 | `T` | transition toggle (hover / fixed-wing) |
 | `L` | land (hands control back to the autopilot) |
@@ -59,79 +93,80 @@ Any flight key switches to Manual mode. The flight controller still stabilises t
 
 All carry 1.5 kg payload on a pack of 24 Molicel P45B cells (6S4P; the Osprey is 8S3P).
 
-| Preset id | Concept | Motors / tilting | MTOW kg | Hover W | Cruise W | Mission Wh | Endurance min (15 °C / −10 °C cold-soaked) | Compliance (fail / warn) |
-|---|---|---|---:|---:|---:|---:|---:|---|
-| `tilt-2p2` (main) | 2 front tilt + 2 rear lift rotors | 4 / 2 front | 8.14 | 1094 | 218 | **184** | 67.2 / 58.4 | none / 008 |
-| `quadplane` | 4 lift rotors + pusher | 5 / none | 8.16 | 1040 | 224 | 188 | 66.1 / 57.7 | none / 008 |
-| `tailsitter-quad` | flying-wing tailsitter | 4 / whole airframe | 7.32 | 958 | 233 (at 18 m/s) | 192 | 64.8 / 56.5 | none / 008, 009b |
-| `tilt-quad` | all four rotors tilt | 4 / 4 | 8.63 | 1264 | 243 | 207 | 57.4 / 49.4 | **009a** / 008 |
-| `tilt-tri` | 2 tilt rotors + yaw-tilting rear rotor | 3 / 3 servos | 8.07 | 1169 | 260 | 217 | 55.0 / 48.0 | **008, 009a** / none |
-| `osprey` | two wingtip tilt nacelles | 2 / 2 | 8.08 | 1373 | 292 | 244 | 46.8 / 40.1 | **008** / 001, 009b |
-| `tiltwing-tandem` | two tilting wings | 4 / 2 wings | 8.47 | 1126 | 299 | 248 | 47.8 / 42.9 | **008** / 001 |
+| Preset id | Concept | Motors / tilting | MTOW kg | Hover W | Cruise W | Mission Wh | Endurance min (15 °C / −10 °C cold-soaked) | Static T/W take-off / landing |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `tilt-2p2` (main) | 2 front tilt + 2 rear lift rotors | 4 / 2 front | 8.14 | 1117 | 222 | **188** | 65.8 / 57.9 | 1.83 / 1.75 |
+| `quadplane` | 4 lift rotors + pusher | 5 / none | 8.16 | 1060 | 227 | 190 | 65.4 / 57.7 | **1.76** / 1.67 |
+| `tailsitter-quad` | flying-wing tailsitter | 4 / whole airframe | 7.32 | 980 | 237 (at 18 m/s) | 197 | 63.7 / 56.2 | **1.77** / 1.68 |
+| `tilt-quad` | all four rotors tilt | 4 / 4 | 8.63 | 1259 | 246 | 208 | 57.3 / 50.8 | **1.66** / 1.58 |
+| `tilt-tri` | 2 tilt rotors + yaw-tilting rear rotor | 3 / 3 servos | 8.07 | 1165 | 271 | 226 | 53.0 / 46.9 | **1.73** / 1.65 |
+| `osprey` | two wingtip tilt nacelles | 2 / 2 | 8.08 | 1370 | 296 | 248 | 46.4 / 40.8 | 1.88 / 1.83 |
+| `tiltwing-tandem` | two tilting wings | 4 / 2 wings | 8.47 | 1121 | 305 | 252 | 47.2 / 42.9 | 1.86 / 1.78 |
 
-Hover and cruise W are trimmed bus power at 15 °C including avionics, at 17 m/s unless noted. Mission Wh is the reference mission (30 m climb, both transitions, 45 min cruise, landing). Numbers come from `docs/trade-study/results.*`.
+How these numbers are defined:
+- **Source:** computed with the audit fixes and the best-estimate parameter set (`node scripts/physics-metrics.js all`, trim and budget, not flown).
+- **Power:** hover and cruise W are trimmed bus power at 15 °C including avionics, at 17 m/s unless noted.
+- **Mission Wh** is the reference mission: 30 m climb, both transitions, 45 min cruise, landing.
+- **Static T/W:** take-off at mid-charge; landing at the 20 % charge reserve.
+- **SKY3-009a:** bold marks a take-off T/W below 1.8 (fail). A landing value below 1.8 is a warn.
 
-The closed-loop matrix reports cruise power a few percent lower (tilt-2p2: 210 W), mainly because its reference sensor seed has a pitot that reads about 2.6 % high, so every design flies slightly slow. The trade study removes that scale error.
+The full compliance matrix is in `docs/trade-study/results.md`, regenerated with the campaign.
 
-## Headline results
+The closed-loop matrix reports cruise power a few percent lower, mainly because its reference sensor seed has a pitot that reads high, so every design flies slightly slow. The trade study removes that scale error.
 
-| Design (no hard failure) | Mission Wh | vs best | Wind transitions passed | All validation runs | Static T/W |
-|---|---:|---:|---:|---:|---:|
-| tilt-2p2 | 183.7 | — | 12/12 | 60/60 | 1.89 |
-| quadplane | 187.6 | +2.1 % | 12/12 | 60/60 | 1.81 |
-| tailsitter-quad | 192.4 | +4.7 % | 3/12 | 49/60 | 1.84 |
+## Where the comparison stands
 
-- **Rank 1 depends on the weighting.**
-  - Efficiency: tilt-2p2 (82.4).
-  - Balanced: quadplane (74.1), a near tie with tailsitter (73.7).
-  - Robustness: quadplane (60.7).
-  - Simplicity: tailsitter (100).
-- No design holds T/W ≥ 1.8 at −10 °C (values 1.34 to 1.54), so every passing design still has a SKY3-008 warning.
-- Four designs have a hard requirement failure as configured: Osprey, tilt-tri, tilt-wing and tilt-quad.
+Computed with the audit fixes and the best-estimate parameter set (trim and budget at 15 °C; [docs/PARAMETER_SET.md](docs/PARAMETER_SET.md)):
 
-## Recommendation: for the team to decide
+| Design | Mission Wh | vs tilt-2p2 | Endurance min | Static T/W take-off / moment-balanced landing | SKY3-009a |
+|---|---:|---:|---:|---:|---|
+| tilt-2p2 | 188.0 | — | 65.8 | 1.83 / 1.63 | warn (landing T/W 1.75 < 1.8) |
+| quadplane | 190.2 | +1.2 % | 65.4 | 1.76 / 1.65 | fail (take-off 1.76) |
+| tailsitter-quad | 196.7 | +4.7 % | 63.7 | 1.77 / 1.61 | fail (take-off 1.77) |
 
-**Most power-efficient on the reference mission: `tilt-2p2`, 183.7 Wh.**
+- **Energy:**
+  - The tilt-2p2–quadplane gap is 2.2 Wh, smaller than the single-design drag shifts the parameter review considered and declined. The order of these two is therefore not established by the trim numbers alone.
+  - The tailsitter's position assumes faired gear (about 0.0025 m²). Its break-even gear drag area is 0.0053 m² against tilt-2p2 and 0.0042 m² against the quadplane.
+- **T/W:** no design holds T/W ≥ 1.8 at −10 °C (1.48 / 1.49 / 1.52).
+- **Pre-audit verdicts superseded:** before the audit, the margin was 3.9 Wh and the battery current limit was not enforced. The closed-loop pass counts also changed with status gating; see [docs/CONTROL.md](docs/CONTROL.md) §13.
 
-How robust that is:
+**Flown results, scoring and the decision guide** with the updated physics are in [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md). They follow these scoring rules:
+- every run is scored on `missionPass`;
+- an operational-limit violation is not a pass;
+- a decision row that changes when DOMAIN-only runs are counted as pass or as fail reads "not established (model domain)".
 
-- It stays first in 11 of 11 one-at-a-time changes to drag, battery, propulsive efficiency, figure of merit, hotel power and operating point. In the drag, battery, efficiency and hover changes the quadplane stays 1.9 to 2.3 % behind.
-- Flown 45-minute missions agree with the study's energies within 0.13 % (tilt-2p2, quadplane, Osprey). This checks the arithmetic, not the model.
-- **The margin is small.** 3.9 Wh is less than what prop choice alone moves: re-pitching only the thrust props (T/W ≥ 1.8 kept) changes tilt-2p2 by −11 Wh, tailsitter by −10 Wh and quadplane by −5 Wh.
-- **The margin is within plausible model error for one design.** The sensitivity cases above move every design together. An error on one design alone would close the 3.9 Wh gap if it were about 4 % in tilt-2p2's or the quadplane's zero-lift drag C_D0, or 0.014 (2.5 %) in tilt-2p2's cruise electrical-to-thrust efficiency. No preset's prop or airframe drag has measured data in this model.
-- The one case that breaks the order is the Osprey cruising partially converted: 182.7 Wh flown. With the tilted-nacelle drag the physics omits, the trim estimate is 193 Wh, which no longer beats tilt-2p2. It needs custom flight software and is not scored (see [TRADE_STUDY](docs/TRADE_STUDY.md#partial-conversion-cruise-variant-unscored)).
-
-**Runner-up, within modelling uncertainty: `quadplane`** (+2.1 %). It catches up with tilt-2p2 after about 4.3 minutes of extra hover per mission. The tailsitter (+4.7 %) catches up after about 3.8 minutes.
-
-**Fewest mechanisms among the designs that pass all 60 validation runs: `quadplane`** (no tilt servos; complexity index 6.0 against tilt-2p2's 8.0). Its static T/W of 1.81 is only 0.5 % above SKY3-009's 1.8. tilt-2p2 also passes 60/60.
-
-| Choice | You gain | You give up |
-|---|---|---|
-| tilt-2p2 | lowest mission energy; T/W 1.89 (about 5 % mass headroom); front tilt for vectored thrust | 2 tilt mechanisms; boom stiffness with tilt pods to verify |
-| quadplane | no tilt mechanisms; standard VTOL layout | +2.1 % energy; T/W 1.81, almost no mass headroom (about 0.5 %); lower 10 m/s side-wind hover thrust margin (0.10 vs 0.14) |
-| tailsitter | fewest actuators, lightest, lowest hover power | +4.7 % energy; passes 3/12 wind transitions; largest gust-hold error (1.45 m controller, 2.25 m true worst run); 10 m/s wind hover only when weathervaned |
+The paired uncertainty study ([docs/uncertainty/](docs/uncertainty/README.md)) reports a comparison whose 90 % interval contains zero as inconclusive. The choice between designs remains a decision for the team; the model's ranking alone does not settle it.
 
 **Verify on hardware first** (these decide whether the numbers above hold):
 
-1. **Thrust stand:** static thrust, current and RPM for the actual motor, ESC and props on the actual pack. tilt-2p2 draws a modelled 40.5 A per cell at full throttle against a 45 A rating; the model does not enforce the current limit.
-2. **Prop data in forward flight:** cruise efficiency of the 16×10 (tilt-2p2) against the 14×8.5E pusher (quadplane). The modelled cruise-power gap is 6.2 W (218 against 224 W). About 3 W of it is propulsion-chain efficiency (prop × motor × ESC: 0.564 against 0.555) and about 3 W is airframe drag (thrust power 105.8 against 107.6 W). A static stand cannot measure forward-flight prop efficiency; use a tunnel, a vehicle-mounted rig or flight logs.
-3. **Mass:** weigh parts as they are built. The T/W ≥ 1.8 margin is small for every design.
-4. **Pack in the cold:** internal resistance at −10 °C and a cool-down curve of the pack in its bay.
-5. **Airframe drag:** glide or steady-cruise power tests, with a calibrated airspeed sensor.
-6. **Transitions in wind:** the pass fractions reflect this simulator's controller, not PX4 or ArduPilot.
+1. **Thrust stand:** static thrust, current and RPM for the actual motor, ESC and props on the actual pack, and a 4-wire winding-resistance measurement. The hover draws 39.2 A per cell on tilt-2p2 (33.3 A quadplane, 31.1 A tailsitter) against a 45 A continuous rating. The model now enforces that rating; no pulse rating is known for the P45B.
+2. **Prop data in forward flight:** the modelled cruise power is 222.5 W for tilt-2p2 and 226.9 W for the quadplane. The quadplane has more equivalent drag area (393.7 vs 375.5 cm²) but a more efficient propulsion chain (0.600 vs 0.585). A static stand cannot measure forward-flight prop efficiency; use a tunnel, a vehicle-mounted rig or flight logs. See [docs/DRAG_BUDGET.md](docs/DRAG_BUDGET.md).
+3. **Mass:** weigh parts as they are built. The T/W ≥ 1.8 margin is small or negative for every design.
+4. **Pack:** internal resistance versus temperature and charge, a pulse rating, and a cool-down curve of the pack in its bay.
+5. **Airframe drag:** glide or steady-cruise power tests with a calibrated airspeed sensor, including gear and stopped or folded props.
+6. **Structure and tilt mechanisms:** boom and wing stiffness, tilt-servo torque and backlash under load. The model checks hinge loads against an assumed servo.
+7. **Transitions in wind:** the pass fractions reflect this simulator's controller, not PX4 or ArduPilot.
 
-Full method, compliance matrix and sensitivities: [docs/TRADE_STUDY.md](docs/TRADE_STUDY.md).
+Full method, compliance matrix and sensitivities: [docs/TRADE_STUDY.md](docs/TRADE_STUDY.md) (regenerated with the campaign).
 
 ## Command-line tools
 
 | Command | Purpose | Flags |
 |---|---|---|
-| `node scripts/validate.js [presetId\|all]` | closed-loop robustness matrix (seed-0 run: 223 s wall) | `--cases all\|env\|mismatch\|calm,wind0,...` `--seed K` or `--seeds 0,5,9,13` `--sensors realistic\|ideal` `--workers N` `--out DIR` `--no-write` |
-| `node scripts/trade-study.js` | full trade study (412 s on 4 workers) | `--quick` `--presets all\|id1,id2` `--gust-seeds 0,5,9,13` `--temp C` `--samples N` `--conversion-cruise-s S` `--workers N` `--out DIR` `--no-write` `--help` |
+| `node scripts/validate.js [presetId\|all]` | closed-loop robustness matrix with result status (seed-0 run: about 530 s on 2 workers) | `--cases all\|env\|mismatch\|calm,wind0,...` `--seed K` or `--seeds 0,5,9,13` `--sensors realistic\|ideal\|degraded` `--workers N` `--out DIR` `--no-write` `--check` |
+| `node scripts/trade-study.js` | full trade study (674 s on 2 workers) | `--quick` `--presets all\|id1,id2` `--gust-seeds 0,5,9,13` `--temp C` `--samples N` `--conversion-cruise-s S` `--workers N` `--out DIR` `--no-write` `--help` |
 | `node scripts/run-mission.js [presetId\|all] [missionType]` | one headless mission with phase table | `--wind 6.5` `--winddir 90` `--gust 3.5` `--temp 15` `--cruise 18` `--cruiseTime 30` `--maxTime 300` `--sensors realistic\|ideal` `--csv out.csv` `--trace` |
 | `node scripts/bundle.js` | build `dist/sky3-evtol-sim.html` | `--out FILE` `--strip` |
 | `node scripts/ui-smoke.js` | browser smoke test (needs Playwright + Chromium) | `--bundle`; set `SMOKE_OUT=DIR` for screenshots |
 | `node scripts/serve.js [port]` | static dev server | `PORT` environment variable |
+| `node scripts/campaign.js` | design-comparison campaign (tilt-2p2, quadplane, tailsitter-quad) | `--groups G1,...` `--designs ...` `--seeds 0,5,9` `--workers N` `--quick` `--out DIR` `--no-write` `--force` `--list` |
+| `node scripts/physics-metrics.js [ids\|main\|all]` | key trim and budget metrics for before/after comparisons | `--fly` `--json out.json` `--compare base.json` |
+| `node scripts/drag-budget.js` | cruise drag and power budget and lifting-line check (writes `docs/DRAG_BUDGET.md`) | `--presets a,b,c` `--no-write` `--json FILE` |
+| `node scripts/authority.js` | control-authority and open-loop mode screen (writes `docs/verification/control-authority.*`) | `--designs all\|main\|ids` `--no-td` `--out DIR` `--no-write` `--json FILE` |
+| `node scripts/convergence.js` | step, resolution, seed and contact convergence (writes `docs/verification/convergence.*`) | `--sections ...` `--designs ...` `--dts 4,2,1,0.5` `--workers N` `--no-write` |
+| `node scripts/uncertainty-study.js` | paired Latin-hypercube uncertainty study (writes `docs/uncertainty/`) | `--draws N` `--workers K` `--seed S` `--level 0.9` `--no-write` |
+| `node scripts/fw-control-check.js [ids\|main\|all]` | airplane-mode surface vs differential-thrust moment shares, flown | `--policy auto\|off\|on\|yaw` `--scenarios cruise,turn,climb,xwind,motorout` `--json out.json` |
+| `node scripts/md-to-pdf.js <in.md> [out.pdf]` | export a Markdown report to PDF (needs Playwright + Chromium) | `--html out.html` `--paper Letter\|A4` |
 
 Validation cases: `calm`, `wind0`, `wind90`, `wind180`, `cold`, `hot`, `gust`, `gust0`, `mismatch-mass`, `mismatch-thrust`, `mismatch-cg-fwd`, `mismatch-cg-aft`, `mismatch-inertia-hi`, `mismatch-inertia-lo`, `mismatch-bias`.
 
@@ -139,6 +174,7 @@ Notes:
 
 - **`validate.js` and `trade-study.js` overwrite the committed reports in `docs/` by default.** Use `--no-write` or `--out` for partial or experimental runs (a single preset, `--quick`, a case subset).
 - `validate.js` exits non-zero when any run fails, which the current matrix does.
+- `node scripts/validate.js --check` runs nothing: it exits 3 when the stored matrices were generated by different code (provenance: git commit and code hash).
 - The trade study reads the wind-transition pass fraction from `docs/validation/robustness-seeds.json`. Re-run `--seeds 0,5,9,13` first after controller changes.
 
 ## Repository layout
@@ -146,62 +182,91 @@ Notes:
 | Path | Contents |
 |---|---|
 | `src/core/` | math, atmosphere, wind (Dryden), filters, RNG, integrator |
-| `src/physics/` | aero strips, rotor BEMT tables, motor/ESC, battery (with thermal), ground contact, 6-DOF assembly |
+| `src/physics/` | aero strips (with dynamic stall and downwash lag), rotor BEMT tables, motor/ESC, battery (limits, thermal), coupled bus solve, ground contact, 6-DOF assembly with moving assemblies |
 | `src/control/` | control allocator, attitude, multicopter and fixed-wing loops, transition state machine |
 | `src/vehicle/` | the 7 presets, builder, mass properties, parameter schema |
-| `src/sim/` | simulator (with sensor and navigation error models), missions |
-| `src/analysis/` | trim, performance, trade study, requirements checks |
+| `src/sim/` | simulator (sensor, wind-estimate and navigation error models, result status), missions, rotor and servo faults |
+| `src/analysis/` | trim, performance and budgets, trade study, requirements checks, campaign, control-authority screen, lifting line, parameter registry and uncertainty study |
 | `src/ui/`, `index.html` | browser app |
 | `scripts/`, `tests/` | CLI tools, unit and integration tests |
-| `docs/` | specification, research notes, validation and trade-study reports |
+| `docs/` | specification, physics audit and response, research notes, validation, verification, uncertainty, campaign and trade-study reports |
 | `vendor/`, `dist/`, `dev/` | vendored three.js, single-file build, development demo page |
 
 ## Validation summary
 
-| Set | Runs passed |
-|---|---|
-| Seed 0: environment cases | 52/56 |
-| Seed 0: model-mismatch cases | 45/49 |
-| Seeds 0, 5, 9, 13: all cases | 391/420 |
+Every closed-loop run now carries a result status:
+- NUMERIC or SOLVER: not a valid prediction.
+- DOMAIN: outside the rotor model's validated domain, for example time-averaged vortex-ring exposure.
+- FAIL: a mission criterion failed.
+- LIMIT: an operational limit was broken, such as battery current, voltage or temperature, a servo overload or a prop strike.
+- PASS.
 
-Over the four seeds, tilt-2p2, quadplane, tilt-tri and tilt-quad pass 60/60; tilt-wing 53/60; Osprey and tailsitter 49/60. Failures are mostly wing stall or altitude loss in the back transition (tailsitter, tilt-wing), and Osprey front-transition aborts and landing tilt. Two Osprey tailwind seeds end in a crash after the abort.
+Pass counts are reported with DOMAIN-only runs counted both as fail and as pass. At the time of writing, the regenerated seed-0 matrix (2026-12-23) records:
 
-See [mission-matrix.md](docs/validation/mission-matrix.md) and [robustness-seeds.md](docs/validation/robustness-seeds.md). Pass criteria are stated at the top of each.
+| Set | Strict PASS | DOMAIN-only counted as pass | Mission criteria met |
+|---|---|---|---|
+| Seed 0: environment and model-mismatch cases | 64/105 | 84/105 | 87/105 |
+
+- **tilt-2p2, quadplane, tilt-tri, tilt-quad:** the three wind cases and the 90° gust case are DOMAIN (time-averaged vortex-ring exposure, mission criteria met). The −10 °C case is LIMIT at the cell-voltage floor for tilt-2p2, quadplane and tilt-quad.
+- **tailsitter-quad:** fails the back transition in head wind and crosswind.
+- **osprey:** fails downwind and in the CG cases.
+- **tiltwing-tandem:** fails all cases except the two gust cases, with back-transition stall.
+
+The four-seed robustness matrix is being regenerated. The pre-audit totals (97/105 and 391/420) were produced without status gating, with a wind estimate copied from the true wind and with no battery current limit; they are superseded. See [mission-matrix.md](docs/validation/mission-matrix.md) and [robustness-seeds.md](docs/validation/robustness-seeds.md). Pass criteria, statuses and provenance are stated at the top of each.
 
 ## Known limitations
 
 **Propulsion**
 
-- No measured data for the exact props. Rotor tables use blade-element theory with assumed chord distributions and generic section data; some motor constants are from memory in the research notes.
-- Post-stall section behaviour in strongly oblique flow is uncertain (matters for partial conversion).
+- **Rotor and motor data:** there is no measured data for the exact props. Rotor tables use blade-element theory with assumed chord distributions and generic section data, checked against published static data to ±15 %. Motor winding resistances are listed values, cross-checked for consistency ([docs/PARAMETER_SET.md](docs/PARAMETER_SET.md)).
+- **Oblique flow:** post-stall section behaviour in strongly oblique flow is uncertain, which matters for partial conversion.
+- **Rotor–rotor interaction:** rotors do not see each other's wakes, and the wing does not change the rotor inflow.
+- **Vortex ring and compressibility:** the vortex-ring state is a mean empirical curve without thrust fluctuation. Time spent in it, off-table and above tip Mach 0.70 is gated as DOMAIN instead.
 
 **Aerodynamics and structure**
 
-- Quasi-steady strip aerodynamics: no dynamic stall, no spanwise lift solution (roll damping and aileron power read about 19 % high at aspect ratio 8).
-- Rotor wakes act on the wing and tail strips (slipstream, hover download). Rotors do not see each other's wakes, and the wing does not change the rotor inflow.
-- Nacelle drag does not rotate with tilt, which flatters a tilted nacelle.
-- Rigid airframe with fixed CG and inertia. No flexibility, vibration modes, fatigue or servo hinge loads (SKY3-003).
+- **Wing aerodynamics:** strip theory with separation-lag dynamic stall, flap-dependent stall and downwash lag. There is no spanwise lift solution in flight: roll damping and aileron power read about 19 % high at aspect ratio 8, and the lifting line is a cross-check only. Circulation lag, added mass and vortex lift are not modelled.
+- **Structure:** a rigid airframe and rigid tilt assemblies. There is no flexibility, vibration modes, fatigue, backlash or servo compliance (SKY3-003). Tilt-servo hinge loads are computed against an assumed servo.
 
 **Sensors, control, environment**
 
-- The navigation filter is modelled as smooth random errors on the true state, not as an EKF: no GNSS dropouts, magnetometer spikes or sensor failures. The wind estimate is a lagged copy of the true wind.
-- Motor faults (one motor/ESC failed, or partial blade-area loss on one rotor) can be injected through `opts.faults` (`src/sim/faults.js`) and are flown in the design-comparison campaign (group G12). The controller is not told about them: there is no fault detection or fault-tolerant allocation. Servo failures (a stuck tilt servo, a failed control surface) are not modelled.
-- The controller is this project's own (INDI-based), not PX4 or ArduPilot firmware.
-- Turbulence results use four seeds, a small sample. The wind field is uniform over the airframe (no rotational gusts), and there is no wing ground effect.
-- Flat rigid ground with point contacts. Battery model has no relaxation, ageing or cell imbalance, and the cell current limit is not enforced.
+- **Navigation and sensors:** the navigation filter is modelled as smooth random errors on the true state, not as an EKF. There are no GNSS dropouts, magnetometer spikes or sensor failures.
+- **Wind estimate:** formed from pitot and nav velocity in wing-borne flight only; there is no wind estimate in hover.
+- **Faults:** motor faults (a failed motor or ESC, or partial blade loss) and servo faults (jam, slow, floating surface) can be injected through `opts.faults` (`src/sim/faults.js`). The controller is not told about them: there is no fault detection or fault-tolerant allocation. Flutter of a floating surface is not modelled.
+- **Controller:**
+  - It is this project's own INDI-based design, not PX4 or ArduPilot firmware.
+  - It has no sideslip or lateral-acceleration loop.
+  - The fixed-wing entry can pull up hard (about 2.4 g seen).
+  - The tilt-wing back transition still stalls in most cases.
+- **Environment:** turbulence results use few seeds. The wind field is uniform over the airframe (no rotational gusts), and there is no wing ground effect.
+- **Ground and battery:** flat rigid ground with point contacts; peak gear load converges only at first order. The battery model has no RC relaxation, ageing or cell imbalance, and no pulse current rating is known (the enforced limit equals the 45 A per cell continuous rating).
 
 **Design inputs**
 
-- Mass budgets are estimates, and presets are hand-sized, not individually optimised.
+- **Mass and sizing:** mass budgets are estimates. Presets are hand-sized, not individually optimised, and the best-estimate parameter set re-balances the CG with the battery position without re-sizing.
+- **Hardware data that would settle the largest uncertainties:**
+  - a thrust stand (props, motors, ESCs, winding resistance);
+  - forward-flight prop data;
+  - wind-tunnel or flight drag data (gear, stopped props, nacelles);
+  - pack tests (resistance, pulse rating, thermal);
+  - weighed parts;
+  - structural and tilt-mechanism tests.
 
 ## Documentation
 
-- [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md): three-design comparison campaign (tilt-2p2, quadplane, tailsitter-quad), results and decision guide
+- [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md): three-design comparison with the physics-audit fixes and the best-estimate parameter set (written by the campaign)
+- [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md): pre-audit three-design comparison (tilt-2p2, quadplane, tailsitter-quad), kept as the historical record
+- [docs/PHYSICS_AUDIT.md](docs/PHYSICS_AUDIT.md) and [docs/PHYSICS_AUDIT_RESPONSE.md](docs/PHYSICS_AUDIT_RESPONSE.md): the external physics audit and the finding-by-finding response
+- [docs/PARAMETER_SET.md](docs/PARAMETER_SET.md): best-estimate parameter set (decision D-G2) and its review
+- [docs/PARAMETER_REGISTRY.md](docs/PARAMETER_REGISTRY.md): every uncertain input with provenance, distribution and correlation scope
+- [docs/DRAG_BUDGET.md](docs/DRAG_BUDGET.md): item-by-item cruise drag and power budget
+- [docs/verification/](docs/verification/): convergence, lifting-line and control-authority checks
+- [docs/uncertainty/](docs/uncertainty/README.md): paired uncertainty study, method and results
 - [docs/campaign/](docs/campaign/README.md): campaign method and pre-registered decision rules, generated results (`summary.md`, `tables.md`, `figures/`) and the unscored tailsitter tuning probe (`probe.md`)
 - [docs/TRADE_STUDY.md](docs/TRADE_STUDY.md): method, results and decision guide
 - [docs/SPEC.md](docs/SPEC.md): conventions and module interfaces
-- [docs/PHYSICS.md](docs/PHYSICS.md): physics models and their fidelity limits
-- [docs/CONTROL.md](docs/CONTROL.md): flight controller and transition logic
+- [docs/PHYSICS.md](docs/PHYSICS.md): physics models, analyses on the plant, result status and scoring, fidelity limits
+- [docs/CONTROL.md](docs/CONTROL.md): flight controller, wind estimate, land detector, airplane-mode surface policy and transition logic
 - [docs/VALIDATION.md](docs/VALIDATION.md): test suite, closed-loop mission matrix, pass criteria and every remaining failure
 - [docs/trade-study/results.md](docs/trade-study/results.md): generated trade-study output
 - [docs/validation/](docs/validation/): closed-loop matrices

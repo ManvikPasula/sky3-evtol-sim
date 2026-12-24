@@ -106,7 +106,7 @@ function pointFrom(ctx, V, b, res, extra) {
   return {
     V, Pbus: b.Pbus, mode: b.modeLabel || (b.mode === 'fw' ? 'fw' : V < 0.5 ? 'hover' : 'transition'), key: b.key ?? (b.mode === 'fw' ? 'fw' : null),
     chi: b.chi, tiltDeg: tj >= 0 ? b.servo[tj] / DEG : null,
-    alphaDeg: Number.isFinite(b.alphaWing) ? b.alphaWing / DEG : null, thetaDeg: b.theta / DEG, feasible: true,
+    alphaDeg: Number.isFinite(b.alphaWing) ? b.alphaWing / DEG : null, thetaDeg: b.theta / DEG, feasible: true, status: b.status ?? 'feasible',
     wingLift: b.wingLift, rotorLift: b.rotorLift, wingLiftFrac: b.wingLift / ctx.W, thrust: b.thrust, rpm: b.rpm,
     pFw: res ? (res.fw ? res.fw.Pbus : null) : b.mode === 'fw' ? b.Pbus : null,
     pVtol: res ? (res.vtol ? res.vtol.Pbus : null) : null,
@@ -148,6 +148,8 @@ export const TRANSITION_BUMP_TOL = 0.03;
  * 9 m/s stops at 1.1 N residual, tilt-quad χ = ⅙ at 9 m/s at 0.45 N) the minimum over the remaining families jumps
  * to a much more expensive configuration (tilt-2p2: 533 W at 9 m/s between 455 W at 8 and 264 W at 10 m/s; tilt-quad
  * 944 W between 571 and 593 W) — an optimizer artefact, not a property of the aircraft. The pass:
+ *   0. onset corridor (0.65·V_s … V_s + 1.5 step, G14): half-step families trimmed cold, and a downward-speed continuation
+ *      of the next faster speed's cheapest solution into its own and the neighbouring families (see the code comment);
  *   1. continuation: at every grid speed where VTOL candidates were evaluated, re-trim the cheapest VTOL
  *      configuration of each neighbouring speed (same family, warm-started from that neighbour's solution), the
  *      faster neighbour first (backward sweep), repeated while anything improves (≤ 2 passes);
@@ -155,14 +157,15 @@ export const TRANSITION_BUMP_TOL = 0.03;
  *      step family members (vtolCandidateSpecs refine) are trimmed too, cold and from the neighbours' solutions.
  * Every accepted point is an ordinary converged, feasible trim of the full model at that speed (same feasibility
  * rules, same fixed-wing-wins-within-1 % selection as bestTrimAt): the pass can only find a cheaper genuine trim, it
- * never smooths or interpolates. Mutates points / vtolBest in place. Cost ≈ 2 trims per transition speed (+ ≈ 6 per
- * remaining bump).
+ * never smooths or interpolates. Mutates points / vtolBest in place. Cost ≈ 2 trims per transition speed, ≈ 6–11 more
+ * per onset-corridor speed (+ ≈ 6 per remaining bump); the power curve takes ≈ 30–70 % longer than with the bump-only rule.
  */
-function repairTransitionBranch(ctx, points, fwTrims, vtolBest, evaluated) {
+function repairTransitionBranch(ctx, points, fwTrims, vtolBest, evaluated, vtolAll = points.map(() => [])) {
   const n = points.length;
   const tried = points.map(() => new Set());
   const set = (k, r) => {
     const cur = vtolBest[k];
+    if (r.feasible) vtolAll[k].push(r);
     if (!r.feasible || (cur && r.Pbus >= cur.Pbus - 1e-9)) return false;
     const V = points[k].V, fw = fwTrims[k];
     r.modeLabel = V < 0.5 ? 'hover' : fw ? 'conversion' : 'transition';
@@ -182,14 +185,48 @@ function repairTransitionBranch(ctx, points, fwTrims, vtolBest, evaluated) {
     r.key = key;
     return set(k, r);
   };
-  const seedTag = (j) => `${j}:${vtolBest[j].key}:${vtolBest[j].Pbus.toFixed(6)}`;
-  for (let pass = 0; pass < 2; pass++) {
+  const seedTag = (j, c = vtolBest[j]) => `${j}:${c.key}:${c.Pbus.toFixed(6)}`;
+  // ONSET CORRIDOR (G14): at the evaluated speeds in [0.65·V_s,est, V_s,est + 1.5 step], where the rotor-borne and the
+  // wing-assisted equilibria coexist, two fixed-rule multistarts run in addition to the continuation below (before, the
+  // half-step families were tried only at a bump, so whether the cheaper branch was found depended on whether a
+  // neighbouring point happened to stall the solver: tilt-2p2 10 m/s 410 ↔ 457 W, tilt-quad 10 m/s 310 ↔ 576 W and
+  // osprey 10 m/s 188 ↔ 213 W under ±0.2 K ambient perturbations):
+  //   a. the half-step family members trimmed cold at every corridor speed;
+  //   b. a backward (downward-speed) continuation of the cheapest solution of the next faster speed into its own and the
+  //      neighbouring families (±2 steps on the combined standard / half-step grid of χ or starting pitch): the wing-borne
+  //      branch is followed down towards its stall fold, where a family's tilt or pitch window can end the branch.
+  const vsEst = ctx.model.derived?.vStall ?? 12, stepV = n > 1 ? points[1].V - points[0].V : 1;
+  const inCorridor = (k) => evaluated[k] && points[k].V >= 0.65 * vsEst && points[k].V <= vsEst + 1.5 * stepV;
+  for (let k = 1; k < n; k++) {
+    if (!inCorridor(k)) continue;
+    for (const { key } of vtolCandidateSpecs(ctx, points[k].V, { refine: true })) attempt(k, key, null, 'cold');
+  }
+  const famKeys = (V) => {
+    const sp = [...vtolCandidateSpecs(ctx, V), ...vtolCandidateSpecs(ctx, V, { refine: true })];
+    const par = (x) => (Number.isFinite(x.o.chi) && x.o.chi > 0 ? x.o.chi : 0) * 1e3 + (x.o.theta ?? 0);   // χ, else starting pitch
+    return sp.sort((a, b) => par(a) - par(b)).map((x) => x.key);
+  };
+  for (let k = n - 1; k >= 1; k--) {
+    if (!inCorridor(k) || k + 1 >= n || !vtolBest[k + 1]) continue;
+    const sd = vtolBest[k + 1], keys = famKeys(points[k].V), i0 = keys.indexOf(sd.key);
+    const near = i0 < 0 ? keys : keys.slice(Math.max(0, i0 - 2), i0 + 3);
+    for (const key of near) attempt(k, key, sd.warm, seedTag(k + 1, sd));
+  }
+  // continuation from the neighbouring speeds: in the onset corridor EVERY feasible configuration family of the
+  // neighbours (not only their cheapest), so that a family whose cold start at this speed stopped on a costlier solution,
+  // or did not converge, is still followed along its branch (G14: tilt-2p2 χ = ½ at 9–10 m/s, 450 W from the neighbour's
+  // solution vs 494–505 W cold); elsewhere (hover / slow transition, one smooth branch) the neighbours' cheapest
+  // configuration, as before
+  for (let pass = 0; pass < 3; pass++) {
     let changed = false;
     for (let k = n - 1; k >= 1; k--) {
       if (!evaluated[k]) continue;
+      const all = inCorridor(k);
       for (const j of [k + 1, k - 1]) {
         if (j < 1 || j >= n || !vtolBest[j]) continue;
-        if (attempt(k, vtolBest[j].key, vtolBest[j].warm, seedTag(j))) changed = true;
+        const fams = new Map();
+        for (const c of all ? [vtolBest[j], ...vtolAll[j]] : [vtolBest[j]]) if (c && c.feasible && c.key && (!fams.has(c.key) || c.Pbus < fams.get(c.key).Pbus)) fams.set(c.key, c);
+        for (const c of fams.values()) if (attempt(k, c.key, c.warm, seedTag(j, c))) changed = true;
       }
     }
     if (!changed) break;
@@ -233,7 +270,7 @@ export function powerCurve(model, env = {}, opts = {}) {
   const warm = {};
   const n = Math.floor(vMax / step + 1e-9);
   let vtolWinning = true;   // keep evaluating hover/transition configurations until the wing-borne one wins
-  const vtolBest = [], vtolEval = [];
+  const vtolBest = [], vtolEval = [], vtolAll = [];
   for (let k = 0; k <= n; k++) {
     const V = Math.round(k * step * 1e6) / 1e6;
     const res = bestTrimAt(ctx, V, { warm, vtolWinning });
@@ -241,14 +278,29 @@ export function powerCurve(model, env = {}, opts = {}) {
     for (const c of res.candidates) if (c.feasible) warm[c.key] = c.warm;
     let p;
     if (res.best) p = pointFrom(ctx, V, res.best, res);
-    else p = { V, Pbus: null, mode: 'infeasible', feasible: false, pFw: null, pVtol: null };
+    else {
+      // trim status of the infeasible point (G9): 'not-converged' when every configuration failed without an active bound
+      const cs = res.candidates.filter(Boolean);
+      const st = cs.length && cs.every((c) => c.status === 'not-converged') ? 'not-converged' : 'infeasible';
+      p = { V, Pbus: null, mode: 'infeasible', feasible: false, status: st, statusReasons: cs.map((c) => `${c.key ?? c.mode}: ${c.statusReason ?? c.status}`), pFw: null, pVtol: null };
+    }
     points.push(p);
     fwTrims.push(res.fw || null);
     vtolBest.push(res.vtol || null);
     vtolEval.push(res.candidates.some((c) => c.key !== 'fw'));
+    vtolAll.push(res.candidates.filter((c) => c.key !== 'fw' && c.feasible));
     if (opts.onPoint) opts.onPoint(p, k);
   }
-  if (opts.repair !== false) repairTransitionBranch(ctx, points, fwTrims, vtolBest, vtolEval);
+  if (opts.repair !== false) repairTransitionBranch(ctx, points, fwTrims, vtolBest, vtolEval, vtolAll);
+  // branch report (G14): the distinct feasible trims found at each grid speed (configuration families and the cruise
+  // configuration; solutions within 2 % of power merged), cheapest first — the curve takes the cheapest (same rule as
+  // bestTrimAt: the cruise configuration wins within 1 %); several entries mean the speed has several equilibrium branches
+  for (let k = 0; k < points.length; k++) {
+    const sols = [...(vtolAll[k] || []), ...(fwTrims[k] ? [fwTrims[k]] : [])].filter((r) => r && r.feasible).sort((a, b) => a.Pbus - b.Pbus);
+    const br = [];
+    for (const r of sols) if (!br.some((b) => Math.abs(b.Pbus - r.Pbus) <= 0.02 * Math.min(b.Pbus, r.Pbus))) br.push({ key: r.key ?? (r.mode === 'fw' ? 'fw' : null), Pbus: r.Pbus });
+    points[k].branches = br;
+  }
   const grid = points.slice();
   const out = {
     points, pHover: grid[0]?.feasible ? grid[0].Pbus : null,
@@ -354,7 +406,7 @@ export function powerCurve(model, env = {}, opts = {}) {
     const rc = fwAt(vc, nearestFw(vc));
     if (rc) {
       out.pCruise = rc.Pbus;
-      out.cruise = { V: vc, Pbus: rc.Pbus, mode: 'fw', thetaDeg: rc.theta / DEG, alphaDeg: rc.alphaWing / DEG, thrust: rc.thrust, rpm: rc.rpm, dragN: rc.dragN, propPowerW: rc.propPowerW, thrustMargin: rc.thrustMargin, servoDeg: rc.servo.map((x) => x / DEG) };
+      out.cruise = { V: vc, Pbus: rc.Pbus, mode: 'fw', status: rc.status ?? 'feasible', thetaDeg: rc.theta / DEG, alphaDeg: rc.alphaWing / DEG, thrust: rc.thrust, rpm: rc.rpm, dragN: rc.dragN, propPowerW: rc.propPowerW, thrustMargin: rc.thrustMargin, servoDeg: rc.servo.map((x) => x / DEG) };
       // cheapest configuration at the design speed (information only: endurance uses airplane mode, see header)
       const g = grid.find((p) => Math.abs(p.V - vc) < 1e-6 && p.feasible);
       const best = g && g.Pbus < rc.Pbus ? g : null;

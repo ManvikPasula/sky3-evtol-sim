@@ -16,7 +16,8 @@ design-specific ones not.
 
 ## Method
 
-1. **Registry** (`REGISTRY`, 42 entries → 82 sampling dimensions for the three designs). Each entry has a category
+1. **Registry** (`REGISTRY`, 42 entries → 81 sampling dimensions for the three designs; `ops.extraHover` is kept in the
+   table as a sensitivity and is not sampled, lead decision D-G2). Each entry has a category
    (shared systematic, design-specific installation, component, manufacturing, environment, model-form) and a
    **scope** that fixes its correlation across designs:
    - `shared`: one dimension for all designs. Within a draw every design takes the same quantile; this covers
@@ -24,7 +25,7 @@ design-specific ones not.
    - `design`: one independent dimension per design (installation, layout, as-built scatter).
    - `component`: one dimension per distinct part. Designs with the same prop / motor / airfoil / wing planform /
      fuselage share it.
-2. **Paired Latin-hypercube draws.** One N × 88 matrix is built from `--seed`, and each row is one draw applied to
+2. **Paired Latin-hypercube draws.** One N × 81 matrix is built from `--seed`, and each row is one draw applied to
    every design. Results do not depend on the number of workers.
 3. **Propagation** through the same quick path as `tradestudy.evaluatePreset({ quick: true })`. Steps: power curve
    (hover and design-speed cruise trims, stall speed), static and moment-balanced T/W at 15 / −10 / 40 °C, the
@@ -51,25 +52,26 @@ design-specific ones not.
 ```bash
 node scripts/uncertainty-study.js --registry-only          # regenerate docs/PARAMETER_REGISTRY.md (≈ 2 s)
 node scripts/uncertainty-study.js --quick --draws 12        # smoke test (power curve to 20 m/s), not for decisions
-node scripts/uncertainty-study.js --draws 512 --workers 3   # the decision run (after all physics fixes land)
-node scripts/uncertainty-study.js --draws 256 --seed 27 --out /tmp/u27   # seed-convergence check
+node scripts/uncertainty-study.js --draws 512 --workers 2   # the decision run (shared machine: 2 workers)
+node scripts/uncertainty-study.js --draws 256 --seed 27 --workers 2 --out /tmp/u27   # seed-convergence check
 node scripts/drag-budget.js                                 # drag budget + lifting-line check (≈ 10 s)
 ```
 
 Other options: `--only` / `--exclude` (registry ids), `--presets`, `--level`, `--note "text"` (banner in results.md),
 `--no-write`.
 
-**Cost and runtime estimate.** Measured on this tree: 2.2 CPU-s per draw for the three designs (96 draws, 2 workers,
-108 s wall), on a 4-core machine at load average ≈ 5 with other jobs running. Each design costs one power curve,
-five static-T/W solves, the endurance studies and the cold-soak integration. Expect somewhat less on a free machine.
+**Cost and runtime.** Measured on the corrected physics (Dec 2026, best-estimate parameter set): 3.8 CPU-s per draw
+for the three designs (512 draws, 2 workers, 985 s wall on a 4-core machine shared with two other 2-worker jobs). Each
+design costs one power curve with the near-stall branch repair, five static-T/W solves, the endurance studies and the
+cold-soak integration. The trims cost about twice what they did at commit f834703 (trim equilibrium, transition-branch
+repair, endurance budgets).
 
-| Draws | CPU time (measured rate) | Wall time, 3 workers on a free machine | Wall time, 2 workers on a loaded machine |
-|---:|---:|---:|---:|
-| 256 | ≈ 9 min | ≈ 3–4 min | ≈ 5 min |
-| 512 | ≈ 19 min | ≈ 6–7 min | ≈ 10 min |
+| Draws | CPU time (measured rate) | Wall time, 2 workers on a shared machine |
+|---:|---:|---:|
+| 256 | ≈ 16 min | ≈ 8–10 min |
+| 512 | ≈ 33 min | ≈ 16–17 min |
 
-The run prints its own CPU-s per draw and an estimate for 1000 draws. If later physics fixes make the trims costlier,
-the figures scale with them.
+The run prints its own CPU-s per draw and an estimate for 1000 draws.
 
 **How many draws.** The Monte-Carlo error of a probability p is about √(p(1−p)/N): ±2.2 % at N = 512 for p = 0.5,
 and less near 0 or 1. Tail quantiles converge as N^−½ (tests: about 0.07 of a unit-σ metric at N = 512). Verdicts whose
@@ -79,14 +81,19 @@ decision and 256 draws with a different seed as the convergence check.
 ## Reading the results
 
 - **Everything is conditional on the model structure.** The draws move the inputs within their justified ranges.
-  They do not add physics the simulator lacks: rotor–wing interference on the cruise span loading, dynamic stall,
-  fuselage lift, and closed-loop transition dynamics (the flown campaign covers that last item).
-- **Medians are not the nominal values.** Several registry ranges are deliberately asymmetric because the research
-  notes place the current model value at one end of the literature range. Examples: the pod CdA (model ≈ 0.0025 m²
-  vs a guide of 0.005–0.009 m²), mass growth of a first build, battery-pack overhead (model 10 % vs guide 12–18 %), and
-  the wing Oswald factor (lifting line ⇒ the model's e is pessimistic). Marginal distributions therefore sit away
-  from the deterministic numbers. Most of that shift is shared, so it cancels in the paired differences, which are the
-  decision quantities.
+  They do not add physics that the steady quick path lacks: rotor–wing interference on the cruise span loading,
+  fuselage lift, dynamic stall and closed-loop transition dynamics (the last two are in the flown simulator, and the
+  flown campaign covers them).
+- **One best-estimate point (lead decision D-G2, `docs/PARAMETER_SET.md`).** The first (preliminary, 96-draw) study
+  ran on one-sided ranges that put the builder value at one end of the literature range, so its medians sat 20–26 %
+  above the nominal values and the quadplane, with the most stopped-rotor, nacelle and gear drag, took the largest
+  share of that shift. Each one-sided entry was then reviewed on its evidence: where a cited source or data backed the
+  registry median the builder value moved to it (Oswald e from the lifting-line check, fully turbulent body skin
+  friction, MN501-S winding resistance from the per-variant listing); where it was judgement without data the range was
+  re-centred on the builder value with the same width. The nominal column is now that best estimate and the medians
+  sit within 1 % of it (512-draw run: mission-energy medians +0.6 / +0.5 / +0.2 % above nominal for tilt-2p2 /
+  quadplane / tailsitter-quad). The old builder nominal, the new best estimate and the all-registry-median sets are
+  compared in `docs/PARAMETER_SET.md` as a parameter-set sensitivity.
 - **Ranges are estimates, not measurements.** No Sky 3-1 hardware data exist yet. Each registry row names the test
   (audit §6) that would replace its range. Until then, treat a "decisive" verdict as "decisive given these
   assumptions" and an "inconclusive" one as a request for data on the top-attributed inputs of that pair.
@@ -96,11 +103,45 @@ decision and 256 draws with a different seed as the convergence check.
 ## Open model-form gaps (no defensible range yet, not sampled)
 
 - Prop-slipstream effects on the wing's span loading and profile drag in cruise (tractor tilt-rotors vs pusher).
-- Dynamic stall and unsteady transition loads (F15). Transition energy is covered only by the ±20/40 % `transition.energy` factor.
+- Dynamic stall and unsteady transition loads (F15). The flown simulator models them since the audit fixes, but this
+  study uses the steady quick path; transition energy is covered only by the ±30 % `transition.energy` factor
+  (U[0.7, 1.3] on the power-curve estimate).
 - Fuselage potential lift and side force; wing–fuselage carry-over beyond Kroo's s factor.
 - Controller and estimator behaviour (F24) and turbulence: these belong to the closed-loop campaign (`docs/campaign/`).
 
 ## Results
 
 `results.md` / `results.json` in this folder. The file header says which tree, draw count and seed produced them, and a
-banner marks preliminary runs made while physics fixes were still in flight.
+banner marks runs made while code in the import closure was changing.
+
+**Current results: final, on the corrected physics and the final best-estimate set.** Decision run: 512 draws, seed 26,
+81 dimensions, 2 workers, 985 s wall (3.8 CPU-s per draw), started 2026-12-23 16:47 UTC on commit 19ed725 plus the
+uncommitted audit fixes, the gap fixes and the final D-G2 parameter set (MN501-S 63 / 45 mΩ after the parameter review;
+nominal mission energy 188.0 / 190.2 / 196.7 Wh = `scripts/physics-metrics.js`). Infeasible draws: 0 of 512 for every
+design. Code changes in the import closure after the start, none of them on the evaluation path:
+`scripts/validate.js` (provenance helpers, changed during the run; see the banner in `results.md`),
+`scripts/uncertainty-study.js` (output-path guard for `docs/PARAMETER_REGISTRY.md` and header comments, after the run),
+and comment / message-string edits in `src/physics/motor.js` and `src/sim/faults.js` (checked by diff). The study was
+therefore not re-run. `docs/PARAMETER_REGISTRY.md` regenerated from the current code is byte-identical to the committed
+one.
+
+**Seed replicate (convergence check).** `--draws 256 --seed 27 --workers 2` on the same tree (773 s wall; files kept
+outside the repository, in the scratch folder of the run). All 27 pairwise verdicts (9 metrics × 3 pairs) are the
+same as in the decision run, and every 90 % interval bound moves by less than its Monte-Carlo error:
+
+| Pair, metric | seed 26, 512 draws: 90 % interval, P(> 0) | seed 27, 256 draws | Verdict (both) |
+|---|---|---|---|
+| quadplane − tilt-2p2, mission energy (Wh) | [−17.5, +24.5], 60 % | [−16.7, +22.8], 57 % | inconclusive |
+| tailsitter-quad − tilt-2p2, mission energy (Wh) | [−11.2, +29.4], 76 % | [−9.5, +31.6], 78 % | inconclusive |
+| tailsitter-quad − quadplane, mission energy (Wh) | [−17.2, +27.8], 67 % | [−16.5, +25.8], 66 % | inconclusive |
+| quadplane − tilt-2p2, endurance 15 °C (min) | [−8.5, +7.9], 46 % | [−8.4, +7.9], 45 % | inconclusive |
+| tailsitter-quad − tilt-2p2, endurance 15 °C (min) | [−10.2, +6.0], 36 % | [−10.2, +5.6], 37 % | inconclusive |
+| tailsitter-quad − tilt-2p2, hover power (W) | [−240, −42], 1 % | [−238, −54], 0 % | tailsitter-quad better |
+| tailsitter-quad − tilt-2p2, stall speed (m/s) | [+1.06, +2.50], 100 % | [+0.94, +2.47], 100 % | tilt-2p2 better |
+| tailsitter-quad − quadplane, stall speed (m/s) | [+0.81, +2.31], 100 % | [+0.75, +2.31], 100 % | quadplane better |
+| tailsitter-quad − tilt-2p2 / − quadplane, MTOW (kg) | [−1.12, −0.54] / [−1.13, −0.58], 0 % | [−1.11, −0.54] / [−1.13, −0.55], 0 % | tailsitter-quad better |
+
+P(rank 1), seed 26 (512) / seed 27 (256): mission energy tilt-2p2 0.50 / 0.48, quadplane 0.36 / 0.39, tailsitter-quad
+0.15 / 0.13; endurance 15 °C 0.41 / 0.39, 0.38 / 0.38, 0.22 / 0.22; cruise power 0.55 / 0.52, 0.33 / 0.37,
+0.12 / 0.11; hover power 0.00 / 0.00, 0.09 / 0.09, 0.91 / 0.91. The differences are inside the Monte-Carlo error
+(±2.2 % at 512 draws, ±3.1 % at 256 draws for p = 0.5).

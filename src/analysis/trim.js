@@ -22,6 +22,11 @@
 // directions): thrust² weighted by 1/√A_i (→ equal disk loading ≈ minimum induced power), surfaces → 0,
 // tilt → schedule, attitude → the requested starting value. Steps are accepted on a merit function
 // γ‖r‖² + secondary cost (line search, then trust-region shrink); a few polish iterations after convergence.
+// Before giving up on "no descent" (G14) the solver restarts with a fresh Jacobian of local (¼-size) FD steps and a
+// longer trust-region / backtracking ladder, then a projected steepest-descent step on the merit's local model; the
+// convergence and feasibility tolerances are unchanged. Multistart and branch rule: fwTrim (near stall) and the VTOL
+// candidate families (bestTrimAt, powerCurve with continuation of every family along the speed grid) take the
+// lowest-power feasible solution and report the distinct solutions found (branches).
 // Converged when |ΣF| < 1e-3·W and |ΣM| < 1e-3·W·L_ref (W = weight, L_ref = max(0.3, b/4)).
 //
 // FEASIBILITY. converged (|ΣF| ≤ 3e-3·W, |ΣM| ≤ 3e-3·W·L_ref) AND every running rotor below 98 % of
@@ -193,9 +198,10 @@ function allowedRotors(model, mode) {
 
 /**
  * Evaluate the complete residual at attitude a, thrust targets T and servo positions.
- * Returns { r[6], rN, rM, ev, state, Tmax[], q }.
+ * Returns { r[6], rN, rM, ev, state, Tmax[], q }. light: ev holds only Fbody / Mbody (physics.wrench, the same values
+ * without evaluate()'s detail records; for the Jacobian columns, which read r alone).
  */
-function evalPoint(ctx, S, a, T, servo) {
+function evalPoint(ctx, S, a, T, servo, light = false) {
   const { model, physics, env } = ctx;
   const q = attitudeQ(a);
   const st = S.state;
@@ -223,7 +229,7 @@ function evalPoint(ctx, S, a, T, servo) {
     st.rotorW[i] = Ti > 1e-3 ? omegaForThrust(r, Ti, airVel, axis, ctx.rho, Om) : 0;
   }
   S.cmd.rotorOmegaCmd = st.rotorW; S.cmd.servoCmd = servo;
-  const ev = physics.evaluate(st, S.cmd, env);
+  const ev = light && physics.wrench ? physics.wrench(st, S.cmd, env) : physics.evaluate(st, S.cmd, env);
   const Fg = qRotateInv(q, [0, 0, ctx.W]);
   const r = [ev.Fbody[0] + Fg[0], ev.Fbody[1] + Fg[1], ev.Fbody[2] + Fg[2], ev.Mbody[0], ev.Mbody[1], ev.Mbody[2]];
   const rN = Math.hypot(r[0], r[1], r[2]), rM = Math.hypot(r[3], r[4], r[5]);
@@ -323,7 +329,9 @@ export function trimAt(ctx, opts = {}) {
     freeIdx.forEach((k, n) => { c += (Wu[nR + nS + n] * (a[k] - pref[k]) / sc[nR + nS + n]) ** 2; });
     return c;
   };
-  const merit = (p, Tv, sv, a) => GAMMA * p.J * p.J + prefCost(Tv, sv, a);
+  const merit = (p, Tv, sv, a) => { p.pc = prefCost(Tv, sv, a); return GAMMA * p.J * p.J + p.pc; };
+  // converged within the solver tolerance (both residual norms)
+  const isConv = (p) => p.rN < TOL_CONV * W && p.rM < TOL_CONV * W * Lref;
   let cur = evalPoint(ctx, S, att, T, servo);
   // loaded bus voltage of the current point from the plant's simultaneous pack/bus/ESC solve → the full-throttle
   // limit the ESC/controller see (re-evaluated after every accepted step; the residual changes only where a rotor is
@@ -340,55 +348,147 @@ export function trimAt(ctx, opts = {}) {
   };
   updateSag(1e-3);
   cur.M = merit(cur, T, servo, att);
-  let it = 0, polish = 0, trust = 1;
+  let it = 0, polish = 0, trust = 1, restarts = 0, sdSteps = 0;
   const maxIt = opts.iterations ?? 18;
-  for (; it < maxIt; it++) {
-    if (cur.rN < TOL_CONV * W && cur.rM < TOL_CONV * W * Lref) {
-      if (polish >= (opts.polish ?? 3) || cur.stalledMerit) break;
-      polish++;
-    }
-    // Jacobian by finite differences of the COMPLETE residual (thrust targets, servos, attitude): this
-    // captures what an effectiveness matrix misses at low speed — rotor slipstream on wing/tail, inflow-
-    // dependent H-forces and torque, tilt-dependent wash — which otherwise stalls the Newton iteration in
-    // the transition corridor. Cost ≈ (nR + nS + nA) evaluations of ≈ 40 µs per iteration.
+  // Finite-difference Jacobian of the COMPLETE residual (thrust targets, servos, attitude) at the current point, in the
+  // scaled variables of the WLS step. fine = 1: the deliberately coarse secant (2°, 5 % of static thrust; smooths rotor
+  // wakes sweeping over discrete wing/tail strips and flap-dependent stall). fine < 1: the same columns with steps × fine
+  // (a local slope), used for a fresh-Jacobian restart when the coarse secant gives no descent.
+  const jacobian = (fine) => {
     const Tcur = new Float64Array(nR);
     for (let i = 0; i < nR; i++) Tcur[i] = allowed[i] ? Math.min(T[i], cur.Tmax[i]) : 0;
     const B = [[], [], [], [], [], []];
     const pushCol = (p, h) => { for (let row = 0; row < 6; row++) B[row].push((p.r[row] - cur.r[row]) / h); };
+    const ea = eps * fine;
     for (let i = 0; i < nR; i++) {
       if (!allowed[i]) { for (let row = 0; row < 6; row++) B[row].push(0); continue; }
-      const h = Math.max(0.5, 0.05 * Tnom[i]);
+      const h = Math.max(0.5, 0.05 * Tnom[i]) * fine;
       if (Tcur[i] < 2 * h) {
         // stopped / nearly stopped rotor: spinning up removes the stopped-blade (or folded) drag in a jump,
         // so the slope is taken on the running branch between T = h and 3h
         const Ta = Float64Array.from(Tcur), Tb = Float64Array.from(Tcur);
         Ta[i] = h; Tb[i] = 3 * h;
-        const pa = evalPoint(ctx, S, att, Ta, servo), pb = evalPoint(ctx, S, att, Tb, servo);
+        const pa = evalPoint(ctx, S, att, Ta, servo, true), pb = evalPoint(ctx, S, att, Tb, servo, true);
         for (let row = 0; row < 6; row++) B[row].push((pb.r[row] - pa.r[row]) / (2 * h));
         continue;
       }
       const hh = Tcur[i] + h > cur.Tmax[i] ? -h : h;
       const T2 = Float64Array.from(Tcur); T2[i] += hh;
-      pushCol(evalPoint(ctx, S, att, T2, servo), hh);
+      pushCol(evalPoint(ctx, S, att, T2, servo, true), hh);
     }
     for (const j of servoCols) {
       const s = model.servos[j];
-      const h = servo[j] + eps > s.max ? -eps : eps;
+      const h = servo[j] + ea > s.max ? -ea : ea;
       const sv2 = Float64Array.from(servo); sv2[j] += h;
-      pushCol(evalPoint(ctx, S, att, Tcur, sv2), h);
+      pushCol(evalPoint(ctx, S, att, Tcur, sv2, true), h);
     }
     for (const k of freeIdx) {
-      const h = att[k] + eps > ranges[k][1] ? -eps : eps;
+      const h = att[k] + ea > ranges[k][1] ? -ea : ea;
       const a2 = att.slice(); a2[k] += h;
-      pushCol(evalPoint(ctx, S, a2, Tcur, servo), h);
+      pushCol(evalPoint(ctx, S, a2, Tcur, servo, true), h);
     }
     // cruise policy: a mirror pair's columns become its COLLECTIVE (T_i, T_j both +1 N; at index i) and DIFFERENTIAL
     // (T_i +1 N, T_j −1 N; at index j). With weights √2·Wu and preferences −T̄, −ΔT/2 this is the same problem as the two
     // individual columns; the policy then only decides whether the differential column may move (fwStep below).
     const diffFree = fwp ? fwDiffFree(ctx, fwp, S, cur, servo) : true;
     if (fwp) for (const [i, j] of fwp.pairs) for (let row = 0; row < 6; row++) { const a = B[row][i], b = B[row][j]; B[row][i] = a + b; B[row][j] = a - b; }
-    const Bn = B.map((row, r) => row.map((x, c) => x * sr[r] * sc[c]));
-    const v = cur.r.map((x, r) => -x * sr[r]);
+    return { Tcur, diffFree, Bn: B.map((row, r) => row.map((x, c) => x * sr[r] * sc[c])), v: cur.r.map((x, r) => -x * sr[r]) };
+  };
+  // Bounds of the scaled step inside the trust region k (move limits × k) and the preferred-value offsets ud.
+  // freezeT: the first cold-start step moves thrust (and allocatable tilts) only, with an unlimited thrust move.
+  const stepBounds = (Jc, k, freeze, freezeT) => {
+    const { Tcur, diffFree } = Jc;
+    const umin = new Array(mCols), umax = new Array(mCols), ud = new Array(mCols);
+    const moveT = freezeT ? Infinity : MOVE_THRUST * k;
+    for (let i = 0; i < nR; i++) {
+      if (!allowed[i]) { umin[i] = umax[i] = ud[i] = 0; continue; }
+      umin[i] = Math.max(-Tcur[i], -moveT * Tnom[i]) / sc[i];
+      umax[i] = Math.max(umin[i], Math.min(cur.Tmax[i] - Tcur[i], moveT * Tnom[i]) / sc[i]);
+      ud[i] = -Tcur[i] / sc[i];
+    }
+    if (fwp) {
+      for (const [i, j] of fwp.pairs) {
+        const s0 = sc[i], mv = moveT * Tnom[i];
+        umin[i] = Math.max(-Tcur[i], -Tcur[j], -mv) / s0;
+        umax[i] = Math.max(umin[i], Math.min(cur.Tmax[i] - Tcur[i], cur.Tmax[j] - Tcur[j], mv) / s0);
+        ud[i] = -0.5 * (Tcur[i] + Tcur[j]) / s0;
+        if (diffFree) {
+          const hp = Math.min(0.5 * mv, cur.Tmax[i] - Tcur[i], Tcur[j]), hm = Math.min(0.5 * mv, Tcur[i], cur.Tmax[j] - Tcur[j]);
+          umin[j] = -Math.max(0, hm) / s0; umax[j] = Math.max(0, hp) / s0;
+          ud[j] = -0.5 * (Tcur[i] - Tcur[j]) / s0;
+        } else umin[j] = umax[j] = ud[j] = 0;
+      }
+    }
+    servoCols.forEach((j, n) => {
+      const s = model.servos[j];
+      let lo = s.min, hi = s.max, target = 0;
+      if (s.kind === 'tilt') { lo = Math.max(lo, sched[j] - tiltR); hi = Math.min(hi, sched[j] + tiltR); target = sched[j]; }
+      lo = Math.max(lo, servo[j] - MOVE_SERVO * k); hi = Math.min(hi, servo[j] + MOVE_SERVO * k);
+      if (freeze && s.kind !== 'tilt') lo = hi = servo[j];
+      umin[nR + n] = (lo - servo[j]) / sc[nR + n];
+      umax[nR + n] = Math.max(umin[nR + n], (hi - servo[j]) / sc[nR + n]);
+      ud[nR + n] = (target - servo[j]) / sc[nR + n];
+    });
+    freeIdx.forEach((kk, n) => {
+      const c = nR + nS + n;
+      let lo = Math.max(ranges[kk][0], att[kk] - MOVE_ATT * k), hi = Math.min(ranges[kk][1], att[kk] + MOVE_ATT * k);
+      if (freeze) lo = hi = att[kk];
+      umin[c] = (lo - att[kk]) / sc[c];
+      umax[c] = Math.max(umin[c], (hi - att[kk]) / sc[c]);
+      ud[c] = (pref[kk] - att[kk]) / sc[c];
+    });
+    return { umin, umax, ud };
+  };
+  const WuS = fwp && fwp.pairs.length ? Wu.slice() : Wu;
+  if (WuS !== Wu) for (const [i, j] of fwp.pairs) { WuS[i] = Math.SQRT2 * Wu[i]; WuS[j] = Math.SQRT2 * Wu[j]; }
+  // bounded weighted-least-squares Gauss–Newton step (scaled; pair columns transformed back to rotor thrusts)
+  const gnStep = (Jc, bd) => {
+    const res = wlsAlloc({ B: Jc.Bn, v: Jc.v, Wv, Wu: WuS, ud: bd.ud, umin: bd.umin, umax: bd.umax, gamma: GAMMA, maxIter: 100 });
+    const u = res.u.slice();
+    if (fwp) for (const [i, j] of fwp.pairs) { const c = u[i], d = u[j]; u[i] = c + d; u[j] = c - d; }
+    return u;
+  };
+  // Projected steepest-descent direction of the merit's local model (γ‖Wv(B u − v)‖² + ‖Wu(u − ud)‖², i.e. the WLS
+  // objective) inside the bounds, scaled to the largest step the bounds allow: the fallback when the Gauss–Newton step
+  // (which may point along a direction the noisy Jacobian gets wrong) finds no descent.
+  const sdStep = (Jc, bd) => {
+    const g = new Array(mCols).fill(0);
+    for (let c = 0; c < mCols; c++) {
+      let s = 0;
+      for (let r = 0; r < 6; r++) s += Jc.Bn[r][c] * Wv[r] * Wv[r] * Jc.v[r];
+      g[c] = -2 * GAMMA * s - 2 * WuS[c] * WuS[c] * bd.ud[c];
+    }
+    let t = Infinity;
+    for (let c = 0; c < mCols; c++) {
+      const d = -g[c];
+      if (d > 1e-15) t = Math.min(t, bd.umax[c] / d);
+      else if (d < -1e-15) t = Math.min(t, bd.umin[c] / d);
+    }
+    if (!Number.isFinite(t) || !(t > 0)) return null;
+    const u = g.map((x) => -x * t);
+    if (fwp) for (const [i, j] of fwp.pairs) { const c = u[i], d = u[j]; u[i] = c + d; u[j] = c - d; }
+    return u;
+  };
+  // backtracking along a scaled step u from the current point, accepted on merit decrease (Armijo-free: the merit is
+  // non-smooth at wake/strip and stall kinks, any decrease is progress); nLs halvings
+  const lineSearch = (Jc, u, k, nLs) => {
+    let alpha = 1;
+    for (let ls = 0; ls < nLs; ls++, alpha *= 0.5) {
+      const T2 = new Float64Array(nR), sv2 = Float64Array.from(servo), a2 = att.slice();
+      for (let i = 0; i < nR; i++) T2[i] = allowed[i] ? Math.max(0, Jc.Tcur[i] + alpha * u[i] * sc[i]) : 0;
+      servoCols.forEach((j, n) => { const s = model.servos[j]; sv2[j] = clamp(servo[j] + alpha * u[nR + n] * sc[nR + n], s.min, s.max); });
+      freeIdx.forEach((kk, n) => { a2[kk] = clamp(att[kk] + alpha * u[nR + nS + n] * sc[nR + nS + n], ranges[kk][0], ranges[kk][1]); });
+      const p = evalPoint(ctx, S, a2, T2, sv2);
+      p.M = merit(p, T2, sv2, a2);
+      if (p.M < cur.M) return { p, T2, sv2, a2, k: k * alpha };
+    }
+    return null;
+  };
+  for (; it < maxIt; it++) {
+    if (cur.rN < TOL_CONV * W && cur.rM < TOL_CONV * W * Lref) {
+      if (polish >= (opts.polish ?? 3) || cur.stalledMerit) break;
+      polish++;
+    }
     // Trust region: move limits keep each Gauss–Newton step inside the region where the linearisation holds
     // (surface stall, rotor wakes sweeping over wing/tail strips); when no descent is found along the WLS
     // step, the limits are halved and the bounded WLS is re-solved with the same Jacobian. On the first
@@ -400,67 +500,34 @@ export function trimAt(ctx, opts = {}) {
     // the Osprey at 12–13 m/s. Now the thrust move shrinks on retries and a frozen step without descent
     // falls through to a normal, unfrozen iteration.)
     const freeze = it === 0 && !opts.warm;
+    let Jc = jacobian(1);
     let next = null;
     for (let tr = 0; tr < 4 && !next; tr++) {
       const k = trust * (tr === 0 ? 1 : 0.5 ** tr);
-      const umin = new Array(mCols), umax = new Array(mCols), ud = new Array(mCols);
-      const moveT = freeze && tr === 0 ? Infinity : MOVE_THRUST * k;
-      for (let i = 0; i < nR; i++) {
-        if (!allowed[i]) { umin[i] = umax[i] = ud[i] = 0; continue; }
-        umin[i] = Math.max(-Tcur[i], -moveT * Tnom[i]) / sc[i];
-        umax[i] = Math.max(umin[i], Math.min(cur.Tmax[i] - Tcur[i], moveT * Tnom[i]) / sc[i]);
-        ud[i] = -Tcur[i] / sc[i];
+      next = lineSearch(Jc, gnStep(Jc, stepBounds(Jc, k, freeze, freeze && tr === 0)), k, 2);
+    }
+    // Restarts before giving up (physics audit G14): the coarse secant Jacobian can point uphill where a wake edge, a
+    // flap-dependent stall break or a stopped-rotor branch lies inside one FD step, and the solver used to stop there
+    // ("no descent") at a residual well above tolerance — the P(V) curve then jumped to another configuration family
+    // under 0.01 K perturbations. (1) a fresh Jacobian with local (¼-size) FD steps, trust region from 1 down to 1/32
+    // and 3 halvings per step; (2) a projected steepest-descent step on the merit's local model. Tolerances unchanged.
+    if (!next && !freeze && !isConv(cur)) {
+      Jc = jacobian(0.25);
+      for (let tr = 0; tr < 6 && !next; tr++) {
+        const k = 0.5 ** tr;
+        next = lineSearch(Jc, gnStep(Jc, stepBounds(Jc, k, false, false)), k, 3);
       }
-      if (fwp) {
-        for (const [i, j] of fwp.pairs) {
-          const s0 = sc[i], mv = moveT * Tnom[i];
-          umin[i] = Math.max(-Tcur[i], -Tcur[j], -mv) / s0;
-          umax[i] = Math.max(umin[i], Math.min(cur.Tmax[i] - Tcur[i], cur.Tmax[j] - Tcur[j], mv) / s0);
-          ud[i] = -0.5 * (Tcur[i] + Tcur[j]) / s0;
-          if (diffFree) {
-            const hp = Math.min(0.5 * mv, cur.Tmax[i] - Tcur[i], Tcur[j]), hm = Math.min(0.5 * mv, Tcur[i], cur.Tmax[j] - Tcur[j]);
-            umin[j] = -Math.max(0, hm) / s0; umax[j] = Math.max(0, hp) / s0;
-            ud[j] = -0.5 * (Tcur[i] - Tcur[j]) / s0;
-          } else umin[j] = umax[j] = ud[j] = 0;
-        }
+      for (let tr = 0; tr < 3 && !next; tr++) {
+        const k = 0.25 ** tr;
+        const u = sdStep(Jc, stepBounds(Jc, k, false, false));
+        if (u) next = lineSearch(Jc, u, k, 6);
+        if (next) sdSteps++;
       }
-      servoCols.forEach((j, n) => {
-        const s = model.servos[j];
-        let lo = s.min, hi = s.max, target = 0;
-        if (s.kind === 'tilt') { lo = Math.max(lo, sched[j] - tiltR); hi = Math.min(hi, sched[j] + tiltR); target = sched[j]; }
-        lo = Math.max(lo, servo[j] - MOVE_SERVO * k); hi = Math.min(hi, servo[j] + MOVE_SERVO * k);
-        if (freeze && s.kind !== 'tilt') lo = hi = servo[j];
-        umin[nR + n] = (lo - servo[j]) / sc[nR + n];
-        umax[nR + n] = Math.max(umin[nR + n], (hi - servo[j]) / sc[nR + n]);
-        ud[nR + n] = (target - servo[j]) / sc[nR + n];
-      });
-      freeIdx.forEach((kk, n) => {
-        const c = nR + nS + n;
-        let lo = Math.max(ranges[kk][0], att[kk] - MOVE_ATT * k), hi = Math.min(ranges[kk][1], att[kk] + MOVE_ATT * k);
-        if (freeze) lo = hi = att[kk];
-        umin[c] = (lo - att[kk]) / sc[c];
-        umax[c] = Math.max(umin[c], (hi - att[kk]) / sc[c]);
-        ud[c] = (pref[kk] - att[kk]) / sc[c];
-      });
-      const WuS = fwp && fwp.pairs.length ? Wu.slice() : Wu;
-      if (WuS !== Wu) for (const [i, j] of fwp.pairs) { WuS[i] = Math.SQRT2 * Wu[i]; WuS[j] = Math.SQRT2 * Wu[j]; }
-      const res = wlsAlloc({ B: Bn, v, Wv, Wu: WuS, ud, umin, umax, gamma: GAMMA, maxIter: 100 });
-      if (fwp) for (const [i, j] of fwp.pairs) { const c = res.u[i], d = res.u[j]; res.u[i] = c + d; res.u[j] = c - d; }
-      // short backtracking along the step, accept on merit decrease
-      let alpha = 1;
-      for (let ls = 0; ls < 2 && !next; ls++, alpha *= 0.5) {
-        const T2 = new Float64Array(nR), sv2 = Float64Array.from(servo), a2 = att.slice();
-        for (let i = 0; i < nR; i++) T2[i] = allowed[i] ? Math.max(0, Tcur[i] + alpha * res.u[i] * sc[i]) : 0;
-        servoCols.forEach((j, n) => { const s = model.servos[j]; sv2[j] = clamp(servo[j] + alpha * res.u[nR + n] * sc[nR + n], s.min, s.max); });
-        freeIdx.forEach((kk, n) => { a2[kk] = clamp(att[kk] + alpha * res.u[nR + nS + n] * sc[nR + nS + n], ranges[kk][0], ranges[kk][1]); });
-        const p = evalPoint(ctx, S, a2, T2, sv2);
-        p.M = merit(p, T2, sv2, a2);
-        if (p.M < cur.M) next = { p, T2, sv2, a2, k: k * alpha };
-      }
+      if (next) restarts++;
     }
     if (!next) {
       if (freeze) continue;   // thrust-only first step found no descent: iterate on all unknowns
-      break;   // no descent even with a small trust region: stuck at a bound / infeasible / optimal
+      break;   // no descent even after the restarts: stuck at a bound / infeasible / (local) optimum
     }
     trust = Math.min(1, Math.max(next.k, 0.05) * 2);
     next.p.stalledMerit = next.p.M > cur.M * (1 - 1e-3);
@@ -548,7 +615,7 @@ export function trimAt(ctx, opts = {}) {
     residuals: { force: cur.rN / W, moment: cur.rM / (W * Lref), rotor: eq.rotorMax, power: eq.powerRel },
     rotorOmegaDot: eq.wDot, rotorResidual: eq.rotorRel, duty: ev.rotors.map((r) => r.duty),
     torqueBalanced: eq.torqueOk, electricalOk: eq.elecOk, violations: eq.violations, elec: eq.elec,
-    solver: { method: 'damped Gauss-Newton / active-set WLS', bus: ctx.sag === false ? 'plant solveBus; limit at OCV (sag off)' : 'plant solveBus (simultaneous)', iterations: it, tolForce: TOL_FEAS, tolRotor: TOL_ROTOR, tolPower: TOL_POWER },
+    solver: { method: 'damped Gauss-Newton / active-set WLS', bus: ctx.sag === false ? 'plant solveBus; limit at OCV (sag off)' : 'plant solveBus (simultaneous)', iterations: it, restarts, sdSteps, tolForce: TOL_FEAS, tolRotor: TOL_ROTOR, tolPower: TOL_POWER },
     warm: { T: Array.from(T), servo: Array.from(servo), att: att.slice(), Vbus: S.Vbus },
   };
 }
@@ -652,32 +719,62 @@ export function fwPitchGuess(ctx, V) {
   return clamp(alpha - (wing.incidence || 0), -6 * DEG, 14 * DEG);
 }
 
+/** Distinct feasible solutions among trims (power within `tol` relative merged), cheapest first: [{ Pbus, theta, key }]. */
+export function trimBranches(trims, tol = 0.01) {
+  const br = [];
+  for (const r of trims.filter((x) => x && x.feasible).sort((a, b) => a.Pbus - b.Pbus)) {
+    if (!br.some((b) => Math.abs(b.Pbus - r.Pbus) <= tol * Math.min(b.Pbus, r.Pbus))) br.push({ Pbus: r.Pbus, theta: r.theta, key: r.key ?? null });
+  }
+  return br;
+}
+
 /**
- * Fixed-wing (cruise configuration) trim at V with free pitch. The level-flight FW trim is unique, so the
- * first feasible start is returned; otherwise the closest (lowest residual) infeasible attempt.
+ * Fixed-wing (cruise configuration) trim at V with free pitch. Well above the stall speed (V ≥ 1.3·V_s,est) the
+ * level-flight FW trim is unique in practice and the first feasible start is returned. Near the stall the cruise
+ * configuration has several equilibria (G14: e.g. quadplane 12 m/s, symmetric aileron +2° / −2.5°, 189 vs 195 W, picked
+ * by whichever start converged first, so P(V) jumped under 0.01 K perturbations): every start is trimmed (warm, the
+ * lift-curve pitch guess, +4°, −2°) and the lowest-power feasible one is returned (consistent branch rule);
+ * result.branches lists the distinct feasible solutions found. Otherwise the closest (lowest residual) infeasible attempt.
  */
 export function fwTrim(ctx, V, opts = {}) {
   const th = fwPitchGuess(ctx, V);
+  const nearStall = V < 1.3 * (ctx.model.derived?.vStall ?? 12);
   const starts = [];
   if (opts.warm) starts.push({ theta: th, warm: opts.warm });
   starts.push({ theta: th }, { theta: th + 4 * DEG });
-  let closest = null;
+  if (nearStall) starts.push({ theta: th - 2 * DEG });
+  let closest = null, best = null;
+  const found = [];
   const po = { fwDiffThrust: opts.fwDiffThrust, diffMode: opts.diffMode, rotorsOut: opts.rotorsOut, freePhi: opts.freePhi, freePsiB: opts.freePsiB, phiRange: opts.phiRange, psiBRange: opts.psiBRange };
   const score = (r) => r.residualN / ctx.W + r.residualNm / (ctx.W * ctx.Lref);
+  const done = () => { best.branches = trimBranches(found); return best; };
   for (const s of starts) {
     const r = trimAt(ctx, { V, chi: 1, mode: 'fw', theta: s.theta, warm: s.warm, iterations: opts.iterations ?? 14, ...po });
-    if (r.feasible) return r;
+    if (r.feasible) {
+      found.push(r);
+      if (!best || r.Pbus < best.Pbus) best = r;
+      if (!nearStall) return done();
+      continue;
+    }
     if (!closest || score(r) < score(closest)) closest = r;
   }
+  if (best) return done();
   // stage-2 backup of the cruise policy: the surfaces alone (differential locked) found no feasible trim → allow the
   // mirror pairs' differential thrust (as the controller does when stage 1 saturates)
   if (closest && closest.fwPolicy && closest.fwPolicy.diff === 'locked' && closest.fwPolicy.mode !== 'off' && opts.diffMode == null) {
     for (const s of starts) {
       const r = trimAt(ctx, { V, chi: 1, mode: 'fw', theta: s.theta, warm: s.warm ?? closest.warm, iterations: opts.iterations ?? 14, ...po, diffMode: 'free', fwBackup: true });
-      if (r.feasible) return r;
+      if (r.feasible) {
+        found.push(r);
+        if (!best || r.Pbus < best.Pbus) best = r;
+        if (!nearStall) return done();
+        continue;
+      }
       if (score(r) < score(closest)) closest = r;
     }
+    if (best) return done();
   }
+  if (closest) closest.branches = [];
   return closest;
 }
 
@@ -841,5 +938,7 @@ export function bestTrimAt(ctx, V, opts = {}) {
   if (best) best.modeLabel = best === fwOk ? 'fw' : vtolLabel;
   if (vtol) vtol.modeLabel = vtolLabel;
   if (fwOk) fwOk.modeLabel = 'fw';
-  return { best, fw: fwOk, vtol, candidates: cands };
+  // distinct feasible solutions over the configurations (cheapest first; best is the cheapest, the cruise configuration
+  // winning within 1 %): more than one entry means several equilibrium branches at this speed
+  return { best, fw: fwOk, vtol, candidates: cands, branches: trimBranches(cands, 0.02) };
 }

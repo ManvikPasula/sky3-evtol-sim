@@ -44,11 +44,22 @@ flowchart TD
 | Controller (all layers) | 250 Hz | every second physics step |
 | Log | 50 Hz | |
 
-The controller sees only the sensor and navigation outputs of section 2. Two of them are idealised stand-ins rather than modelled sensors: the wind estimate (a 5 s lag of the true wind in the realistic profile) and the landing detector (the true gear-contact flag). The controller keeps its own **nominal** vehicle model; in mismatch runs the plant differs from it. Its rotor-thrust estimate has no ground effect.
+The controller sees only the sensor and navigation outputs of section 2. Since the physics audit (F24) it has no privileged information:
+- the wind estimate is formed from measured signals (pitot, nav velocity and heading), as an EKF2-class estimator does;
+- landing and lift-off are detected from nav velocity, gyro and RPM-derived thrust, as the PX4 land detector does (§6.1).
+
+The true wind and the true gear contact are logged only.
+
+The controller keeps its own **nominal** vehicle model. In mismatch runs the plant differs from it, and plant-side faults (rotor and servo, PHYSICS.md §10) are never reported to it. Its rotor-thrust estimate has no ground effect.
 
 ## 2. Sensors and navigation errors
 
-Profile `realistic` (default) or `ideal` (truth, no noise, no delay). Select with `--sensors`, `opts.sensors` or `SKY3_SENSORS`.
+Profiles:
+- `realistic` (default);
+- `ideal`: truth, no noise, no delay;
+- `degraded` (campaign profile C): IMU noise and vibration ×2, tilt error 0.6°, heading 4°, horizontal position 2.5 m, height 1.5 m, pitot scale 5 %.
+
+Select a profile with `--sensors`, `opts.sensors` or `SKY3_SENSORS`.
 
 | Signal | Realistic error model (1σ) |
 |---|---|
@@ -57,7 +68,7 @@ Profile `realistic` (default) or `ideal` (truth, no noise, no delay). Select wit
 | Vibration scaling | with mean rotor speed squared, capped |
 | ESC RPM telemetry | 0.3 % |
 | Pitot (body x only) | 0.3 m/s noise, 2 % scale error drawn once per seed, reads 0 in reverse flow, flat to about ±15° |
-| Wind estimate | first-order lag (5 s) of the true wind |
+| Wind estimate | from pitot and nav velocity in wing-borne flight (below); held, and flagged invalid until the first fusion |
 | Attitude (tilt) | 0.3°, correlation time 60 s |
 | Heading | 1.5°, 100 s |
 | Horizontal position | 0.7 m per axis, 60 s (zero at arming) |
@@ -66,11 +77,30 @@ Profile `realistic` (default) or `ideal` (truth, no noise, no delay). Select wit
 | Transport delay | 1 controller sample (4 ms) |
 
 - Navigation errors are seeded Gauss–Markov processes smoothed by a low-pass, on their own random stream.
-- There is no estimator (EKF) in the loop: the errors stand in for one. Sensor dropouts and faults are not modelled.
+- **Fixed draw order (audit G6):** every sensor tick draws the same block of 8 + n_rotors standard normals in the same order (gyro ×3, accel ×3, RPM ×n, airspeed, AoA vane), whether or not a rotor is stopped or the vane is gated. The same seed therefore gives the same noise sequence even after two flights diverge.
+- There is no estimator (EKF) in the loop: the errors stand in for one. Sensor dropouts and sensor faults are not modelled.
 - Air-relative velocity used by the controller is `R(q̂)ᵀ(v̂ - ŵ)`: it does **not** see instantaneous turbulence, especially vertical gusts.
 - An angle-of-attack vane is available (`aoaVane: true`) but off by default.
 
-Tests: `tests/control-navigation.test.js`, `tests/integration.test.js`, `tests/control-cruise.test.js` (pitot response).
+### Wind estimate (audit F24)
+
+`SensorModel._windStep` estimates the horizontal wind as an EKF2-class estimator with airspeed and synthetic-sideslip fusion does in steady state.
+
+- **Fusion condition:** the pitot reads at least 0.9 `V_s` (`windFuseMinFrac`), and the inferred flow angle at the probe is within ±15° (`windFuseAlphaMaxDeg`).
+- **Wind sample:** the air velocity is taken to lie in the body x–z plane (zero sideslip), with magnitude equal to the pitot reading and no vertical wind. The flow angle comes from the nav vertical velocity. The wind sample is the nav velocity minus the pitot airspeed along that direction.
+- **Smoothing:** the first sample initialises the estimate. After that, an expanding average settles to `τ = 5 s` (`windEstTau`).
+- **Hold:** in hover, slow transition and reverse flow the estimate is held. It is zero and flagged invalid (`windValid = false`) until the first fusion.
+- **Errors carried into the estimate:** pitot scale error, heading error, real sideslip and turbulence along the probe, as on hardware.
+- **While the estimate is invalid** (`windInvalidPitot`), the controller uses the pitot reading for its forward airspeed, for the front-transition tail-wind correction and in the tailsitter transition solver.
+
+**Estimate resets (decision D-G7).** The first fusion re-estimates the wind; the air does not change. The estimator therefore publishes the reset PX4-style, as a counter and a delta (`windResetCounter`, `windResetDelta` in the sensor packet).
+- The controller shifts its air-velocity filters by `-R(q̂)ᵀ Δŵ` and logs a `wind-estimate-reset` event, so no filtered transient from the old estimate to the new one reaches the guidance.
+- Setpoints computed from `ŵ` (crab heading, along-track speed target) stay rate-limited; no gains changed.
+- `control.windResetHandling = false` restores the old behaviour, for A/B comparisons only.
+
+Without privileged wind knowledge, the front transition costs more in a crosswind. D-G7 accepts this as a result; the estimator mode is a sensitivity row of the campaign.
+
+Tests: `tests/sensors-estimation.test.js`, `tests/control-navigation.test.js`, `tests/integration.test.js`, `tests/control-cruise.test.js` (pitot response), `tests/control-estimator-stall.test.js` (reset handling).
 
 ## 3. INDI inner loop
 
@@ -79,7 +109,7 @@ Incremental nonlinear dynamic inversion (Smeur et al.) asks only for the **chang
 ```
 ω_sp  = attitude law (quaternion error, yaw de-weighted)
 α_des = K_rate (ω_sp - ω)
-ΔM    = I (α_des - ω̇_f) + M_acc,f
+ΔM    = I (α_des - ω̇_f) + M_acc,f + M_asm,f
 ΔF    = m f_des - F_ext,f - F_act(u_f)
 ```
 
@@ -87,6 +117,7 @@ Incremental nonlinear dynamic inversion (Smeur et al.) asks only for the **chang
 - `u_f` is filtered rotor thrust (estimated from RPM through the rotor model at measured air data; there are no load cells) and filtered servo position.
 - `F_ext = m f_sf,f - Σ T_f a` is the estimated external (aero and gear) force.
 - **Spin-up compensation ("G2").** Changing rotor speed produces a reaction torque `J dΩ/dt` that dominates fast yaw response. The code computes `M_acc = Σ -s J dΩ_f/dt a` from filtered RPM and adds it to `ΔM`, so only the quasi-steady effectiveness is inverted. This is a measurement-side correction, not the extra `G2` columns of the original paper.
+- **Moving-assembly compensation.** A tilting nacelle or wing carries its own angular momentum `h_rel` (PHYSICS.md §2). Its rate of change reacts on the airframe while the servo moves. The controller computes `M_asm = -ḣ_rel,f` from the filtered servo positions and rates, using its nominal assembly data and a backward difference, and adds it to `ΔM` alongside `M_acc`.
 
 ### Filters
 
@@ -152,6 +183,43 @@ Priority when saturated is therefore roll/pitch, then thrust, then yaw (in hover
 
 Tests: `tests/allocator.test.js` (matches brute-force and projected-gradient references, KKT optimality, priorities, rank deficiency, speed).
 
+### 5.1 Airplane mode: surfaces first (`control.fwDiffThrust`)
+
+In airplane mode the allocator flies on the control surfaces. The rotors provide symmetric thrust under TECS: the two rotors of a mirror pair always move together, and a centre-line rotor is its own group. Differential thrust is a second-priority effector (`_allocateFw`). The normalised INDI problem of §5 is solved in two stages.
+
+**Stage 1:** control surfaces plus the symmetric collective of every running rotor group. The collective carries the TECS thrust and the surfaces carry the moments. While lift rotors are still ramping out after fixed-wing entry, every available rotor stays an individual stage-1 column.
+
+**Stage 2:** only the moment that stage 1 leaves unmet goes to the differential thrust of the running pairs (and to the individual columns of non-running rotors). It does so only on axes where stage 2 is engaged, in two cases.
+- **Structural engagement:** the surfaces' attainable moment `A` on the axis is below the requirement `R = I_aa · α_floor`.
+  - `A` comes from the model's own surface forces at the current dynamic pressure, with the other two moment axes held (`effectiveness.surfaceAuthority`), and is refreshed every 0.1 s.
+  - `α_floor` is the common airplane-mode loop floor (`FW_POLICY.floor`): a 5° attitude error at `fwRateBW·fwAttBW` for roll and pitch (3.14 rad/s² with the defaults), and a 10°/s yaw-rate error at `fwRateBW_z` for yaw (0.87 rad/s²).
+  - The weight is 1 at `A ≤ 1.0 R` and 0 at `A ≥ 1.5 R`, the authority screen's "insufficient" and "limited" bands. It is scaled by how far the stage-2 effectors exceed the surfaces on that axis, `(A2 - A)/R`.
+  - Rudderless yaw (tailsitter, tilt-wing) follows from this test, not from the preset id.
+- **Residual engagement:** stage 1 leaves more than 5 % of `R` unmet, for example surfaces saturated or rate-limited after a motor failure, at low dynamic pressure or in large gusts. The weight rises linearly to 1 at 15 % and decays with a 0.5 s memory.
+
+Stage 2 is one solve. The stage-1 surface solution may move as anchored correction columns, and the forces and non-engaged axes are held at their stage-1 values. Moments that stage 2 makes on other axes, such as the reaction-torque roll of a yaw differential, are absorbed by the surfaces, and the weighted residual is never larger than with surfaces alone.
+
+An existing differential is released toward symmetric thrust with `τ = 0.5 s`. The hand-over from airplane mode to the back transition fades in over 1 s.
+
+| `control.fwDiffThrust` | Behaviour |
+|---|---|
+| `'auto'` (default in every preset) | as above |
+| `'off'` | surfaces only (PX4 `VT_FW_DIFTHR_EN = 0`) |
+| `'yaw'` | differential thrust on yaw only, always engaged as second priority |
+| `'on'` | legacy single weighted allocation over rotors and surfaces |
+| `{roll, pitch, yaw}` | per axis `'auto'`, `'off'` or `'always'` |
+
+Cruise trim (`analysis/trim.js`), the authority screen's cruise margins and the cruise motor-out check use the same policy. Motor-out trim lets bank and sideslip vary (±10°, ±15°).
+
+Tests: `tests/fw-surfaces.test.js`, `tests/control-cruise.test.js`. `scripts/fw-control-check.js` reports surface versus differential-thrust moment shares per axis.
+
+### 5.2 What the 3-D view shows
+
+- Every control surface (ailerons, elevator, rudder, ruddervators, elevons, flaperons) is a hinged joint in the 3-D mesh. It is driven by the true servo state × the surface gain, with the same index and sign the physics uses.
+- The "Surf ×3" toggle (`surfx`) exaggerates only the drawn deflection, for visibility; the view labels it.
+- The HUD always shows true degrees. Its "Control surfaces" block lists each surface's deflection and the airplane-mode policy state: stage-2 engagement per axis and differential thrust.
+- **Manual airplane mode** (PX4 FW altitude-mode semantics): throttle and pitch stick command climb rate (3 m/s at full stick), roll stick commands bank, and yaw stick commands a yaw rate of 10°/s on top of turn coordination.
+
 ## 6. Modes and outer loops
 
 ```mermaid
@@ -176,8 +244,14 @@ stateDiagram-v2
 - Position: P with a square-root braking law (`a_brake` = half the acceleration limit).
 - Velocity: PI to acceleration, with vertical priority, tilt limit and anti-windup.
 - The desired specific force `a_sp - g`, plus wind feed-forward, sets the thrust direction and hence the attitude setpoint.
-- **Take-off:** collective thrust ramps at 0.8 W/s to 1.25 W (W = nominal weight), then at 0.4 W/s up to the larger of 1.25 W and 95 % of available thrust, until lift-off is detected; then it climbs.
-- **Landing:** `landDescent` 1.0 m/s, `landFinalDescent` 0.6 m/s below 4 m. The position setpoint is dragged to within 2 m of the vehicle, and the final descent waits (at most 10 s) while ground speed exceeds 0.8 m/s.
+- **Take-off:** collective thrust ramps at 0.8 W/s to 1.25 W (W = nominal weight), then at 0.4 W/s up to the larger of 1.25 W and 95 % of available thrust, until lift-off is detected; then it climbs. Lift-off is detected from measured signals: nav height above the arming origin more than 0.3 m, or more than 5 cm while climbing faster than 0.3 m/s.
+- **Landing:** `landDescent` 1.0 m/s for every design, and `landFinalDescent` 0.6 m/s below 4 m. The position setpoint is dragged to within 2 m of the vehicle, and the final descent waits (at most 10 s) while ground speed exceeds 0.8 m/s.
+- **Land detector (audit F24),** after the PX4 multicopter land detector. It uses only nav velocity, gyro and the thrust estimated from ESC RPM; parameters are in `control.landDetect`.
+  - **Ground contact:** descent commanded, `|v̂z| < 0.25 m/s` and `|v̂h| < 1.5 m/s` for 0.35 s.
+  - **Maybe landed:** additionally, total rotor thrust below 0.475 W and `|ω| < 20 °/s` for 0.25 s.
+  - **Landed:** maybe-landed held for a further 0.3 s.
+  - Any vertical or horizontal movement resets the stages (bounce, slide).
+- **Ground-contact stage** (as in PX4's position controller): an upright attitude setpoint, a 0.25 W thrust command (the rotors unload onto the gear down to the idle floor) and the velocity integrator reset. A false contact in the air ends itself, because the vehicle sinks and the contact stage resets. The true gear contact is only logged (`truthGearTouching`, `summary.landDetection`).
 - **Manual:** sticks command velocity in the heading frame and yaw rate (60 °/s).
 
 ### 6.2 Fixed-wing (`fw.js`)
@@ -250,7 +324,7 @@ The aircraft follows a straight track at hold altitude. The airspeed target is `
 
 | Protection | What it does |
 |---|---|
-| Angle-of-attack ceiling | while `V ≥ V_s`, limits pitch so the wing stays below `α_stall - 3°` (minus the turbulence margin) |
+| Angle-of-attack ceiling | while `V ≥ V_s`, limits pitch so the wing stays below `α_stall - 3°` (minus the turbulence margin). `α_stall` is the plant's flap-dependent stall angle at the measured flap, flaperon and aileron positions of the current tick (`aero.flapStallAlpha`, minus incidence, minimum over the lift-carrying strips; decision D-G17, no gain changes). A trailing-edge-down flap therefore lowers the ceiling, by about 2.7° for a plain flap with `E = 0.25` at 20°. The clean value is kept as `alphaLimClean`. |
 | Turbulence margin | `min(2 σ_w / V, 5°)`, with `σ_w` estimated during cruise. Quadplane and tilt-rotors only. |
 | Balloon guard | lowers the pitch ceiling (down to -6°) when wing lift plus idle rotors exceed what the altitude loop wants |
 | Commit to rotors | the wing protections release after 0.3 s below `V_s`, or after sinking 1 m below hold altitude |
@@ -282,8 +356,9 @@ Tests: `tests/control-quadchute.test.js`, `tests/control-turbulence.test.js`.
 **Tilt-wing**
 
 - In hover, the slow part of the forward thrust lean is carried by the wing tilt (-10° to +45°, `wingTiltTau` 1 s), so the fuselage stays near level in a head wind. The wing is not an allocator column.
-- Back transition: the tilt follows `χ(V)`; tilt toward hover is held where the unpowered wing would stall, until committed to rotors.
+- Back transition: the tilt follows `χ(V)`; tilt toward hover is held where the unpowered wing would stall, until committed to rotors. The stall reference is flap-aware (§9.2, D-G17). Before D-G17 the reference used the clean `α_stall`, so the α protections could hold flapped strips past their stall in the back transition.
 - Front transition: the schedule lead is withdrawn when rotors saturate or the aircraft sinks.
+- The tiltwing-tandem still fails most of the matrix with the audit fixes (§13). This is a result, not something to tune away.
 
 **Tilt-rotor**
 
@@ -339,6 +414,23 @@ Per-preset differences:
 
 `tiltSchedule` is a list of `[airspeed, χ]` points. If absent it is built from `vBlend`, `vTrans` and `tiltP1`; only the tilt-wing preset gives its own. `vBlend` therefore has no effect on the quadplane, the tailsitter or the tilt-wing. The tilt-wing's `btTiltDur` (3.0 s) only sets how fast χ returns to hover in multicopter mode; see section 7.3.
 
+The tilt servos' travel is limited to each rotor's strike-free range (PHYSICS.md §7): tilt-2p2 -15°, tilt-tri -12°, tilt-quad -14° front / -9° rear on the hover side.
+
+### 11.3 Policy and A/B switches (audit fixes)
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `control.fwDiffThrust` | `'auto'` | airplane-mode effector policy (§5.1) |
+| `control.windResetHandling` | `true` | shift the air-velocity filters on a wind-estimate reset (D-G7); `false` = old behaviour |
+| `control.landDetect` | `{vzMax 0.25, vhMax 1.5, rotMaxDeg 20, thrLow 0.3, thrMin 0.25, tContact 0.35, tMaybe 0.25, tLanded 0.3, liftoffVz 0.3}` | land detector (§6.1) |
+| `control.landDetector` | measured | `'truth-contact'` = the former true gear-contact flag (A/B only) |
+| `control.groundContactCut` | `true` | ground-contact stage (§6.1); `false` keeps descent-rate control through contact (A/B only) |
+| `control.windInvalidPitot` | `true` | use the pitot while the wind estimate is invalid; `false` = naive `ŵ = 0` (A/B only) |
+| sensors `windEstimator` | `'airspeed'` | measured-signal wind estimate; `'truth-lag'` = the former 5 s lag of the true wind (A/B only) |
+| sensors `windEstTau`, `windFuseMinFrac`, `windFuseAlphaMaxDeg` | 5 s, 0.9, 15° | wind-estimate smoothing and fusion gates (§2) |
+
+The A/B switches exist to measure what an audit change cost or gained. They are not tuning knobs, and the campaign does not use them except as declared sensitivity rows.
+
 ## 12. Tuning
 
 ### Tools
@@ -376,23 +468,36 @@ Do not tune quad-chute thresholds or pass criteria to make a failing case pass.
 
 Unit and closed-loop tests: `tests/attitude`, `mc`, `fw`, `allocator`, `integration` and `control-*` (`.test.js`).
 
-The closed-loop matrix (`validation/mission-matrix.md`, `validation/robustness-seeds.md`) defines the pass criteria. Current results:
+The closed-loop matrix (`validation/mission-matrix.md`, `validation/robustness-seeds.md`) defines the pass criteria.
 
-| Preset | Seed 0 (of 15) | Seeds 0/5/9/13 (of 60) | Failing cases |
-|---|---:|---:|---|
-| tilt-2p2 | 15 | 60 | |
-| quadplane | 15 | 60 | |
-| tilt-tri | 15 | 60 | |
-| tilt-quad | 15 | 60 | |
-| tiltwing-tandem | 13 | 53 | back-transition stall in wind; mass +15 % |
-| osprey | 13 | 49 | downwind front transition; CG ±3 cm |
-| tailsitter-quad | 11 | 49 | back transition in wind; CG forward and bias, one seed each |
-| **Total** | **97 / 105** | **391 / 420** | |
+**Result status (since the audit, PHYSICS.md §12).** Every run now gets one status: NUMERIC, SOLVER, DOMAIN, FAIL, LIMIT or PASS.
+- A run that meets every mission criterion but breaks an operational limit is LIMIT, not a pass. Operational limits are battery current, voltage, charge and temperature, brownout, tilt-servo overload and prop strike; the structural load-factor check counts the same way.
+- DOMAIN-only runs are counted both ways (D-G1).
+- The vortex-ring gate uses the descent ratio averaged over 20 rotor revolutions (D-G1b).
+
+The matrix files carry their provenance; `node scripts/validate.js --check` reports when they are stale.
+
+**Seed-0 matrix with the audit fixes**, at the time of writing (`validation/mission-matrix.md`, generated 2026-12-23):
+- 64 of 105 runs PASS (strict) and 84 of 105 with the 20 DOMAIN-only runs counted as passes. 87 of 105 meet the mission criteria, and 4 broke an operational limit or the load-factor limit.
+- **tilt-2p2, quadplane, tilt-tri, tilt-quad:** the three wind cases and the 90° gust case are DOMAIN, from time-averaged vortex-ring exposure; the mission criteria pass. The -10 °C case is LIMIT (`batt-voltage-floor`) for tilt-2p2, quadplane and tilt-quad.
+- **tailsitter-quad:** FAIL in head wind and crosswind (back-transition balloon and stall).
+- **osprey:** FAIL downwind and in the CG cases.
+- **tiltwing-tandem:** FAIL in every case except the two gust cases, all with back-transition stall.
+
+The file is authoritative, and the campaign regenerates it. [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md) gives the scored comparison of the three main designs.
+
+**Before the audit fixes** (superseded, for reference only): 97 of 105 seed-0 runs and 391 of 420 four-seed runs passed. At that time there was no status gating, the wind estimate was a lagged copy of the true wind, and the battery current limit was not enforced.
 
 Limits of this evidence:
 
-- Passing is in simulation, against this plant model and these error models. No hardware-in-the-loop or flight data.
+- Passing is in simulation, against this plant model and these error models. There is no hardware-in-the-loop or flight data.
 - Four turbulence seeds are a small sample.
-- Turbulence is uniform over the airframe, and there are no failure cases.
+- Turbulence is uniform over the airframe.
+- Rotor and servo faults can be injected (PHYSICS.md §10), but the matrix has no failure cases; the campaign flies them separately.
 - Several protections were developed against the failures this matrix found, so the matrix is not an independent test of them.
-- The osprey forward-CG case departs in the front transition on all four seeds (the quad-chute aborts it); the aft-CG case touches down at 16–19° tilt against a 15° limit.
+- **Missing controller functions:**
+  - there is no sideslip or lateral-acceleration loop: after a motor failure, sideslip drifts to wherever the transient leaves it;
+  - there is no wind estimate in hover;
+  - the fixed-wing entry can pull up hard (up to about 2.4 g has been seen);
+  - stage-2 differential thrust cannot raise the collective.
+- The osprey forward-CG case departed in the front transition on all four seeds before the audit (the quad-chute aborted it). The aft-CG case touched down at 16–19° tilt against a 15° limit.

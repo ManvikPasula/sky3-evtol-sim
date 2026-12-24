@@ -15,6 +15,10 @@
 // second (that is how src/control/controller.js consumes it; SPEC §4.5 says rad/s — see report).
 //
 // DESIGN FRAME (datum): FRD axes, origin at the (front) wing root quarter-chord on the centreline.
+// TILT-RANGE RULE (prop strike, audit G-list / placement plan F7): every tilting rotor's servo limits lie inside its
+// strike-free range — the whole-degree range in which the rotor disc keeps ≥ 10 mm (builder TILT_STRIKE_MARGIN) from booms,
+// wing, tail, fuselage, gear and the other rotors' pods at every angle (src/vehicle/builder.js tiltClearanceSweep, 0.5° steps;
+// model.derived.propClearance.tilt, SKY3-012). A limit beyond it is set to the bound of that range (comment "TILT-RANGE RULE").
 // Rotor hub positions are given in the servo δ = 0 pose: tilt-rotors → hover pose (axis up), tilt-wing
 // rotors → cruise pose (axis forward, wing at δ = 0). Rotor groups with `mount: 'boom'` take their lateral
 // position from `booms.y` (so moving the booms moves the rotors, fins and H-tail with them).
@@ -39,10 +43,19 @@ export const AIRFOILS = {
   NACA0009: { name: 'NACA 0009', cl0: 0.0, cla: 5.5, clmax: 0.85, cd0: 0.0110, cm0: 0.0, tc: 0.09 },
 };
 
-/** Motors — research 05 §4 / 01 §4.2 ([S] T-Motor listings; I0 mostly [M]). Imax = continuous/180 s rating. */
+/**
+ * Motors — research 05 §4 / 01 §4.2 ([S] T-Motor listings; I0 mostly [M]). Imax = continuous/180 s rating.
+ * R_m (D-G2 + review, docs/PARAMETER_SET.md §11): one rule for every motor family — each winding takes its own listed
+ * value where two listed windings of the same stator agree with R ∝ Kv⁻² (same stator and slot fill) within 10 %; a
+ * listing that agrees with no other winding is treated as a copy error. MN501-S: KV300 63 mΩ and KV360 45 mΩ (the
+ * per-variant table of Electric Wingman, KV300 63 also Aerokart / HeliEngadin / UpgradeRC; 63·(300/360)² = 43.8 ≈ 45);
+ * the T-Motor store's 45 mΩ on the KV300 page duplicates its KV360 page, KV240 85 mΩ (unused) agrees with neither
+ * (Kv⁻² from the pair: ≈ 100 mΩ). MN505-S: KV320 38 mΩ (DrUAV listing; KV260 58 mΩ × (260/320)² = 38.3; the 28 mΩ
+ * listing agrees with no other winding); AT3520 KV550 31 mΩ (T-Motor, consistent listings). Bench: 4-wire R_m.
+ */
 export const MOTORS = {
-  'MN501-S KV300': { name: 'T-Motor MN501-S KV300', Kv: 300, Rm: 0.045, I0: 1.0, Imax: 40, mass: 0.170 },
-  'MN501-S KV360': { name: 'T-Motor MN501-S KV360', Kv: 360, Rm: 0.031, I0: 1.2, Imax: 45, mass: 0.170 },
+  'MN501-S KV300': { name: 'T-Motor MN501-S KV300', Kv: 300, Rm: 0.063, I0: 1.0, Imax: 40, mass: 0.170 },
+  'MN501-S KV360': { name: 'T-Motor MN501-S KV360', Kv: 360, Rm: 0.045, I0: 1.2, Imax: 45, mass: 0.170 },
   'MN505-S KV320': { name: 'T-Motor MN505-S KV320', Kv: 320, Rm: 0.038, I0: 1.8, Imax: 55, mass: 0.225 },
   'U8 II KV190': { name: 'T-Motor U8 II KV190', Kv: 190, Rm: 0.048, I0: 1.0, Imax: 55, mass: 0.277 },  // Imax [M]: 180 s rating assumed like MN505-S class
   'AT3520 KV550': { name: 'T-Motor AT3520 KV550', Kv: 550, Rm: 0.031, I0: 1.5, Imax: 60, mass: 0.221 },
@@ -73,7 +86,10 @@ export const PROPS = {
   '14x8.5 E': prop('14×8.5 APC E (pusher)', 14, 8.5, { style: 'apcE', chordRatio75: 0.1285, taper: 0.16, mass: 0.035, J: 4.1e-4, fold: false }),
 };
 
-/** Molicel INR-21700-P45B (4.5 Ah, 16.2 Wh, 70 g, ≤15 mΩ DCR, 45 A) — research 05 §3 / 01 §5.1. */
+/**
+ * Molicel INR-21700-P45B (4.5 Ah, 16.2 Wh, 70 g, ≤15 mΩ DCR, 45 A) — research 05 §3 / 01 §5.1. Pack overhead 10 %:
+ * 24 × 70 g × 1.10 = 1.848 kg, within 1 % of a vendor-built 6S4P P45B pack (≈ 1.834 kg; D-G2, docs/PARAMETER_SET.md).
+ */
 const P45B = { chemistry: 'liion', cellName: 'Molicel INR-21700-P45B', cellAh: 4.5, cellR0: 0.015, cellMass: 0.070, cutoffPerCell: 3.0, maxCellA: 45, overheadFrac: 0.10 };
 
 /** Structure rules [M] (research 05 §5.1). */
@@ -111,9 +127,11 @@ const transition = (o = {}) => ({
 });
 
 // Main 2.5 m wing (research 05 §2.1): 0.80 m constant-chord centre section + 2 × 0.85 m tapered outer panels.
+// Oswald e 0.87: the strip model's e calibrated against the Weissinger lifting line + Kroo fuselage and viscous terms at the
+// cruise C_L (audit F14, docs/verification/lifting-line.md; adopted by D-G2, docs/PARAMETER_SET.md; was 0.80).
 const WING_MAIN = {
   span: 2.50, rootChord: 0.31, tipChord: 0.22, centerSpan: 0.80, sweepC4: 0, dihedral: 2 * DEG, incidence: 2 * DEG,
-  x: 0, z: 0, panels: 3, strips: 10, airfoil: { ...AIRFOILS.SD7062 }, clmaxFactor: 0.92, e: 0.80, eta: 1,
+  x: 0, z: 0, panels: 3, strips: 10, airfoil: { ...AIRFOILS.SD7062 }, clmaxFactor: 0.92, e: 0.87, eta: 1,
   aileron: { label: 'aileron', start: 0.44, end: 0.92, chord: 0.25, max: 20 * DEG },
   flap: null, tilt: null,
 };
@@ -134,7 +152,7 @@ export const PRESETS = [
     id: 'tilt-2p2', name: '2+2 tilt-rotor (MAIN)', config: 'tilt-2p2', vtolType: 'tiltrotor', recommended: true,
     summary: 'Two front rotors on tilting pods at the boom tips (16×10 cruise-biased props) vector forward for cruise; ' +
       'two larger rear lift rotors (20×6.5) stop and index fore-aft. 2.5 m 3-piece wing, twin booms, H-tail. ' +
-      'Recommended for study: lowest cruise power of the set (≈ 218 W at 17 m/s incl. 30 W avionics, sim trim; narrowly ' +
+      'Recommended for study: lowest cruise power of the set (≈ 222 W at 17 m/s incl. 30 W avionics, sim trim; narrowly ' +
       'ahead of the quadplane and tailsitter) with good hover authority and a robust vectored-thrust transition.',
     pros: [
       'Wide CG range: the CG sits between the two rotor rows (payload swap tolerant, SKY3-007/017)',
@@ -164,7 +182,7 @@ export const PRESETS = [
       tilt: {
         label: 'Front tilt rotors', role: 'tilt', layout: 'pair', mount: 'boom', axis: 'up', x: 0.70, z: -0.06,
         spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('16x10 folding'), motor: motor('MN501-S KV360'),
-        tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -20 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },
+        tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -15 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },   // min: TILT-RANGE RULE (strike −16°, contact −19°)
       },
       lift: {
         label: 'Rear lift rotors', role: 'lift', layout: 'pair', mount: 'boom', axis: 'up', x: -0.54, z: -0.06,
@@ -173,7 +191,7 @@ export const PRESETS = [
         spinRight: -1, fwMode: 'off', escEff: 0.95, prop: propOf('20x6.5 lift'), motor: motor('MN501-S KV360'), tilt: null,
       },
     },
-    battery: { ...P45B, S: 6, P: 4, x: -0.185, z: 0.08 },
+    battery: { ...P45B, S: 6, P: 4, x: -0.1859, z: 0.08 },   // x re-balanced to the previous static margin (D-G2)
     payload: { x: 0.06, z: 0.075, bay: [0.32, 0.20, 0.12] },
     avionics: { x: 0.36, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.40, y: null, yRear: null, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
@@ -208,7 +226,7 @@ export const PRESETS = [
     structure: { ...STRUCTURE, wingFactor: 1.40, tiltExtra: 0.05 },
     servo: { ...SERVO },
     wing: {
-      ...deep(WING_MAIN), span: 2.40, rootChord: 0.30, tipChord: 0.28, centerSpan: 0.80, dihedral: 0, e: 0.82,
+      ...deep(WING_MAIN), span: 2.40, rootChord: 0.30, tipChord: 0.28, centerSpan: 0.80, dihedral: 0, e: 0.87,   // F14 lifting line e_cal 0.868 (was 0.82)
       aileron: { label: 'aileron', start: 0.40, end: 0.94, chord: 0.25, max: 20 * DEG },
       flap: { label: 'flap', start: 0.08, end: 0.38, chord: 0.25, max: 30 * DEG },
     },
@@ -226,7 +244,7 @@ export const PRESETS = [
         tilt: { hinge: 'pitch', pivotOffset: 0.17, min: -15 * DEG, max: 105 * DEG, hover: 0, cruise: 90 * DEG, rate: 60 * DEG, tau: 0.06, allocate: true },
       },
     },
-    battery: { ...P45B, S: 8, P: 3, x: 0.15, z: 0.08 },
+    battery: { ...P45B, S: 8, P: 3, x: 0.1499, z: 0.08 },   // x re-balanced to the previous static margin (D-G2)
     payload: { x: -0.12, z: 0.075, bay: [0.32, 0.20, 0.12] },
     avionics: { x: 0.36, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.35, y: 0.30, yRear: null, z: 0.25, points: null, extra: [[-0.02, 1.20, 0.12]], deflection: 0.015, zeta: 0.6, mu: 0.5 },
@@ -277,7 +295,7 @@ export const PRESETS = [
         spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('14x8.5 E'), motor: motor('AT3520 KV550'), tilt: null,
       },
     },
-    battery: { ...P45B, S: 6, P: 4, x: 0.15, z: 0.08 },
+    battery: { ...P45B, S: 6, P: 4, x: 0.1491, z: 0.08 },   // x re-balanced to the previous static margin (D-G2)
     payload: { x: -0.10, z: 0.075, bay: [0.32, 0.20, 0.12] },
     avionics: { x: 0.37, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.30, y: null, yRear: null, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
@@ -319,7 +337,7 @@ export const PRESETS = [
       tilt: {
         label: 'Front tilt rotors', role: 'tilt', layout: 'pair', mount: 'boom', axis: 'up', x: 0.42, z: -0.06,
         spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('20x10 folding'), motor: motor('MN505-S KV320'),
-        tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -20 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },
+        tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -12 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },   // min: TILT-RANGE RULE (strike −13°, contact −15.5°)
       },
       lift: {
         label: 'Rear yaw-tilt lift rotor', role: 'lift', layout: 'single', mount: 'tailBoom', axis: 'up', x: -0.85, y: 0, z: -0.06,
@@ -327,7 +345,7 @@ export const PRESETS = [
         tilt: { hinge: 'roll', pivotOffset: 0.06, min: -25 * DEG, max: 25 * DEG, hover: 0, cruise: 0, rate: 120 * DEG, tau: 0.04, allocate: true },
       },
     },
-    battery: { ...P45B, S: 6, P: 4, x: 0.13, z: 0.08 },
+    battery: { ...P45B, S: 6, P: 4, x: 0.1291, z: 0.08 },   // x re-balanced to the previous static margin (D-G2)
     payload: { x: -0.11, z: 0.075, bay: [0.32, 0.20, 0.12] },
     avionics: { x: 0.37, z: 0.04, powerW: 30 },
     gear: { xFront: 0.20, xRear: -0.55, y: 0.45, yRear: 0.25, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
@@ -362,7 +380,8 @@ export const PRESETS = [
     wing: {
       // washout −3° at the tip (research 05 §5.2): with the 18° sweep it gives the wing a nose-up C_m0 ≈ +0.02
       span: 2.10, rootChord: 0.42, tipChord: 0.21, centerSpan: 0.24, sweepC4: 18 * DEG, dihedral: 0, incidence: 0, washout: -3 * DEG,
-      x: 0, z: 0, panels: 3, strips: 10, airfoil: { ...AIRFOILS.MH45 }, clmaxFactor: 0.90, e: 0.78, eta: 1,
+      // e 0.91: F14 lifting-line calibration at the cruise C_L (e_cal 0.914; D-G2, was 0.78)
+      x: 0, z: 0, panels: 3, strips: 10, airfoil: { ...AIRFOILS.MH45 }, clmaxFactor: 0.90, e: 0.91, eta: 1,
       aileron: { label: 'elevon', start: 0.40, end: 0.97, chord: 0.25, max: 25 * DEG }, flap: null, tilt: null,
     },
     tail: {
@@ -494,15 +513,15 @@ export const PRESETS = [
       tiltFront: {
         label: 'Front tilt rotors', role: 'tilt', layout: 'pair', mount: 'boom', axis: 'up', x: 0.47, z: -0.06,
         spinRight: 1, fwMode: 'thrust', escEff: 0.95, prop: propOf('18x11 folding'), motor: motor('MN505-S KV320'),
-        tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -20 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },
+        tilt: { hinge: 'pitch', pivotOffset: 0.05, min: -14 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },   // min: TILT-RANGE RULE (strike −14.5°, contact −17°)
       },
       tiltRear: {
         label: 'Rear tilt rotors (pusher)', role: 'tilt', layout: 'pair', mount: 'boom', axis: 'up', pusher: true, x: -0.56, z: 0.08,
         spinRight: -1, fwMode: 'off', escEff: 0.95, prop: propOf('18x8 folding'), motor: motor('MN505-S KV320'),
-        tilt: { hinge: 'pitch', pivotOffset: -0.05, min: -20 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },
+        tilt: { hinge: 'pitch', pivotOffset: -0.05, min: -9 * DEG, max: 100 * DEG, hover: 0, cruise: 90 * DEG, rate: 90 * DEG, tau: 0.05, allocate: true },   // min: TILT-RANGE RULE (strike −9.5°, contact −12°)
       },
     },
-    battery: { ...P45B, S: 6, P: 4, x: 0.16, z: 0.08 },
+    battery: { ...P45B, S: 6, P: 4, x: 0.1588, z: 0.08 },   // x re-balanced to the previous static margin (D-G2)
     payload: { x: -0.10, z: 0.075, bay: [0.32, 0.20, 0.12] },
     avionics: { x: 0.37, z: 0.04, powerW: 30 },
     gear: { xFront: 0.30, xRear: -0.25, y: null, yRear: null, z: 0.25, points: null, extra: [], deflection: 0.015, zeta: 0.6, mu: 0.5 },
