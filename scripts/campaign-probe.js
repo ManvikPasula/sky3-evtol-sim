@@ -530,12 +530,12 @@ export async function main(argv = process.argv.slice(2)) {
   out.g9Heading = h;
   const dn = (d, dir) => (d === 'tailsitter-quad' ? DIR_NAME_TS[dir] : DIR_NAME[dir]);
   md.push('## 3. Heading approximation from the existing G9 records (no new flights)', '',
-    'G9 hover-gust flights hold a fixed heading (no weathervane during the take-off and the hold). Wind from 0° = onto the nose of tilt-2p2 / quadplane and onto the BELLY of the tailsitter (broadside); 90° = from the side (tailsitter: along the span, edge-on); 180° = from behind (tailsitter: onto its back, broadside). Success = finished, no crash, controller hold error < 2 m; k/n pooled over gusts 0 / 3.5 / 6 m/s and seeds 0 / 5.', '',
+    `G9 hover-gust flights hold a fixed heading (no weathervane during the take-off and the hold). Wind from 0° = onto the nose of tilt-2p2 / quadplane and onto the BELLY of the tailsitter (broadside); 90° = from the side (tailsitter: along the span, edge-on); 180° = from behind (tailsitter: onto its back, broadside). Success = finished, no crash, controller hold error < 2 m; k/n pooled over gusts 0 / 3.5 / 6 m/s and seeds ${C.G9_SEEDS.join(' / ')}.`, '',
     mdTable(['design', 'wind m/s', ...h.dirs.map((d) => `from ${d}°`)], C.DESIGNS.flatMap((d) => h.winds.map((w) => [C.DESIGN_SHORT[d], `${w}`, ...h.dirs.map((dir) => { const c = h.table[d][w][dir]; return c.n ? `${c.k}/${c.n} ${dn(d, dir)}` : '·'; })]))), '',
-    '**Hold envelope** (largest wind with ≥ 2/3 of the seeds — 2/2 — holding < 2 m at every wind up to it), per gust amplitude:', '',
+    `**Hold envelope** (largest wind with ≥ 2/3 of the seeds — with ${C.G9_SEEDS.length} seeds ${Math.ceil(C.G9_SEEDS.length * C.RULES.envelopePass - 1e-9)}/${C.G9_SEEDS.length} — holding < 2 m at every wind up to it), per gust amplitude:`, '',
     mdTable(['design', 'pre-declared orientation', ...h.gusts.flatMap((A) => [`gust ${A}: campaign (all 3 directions)`, `gust ${A}: pre-declared orientation`, `gust ${A}: best of 3`])],
       C.DESIGNS.map((d) => [C.DESIGN_SHORT[d], `${G9_HEADING[d]}° (${dn(d, G9_HEADING[d])})`, ...h.gusts.flatMap((A) => { const e = h.env[d][A]; const f = (x) => (x == null ? '< 0' : `${x}`); return [f(e.all), f(e.designated), f(e.best)]; })])), '',
-    'APPROXIMATION: this assumes the aircraft can turn to and hold that orientation (a weathervane / heading-optimised hover that this controller does not have in the take-off and hover hold) and that its take-off climb in that orientation behaves like the G9 run flown from that direction. "Best of 3" picks the best direction per cell after the fact (optimistic, n = 2 per cell).', '');
+    `APPROXIMATION: this assumes the aircraft can turn to and hold that orientation (a weathervane / heading-optimised hover that this controller does not have in the take-off and hover hold) and that its take-off climb in that orientation behaves like the G9 run flown from that direction. "Best of 3" picks the best direction per cell after the fact (optimistic, n = ${C.G9_SEEDS.length} per cell).`, '');
 
   // climb-away counts (campaign records)
   const caG = {};

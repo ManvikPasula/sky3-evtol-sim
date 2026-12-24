@@ -417,7 +417,7 @@ Measure first: thrust and current on the real motor/prop/pack (the MN501-S windi
 - The one-at-a-time sensitivities are first-order and applied to all designs together; the design-specific input uncertainty is in [uncertainty/](uncertainty/README.md) and leaves the energy order of the top three unresolved.
 - Numerical convergence of the flown numbers is in [verification/convergence.md](verification/convergence.md) (energy within 0.15 % at the 2 ms step), control authority in [verification/control-authority.md](verification/control-authority.md).
 
-See the [README limitations](../README.md#known-limitations) and [PHYSICS.md §10](PHYSICS.md#10-fidelity-and-limitations) for model simplifications.
+See the [README limitations](../README.md#known-limitations) and [PHYSICS.md §14](PHYSICS.md#14-fidelity-and-limitations) for model simplifications.
 
 ## Reproducing
 

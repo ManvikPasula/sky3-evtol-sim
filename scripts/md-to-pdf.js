@@ -249,7 +249,10 @@ export function renderMarkdown(md, opts = {}) {
           out.push(`<figure>${inline(im)}${alt ? `<figcaption>${inline(alt)}</figcaption>` : ''}</figure>`);
         }
       } else {
-        out.push(`<p>${inline(text).replace(/ {2,}$/, '')}</p>`);
+        // A paragraph that is only bold text (a run-in heading) or that ends with ':' (a lead-in to a list or
+        // table) is kept on the same page as the block after it.
+        const keep = /^\*\*[^*]+\*\*$/.test(text) || /:\s*$/.test(text);
+        out.push(`<p${keep ? ' class="keep-next"' : ''}>${inline(text).replace(/ {2,}$/, '')}</p>`);
       }
     }
     return out.join('\n');
@@ -272,6 +275,7 @@ h2 { font-size: 14pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 1p
 h3 { font-size: 11.5pt; margin: 13pt 0 4pt; break-after: avoid; }
 h4, h5, h6 { font-size: 10pt; margin: 10pt 0 3pt; break-after: avoid; }
 p { margin: 0 0 6.5pt; orphans: 3; widows: 3; }
+p.keep-next { break-after: avoid; }
 a { color: var(--accent); text-decoration: none; }
 strong { font-weight: 650; }
 code { font-family: 'DejaVu Sans Mono', 'Liberation Mono', Consolas, monospace; font-size: 0.88em; background: #f4f4f4; padding: 0 2px; border-radius: 2px; }
@@ -287,6 +291,8 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 12pt 0; }
 table { border-collapse: collapse; width: 100%; margin: 4pt 0 9pt; font-size: 8.1pt; line-height: 1.3; break-inside: auto; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
+tbody tr:first-child { break-after: avoid; }
+tbody tr:last-child { break-before: avoid; }
 th, td { border: 1px solid var(--rule); padding: 2.6pt 4pt; vertical-align: top; text-align: left; }
 th { background: var(--head); font-weight: 650; }
 tbody tr:nth-child(even) td { background: #fbfbfb; }

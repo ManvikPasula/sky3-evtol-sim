@@ -5,7 +5,7 @@ A browser-based 6-DOF physics and flight-control simulator for the Stanford Stud
 **Nothing here has been validated against bench or flight data from team hardware.** Use it to compare designs and to decide what to measure next.
 
 **Design comparison:**
-- [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md) compares tilt-2p2, quadplane and tailsitter-quad with the physics-audit fixes and the best-estimate parameter set. The campaign writes this report.
+- [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md) ([PDF](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.pdf)) is the current comparison of tilt-2p2, quadplane and tailsitter-quad, with the physics-audit fixes and the best-estimate parameter set. It is written from the campaign-3 data in [docs/campaign-updated/](docs/campaign-updated/README.md) (2,924 runs in 17 scenario groups).
 - [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md) is the pre-audit comparison (1,613 runs in 13 scenario groups), kept as the historical record. Its numbers are superseded.
 
 ## What changed (physics audit)
@@ -212,7 +212,7 @@ Pass counts are reported with DOMAIN-only runs counted both as fail and as pass.
 - **osprey:** fails downwind and in the CG cases.
 - **tiltwing-tandem:** fails all cases except the two gust cases, with back-transition stall.
 
-The four-seed robustness matrix is being regenerated. The pre-audit totals (97/105 and 391/420) were produced without status gating, with a wind estimate copied from the true wind and with no battery current limit; they are superseded. See [mission-matrix.md](docs/validation/mission-matrix.md) and [robustness-seeds.md](docs/validation/robustness-seeds.md). Pass criteria, statuses and provenance are stated at the top of each.
+The four-seed robustness matrix (seeds 0 / 5 / 9 / 13, 420 runs) gives 248/420 strict passes, 334/420 with the DOMAIN-only runs counted as passes and 344/420 on the mission criteria alone. The pre-audit totals (97/105 and 391/420) were produced without status gating, with a wind estimate copied from the true wind and with no battery current limit; they are superseded. See [mission-matrix.md](docs/validation/mission-matrix.md) and [robustness-seeds.md](docs/validation/robustness-seeds.md). Pass criteria, statuses and provenance are stated at the top of each.
 
 ## Known limitations
 
@@ -254,7 +254,7 @@ The four-seed robustness matrix is being regenerated. The pre-audit totals (97/1
 
 ## Documentation
 
-- [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md): three-design comparison with the physics-audit fixes and the best-estimate parameter set (written by the campaign)
+- [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md) ([PDF](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.pdf)): current three-design comparison with the physics-audit fixes and the best-estimate parameter set, written from the campaign-3 data
 - [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md): pre-audit three-design comparison (tilt-2p2, quadplane, tailsitter-quad), kept as the historical record
 - [docs/PHYSICS_AUDIT.md](docs/PHYSICS_AUDIT.md) and [docs/PHYSICS_AUDIT_RESPONSE.md](docs/PHYSICS_AUDIT_RESPONSE.md): the external physics audit and the finding-by-finding response
 - [docs/PARAMETER_SET.md](docs/PARAMETER_SET.md): best-estimate parameter set (decision D-G2) and its review
@@ -262,7 +262,8 @@ The four-seed robustness matrix is being regenerated. The pre-audit totals (97/1
 - [docs/DRAG_BUDGET.md](docs/DRAG_BUDGET.md): item-by-item cruise drag and power budget
 - [docs/verification/](docs/verification/): convergence, lifting-line and control-authority checks
 - [docs/uncertainty/](docs/uncertainty/README.md): paired uncertainty study, method and results
-- [docs/campaign/](docs/campaign/README.md): campaign method and pre-registered decision rules, generated results (`summary.md`, `tables.md`, `figures/`) and the unscored tailsitter tuning probe (`probe.md`)
+- [docs/campaign-updated/](docs/campaign-updated/README.md): campaign-3 on the audited physics: what changed from campaign-2 and why, run record, results (`results.jsonl`, `summary.md`, `tables.md`, `figures/`), every campaign-2 decision row against campaign-3 with its cause ([`CHANGES.md`](docs/campaign-updated/CHANGES.md)) and the re-run probe (`probe.md`)
+- [docs/campaign/](docs/campaign/README.md): campaign method and pre-registered decision rules (still in force for campaign-3), the pre-audit campaign-2 results (`summary.md`, `tables.md`, `figures/`) and the unscored tailsitter tuning probe (`probe.md`)
 - [docs/TRADE_STUDY.md](docs/TRADE_STUDY.md): method, results and decision guide
 - [docs/SPEC.md](docs/SPEC.md): conventions and module interfaces
 - [docs/PHYSICS.md](docs/PHYSICS.md): physics models, analyses on the plant, result status and scoring, fidelity limits
