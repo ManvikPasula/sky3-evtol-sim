@@ -301,7 +301,7 @@ The pack is 6S4P Molicel P45B (`cellR0` 15 mΩ, 4.5 Ah, 45 A continuous). Comput
 | Discharge limit | 180 A continuous, enforced |
 | Hover current per cell (best estimate, §13) | tilt-2p2 39.2 A, quadplane 33.3 A, tailsitter 31.1 A |
 
-The cooling coefficient (`h = 15 W/m²K`) is an assumption. Before the audit, the trade study showed that the -10 °C pre-warmed endurance verdict of osprey and tiltwing-tandem (SKY3-008, 45 min) depends on it. That study is being regenerated with the audit fixes; see `trade-study/results.md` once it is.
+The cooling coefficient (`h = 15 W/m²K`) is an assumption. The trade study regenerated with the audit fixes shows that the −10 °C pre-warmed endurance verdict of osprey (42.8 min) and tiltwing-tandem (44.6 min) against SKY3-008 (45 min) depends on it: the tilt-wing passes with an enclosed bay (hA × 0.5), the Osprey only with an insulated pack (hA × 0.25); see [TRADE_STUDY.md, pack cooling assumption](TRADE_STUDY.md#pack-cooling-assumption-ha).
 
 Tests:
 - `tests/battery.test.js`: OCV tables, label energy, cold derate and resistance, sag, worked example, thermal.

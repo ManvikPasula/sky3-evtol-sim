@@ -4,7 +4,7 @@
 **Code assessed:** `f834703` plus the uncommitted remediation tree as of 2026-12-23 11:40 UTC. **Nothing is committed yet.** Every claim below was checked against that tree, not copied from the engineers' reports. Where a report and the code disagree, this document gives what the code does now.
 **Tests on that tree:** full `npm test` gave 554 tests, 553 pass. The one failure is the expected golden spot check: `tests/integration.test.js`, tilt-2p2 'gust' against `docs/validation/mission-matrix.json`, which has to be regenerated. One test was added after that run (§7, C1), so the suite now has 555.
 **Purpose:** for each finding, this document gives the verdict, what was done, before→after evidence for the three main designs, and the disposition. It closes with the audit's exit gates and decision matrix, and a prioritised list of what is still missing before the simulator should drive the tilt-2p2 / quadplane / tailsitter-quad decision.
-**Update (2026-12-23, after the lead decisions):** the reviewed tree was committed as `19ed725` (12:00 UTC). The lead decisions and most of the §7.2 gaps were then implemented on top of it (uncommitted at the time of this update). §1–§8 are kept as the review of the 11:40 tree. [§0](#0-status-after-the-lead-decisions-update) gives what has changed since, and short *Update* notes in the body point to it.
+**Update (2026-12-23, after the lead decisions):** the reviewed tree was committed as `19ed725` (12:00 UTC). The lead decisions and most of the §7.2 gaps were then implemented on top of it (uncommitted at the time of this update). §1–§8 are kept as the review of the 11:40 tree. [§0](#0-status-after-the-lead-decisions-update) gives what has changed since, and short *Update* notes in the body point to it. [§0.5](#05-status-at-the-updated-comparison-2026-12-24) gives the status when the updated design comparison was committed.
 
 How to read it:
 - Values are listed **tilt-2p2 / quadplane / tailsitter-quad** unless stated.
@@ -114,6 +114,20 @@ Measured on this tree (`node scripts/authority.js --designs main`):
 The fix is to wrap `wrench` in the same way. It adds the body-frame d'Alembert force to `Fbody` when the external force is non-zero. With it, the screen is bit-identical to a run without the light path, apart from provenance and timing.
 
 The authority numbers in §2 F16, §6.1 and §7.2 G8 are from 11:50, before the light path existed. They will be replaced when `docs/verification/control-authority.*` is regenerated after the fix.
+
+### 0.5 Status at the updated comparison (2026-12-24)
+
+The lead-decision tree was committed as `d51dd7e` (2026-12-24, 01:21 UTC). This table was checked on the tree committed with the updated comparison, which changes nothing under `src/` or in `scripts/validate.js` relative to `d51dd7e`. It supersedes the matching rows of §0.2 and of the §6 exit gates.
+
+| Item | Status | Evidence |
+|---|---|---|
+| G3 | **done** | `docs/validation/robustness-seeds.*` regenerated (seeds 0 / 5 / 9 / 13, 420 runs): 248/420 strict PASS, 334/420 with the DOMAIN-only runs counted as passes, 344/420 on the mission criteria ([VALIDATION.md](VALIDATION.md)). |
+| G5 / G16 | **done** | Result-preserving speed-ups are in `d51dd7e`. The §0.4 regression is fixed: `authorityContext` wraps `wrench` with the same d'Alembert force. |
+| G8 | **done** | Campaign-3 was flown on the audited physics and the best-estimate set: 2,924 runs in 17 groups ([campaign-updated/](campaign-updated/README.md)). The comparison is [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md) ([PDF](DESIGN_COMPARISON_UPDATED_PHYSICS.pdf)). |
+| G11 | **done** | `docs/verification/convergence.*`, `control-authority.*`, `lifting-line.md`, `cruise-control.*` and `docs/DRAG_BUDGET.md` were regenerated on 2026-12-23, after the §0.4 fix. Re-running `scripts/authority.js` and `scripts/drag-budget.js` on the committed code reproduces them: the authority JSON is identical apart from timing, and the drag budget's bus powers and closures are identical. [verification/control-authority.md](verification/control-authority.md) supersedes the authority numbers in §2 F16, §6.1 and §7.2 G8. |
+| Gate A: regression suite on a pinned commit | **met** | Full suite on this tree (591 tests): 591 pass, 0 fail. That includes the golden spot check against `docs/validation/mission-matrix.json`. |
+| Gate A: recompute the baseline trade study | **met** | [trade-study/results.md](trade-study/results.md) (2026-12-24) and campaign-3. |
+| Freshness of generated results | **checked** | The committed code gives the same import-closure code hash as stored in the mission matrix, the robustness matrix, the trade study and campaign-3 (`campaign-3-ff53b23bee4c`). The cruise-control check and the uncertainty study carry an older hash. For the cruise-control check, the only differing files are `src/physics/motor.js` and `src/sim/faults.js`, and they changed only in comments and an error message. The uncertainty study also differs in `scripts/validate.js` and `scripts/uncertainty-study.js`. Re-evaluating its nominal point and 4 of its 512 draws with the committed code reproduced all 210 stored values exactly. |
 
 ---
 
