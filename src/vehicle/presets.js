@@ -34,6 +34,7 @@
 // fuselages ≤ 1.05 m, booms split at the wing.
 
 import { DEG } from '../core/math.js';
+import { splitPresetId, applyPlacement, bindPlacementBase } from './placements.js';
 
 // ------------------------------------------------------------------------------------------ libraries
 /** Airfoils (2-D section data, Re ≈ 3·10⁵) — research 02 §2 / 05 §2.1. tc = thickness/chord. */
@@ -532,12 +533,18 @@ export const PRESETS = [
 
 export const PRESET_IDS = PRESETS.map((p) => p.id);
 
-/** Deep copy of a preset's parameter object (safe to edit). */
+/**
+ * Deep copy of a preset's parameter object (safe to edit). 'tilt-2p2@<placement>' returns the tilt-2p2 copy with that
+ * motor placement applied (src/vehicle/placements.js, placement study E7).
+ */
 export function getPreset(id) {
-  const p = PRESETS.find((q) => q.id === id);
-  if (!p) throw new Error(`getPreset: unknown preset '${id}' (known: ${PRESET_IDS.join(', ')})`);
-  return JSON.parse(JSON.stringify(p));
+  const { base, placement } = splitPresetId(id);
+  const p = PRESETS.find((q) => q.id === base);
+  if (!p) throw new Error(`getPreset: unknown preset '${base}' (known: ${PRESET_IDS.join(', ')})`);
+  const copy = JSON.parse(JSON.stringify(p));
+  return placement === null ? copy : applyPlacement(copy, placement, { props: PROPS });
 }
+bindPlacementBase(getPreset, PROPS);
 
 /** Lightweight list for pickers/cards. */
 export function presetCards() {

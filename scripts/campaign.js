@@ -10,7 +10,8 @@
 // uncertainty study (docs/uncertainty/results.json, optional) is attached to every energy-class row of the summary.
 //
 // Scenario registry, variant builders, executors, statistics and rendering live in src/analysis/campaign.js; this file is
-// the CLI, the worker-thread pool and the resumable cache:
+// the CLI, the worker-thread pool and the resumable cache (the pool and cache helpers are exported for the placement study's
+// driver, scripts/placement-campaign.js, which runs its specs through this file's workers):
 //   * every run has a stable key = hash(code version tag, design, variant, method, env, mission, seed, sensors, faults,
 //     plant, maxTime, steady, and — only when set — modelForm / initial charge state); its result is stored in <cache>/<key>.json the moment it finishes, so an interrupted
 //     campaign resumes where it stopped. The code version tag = CAMPAIGN_VERSION + a hash of the simulator / analysis
@@ -108,13 +109,13 @@ export function loadUncertainty(file) {
   try { return C.reduceUncertainty(JSON.parse(fs.readFileSync(path.resolve(ROOT, file), 'utf8'))); } catch { return null; }
 }
 
-const mmss = (s) => { if (!Number.isFinite(s) || s < 0) return '--:--'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+export const mmss = (s) => { if (!Number.isFinite(s) || s < 0) return '--:--'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
 
-function cachePath(dir, key) { return path.join(dir, `${key}.json`); }
-function readCache(dir, key) {
+export function cachePath(dir, key) { return path.join(dir, `${key}.json`); }
+export function readCache(dir, key) {
   try { const j = JSON.parse(fs.readFileSync(cachePath(dir, key), 'utf8')); return j && j.metrics ? j : null; } catch { return null; }
 }
-function writeCache(dir, spec, res) {
+export function writeCache(dir, spec, res) {
   const tmp = cachePath(dir, `${spec.key}.${process.pid}.tmp`);
   fs.writeFileSync(tmp, JSON.stringify({ key: spec.key, fields: C.keyFields(spec), group: spec.group, scenario: spec.scenario, wallS: res.wallS, metrics: res.metrics }));
   fs.renameSync(tmp, cachePath(dir, spec.key));
@@ -124,7 +125,7 @@ function writeCache(dir, spec, res) {
  * Run specs on a worker pool (nWorkers ≥ 1) or inline (0); onResult(spec, res) per finished run. Longest first.
  * Resolves when all are done. Workers are terminated on completion or failure.
  */
-async function runPool(specs, nWorkers, onResult) {
+export async function runPool(specs, nWorkers, onResult) {
   const jobs = [...specs].sort((a, b) => b.cost - a.cost);
   if (nWorkers <= 0) {
     const { evaluateRun } = await import('./validate.js');

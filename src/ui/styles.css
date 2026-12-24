@@ -552,3 +552,67 @@ canvas.xy { display: block; width: 100%; height: 100%; border-radius: 6px; }
   .an-grid { grid-template-columns: minmax(0, 1fr); }
   .an-card, .an-card > * { min-width: 0; }
 }
+
+/* ------------------------------------------------------------------ tilt-2p2 motor-placement study (PLAN.md §6) */
+.badge-crit { margin-left: 6px; min-width: 18px; text-align: center; }
+.badge-crit.crit-p { background: #0c2a44; color: #7dd3fc; border: 1px solid #1d4f7a; }
+.badge-crit.crit-m { background: #0f3324; color: #86efac; border: 1px solid #1d6b3c; }
+.badge-crit.crit-pm { background: #2a1846; color: #d8b4fe; border: 1px solid #5b3a8a; }
+.badge-crit.crit-ref { background: #1e293b; color: var(--text2); border: 1px solid var(--border2); }
+.badge-mod { background: #3b2a06; color: #fbbf24; border: 1px solid #6b4c0c; }
+.placement-picker #placement-select { width: 230px; }
+.placement-picker .badge-mod { margin-left: 0; }
+.placement-panel .panel-title .badge { text-transform: none; letter-spacing: 0; }
+.placement-panel .placement-select-side { width: 100%; margin-bottom: 8px; }
+.pl-cur { display: flex; gap: 10px; align-items: flex-start; }
+.pl-thumb-cur { flex: 0 0 auto; width: 132px; height: 96px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+.pl-thumb-cur svg { display: block; width: 100%; height: 100%; }
+.pl-side { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; }
+.pl-info { min-width: 0; }
+.pl-facts { line-height: 1.35; }
+.pl-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; }
+.pl-name { font-weight: 600; color: var(--text); }
+.pl-why, .pl-summary { margin: 6px 0 0; font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
+.pl-actions { margin-top: 8px; }
+.pl-more { margin-top: 8px; }
+.pl-more > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.pl-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.pl-row { display: flex; flex-direction: column; align-items: stretch; gap: 1px; text-align: left; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text2); cursor: pointer; font: inherit; }
+.pl-row:hover { border-color: #3a4a60; background: #131b26; }
+.pl-row.on { border-color: #2f5d8f; background: #13263c; }
+.pl-row-top { display: flex; align-items: center; flex-wrap: wrap; }
+.pl-row-why { font-size: 11.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.pl-note { margin: 8px 0 0; }
+.gallery-placements { margin-top: 18px; }
+.gallery-sub h3 { margin: 0 0 4px; font-size: 15px; }
+.gallery-sub p { margin: 0 0 10px; font-size: 12px; }
+.placement-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.placement-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; min-width: 0; }
+.placement-card:hover { border-color: #3a4a60; }
+.placement-card.current { border-color: #2f5d8f; box-shadow: 0 0 0 1px #2f5d8f inset; }
+.placement-card:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.pl-thumb { background: var(--panel); border-radius: 6px; border: 1px solid var(--border); aspect-ratio: 220 / 150; }
+.pl-thumb svg { display: block; width: 100%; height: 100%; }
+.pl-meta { font-size: 11px; }
+.trade-table td .dv { display: block; font-size: 10px; line-height: 1.1; color: var(--muted); font-weight: 400; }
+.trade-table td .dv.zero { opacity: .6; }
+.set-select { max-width: 260px; }
+@media (max-width: 1699px) { .placement-picker #placement-select { width: 190px; } }
+/* with the placement picker shown the top bar needs the compact settings (and no back-end chips; the mock banner still
+   warns) up to 1680 px to stay on one row */
+@media (max-width: 1679px) {
+  .topbar:has(#placement-picker:not([hidden])) .title { font-size: 13px; }
+  .topbar:has(#placement-picker:not([hidden])) #preset-select { width: 196px; }
+  .topbar:has(#placement-picker:not([hidden])) #chip-scene,
+  .topbar:has(#placement-picker:not([hidden])) #chip-physics { display: none; }
+}
+@media (max-width: 1279px) { .topbar:has(#placement-picker:not([hidden])) .brand-text { display: none; } }
+/* the 'Motor placement' label only where the top bar keeps one row (the select's tooltip / aria label and the Vehicle-tab
+   panel title name it otherwise) */
+@media (max-width: 1799px) { .placement-picker label { display: none; } }
+@media (max-width: 600px) {
+  .preset-picker { flex-wrap: wrap; max-width: 100%; }
+  #preset-select, .placement-picker #placement-select { width: auto; max-width: calc(100vw - 90px); }
+  .placement-grid { grid-template-columns: minmax(0, 1fr); }
+  .set-select { max-width: 100%; }
+}

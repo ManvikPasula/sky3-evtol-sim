@@ -33,7 +33,7 @@
 
 import { G0 } from '../core/math.js';
 import { getPreset } from '../vehicle/presets.js';
-import { buildVehicle } from '../vehicle/builder.js';
+import { buildVehicle, tiltClearanceSweep } from '../vehicle/builder.js';
 import { createBattery } from '../physics/battery.js';
 import { Simulator, scoreRun, statusCounts } from '../sim/simulator.js';
 import { createPhysics } from '../physics/model.js';
@@ -44,14 +44,19 @@ import {
 } from './performance.js';
 import { evaluatePreset, MISSION_SENSORS } from './tradestudy.js';
 import { checkRequirements } from './requirements.js';
-import { makePlan, latinHypercube, drawValues, applyValues, REGISTRY as UNC_REGISTRY } from './uncertainty.js';
+import { makePlan, latinHypercube, drawValues, applyValues, REGISTRY as UNC_REGISTRY, commitRotorFactors, evaluateModel } from './uncertainty.js';
 import { designAuthority } from './authority.js';
+import { PLACEMENT_BASE, PLACEMENT_IDS, PLACEMENT_SENSITIVITY_IDS, PLACEMENTS, splitPresetId } from '../vehicle/placements.js';
 
 // ------------------------------------------------------------------------------------------------ constants
 /** Bump when the run executors / metric extraction change (part of every cache key, with the simulator source hash). */
 export const CAMPAIGN_VERSION = 'campaign-3';
 export const DESIGNS = Object.freeze(['tilt-2p2', 'quadplane', 'tailsitter-quad']);
-export const DESIGN_SHORT = Object.freeze({ 'tilt-2p2': 'tilt-2p2', quadplane: 'quadplane', 'tailsitter-quad': 'tailsitter' });
+export const DESIGN_SHORT = Object.freeze({
+  'tilt-2p2': 'tilt-2p2', quadplane: 'quadplane', 'tailsitter-quad': 'tailsitter',
+  // placement study (E12): 'tilt-2p2@<id>' → '<id>' (only indexed, never iterated)
+  ...Object.fromEntries([...PLACEMENT_IDS, ...PLACEMENT_SENSITIVITY_IDS].map((id) => [`${PLACEMENT_BASE}@${id}`, id])),
+});
 export const DEFAULT_SEEDS = Object.freeze([0, 5, 9]);
 /**
  * campaign-3 seed extensions (appended; the first seeds are the campaign-2 ones, so every previously scored cell keeps its
@@ -121,6 +126,7 @@ export const SCALE_LENGTH_PATHS = Object.freeze([
   'booms.y', 'booms.z', 'tailBoom.z',
   'battery.x', 'battery.z', 'payload.x', 'payload.z', 'avionics.x', 'avionics.z',
   'gear.xFront', 'gear.xRear', 'gear.y', 'gear.yRear', 'gear.z', 'mass.extraX',
+  'booms.xFront', 'mass.harnessX', 'mass.tubeX',   // placement study (E3 boom extension, F9 harness station): absent on the 7 presets
 ]);
 export const SCALE_AREA_PATHS = Object.freeze(['tail.area', 'tail.finArea']);
 
@@ -308,6 +314,8 @@ export function keyFields(spec) {
     // campaign-3: model-form switches (G15: params paths set before the build) and the initial battery state (G16); absent
     // (undefined, dropped by stableStringify) on every other run
     modelForm: spec.modelForm ?? undefined, initial: spec.initial ?? undefined,
+    // placement study (E12): model modifications of the built model (applyModelMod: pusher-wake loss); absent elsewhere
+    modelMod: spec.modelMod ?? undefined,
   };
 }
 export function runKey(spec, versionTag = CAMPAIGN_VERSION) { return hashString(`${versionTag}|${stableStringify(keyFields(spec))}`); }
@@ -319,7 +327,7 @@ export function runKey(spec, versionTag = CAMPAIGN_VERSION) { return hashString(
  * and servos); trim kinds measured (quick evaluatePreset ≈ 2.3–2.9 s; designAuthority 3–9 s).
  */
 export const COST_FLOWN_S_PER_SIM_S = Object.freeze({ 'tilt-2p2': 0.089, quadplane: 0.066, 'tailsitter-quad': 0.065 });
-export const COST_TRIM_S = Object.freeze({ design: 3.2, speeds: 2.0, basis: 3.5, thermal: 2.5, margins: 9.5 });
+export const COST_TRIM_S = Object.freeze({ design: 3.2, speeds: 2.0, basis: 3.5, thermal: 2.5, margins: 9.5, placement: 0.6, evalModel: 2.5 });
 /** Pessimistic planning factor for --list (not part of any result): the two campaign-3 quick smokes (119 runs, 2 workers;
  *  Σ run walls vs 776 s estimated) ran 1.35× (1047 s, other jobs holding the 4-core load average at ≈ 6.5) and 0.92×
  *  (718 s, load ≈ 5) of this calibration on the shared machine. */
@@ -327,7 +335,7 @@ export const COST_SHARED_FACTOR = 1.35;
 export function estimateCost(spec) {
   if (spec.method === 'trim') return COST_TRIM_S[spec.trim?.kind] ?? 3;
   const t = spec.expectSimS ?? spec.maxTime ?? 120;
-  return 0.6 + t * (COST_FLOWN_S_PER_SIM_S[spec.design] ?? 0.08) + (spec.plant?.joint ? 2 : 0);
+  return 0.6 + t * (COST_FLOWN_S_PER_SIM_S[spec.design] ?? COST_FLOWN_S_PER_SIM_S[splitPresetId(spec.design).base] ?? 0.08) + (spec.plant?.joint ? 2 : 0);
 }
 
 /**
@@ -338,7 +346,7 @@ export function estimateCost(spec) {
 /** Design-aware variant canonicalisation: a payload / pack equal to the design's own is the nominal aircraft. */
 export function designVariant(design, v = {}) {
   const c = canonicalVariant(v);
-  const nom = DESIGNS.includes(design) ? nominalInfo(design) : null;
+  const nom = DESIGNS.includes(design) || isPlacementDesign(design) ? nominalInfo(design) : null;
   if (nom && c.payloadKg != null && Math.abs(c.payloadKg - nom.payload) < 1e-9) delete c.payloadKg;
   if (nom && c.batteryP != null && c.batteryP === nom.batteryP) delete c.batteryP;
   return c;
@@ -350,7 +358,7 @@ export function makeRun(o, versionTag = CAMPAIGN_VERSION) {
     trim: o.trim ?? null, env: o.env ? canonicalEnv(o.env) : null, mission: o.mission ?? null, seed: o.seed ?? 0,
     sensors: o.method === 'flown' ? (o.sensors ?? 'realistic') : null, faults: o.faults ?? [], plant: o.plant ?? null,
     maxTime: o.method === 'flown' ? (o.maxTime ?? 300) : null, steady: !!o.steady, tags: o.tags ?? {}, expectSimS: o.expectSimS ?? null,
-    ...(o.modelForm ? { modelForm: o.modelForm } : {}), ...(o.initial ? { initial: o.initial } : {}),
+    ...(o.modelForm ? { modelForm: o.modelForm } : {}), ...(o.initial ? { initial: o.initial } : {}), ...(o.modelMod ? { modelMod: o.modelMod } : {}),
   };
   spec.key = runKey(spec, versionTag);
   spec.cost = estimateCost(spec);
@@ -359,8 +367,11 @@ export function makeRun(o, versionTag = CAMPAIGN_VERSION) {
 
 // ------------------------------------------------------------------------------------------------ executors
 /** Trim-method metrics of one design variant at one environment (G1–G4, G7): quick evaluatePreset + checks. */
-export function trimDesignMetrics(design, variant, env, opts = {}) {
-  const base = getPreset(design);
+export function trimDesignMetrics(design, variant, env, opts = {}, form = null) {
+  // form (placement study): { modelForm } applied to the params before evaluatePreset builds (modelMod acts on a built model:
+  // use trim kind 'evalModel')
+  if (form?.modelMod) throw new Error('trim kind design: modelMod needs a built model (use trim kind evalModel)');
+  const base = applyModelForm(getPreset(design), form?.modelForm);
   const { params, info } = applyVariant(base, variant);
   const r = evaluatePreset(params, env, { quick: true, cache: false });
   const model = buildVehicle(params);
@@ -402,8 +413,8 @@ export function trimDesignMetrics(design, variant, env, opts = {}) {
 }
 
 /** G5: airplane-mode power, Wh/km, endurance and range over a speed grid (trim). */
-export function trimSpeedMetrics(design, env, speeds) {
-  const model = buildVehicle(getPreset(design));
+export function trimSpeedMetrics(design, env, speeds, form = null) {
+  const model = applyModelMod(buildVehicle(applyModelForm(getPreset(design), form?.modelForm)), form?.modelMod);
   const ctx = makeTrimContext(model, env);
   const pc = powerCurve(model, env, { vMax: Math.max(26, ...speeds), step: 1, ctx });
   const tr = transitionEnergyEstimate(model, pc);
@@ -776,7 +787,7 @@ export function applyModelForm(params, modelForm) {
  */
 export function executeFlown(spec, deps = {}) {
   const { params } = applyVariant(getPreset(spec.design), spec.variant);
-  const model = buildVehicle(applyModelForm(params, spec.modelForm));
+  const model = applyModelMod(buildVehicle(applyModelForm(params, spec.modelForm)), spec.modelMod);
   const longRun = (spec.expectSimS ?? spec.maxTime ?? 0) > 900;
   const opts = {
     env: spec.env, missionType: spec.mission.type, missionOpts: spec.mission.opts || {}, sensors: spec.sensors ?? 'realistic',
@@ -788,7 +799,7 @@ export function executeFlown(spec, deps = {}) {
   if (spec.initial) { if (spec.initial.soc != null) opts.initialSoc = spec.initial.soc; if (spec.initial.packTempC != null) opts.packTempC = spec.initial.packTempC; }
   const sim = new Simulator(model, opts);
   if (joint) {
-    if (Object.keys(spec.variant || {}).length || spec.modelForm) throw new Error('joint plant draws are defined on the nominal design only');
+    if (Object.keys(spec.variant || {}).length || spec.modelForm || spec.modelMod) throw new Error('joint plant draws are defined on the nominal design only');
     const { plant } = jointPlantModel(spec.design, joint);
     installPlant(sim, plant, { label: `joint draw ${joint.draw} (LHS ${joint.lhsN}, seed ${joint.lhsSeed})`, joint: { ...joint } });
   }
@@ -813,8 +824,12 @@ export function executeRun(spec, deps = {}) {
   let metrics;
   if (spec.method === 'trim') {
     const k = spec.trim?.kind;
-    if (k === 'design') metrics = trimDesignMetrics(spec.design, spec.variant, spec.env, spec.trim);
-    else if (k === 'speeds') metrics = trimSpeedMetrics(spec.design, spec.env, spec.trim.speeds);
+    const form = spec.modelForm || spec.modelMod ? { modelForm: spec.modelForm ?? null, modelMod: spec.modelMod ?? null } : null;
+    if (form && !['design', 'speeds', 'evalModel'].includes(k)) throw new Error(`trim kind ${k} does not take modelForm / modelMod`);
+    if (k === 'design') metrics = trimDesignMetrics(spec.design, spec.variant, spec.env, spec.trim, form);
+    else if (k === 'speeds') metrics = trimSpeedMetrics(spec.design, spec.env, spec.trim.speeds, form);
+    else if (k === 'placement') metrics = trimPlacementMetrics(spec.design);
+    else if (k === 'evalModel') metrics = trimEvalModelMetrics(spec.design, spec.env, form);
     else if (k === 'basis') metrics = trimBasisMetrics(spec.design, spec.trim.extraSpeeds || []);
     else if (k === 'thermal') metrics = trimThermalMetrics(spec.design, spec.trim);
     else if (k === 'margins') metrics = trimMarginsMetrics(spec.design);
@@ -2579,4 +2594,877 @@ export function resultLine(spec, res) {
     dg1Pass: sc ? sc.passIgnoringDomain : null, domainOnly: sc ? sc.domainOnly : null, limitViolations: m ? m.limitViolations ?? null : null, vrs: m ? m.vrs ?? null : null,
     metrics: m, error: res?.error ?? null, wallS: res?.wallS ?? null,
   };
+}
+
+// ================================================================================================ placement study (E12)
+// Motor-placement study of the tilt-2p2 (docs/placement-study/PLAN.md §4, extension E12): the 11 designs
+// 'tilt-2p2@<placement>' (src/vehicle/placements.js), flown on common random numbers, each variant decided PAIRWISE against
+// the reference (tilt-2p2@ref) with the §4.4 rules. Additive: none of the three-design groups, rules or keys change; the
+// placement groups reuse the campaign groups through derived objects (Object.create) that only override grid().
+
+/** Version tag prefix of the placement campaign's cache keys (separate from the three-design campaign's). */
+export const PLACEMENT_CAMPAIGN_VERSION = 'placement-1';
+export const PLACEMENT_REF_DESIGN = `${PLACEMENT_BASE}@ref`;
+/**
+ * Hash of the run executors' source (8 hex): part of the placement campaign's cache version tag. The CLI's code hash skips
+ * campaign.js (aggregation edits must not invalidate flown runs), but the executors live here too: a change to what a run
+ * computes (flown metrics, trim kinds, variant / model-form / model-modification builders) must start a fresh cache.
+ */
+export function placementExecutorHash() {
+  const fns = [executeRun, flownMetrics, trimDesignMetrics, trimSpeedMetrics, trimBasisMetrics, trimThermalMetrics, trimMarginsMetrics, trimPlacementMetrics, trimEvalModelMetrics, applyModelForm, applyModelMod, applyVariant, designVariant, scaleAirframe, applyEmptyGrowth, windEnv, canonicalEnv];
+  return hashString(fns.map((f) => `${f.name}:${f.toString()}`).join('\n')).slice(0, 8);
+}
+/** The 11 designs in plan order (ref first). */
+export const PLACEMENT_DESIGNS = Object.freeze(PLACEMENT_IDS.map((id) => `${PLACEMENT_BASE}@${id}`));
+export const PLACEMENT_SENSITIVITY_DESIGNS = Object.freeze(PLACEMENT_SENSITIVITY_IDS.map((id) => `${PLACEMENT_BASE}@${id}`));
+/** True for 'tilt-2p2@<id>' with a registered placement id. */
+export function isPlacementDesign(id) {
+  const s = splitPresetId(id);
+  return s.base === PLACEMENT_BASE && s.placement != null && !!PLACEMENTS[s.placement];
+}
+/** 'tilt-2p2@wingtip-tilt' or 'wingtip-tilt' → 'tilt-2p2@wingtip-tilt' (throws on an unknown id). */
+export function placementDesignId(x) {
+  const id = String(x).includes('@') ? String(x) : `${PLACEMENT_BASE}@${x}`;
+  if (!isPlacementDesign(id)) throw new Error(`unknown placement design ${x} (have ${[...PLACEMENT_IDS, ...PLACEMENT_SENSITIVITY_IDS].join(', ')})`);
+  return id;
+}
+/** Common-random-number seeds (§4.1) and the per-group defaults that give the plan's run counts (G9: 104 runs with [0, 5]). */
+export const PLACEMENT_SEEDS = DEFAULT_SEEDS;
+export const PLACEMENT_GROUP_SEEDS = Object.freeze({ G8: DEFAULT_SEEDS, G9: Object.freeze([0, 5]) });
+/** §4.4 decision rules (extend RULES; the 3 % tier = RULES.energyTieFrac). */
+export const PLACEMENT_RULES = Object.freeze({
+  tieFloorFrac: 0.01,                     // |Δ| < 1 % is a tie whatever the interval (practical floor of the trim-level model)
+  smallMaxFrac: RULES.energyTieFrac,      // 1–3 %: "small"; > 3 %: better / worse (both need the interval to exclude 0)
+  inconclusivePts: 1.0,                   // flown Δ vs the uncertainty study's nominal Δ: > 1 percentage point apart, or opposite signs
+  uncertaintyLevel: 0.9,                  // the paired interval of the placement uncertainty study
+  wilsonZ: RULES.wilsonZ, continuousTieFrac: RULES.continuousTieFrac, envelopePass: RULES.envelopePass, holdLimitM: RULES.holdLimitM,
+  uncertaintyDraws: 512, uncertaintySeed: 26,
+  budgetCoreH: 33, budgetCoreHPerVariant: 3,   // §4.7 calibration rule
+});
+/** §4.7 cut order (applied in order until the projection fits; every design alike). Never dropped: the CRN seeds, ref, G5, G6, G8, G12, the G14 jam cases, the paired uncertainty run. */
+export const PLACEMENT_CUTS = Object.freeze([
+  { id: 1, group: 'G11', label: 'G11 reduced to the model-mismatch items (sensor-quality items dropped)' },
+  { id: 2, group: 'G7', label: 'G7 reduced to the hot-high (40 °C, 3000 m) and cold (−10 °C, 0 m) corners' },
+  { id: 3, group: 'G9', label: 'G9 headings halved: 0° and 90° kept (the plan\'s "8 → 4" assumed 8 headings; campaign G9 flies 3)' },
+  { id: 4, group: 'G2', label: 'G2 analytic only (flown runs dropped)' },
+  { id: 5, group: 'G14', label: 'G14 slow-servo cases dropped (surface servo-slow and tilt servo-slow)' },
+]);
+const hasCut = (ctx, id) => Array.isArray(ctx.placementCuts) && ctx.placementCuts.includes(id);
+const pSeeds = (ctx, S) => (ctx.seeds && ctx.seeds.length ? ctx.seeds : ctx.quick ? [S[0]] : [...S]);
+
+// ---- model modifications (sensitivities that act on the built model; part of the run key as spec.modelMod)
+export const MODEL_MODS = Object.freeze(['pusherWakeLoss']);
+/**
+ * Apply spec.modelMod to a built model (mutates and returns it): { pusherWakeLoss: L } = installed cruise propeller-efficiency
+ * loss L of every pusher rotor that runs in airplane mode (η_p × (1 − L) at fixed thrust: torque coefficient × 1/(1 − L),
+ * faded in with the axial inflow exactly as the uncertainty registry's placement.pusherWake entry, commitRotorFactors).
+ */
+export function applyModelMod(model, mod) {
+  if (!mod) return model;
+  for (const k of Object.keys(mod)) if (!MODEL_MODS.includes(k)) throw new Error(`unknown modelMod '${k}' (have ${MODEL_MODS.join(', ')})`);
+  const L = mod.pusherWakeLoss ?? 0;
+  if (L) {
+    if (!(L > 0 && L < 0.5)) throw new Error(`modelMod.pusherWakeLoss must be in (0, 0.5), got ${L}`);
+    const n = model.rotors.length;
+    const acc = { kH: new Float64Array(n).fill(1), kC: new Float64Array(n).fill(1), stopped: new Float64Array(n).fill(1), folded: new Float64Array(n).fill(1) };
+    let hit = 0;
+    model.rotors.forEach((r, i) => { if (r.pusher && r.fwMode !== 'off') { acc.kC[i] = 1 / (1 - L); hit++; } });
+    if (!hit) throw new Error('modelMod.pusherWakeLoss: the design has no pusher rotor that runs in airplane mode');
+    commitRotorFactors(model, acc);
+  }
+  return model;
+}
+
+/** P0 placement facts of a design (builder only): E4 tilt sweep, strike-free range, servo counts, hooks, mass and T/W. */
+export function trimPlacementMetrics(design) {
+  const p = getPreset(design);
+  const m = buildVehicle(p);
+  const d = m.derived || {}, pc = d.propClearance || {};
+  const tilt = pc.tilt || null;
+  const DEGc = 180 / Math.PI;
+  const tr = p.rotors?.tilt?.tilt || {};
+  return {
+    placement: p.placement ?? null, mtow: m.mass, cgX: m.cgDatum[0], staticMarginPct: fin(d.staticMargin ?? d.staticMarginEst) != null ? 100 * (d.staticMargin ?? d.staticMarginEst) : null,
+    TW: fin(d.TW), TWbalanced: fin(d.TWbalanced), hoverShares: d.hoverShares ?? null, massBreakdown: d.massBreakdown ?? null,
+    nServos: m.servos.length, nTiltServos: m.servos.filter((s) => s.kind === 'tilt').length,
+    tiltRangeDeg: Number.isFinite(tr.min) && Number.isFinite(tr.max) ? [r3(tr.min * DEGc), r3(tr.max * DEGc)] : null,
+    tiltOk: pc.tiltOk ?? (tilt ? !!tilt.ok : null), strikeFreeRange: tilt?.strikeFreeRange ?? null,
+    // design strike / contact angles beyond the servo travel (E4 sweep extended 30°; null inside the travel = clipped away)
+    tiltExt: (() => { try { const x = tiltClearanceSweep(m, { extendDeg: 30 }); return (x.servos || []).map((s) => ({ name: s.name, strikeBackDeg: s.strikeBackDeg ?? null, contactBackDeg: s.contactBackDeg ?? null, strikeFwdDeg: s.strikeFwdDeg ?? null, contactFwdDeg: s.contactFwdDeg ?? null })); } catch { return null; } })(),
+    tiltServos: tilt && Array.isArray(tilt.servos) ? tilt.servos.map((s) => ({ name: s.name, rangeDeg: s.rangeDeg ?? null, strikeBackDeg: s.strikeBackDeg ?? null, contactBackDeg: s.contactBackDeg ?? null, strikeFwdDeg: s.strikeFwdDeg ?? null, contactFwdDeg: s.contactFwdDeg ?? null, strikeFreeRange: s.strikeFreeRange ?? null, minClearanceMm: Number.isFinite(s.minClearance) ? 1000 * s.minClearance : null, ok: s.ok ?? null })) : [],
+    propClearanceOk: pc.ok ?? null, transportOk: d.transport ? !!d.transport.ok : null, transportSummary: d.transport?.summary ?? null,
+    hooks: { wingFactor: p.structure?.wingFactor ?? 1, harnessDelta: p.mass?.harnessDelta ?? 0, harnessX: p.mass?.harnessX ?? null, tubeDelta: p.mass?.tubeDelta ?? 0, tubeX: p.mass?.tubeX ?? null },
+  };
+}
+/** Trim metrics of the uncertainty evaluator (uncertainty.evaluateModel, the quick evaluatePreset path) with model-form switches and model modifications (pusher-wake sensitivity). */
+export function trimEvalModelMetrics(design, env, form = null) {
+  const model = applyModelMod(buildVehicle(applyModelForm(getPreset(design), form?.modelForm)), form?.modelMod);
+  const r = evaluateModel(model, env || {});
+  return { feasible: r.feasible, reason: r.reason, ...r.metrics, modelForm: form?.modelForm ?? null, modelMod: form?.modelMod ?? null };
+}
+
+// ---- decision rules (§4.4), each variant against the reference
+const sgn = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
+/**
+ * Energy / power / endurance / range class (§4.4): deltaPct = Δ in % of the reference (flown CRN mean difference, or the trim
+ * value for a metric without a flown value); intervalPct = the uncertainty study's paired interval (% of ref, 90 %);
+ * nominalPct = the study's nominal Δ (%). Order: n/a → inconclusive (flown and nominal Δ of opposite sign or > 1 pt apart;
+ * not applied when BOTH are inside the 1 % floor, where a sign carries no information) → tie (|Δ| < 1 %, the floor alone) →
+ * pending (no interval) → tie (interval includes 0) → inconclusive (interval excludes 0 on the other side of Δ) → small
+ * (1–3 %) → better / worse.
+ * better: 'low' (energy, power, Wh/km) or 'high' (endurance, range).
+ */
+export function decidePlacementEnergy({ deltaPct, intervalPct = null, nominalPct = null, better = 'low' } = {}, rules = PLACEMENT_RULES) {
+  const floor = 100 * rules.tieFloorFrac, small = 100 * rules.smallMaxFrac;
+  const fmtP = (x) => (Number.isFinite(x) ? `${x >= 0 ? '+' : ''}${x.toFixed(2)} %` : '—');
+  if (!Number.isFinite(deltaPct)) return { verdict: 'n/a', text: 'no value' };
+  const good = better === 'low' ? -deltaPct : deltaPct;
+  const dir = good > 0 ? 'better' : 'worse';
+  const ivTxt = Array.isArray(intervalPct) && intervalPct.every(Number.isFinite) ? `[${fmtP(intervalPct[0])}, ${fmtP(intervalPct[1])}]` : 'no interval';
+  const base = { deltaPct, intervalPct: Array.isArray(intervalPct) ? intervalPct : null, nominalPct: Number.isFinite(nominalPct) ? nominalPct : null };
+  const txt = (v, why) => ({ ...base, verdict: v, text: `Δ ${fmtP(deltaPct)}, interval ${ivTxt}${Number.isFinite(nominalPct) ? `, nominal ${fmtP(nominalPct)}` : ''}: ${why}` });
+  if (Number.isFinite(nominalPct)) {
+    const bothTiny = Math.abs(deltaPct) < floor && Math.abs(nominalPct) < floor;
+    if (!bothTiny && (sgn(deltaPct) * sgn(nominalPct) < 0 || Math.abs(deltaPct - nominalPct) > rules.inconclusivePts)) return txt('inconclusive', `flown Δ and the uncertainty study's nominal Δ ${sgn(deltaPct) * sgn(nominalPct) < 0 ? 'disagree in sign' : `differ by ${Math.abs(deltaPct - nominalPct).toFixed(2)} pt (> ${rules.inconclusivePts})`}`);
+  }
+  if (Math.abs(deltaPct) < floor) return txt('tie', `|Δ| < ${floor} % (floor)`);
+  if (!(Array.isArray(intervalPct) && intervalPct.every(Number.isFinite))) {
+    const tier = Math.abs(deltaPct) < floor ? 'tie' : Math.abs(deltaPct) <= small ? `small ${dir}` : dir;
+    return { ...txt('pending', `no paired uncertainty interval yet (tier if it excludes 0: ${tier})`), tierIfResolved: tier };
+  }
+  const [lo, hi] = intervalPct;
+  if (lo <= 0 && hi >= 0) return txt('tie', 'interval includes 0');
+  if ((lo > 0 && deltaPct < 0) || (hi < 0 && deltaPct > 0)) return txt('inconclusive', 'the interval excludes 0 on the other side of Δ');
+  if (Math.abs(deltaPct) <= small) return txt(`small ${dir}`, `${floor}–${small} % and the interval excludes 0`);
+  return txt(dir, `> ${small} % and the interval excludes 0`);
+}
+/** Map a campaign decision on { ref, var } to a verdict for the variant. */
+function verdictOf(dec, varKey) {
+  if (!dec || dec.result === 'n/a') return 'n/a';
+  if (dec.result === 'not established') return 'not established';
+  if (dec.result === 'reported') return 'reported';
+  if (dec.result === 'win') return dec.winner === varKey ? 'better' : 'worse';
+  return 'tie';
+}
+/** Pass rates (§4.4): 95 % Wilson intervals of the pooled counts disjoint → better / worse, else tie. ref / variant: { k, n }. */
+export function decidePlacementRate(ref, variant) {
+  if (!ref?.n || !variant?.n) return { verdict: 'n/a', text: 'no runs' };
+  const dec = decideRate({ ref, var: variant });
+  return { verdict: verdictOf(dec, 'var'), ref: wilson(ref.k, ref.n), variant: wilson(variant.k, variant.n), text: dec.text };
+}
+/** Continuous quantities (§4.4): > 25 % and disjoint seed spreads (decideContinuous on the pair). */
+export function decidePlacementContinuous(refSamples, varSamples, better = 'low') {
+  const dec = decideContinuous({ ref: refSamples, var: varSamples }, better);
+  return { verdict: verdictOf(dec, 'var'), text: dec.text };
+}
+/** Envelopes (§4.4): the campaign's decideEnvelope on the pair (≥ 2 grid steps, or 1 step with disjoint Wilson intervals). */
+export function decidePlacementEnvelope(envRef, envVar, grid, pooledRef = {}, pooledVar = {}) {
+  const dec = decideEnvelope({ ref: envRef, var: envVar }, grid, { ref: pooledRef, var: pooledVar });
+  return { verdict: verdictOf(dec, 'var'), text: dec.text };
+}
+
+// ---- pairing (common random numbers)
+const PAIR_DROP_TAGS = new Set(['servo', 'name', 'index']);
+/** Pairing key of a run across designs: group + tags (without design-specific indices) + seed + sensitivity switches. */
+export function placementPairKey(spec) {
+  const t = {};
+  for (const [k, v] of Object.entries(spec.tags || {})) if (!PAIR_DROP_TAGS.has(k)) t[k] = v;
+  return stableStringify({ g: spec.group, sc: spec.tags && Object.keys(spec.tags).length ? null : spec.scenario, t, seed: spec.seed ?? 0, mf: spec.modelForm ?? null, mm: spec.modelMod ?? null, v: canonicalVariant(spec.variant) });
+}
+/**
+ * Paired-seed deltas: runs of the reference and of a variant matched by placementPairKey; per pair d = pick(var) − pick(ref)
+ * where both are finite. Returns { n, unpaired, meanRef, meanVar, meanDiff, deltaPct (= meanDiff / meanRef), min, max, diffs }.
+ */
+export function pairedDeltas(ctx, refRuns, varRuns, pick) {
+  const byKey = new Map();
+  for (const s of refRuns) byKey.set(placementPairKey(s), s);
+  const diffs = [], rv = [], vv = [];
+  let unpaired = 0;
+  for (const s of varRuns) {
+    const r = byKey.get(placementPairKey(s));
+    const mv = M(ctx, s), mr = r ? M(ctx, r) : null;
+    if (!r || !mv || !mr) { unpaired++; continue; }
+    const a = pick(mr), b = pick(mv);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) { unpaired++; continue; }
+    diffs.push(b - a); rv.push(a); vv.push(b);
+  }
+  const meanRef = mean(rv), meanVar = mean(vv), meanDiff = mean(diffs);
+  return { n: diffs.length, unpaired, meanRef, meanVar, meanDiff, deltaPct: meanRef ? (100 * meanDiff) / meanRef : null, min: mn(diffs), max: mx(diffs), diffs };
+}
+
+/**
+ * Pairing view of runs flown under another group / tags / switch (sensitivities): copies whose pairing fields
+ * (placementPairKey) are replaced, with the run key — and so the result — kept. o: { group, tags(t) → tags, modelForm, modelMod }.
+ */
+export function asPaired(runs, o = {}) {
+  return runs.map((s) => ({ ...s, group: o.group ?? s.group, tags: o.tags ? o.tags(s.tags || {}) : s.tags, modelForm: 'modelForm' in o ? o.modelForm : s.modelForm, modelMod: 'modelMod' in o ? o.modelMod : s.modelMod }));
+}
+
+// ---- placement groups (derived from the campaign groups: only grid() is overridden)
+function derivedGroup(baseId, gridMod, extra = {}) {
+  const base = GROUPS[baseId];
+  const g = Object.create(base);
+  g.grid = function grid(ctx) { return gridMod(base.grid.call(this, ctx), ctx); };
+  g.baseId = baseId;
+  return Object.assign(g, extra);
+}
+/** Placement G14 (§4.2, new group): surface faults in cruise and tilt-servo faults in every phase, 45 runs per design. */
+export const PLACEMENT_G14 = Object.freeze({
+  surfaces: Object.freeze([{ id: 'aileron-L', role: 'aileron', side: 'left' }, { id: 'elevator', role: 'elevator' }, { id: 'rudder', role: 'rudder' }]),
+  surfaceKinds: Object.freeze([{ id: 'jam +5°', kind: 'servo-jam', offset: (5 * Math.PI) / 180 }, { id: 'slow ×0.25', kind: 'servo-slow', rateFrac: 0.25 }, { id: 'float', kind: 'servo-float' }]),
+  surfaceAt: Object.freeze({ phase: 'cruise', after: 10 }),
+  tiltJam: Object.freeze([{ id: 'hover +2 s', at: { phase: 'hover', after: 2 } }, { id: 'front +0.5 s', at: { phase: 'front', after: 0.5 } }, { id: 'cruise +10 s', at: { phase: 'cruise', after: 10 } }, { id: 'back +0.5 s', at: { phase: 'back', after: 0.5 } }]),
+  tiltSlow: Object.freeze([{ id: 'front start', at: { phase: 'front', after: 0 } }, { id: 'back start', at: { phase: 'back', after: 0 } }]),
+  env: 'w90',
+});
+/** The tilt servo the placement G14 faults: servo-R (side right), or the single shared tilt servo (collective-shaft). */
+export function placementTiltServo(servoRoles) {
+  const sv = (servoRoles || []).filter((x) => x.role === 'tilt');
+  return sv.find((x) => x.side === 'right') ?? sv[0] ?? null;
+}
+const g14PSafe = (m) => m.outcome === 'safe landing';
+const P_G14 = {
+  id: 'G14', title: 'Servo faults (placement G14)',
+  question: 'Does the placement change the tolerance of a control-surface or tilt-servo fault (jam with +5° offset, slow, float)? No design has servo-fault detection.',
+  method: `transition-test (30 s cruise), 6.5 m/s crosswind (90°, Dryden auto), CRN seeds 0/5/9: aileron-L, elevator and rudder × {servo-jam offset +5°, servo-slow ×0.25, servo-float} at cruise +10 s, the mission continues (27 runs); tilt servo-R (collective-shaft: the shared servo, both pods) servo-jam at hover +2 s, front +0.5 s, cruise +10 s, back +0.5 s (12 runs); tilt servo-slow ×0.25 at the start of the front and back transitions (6 runs). D-G1 success = safe landing AND no operational-limit violation. Rate-weighted tilt exposure = N_tilt servos × (1 − per-jam survival).`,
+  grid(ctx) {
+    return {
+      surfaces: ctx.quick ? [PLACEMENT_G14.surfaces[0]] : PLACEMENT_G14.surfaces, surfaceKinds: ctx.quick ? [PLACEMENT_G14.surfaceKinds[0]] : PLACEMENT_G14.surfaceKinds.filter((k) => !(hasCut(ctx, 5) && k.kind === 'servo-slow')),
+      tiltJam: ctx.quick ? [PLACEMENT_G14.tiltJam[2]] : PLACEMENT_G14.tiltJam, tiltSlow: ctx.quick || hasCut(ctx, 5) ? [] : PLACEMENT_G14.tiltSlow, env: PLACEMENT_G14.env, seeds: pSeeds(ctx, DEFAULT_SEEDS),
+    };
+  },
+  metrics: ['safe-landing rate (D-G1), pooled over the 45 runs — primary', 'tilt-jam survival per jam and rate-weighted tilt exposure N_tilt × (1 − survival)', 'outcome per case'],
+  expand(ctx) {
+    const g = this.grid(ctx), out = [];
+    if (!ctx.servoRoles) return out;
+    for (const d of ctx.designs) {
+      const sr = ctx.servoRoles[d] || [];
+      const add = (x, fault, tags, s) => {
+        const mission = ttMission(d, ctx);
+        out.push(R(ctx, { group: 'G14', scenario: `${tags.part} ${tags.kind} ${tags.at} ${tags.role}${tags.side ? `-${tags.side}` : ''} (servo ${x.index} ${x.name})`, design: d, method: 'flown', env: opsEnv(g.env, s), mission, seed: s, faults: [fault], maxTime: 300, expectSimS: ttExpect(mission), tags: { ...tags, servo: x.index, name: x.name, env: g.env } }));
+      };
+      for (const sf of g.surfaces) {
+        const x = sr.find((q) => q.role === sf.role && (!sf.side || q.side === sf.side));
+        if (!x) continue;
+        for (const k of g.surfaceKinds) for (const s of g.seeds) add(x, { servo: x.index, kind: k.kind, ...(k.offset != null ? { offset: k.offset } : {}), ...(k.rateFrac != null ? { rateFrac: k.rateFrac } : {}), at: PLACEMENT_G14.surfaceAt }, { part: 'surface', kind: k.id, at: 'cruise +10 s', role: sf.role, side: sf.side ?? null, cond: `surface ${sf.id} ${k.id}` }, s);
+      }
+      const tx = placementTiltServo(sr);
+      if (tx) {
+        for (const ph of g.tiltJam) for (const s of g.seeds) add(tx, { servo: tx.index, kind: 'servo-jam', at: ph.at }, { part: 'tilt-jam', kind: 'jam', at: ph.id, role: 'tilt', side: null, cond: `tilt jam ${ph.id}` }, s);
+        for (const ph of g.tiltSlow) for (const s of g.seeds) add(tx, { servo: tx.index, kind: 'servo-slow', rateFrac: 0.25, at: ph.at }, { part: 'tilt-slow', kind: 'slow ×0.25', at: ph.id, role: 'tilt', side: null, cond: `tilt slow ${ph.id}` }, s);
+      }
+    }
+    return out;
+  },
+  aggregate(ctx) {
+    const all = this.expand(ctx), rows = [], tables = [], notes = [];
+    if (!ctx.servoRoles) { notes.push('servo roles unavailable: group not run'); return { rows, tables, notes }; }
+    const { runs, unfired } = firedOnly(ctx, all);
+    notes.push(unfired.length ? `fault never fired in ${unfired.length} run(s), excluded: ${unfired.map((s) => `${DESIGN_SHORT[s.design] || s.design} ${s.scenario} seed ${s.seed}`).join('; ')}` : 'every fault fired (no run excluded)');
+    rows.push(rateRow(ctx, 'servo faults pooled', 'all placement G14 cases pooled', runs, 'safe-landing rate (D-G1)', g14PSafe));
+    for (const part of ['surface', 'tilt-jam', 'tilt-slow']) { const rs = runs.filter((s) => s.tags.part === part); if (rs.length) rows.push(rateRow(ctx, `servo ${part}`, `${part} cases`, rs, 'safe-landing rate (D-G1)', g14PSafe)); }
+    const conds = [...new Set(runs.map((s) => s.tags.cond))];
+    tables.push(tbl('G14 (placement) outcomes per case (safe / hard / loss; D-G1 safe in brackets)', ['case', ...ctx.designs.map((d) => DESIGN_SHORT[d] || d)],
+      conds.map((c) => [c, ...ctx.designs.map((d) => { const ms = runs.filter((s) => s.design === d && s.tags.cond === c).map((s) => M(ctx, s)).filter(Boolean); return ms.length ? `${outcomeCounts(ms)} (${ms.filter(dg1Ok(g14PSafe)).length})` : '—'; })])));
+    tables.push(tbl('G14 (placement) rate-weighted tilt-loss exposure (same per-servo fault rate)', ['design', 'tilt servos', 'jam survival (D-G1 safe)', '95 % Wilson', 'exposure N × (1 − survival)', 'exposure interval'],
+      ctx.designs.map((d) => { const e = g14Exposure(ctx, runs, d); return [DESIGN_SHORT[d] || d, `${e.nTilt}`, e.n ? `${e.k}/${e.n}` : '—', e.n ? `[${pctS(e.w.lo)}, ${pctS(e.w.hi)}]` : '—', fmt(e.exposure, 2), e.n ? `[${fmt(e.lo, 2)}, ${fmt(e.hi, 2)}]` : '—']; })));
+    return { rows, tables, notes };
+  },
+};
+/** Rate-weighted tilt exposure of one design: N_tilt × (1 − survival per jam), with the Wilson interval of the survival. */
+function g14Exposure(ctx, runs, d) {
+  const nTilt = (ctx.servoRoles?.[d] || []).filter((x) => x.role === 'tilt').length;
+  const c = passCounts(ctx, runs.filter((s) => s.design === d && s.tags.part === 'tilt-jam'), dg1Ok(g14PSafe))[d] || { k: 0, n: 0 };
+  const w = wilson(c.k, c.n);
+  return { nTilt, k: c.k, n: c.n, w, exposure: c.n ? nTilt * (1 - c.k / c.n) : null, lo: c.n ? nTilt * (1 - w.hi) : null, hi: c.n ? nTilt * (1 - w.lo) : null };
+}
+
+/** P0 (analytic, §4.2): design-point trim (= G6 / G1 nominal trim key), authority margins, placement facts. */
+const P_P0 = {
+  id: 'P0', title: 'Design point, authority and placement facts (analytic)',
+  question: 'What does each placement do at the design point before anything is flown?',
+  method: 'quick evaluatePreset + requirement checks (trim kind design, calm 15 °C), designAuthority (hover nominal / −10 °C / +15 % mass, transition corridor incl. the P2 end, airplane envelope, cruise motor-out), builder facts (E4 tilt sweep and strike-free range, servo counts, F9 / F11 hooks)',
+  grid() { return { kinds: ['design', 'margins', 'placement'] }; },
+  metrics: ['hover / cruise power, T/W, balanced T/W, landing T/W, endurance, mission energy, requirement status', 'authority fractions, motor-out verdict', 'strike-free tilt range'],
+  expand(ctx) {
+    const out = [];
+    for (const d of ctx.designs) {
+      out.push(R(ctx, { group: 'P0', scenario: 'trim nominal (reference-mission energy estimate)', design: d, variant: {}, method: 'trim', trim: { kind: 'design' }, env: calmEnv(), tags: { part: 'trim-nominal' } }));
+      out.push(R(ctx, { group: 'P0', scenario: 'authority margins', design: d, method: 'trim', trim: { kind: 'margins' }, tags: { part: 'margins' } }));
+      out.push(R(ctx, { group: 'P0', scenario: 'placement facts', design: d, method: 'trim', trim: { kind: 'placement' }, tags: { part: 'placement' } }));
+    }
+    return out;
+  },
+  aggregate(ctx) {
+    const runs = this.expand(ctx), tables = [];
+    const get = (d, part) => M(ctx, runs.find((s) => s.design === d && s.tags.part === part) || {});
+    tables.push(tbl('P0 design point (trim, calm 15 °C)', ['design', 'MTOW kg', 'hover W', 'cruise W', 'T/W', 'balanced T/W', 'landing T/W', 'endurance min', 'ref. mission Wh', 'V_s m/s', 'SM % MAC', 'fails / warns'],
+      ctx.designs.map((d) => { const m = get(d, 'trim-nominal'); return m ? [DESIGN_SHORT[d] || d, fmt(m.mtow, 3), fmt(m.hoverW, 0), fmt(m.cruiseW, 1), fmt(m.tw, 3), fmt(m.twBalanced, 3), fmt(m.twLanding, 3), fmt(m.enduranceMin, 1), fmt(m.missionEnergyWh, 1), fmt(m.vStall, 2), fmt(m.staticMarginPct, 1), `${(m.reqFail || []).join(' ') || '—'} / ${(m.reqWarn || []).join(' ') || '—'}`] : [DESIGN_SHORT[d] || d, 'missing']; })));
+    tables.push(tbl('P0 authority (designAuthority; available ÷ required moment, min over the case)', ['design', 'hover roll / pitch / yaw', '+15 % mass collective g', 'P2 end pitch up / down', 'transition worst axis', 'airplane worst axis', 'cruise motor-out'],
+      ctx.designs.map((d) => { const a = get(d, 'margins'); if (!a) return [DESIGN_SHORT[d] || d, 'missing']; const h = a.hoverNominal, w = (s) => { if (!s) return '—'; const ax = ['roll', 'pitch', 'yaw'].map((k) => [k, s[k]?.fraction]).filter(([, v]) => Number.isFinite(v)).sort((x, y) => x[1] - y[1])[0]; return ax ? `${ax[0]} ${fmt(ax[1], 2)}` : '—'; }; return [DESIGN_SHORT[d] || d, h ? `${fmt(h.roll, 2)} / ${fmt(h.pitch, 2)} / ${fmt(h.yaw, 2)}` : '—', fmt(a.hoverMass15?.collectiveG, 2), a.endOfConversion ? `${fmt(a.endOfConversion.pitchUp, 2)} / ${fmt(a.endOfConversion.pitchDown, 2)}` : '—', w(a.summary?.transition), w(a.summary?.airplane), a.motorOut ? `${a.motorOut.verdict ?? '—'}${a.motorOut.rotorName ? ` (${a.motorOut.rotorName})` : ''}` : '—']; })));
+    tables.push(tbl('P0 placement facts (builder; E4 sweep, F7 clip)', ['design', 'servos (tilt)', 'tilt range deg', 'strike-free range deg', 'tilt sweep ok', 'min disc clearance mm', 'transport', 'wing factor', 'harness Δ kg', 'tube Δ kg'],
+      ctx.designs.map((d) => { const f = get(d, 'placement'); return f ? [DESIGN_SHORT[d] || d, `${f.nServos} (${f.nTiltServos})`, f.tiltRangeDeg ? f.tiltRangeDeg.join('…') : '—', Array.isArray(f.strikeFreeRange) ? f.strikeFreeRange.join('…') : '—', yes(f.tiltOk), fmt(mn((f.tiltServos || []).map((s) => s.minClearanceMm)), 1), yes(f.transportOk), fmt(f.hooks?.wingFactor, 3), fmt(f.hooks?.harnessDelta, 3), fmt(f.hooks?.tubeDelta ?? 0, 3)] : [DESIGN_SHORT[d] || d, 'missing']; })));
+    return { rows: [], tables, notes: [] };
+  },
+};
+
+/** Sensitivities (§4.2): ref-asbuilt, symmetric E10 swirl, pusher-wake loss, cant / decomposition / station trims. */
+export const PLACEMENT_SWIRL = Object.freeze({ modelForm: Object.freeze({ 'aero.slipstreamSwirl': true }), speeds: Object.freeze([15, 17, 22]), seed: 0, g6Designs: Object.freeze(['ref', 'wingtip-tilt']), extra: Object.freeze(['outer-wing-tilt']) });
+export const PLACEMENT_PUSHER_WAKE = Object.freeze({ design: 'swap-pusher', trimLevels: Object.freeze([0.03, 0.06]), flownLevel: 0.06 });
+/**
+ * swap-pusher back-tilt sensitivity (lead decision on core deviation D1-2, 2026-12-24): the primary swap-pusher flies its
+ * pre-registered −10° (rear gear legs moved, F8); the as-found 0° clip is flown ONCE, on the transition test in calm air and
+ * in the 6.5 m/s tail wind (180°), CRN seeds, paired with the primary design on the same specs: what back-tilt is worth.
+ * The legs stay as in the primary design, so the pair differs only in the tilt servo's lower limit.
+ */
+export const PLACEMENT_CLIP0 = Object.freeze({ design: 'swap-pusher', modelForm: Object.freeze({ 'rotors.tilt.tilt.min': 0 }), envs: Object.freeze(['calm', 'w180']) });
+export const PLACEMENT_TRIM_SENSITIVITIES = Object.freeze(['outer-wing-tilt', 'wide-booms-cs110', 'short-pods-16x10', 'prop-18x11-x070', 'canted-lift-5', 'canted-lift-8', 'canted-lift-12', 'swap-pusher-b']);
+const sensId = (id) => `${PLACEMENT_BASE}@${id}`;
+const P_S = {
+  id: 'S', title: 'Sensitivities (reported, not scored)',
+  question: 'How much do the as-built tilt range, the E10 swirl model, a pusher-wake loss and the cant / decomposition / station choices move the results?',
+  method: 'ref-asbuilt (tilt.min −20°, unclipped): G8 + G9 + G12 hover cases + G6 reference plan; swap-pusher back-tilt: tilt range clipped to 0…100° vs the primary −10…100°, transition test calm + 6.5 m/s tail wind, CRN seeds (paired); E10 swirl (aero.slipstreamSwirl) on for the reference and every tractor design together (+ outer-wing-tilt): trim + G5 flown at 15 / 17 / 22 m/s seed 0, G6 reference plan flown for ref and wingtip-tilt; pusher-wake loss on swap-pusher: trim at 3 % and 6 %, G5 + G6 reference flown at 6 %; trim + authority + placement facts of the cant, decomposition and station sensitivities',
+  grid(ctx) { return { swirl: PLACEMENT_SWIRL, pusher: PLACEMENT_PUSHER_WAKE, trims: PLACEMENT_TRIM_SENSITIVITIES, quick: ctx.quick }; },
+  metrics: ['Δ to the matching primary design / the swirl-off Δ', 'ref-asbuilt envelopes, G12 hover rates, reference-plan energy, strike-exposure counts (results)'],
+  /** Sub-contexts the sensitivity expansions run on. */
+  subs(ctx) {
+    const inSet = (id) => ctx.designs.includes(sensId(id));
+    const out = { asbuilt: inSet('ref') ? sensId('ref-asbuilt') : null };
+    // swirl on for the reference and every tractor design together (never one design alone); swap-pusher's tilt rotors sit behind the wing
+    out.swirl = ctx.designs.filter((d) => { const p = splitPresetId(d).placement; return p && p !== PLACEMENT_PUSHER_WAKE.design; });
+    // trim-only sensitivities in the swirl set (outer-wing-tilt: a trim-only design, swirl off / on trims, no flights)
+    out.swirlTrim = ctx.quick ? [] : PLACEMENT_SWIRL.extra.filter((x) => inSet(PLACEMENTS[x]?.of ?? '')).map(sensId);
+    out.pusher = inSet(PLACEMENT_PUSHER_WAKE.design) ? sensId(PLACEMENT_PUSHER_WAKE.design) : null;
+    out.clip0 = inSet(PLACEMENT_CLIP0.design) ? sensId(PLACEMENT_CLIP0.design) : null;
+    out.trims = ctx.quick ? [] : PLACEMENT_TRIM_SENSITIVITIES.filter((x) => inSet(PLACEMENTS[x]?.of ?? '')).map(sensId);
+    return out;
+  },
+  expand(ctx) {
+    const sub = this.subs(ctx), out = [];
+    const sctx = (designs, extra = {}) => ({ ...ctx, designs, ...extra });
+    // ref-asbuilt (F7 link): G8, G9, G12 hover cases, G6 reference plan (basis + verify reference)
+    if (sub.asbuilt) {
+      const c = sctx([sub.asbuilt]);
+      for (const s of P_GROUPS.G8.expand(c)) out.push({ ...s, group: 'S', tags: { ...s.tags, sens: 'ref-asbuilt', base: 'G8' } });
+      for (const s of P_GROUPS.G9.expand(c)) out.push({ ...s, group: 'S', tags: { ...s.tags, sens: 'ref-asbuilt', base: 'G9' } });
+      for (const s of P_GROUPS.G12.expand(c)) if (/hover/.test(s.tags.cond)) out.push({ ...s, group: 'S', tags: { ...s.tags, sens: 'ref-asbuilt', base: 'G12' } });
+      for (const s of P_GROUPS.G6.expand(c)) if (s.tags.part !== 'verify' || s.tags.plan === 'reference' || s.tags.plan === 'reference-short') out.push({ ...s, group: 'S', tags: { ...s.tags, sens: 'ref-asbuilt', base: 'G6' } });
+      out.push(R(ctx, { group: 'S', scenario: 'placement facts', design: sub.asbuilt, method: 'trim', trim: { kind: 'placement' }, tags: { sens: 'ref-asbuilt', part: 'placement' } }));
+    }
+    // E10 swirl, applied to the reference and every tractor design together (+ swirl-off baselines where the primary set has none)
+    const mf = PLACEMENT_SWIRL.modelForm;
+    const speeds = ctx.quick ? [PLACEMENT_SWIRL.speeds[1]] : PLACEMENT_SWIRL.speeds;
+    for (const d of sub.swirlTrim) for (const form of [null, mf]) out.push(R(ctx, { group: 'S', scenario: `swirl ${form ? 'on' : 'off'}: trim nominal`, design: d, variant: {}, method: 'trim', trim: { kind: 'design' }, env: calmEnv(), ...(form ? { modelForm: form } : {}), tags: { sens: 'swirl', swirl: form ? 'on' : 'off', part: 'trim' } }));
+    for (const d of sub.swirl) {
+      for (const form of [mf]) {
+        const tagS = 'on';
+        out.push(R(ctx, { group: 'S', scenario: `swirl ${tagS}: trim nominal`, design: d, variant: {}, method: 'trim', trim: { kind: 'design' }, env: calmEnv(), ...(form ? { modelForm: form } : {}), tags: { sens: 'swirl', swirl: tagS, part: 'trim' } }));
+        for (const V of speeds) {
+          const mission = { type: 'transition-test', opts: { cruiseSpeed: V, cruiseTime: ctx.quick ? 20 : 60 } };
+          out.push(R(ctx, { group: 'S', scenario: `swirl ${tagS}: G5 ${V} m/s`, design: d, method: 'flown', env: calmEnv(), mission, seed: PLACEMENT_SWIRL.seed, sensors: ENERGY_SENSORS, maxTime: 360, expectSimS: ttExpect(mission), ...(form ? { modelForm: form } : {}), tags: { sens: 'swirl', swirl: tagS, part: 'G5', V } }));
+        }
+      }
+      if (!ctx.quick && PLACEMENT_SWIRL.g6Designs.includes(splitPresetId(d).placement)) {
+        const ver = P_GROUPS.G6.expand(sctx([d])).find((s) => s.tags.part === 'verify' && s.tags.plan === 'reference');
+        if (ver) out.push(R(ctx, { group: 'S', scenario: 'swirl on: G6 reference plan', design: d, method: 'flown', env: ver.env, mission: ver.mission, seed: 0, sensors: ENERGY_SENSORS, maxTime: ver.maxTime, expectSimS: ver.expectSimS, modelForm: mf, tags: { sens: 'swirl', swirl: 'on', part: 'G6 reference' } }));
+      }
+    }
+    // pusher-wake loss on swap-pusher
+    if (sub.pusher) {
+      const d = sub.pusher;
+      for (const L of [0, ...PLACEMENT_PUSHER_WAKE.trimLevels]) out.push(R(ctx, { group: 'S', scenario: `pusher wake ${100 * L} %: trim (evaluateModel)`, design: d, method: 'trim', trim: { kind: 'evalModel' }, env: calmEnv(), ...(L ? { modelMod: { pusherWakeLoss: L } } : {}), tags: { sens: 'pusher-wake', part: 'trim', L } }));
+      const mm = { pusherWakeLoss: PLACEMENT_PUSHER_WAKE.flownLevel };
+      for (const s of P_GROUPS.G5.expand(sctx([d]))) if (s.method === 'flown') out.push(R(ctx, { ...s, group: 'S', scenario: `pusher wake ${100 * mm.pusherWakeLoss} %: ${s.scenario}`, modelMod: mm, tags: { ...s.tags, sens: 'pusher-wake', part: 'G5', L: mm.pusherWakeLoss } }));
+      const ver = P_GROUPS.G6.expand(sctx([d])).find((s) => s.tags.part === 'verify' && (s.tags.plan === 'reference' || s.tags.plan === 'reference-short'));
+      if (ver) out.push(R(ctx, { ...ver, group: 'S', scenario: `pusher wake ${100 * mm.pusherWakeLoss} %: G6 ${ver.tags.plan}`, modelMod: mm, tags: { sens: 'pusher-wake', part: 'G6 reference', L: mm.pusherWakeLoss } }));
+    }
+    // swap-pusher back-tilt (0° clip vs the primary −10°): transition test, calm + tail wind, CRN seeds, paired
+    if (sub.clip0) {
+      const d = sub.clip0, mission = ttMission(d, ctx);
+      for (const e of PLACEMENT_CLIP0.envs) for (const s of pSeeds(ctx, DEFAULT_SEEDS)) for (const form of [null, PLACEMENT_CLIP0.modelForm]) {
+        out.push(R(ctx, { group: 'S', scenario: `back-tilt ${form ? '0°' : '−10° (primary)'}: transition test ${ENV_NAME[e]}`, design: d, method: 'flown', env: opsEnv(e, s), mission, seed: s, sensors: ENERGY_SENSORS, maxTime: 300, expectSimS: ttExpect(mission), ...(form ? { modelForm: form } : {}), tags: { sens: 'clip0', clip: form ? '0' : 'primary', env: e } }));
+      }
+    }
+    // trim-only sensitivities (cant angle, decomposition, stations, wing cut, outer-wing mount)
+    for (const d of sub.trims) {
+      out.push(R(ctx, { group: 'S', scenario: 'trim nominal (reference-mission energy estimate)', design: d, variant: {}, method: 'trim', trim: { kind: 'design' }, env: calmEnv(), tags: { sens: 'trim', part: 'trim-nominal' } }));
+      out.push(R(ctx, { group: 'S', scenario: 'authority margins', design: d, method: 'trim', trim: { kind: 'margins' }, tags: { sens: 'trim', part: 'margins' } }));
+      out.push(R(ctx, { group: 'S', scenario: 'placement facts', design: d, method: 'trim', trim: { kind: 'placement' }, tags: { sens: 'trim', part: 'placement' } }));
+    }
+    return out;
+  },
+  aggregate(ctx) { return placementSensitivities(ctx, this); },
+};
+
+/** The placement group set (plan §4.2 as revised). G3, G4, G13 dropped (pack and airframe identical across variants). */
+export const P_GROUPS = {
+  P0: P_P0,
+  G1: derivedGroup('G1', (g, ctx) => ({ ...g, flown: ctx.quick ? [2.0] : [1.0, 1.5, 2.0], envs: ['w90'], seeds: pSeeds(ctx, DEFAULT_SEEDS) }), { title: 'Payload (analytic in full; flown subset 1.0 / 1.5 / 2.0 kg × CRN seeds, 6.5 m/s crosswind)' }),
+  G2: derivedGroup('G2', (g, ctx) => ({ ...g, flown: hasCut(ctx, 4) ? [] : g.flown })),
+  G5: derivedGroup('G5', (g) => g),
+  G6: derivedGroup('G6', (g) => g),
+  G7: derivedGroup('G7', (g, ctx) => ({ ...g, corners: hasCut(ctx, 2) && !ctx.quick ? [[-10, 0], [40, 3000]] : g.corners })),
+  G8: derivedGroup('G8', (g, ctx) => ({ ...g, seeds: pSeeds(ctx, PLACEMENT_GROUP_SEEDS.G8) })),
+  G9: derivedGroup('G9', (g, ctx) => ({ ...g, seeds: pSeeds(ctx, PLACEMENT_GROUP_SEEDS.G9), dirs: hasCut(ctx, 3) && !ctx.quick ? [0, 90] : g.dirs })),
+  G10: derivedGroup('G10', (g) => g),
+  G11: derivedGroup('G11', (g, ctx) => ({ ...g, sensors: hasCut(ctx, 1) ? [] : g.sensors, joint: { ...g.joint, draws: 0 } }), { title: 'Model mismatch and sensor quality (no joint registry draws: they are defined on the three-design plan)' }),
+  G12: derivedGroup('G12', (g) => g),
+  G14: P_G14,
+  S: P_S,
+};
+export const PLACEMENT_GROUP_IDS = Object.freeze(Object.keys(P_GROUPS));
+
+/** Placement context: makeContext + the placement fields (designs default: the 11, ref first; cuts; uncertainty; structures). */
+export function makePlacementContext(o = {}) {
+  let designs = (o.designs ?? [...PLACEMENT_DESIGNS]).map(placementDesignId);
+  designs = [PLACEMENT_REF_DESIGN, ...designs.filter((d) => d !== PLACEMENT_REF_DESIGN)];
+  const ctx = makeContext({ ...o, designs, groups: o.groups ?? [...PLACEMENT_GROUP_IDS], versionTag: o.versionTag ?? PLACEMENT_CAMPAIGN_VERSION });
+  ctx.ref = PLACEMENT_REF_DESIGN;
+  ctx.placementCuts = o.cuts ?? [];
+  ctx.uncertainty = o.uncertainty ?? null;
+  ctx.structures = o.structures ?? null;
+  return ctx;
+}
+/** Every placement run (unique keys), in group order. */
+export function expandPlacement(ctx) {
+  const byKey = new Map();
+  for (const id of ctx.groups) {
+    const g = P_GROUPS[id];
+    if (!g) throw new Error(`unknown placement group ${id} (have ${PLACEMENT_GROUP_IDS.join(', ')})`);
+    for (const s of g.expand(ctx)) if (!byKey.has(s.key)) byKey.set(s.key, s);
+  }
+  return [...byKey.values()];
+}
+
+// ---- cost, calibration, cuts (§4.7)
+/** Runs a cut removes from a spec list (by group and tags). */
+export function placementCutFilter(cutId) {
+  if (cutId === 1) return (s) => s.group === 'G11' && s.tags?.part === 'sensors';
+  if (cutId === 2) return (s) => s.group === 'G7' && s.tags?.part === 'flown' && !((s.tags.T === -10 && s.tags.h === 0) || (s.tags.T === 40 && s.tags.h === 3000));
+  if (cutId === 3) return (s) => s.group === 'G9' && ![0, 90].includes(s.tags?.dir);
+  if (cutId === 4) return (s) => s.group === 'G2' && s.method === 'flown';
+  if (cutId === 5) return (s) => s.group === 'G14' && (s.tags?.kind === 'slow ×0.25');
+  return () => false;
+}
+/**
+ * Calibrated projection: measured core-s per simulated second (rate) from the reference's G8 runs; projected core-s of a spec
+ * list = Σ flown (0.6 + expectSimS × rate × (design cost / tilt-2p2 cost)) + Σ trim (COST_TRIM_S). Cut order applied until
+ * the projection (plus the uncertainty run and margin) fits budgetCoreH. Returns { rate, coreH, cuts[], steps[] }.
+ */
+export function placementProjection(specs, calib, opts = {}) {
+  const rate = calib?.coreSPerSimS ?? COST_FLOWN_S_PER_SIM_S['tilt-2p2'] * COST_SHARED_FACTOR;
+  const setup = calib?.setupS ?? 0.6;
+  const cost = (s) => (s.method === 'trim' ? COST_TRIM_S[s.trim?.kind] ?? 3 : setup + (s.expectSimS ?? s.maxTime ?? 120) * rate);
+  const extraCoreH = opts.extraCoreH ?? 0;     // uncertainty run, structures, margin (core-h)
+  const budget = opts.budgetCoreH ?? PLACEMENT_RULES.budgetCoreH;
+  const sumH = (xs) => xs.reduce((a, s) => a + cost(s), 0) / 3600;
+  let kept = specs.slice();
+  const steps = [{ cut: null, label: 'no cut', runs: kept.length, flown: kept.filter((s) => s.method === 'flown').length, coreH: sumH(kept) + extraCoreH }];
+  const cuts = [];
+  for (const c of PLACEMENT_CUTS) {
+    if (steps[steps.length - 1].coreH <= budget && !opts.listAll) break;
+    const f = placementCutFilter(c.id);
+    kept = kept.filter((s) => !f(s));
+    if (steps[steps.length - 1].coreH > budget) cuts.push(c.id);
+    steps.push({ cut: c.id, label: c.label, runs: kept.length, flown: kept.filter((s) => s.method === 'flown').length, coreH: sumH(kept) + extraCoreH, applied: cuts.includes(c.id) });
+  }
+  const applied = steps.filter((x) => x.cut == null || cuts.includes(x.cut));
+  return { rate, setupS: setup, budgetCoreH: budget, extraCoreH, coreH: applied[applied.length - 1].coreH, fits: applied[applied.length - 1].coreH <= budget, cuts, steps };
+}
+
+/** The calibration runs of §4.7: the reference's G8 group (81 runs in full), flown before any variant. */
+export function placementCalibrationSpecs(ctx) {
+  return P_GROUPS.G8.expand({ ...ctx, designs: [ctx.ref] });
+}
+/**
+ * Calibration from finished runs (§4.7): core-s per simulated second of the flown runs (wall − setup over the simulated
+ * time actually flown), s per run, and the ratio of the measured wall to the static estimator (estimateCost). runs: specs
+ * whose results are in ctx.results (wallS, metrics.simTime). Returns null when none finished.
+ */
+export function placementCalibration(ctx, runs, o = {}) {
+  const setup = o.setupS ?? 0.6;
+  let n = 0, wall = 0, sim = 0, est = 0;
+  for (const s of runs) {
+    const r = ctx.results.get(s.key);
+    if (!r || s.method !== 'flown' || !Number.isFinite(r.wallS)) continue;
+    const t = Number.isFinite(r.metrics?.simTime) ? r.metrics.simTime : s.expectSimS;
+    if (!Number.isFinite(t) || t <= 0) continue;
+    n++; wall += r.wallS; sim += t; est += s.cost ?? estimateCost(s);
+  }
+  if (!n) return null;
+  return { runs: n, wallS: wall, simS: sim, setupS: setup, coreSPerSimS: Math.max(1e-4, (wall - n * setup) / sim), sPerRun: wall / n, realTimeFactor: sim / wall, estimatorRatio: est > 0 ? wall / est : null, cached: runs.filter((s) => ctx.results.get(s.key)?.cached).length, ...(o.extra || {}) };
+}
+/**
+ * The paired placement uncertainty study (scripts/placement-campaign.js --uncertainty-run → uncertainty.json) reduced to what
+ * the decision rules read (ctx.uncertainty): { N, seed, generated, placement: summarizePlacement(...).placement }.
+ */
+export function reducePlacementUncertainty(study) {
+  const pl = study?.summary?.placement ?? study?.placement ?? null;
+  if (!pl || !Array.isArray(pl.pairs)) return null;
+  return { N: study.meta?.draws ?? study.N ?? null, seed: study.meta?.seed ?? null, generated: study.meta?.generated ?? null, quick: !!study.meta?.quick, placement: pl };
+}
+
+// ---- aggregation
+const PRIMARY = Object.freeze([
+  { id: 'mission', label: 'Reference-mission energy (G6, flown 45-min plan, 15 °C)', unit: 'Wh', better: 'low', rule: 'energy', uc: 'missionEnergyWh' },
+  { id: 'endurance', label: 'Endurance 15 °C (SKY3-001, trim)', unit: 'min', better: 'high', rule: 'energy', uc: 'enduranceMin' },
+  { id: 'whkm', label: 'Cruise Wh/km at the design speed (G5, flown)', unit: 'Wh/km', better: 'low', rule: 'energy', uc: 'cruisePowerW' },
+  { id: 'hover', label: 'Hover power, steady (trim)', unit: 'W', better: 'low', rule: 'energy', uc: 'hoverPowerW' },
+  { id: 'g8', label: 'G8 wind envelope (transition mission)', unit: 'm/s', better: 'high', rule: 'envelope' },
+  { id: 'g9', label: 'G9 hover-hold limiting wind (< 2 m controller hold, 3.5 m/s gust; SKY3-009b)', unit: 'm/s', better: 'high', rule: 'envelope' },
+  { id: 'g12h', label: 'G12 safe rate, motor failure in hover', unit: '', better: 'high', rule: 'rate' },
+  { id: 'g12c', label: 'G12 safe rate, motor failure in cruise', unit: '', better: 'high', rule: 'rate' },
+  { id: 'g14', label: 'G14 safe rate (all servo-fault cases pooled; rate-weighted tilt exposure must agree)', unit: '', better: 'high', rule: 'rate' },
+]);
+export const PLACEMENT_PRIMARY = PRIMARY;
+const VERDICT_CLASSES = ['better', 'small better', 'tie', 'small worse', 'worse', 'inconclusive', 'pending', 'not established', 'n/a'];
+/** Uncertainty-study numbers of one pair and metric (summarizePlacement output, or null). */
+function ucOf(ctx, variant, metric) {
+  const u = ctx.uncertainty?.placement;
+  if (!u || !metric) return null;
+  const p = (u.pairs || []).find((x) => x.a === variant && x.b === ctx.ref);
+  return p?.metrics?.[metric] ?? null;
+}
+const runsOf = (specs, group, d, pred = () => true) => specs.filter((s) => s.group === group && s.design === d && pred(s.tags || {}, s));
+/** Strike-exposure and contact counts of every flown run of a design (E4 logging: limitExposure.propStrike). */
+export function strikeCounts(ctx, specs, d) {
+  const out = { runs: 0, withLog: 0, exposureRuns: 0, contactRuns: 0, timeBeyondStrikeS: 0, timeBeyondContactS: 0, minTiltDeg: null, strikeBackDeg: null, worst: [] };
+  for (const s of specs) {
+    if (s.design !== d || s.method !== 'flown') continue;
+    const m = M(ctx, s);
+    if (!m) continue;
+    out.runs++;
+    const ps = m.limitExposure?.propStrike;
+    if (!ps) continue;
+    out.withLog++;
+    for (const x of ps.servos || []) {
+      if (Number.isFinite(x.minDeg)) out.minTiltDeg = out.minTiltDeg == null ? x.minDeg : Math.min(out.minTiltDeg, x.minDeg);
+      if (Number.isFinite(x.strikeBackDeg)) out.strikeBackDeg = out.strikeBackDeg == null ? x.strikeBackDeg : Math.max(out.strikeBackDeg, x.strikeBackDeg);
+    }
+    const a = ps.timeBeyondStrikeS || 0, b = ps.timeBeyondContactS || 0;
+    if (a > 0) { out.exposureRuns++; out.timeBeyondStrikeS += a; out.worst.push(`${s.group} ${s.scenario} seed ${s.seed}: ${a.toFixed(2)} s`); }
+    if (b > 0) { out.contactRuns++; out.timeBeyondContactS += b; }
+  }
+  out.worst = out.worst.slice(0, 8);
+  return out;
+}
+/**
+ * Primary metrics of one variant against the reference (§4.3 / §4.4). Each entry: { id, label, unit, better, rule, ref, var,
+ * delta, verdict, text, source, detail }.
+ */
+function placementPrimary(ctx, specs, v) {
+  const ref = ctx.ref, out = [];
+  const nomTrim = (d) => M(ctx, specs.find((s) => s.group === 'P0' && s.design === d && s.tags.part === 'trim-nominal') || specs.find((s) => s.group === 'G6' && s.design === d && s.tags.part === 'trim-nominal') || {});
+  const tr = nomTrim(ref), tv = nomTrim(v);
+  const energy = (def, refVal, varVal, source, extra = {}) => {
+    const uc = ucOf(ctx, v, def.uc);
+    const deltaPct = extra.deltaPct ?? (Number.isFinite(refVal) && Number.isFinite(varVal) && refVal ? 100 * (varVal / refVal - 1) : null);
+    const dec = decidePlacementEnergy({ deltaPct, intervalPct: uc?.intervalPct ?? null, nominalPct: uc?.nominalPct ?? null, better: def.better });
+    out.push({ ...def, ref: fin(refVal), var: fin(varVal), deltaPct: fin(deltaPct), verdict: dec.verdict, text: dec.text, source, uncertainty: uc ? { intervalPct: uc.intervalPct, nominalPct: uc.nominalPct, e1Rho: uc.e1Rho, n: uc.n } : null, ...extra });
+  };
+  // 1. reference-mission energy: flown 45-min reference plan (G6 verify, seed 0); trim estimate when not flown (quick)
+  {
+    const pick = (d) => M(ctx, specs.find((s) => s.group === 'G6' && s.design === d && s.tags.part === 'verify' && s.tags.plan === 'reference') || {});
+    const a = doneWh(pick(ref)), b = doneWh(pick(v));
+    if (Number.isFinite(a) && Number.isFinite(b)) energy(PRIMARY[0], a, b, 'flown (G6 reference plan, seed 0)');
+    else energy(PRIMARY[0], tr?.missionEnergyWh, tv?.missionEnergyWh, 'trim (reference plan not flown for both designs)');
+  }
+  // 2. endurance 15 °C (trim)
+  energy(PRIMARY[1], tr?.enduranceMin, tv?.enduranceMin, 'trim');
+  // 3. cruise Wh/km at the design speed: G5 flown, paired seeds; trim sweep when not flown at V_d
+  {
+    const Vd = designSpeed(ref);
+    const pd = pairedDeltas(ctx, runsOf(specs, 'G5', ref, (t) => t.part === 'flown' && t.V === Vd), runsOf(specs, 'G5', v, (t) => t.part === 'flown' && t.V === Vd), (m) => (doneWh(m) != null && Number.isFinite(m.cruiseW) ? m.cruiseW / (3.6 * Vd) : null));
+    if (pd.n) energy(PRIMARY[2], pd.meanRef, pd.meanVar, `flown (G5 ${Vd} m/s, ${pd.n} paired seed${pd.n === 1 ? '' : 's'}; spread of Δ ${fmt(pd.min, 3)}…${fmt(pd.max, 3)} Wh/km)`, { deltaPct: pd.deltaPct, paired: { n: pd.n, min: pd.min, max: pd.max, unpaired: pd.unpaired } });
+    else {
+      const t = (d) => M(ctx, specs.find((s) => s.group === 'G5' && s.design === d && s.tags.part === 'trim') || {})?.rows?.find((r) => r.V === Vd)?.whPerKm;
+      const p0 = (d) => { const m = nomTrim(d); return Number.isFinite(m?.cruiseW) ? m.cruiseW / (3.6 * Vd) : null; };
+      if (Number.isFinite(t(ref)) && Number.isFinite(t(v))) energy(PRIMARY[2], t(ref), t(v), 'trim (G5 sweep; not flown at the design speed)');
+      else energy(PRIMARY[2], p0(ref), p0(v), `trim (design-point cruise power at ${Vd} m/s; G5 neither flown nor swept there)`);
+    }
+  }
+  // 4. hover power (trim)
+  energy(PRIMARY[3], tr?.hoverW, tv?.hoverW, 'trim');
+  // 5. G8 envelope
+  {
+    const g = P_GROUPS.G8.grid(ctx), rr = specs.filter((s) => s.group === 'G8');
+    const e = (d, strict) => windEnvelope(ctx, rr, d, g.winds, dg1Ok(missionOk, strict));
+    const a = e(ref, false), b = e(v, false), as = e(ref, true), bs = e(v, true);
+    const dec = decidePlacementEnvelope(a.env, b.env, g.winds, a.pooled, b.pooled), decS = decidePlacementEnvelope(as.env, bs.env, g.winds, as.pooled, bs.pooled);
+    out.push({ ...PRIMARY[4], ref: a.env, var: b.env, verdict: dec.verdict === decS.verdict ? dec.verdict : 'not established', text: dec.verdict === decS.verdict ? dec.text : `not established (model domain): ${dec.text} vs ${decS.text} with DOMAIN-only runs as failures`, source: `flown (${g.winds.join('/')} m/s × ${g.dirs.length} dir × ${g.seeds.length} seeds)` });
+  }
+  // 6. G9 hold limiting wind (gust 3.5 m/s, controller hold < 2 m)
+  {
+    const g = P_GROUPS.G9.grid(ctx), A = g.gusts.includes(3.5) ? 3.5 : g.gusts[0], rr = specs.filter((s) => s.group === 'G9' && s.tags.A === A);
+    const a = windEnvelope(ctx, rr, ref, g.winds, dg1Ok(holdOk('gustCtrlMaxM'))), b = windEnvelope(ctx, rr, v, g.winds, dg1Ok(holdOk('gustCtrlMaxM')));
+    const as = windEnvelope(ctx, rr, ref, g.winds, dg1Ok(holdOk('gustCtrlMaxM'), true)), bs = windEnvelope(ctx, rr, v, g.winds, dg1Ok(holdOk('gustCtrlMaxM'), true));
+    const dec = decidePlacementEnvelope(a.env, b.env, g.winds, a.pooled, b.pooled), decS = decidePlacementEnvelope(as.env, bs.env, g.winds, as.pooled, bs.pooled);
+    out.push({ ...PRIMARY[5], label: `G9 hover-hold limiting wind (< 2 m controller hold, ${A} m/s gust; SKY3-009b)`, ref: a.env, var: b.env, verdict: dec.verdict === decS.verdict ? dec.verdict : 'not established', text: dec.verdict === decS.verdict ? dec.text : `not established (model domain): ${dec.text} vs ${decS.text}`, source: `flown (${g.winds.join('/')} m/s × ${g.dirs.length} dir × ${g.seeds.length} seeds)` });
+  }
+  // 7. G12 hover / cruise motor failure
+  const rate = (def, pick, crit) => {
+    const fired = firedOnly(ctx, specs.filter((s) => (s.design === ref || s.design === v) && pick(s))).runs;
+    const c = passCounts({ ...ctx, designs: [ref, v] }, fired, dg1Ok(crit)), cs = passCounts({ ...ctx, designs: [ref, v] }, fired, dg1Ok(crit, true));
+    const dec = decidePlacementRate(c[ref], c[v]), decS = decidePlacementRate(cs[ref], cs[v]);
+    out.push({ ...def, ref: c[ref].n ? c[ref].k / c[ref].n : null, var: c[v].n ? c[v].k / c[v].n : null, counts: { ref: c[ref], var: c[v] }, verdict: dec.verdict === decS.verdict ? dec.verdict : 'not established', text: dec.verdict === decS.verdict ? `${c[v].k}/${c[v].n} vs ${c[ref].k}/${c[ref].n}: ${dec.text}` : `not established (model domain): ${dec.text} vs ${decS.text}`, source: 'flown' });
+    return out[out.length - 1];
+  };
+  const safe = (m) => m.outcome === 'safe landing';
+  rate(PRIMARY[6], (s) => s.group === 'G12' && s.tags.cond === 'fail hover', safe);
+  rate(PRIMARY[7], (s) => s.group === 'G12' && s.tags.cond === 'fail cruise', safe);
+  // 8. G14 pooled safe rate + rate-weighted tilt exposure (both must agree when the tilt-servo counts differ)
+  {
+    const row = rate(PRIMARY[8], (s) => s.group === 'G14', safe);
+    const fired = firedOnly(ctx, specs.filter((s) => s.group === 'G14')).runs;
+    const eR = g14Exposure(ctx, fired, ref), eV = g14Exposure(ctx, fired, v);
+    let ev = 'n/a';
+    if (eR.n && eV.n) ev = eV.hi < eR.lo ? 'better' : eV.lo > eR.hi ? 'worse' : 'tie';
+    row.exposure = { ref: eR, var: eV, verdict: ev };
+    if (eR.nTilt !== eV.nTilt && ['better', 'worse'].includes(row.verdict) && ev !== row.verdict) { row.text += `; rate-weighted tilt exposure says ${ev} (N_tilt ${eV.nTilt} vs ${eR.nTilt}): the two rows disagree → tie`; row.verdict = 'tie'; }
+    else row.text += `; tilt exposure ${fmt(eV.exposure, 2)} vs ${fmt(eR.exposure, 2)} (${ev})`;
+  }
+  return out;
+}
+/** Pairwise secondary rows: every campaign row of the group re-decided on { ref, variant } (energy rows with the §4.4 energy rule). */
+function placementPairRows(ctx, v) {
+  const out = [];
+  const pctx = { ...ctx, designs: [ctx.ref, v] };
+  for (const id of ctx.groups) {
+    if (id === 'S' || id === 'P0') continue;
+    const g = P_GROUPS[id];
+    let res;
+    try { res = g.aggregate(pctx); } catch (e) { out.push({ group: id, scenario: 'aggregation error', verdict: 'n/a', text: String(e && e.message) }); continue; }
+    for (const r of res.rows || []) {
+      if (/^joint draws/.test(r.scenario)) continue;
+      const a = r.values?.[ctx.ref], b = r.values?.[v];
+      let verdict, text;
+      if (r.rule === 'energy') {
+        const uc = r.ucMetric && r.ucExact ? ucOf(ctx, v, r.ucMetric) : null;
+        const dec = decidePlacementEnergy({ deltaPct: Number.isFinite(a) && Number.isFinite(b) && a ? 100 * (b / a - 1) : null, intervalPct: uc?.intervalPct ?? null, nominalPct: null, better: r.better === 'high' ? 'high' : 'low' });
+        verdict = dec.verdict; text = dec.text;
+      } else { verdict = verdictOf(r.decision, v); text = r.decision?.text ?? ''; }
+      out.push({ group: id, scenario: r.scenario, label: r.label, metric: r.metric, unit: r.unit, rule: r.rule, ref: r.display?.[ctx.ref] ?? null, var: r.display?.[v] ?? null, verdict, text });
+    }
+  }
+  return out;
+}
+/** D-G1 with the tilt prop-strike limit NOT counted (ref-asbuilt link rows only: what the strike alone costs). */
+const dg1NoStrike = (crit) => (m) => { const x = m ? scoreRun(m) : null; if (!x || x.invalid) return false; return runFlags(m).limits.every((n) => n === 'prop-strike') && !!crit(m); };
+/** Sensitivity results (group S): Δs against the matching primary design and the swirl-on vs swirl-off Δ. */
+function placementSensitivities(ctx, grp) {
+  const specs = grp.expand(ctx), sub = grp.subs(ctx), tables = [], notes = [], res = {};
+  const all = expandPlacement({ ...ctx, groups: ctx.groups.filter((x) => x !== 'S') });
+  // ref-asbuilt vs ref
+  if (sub.asbuilt) {
+    const ab = sub.asbuilt, ref = ctx.ref, rows = [];
+    const g8 = P_GROUPS.G8.grid(ctx), g9 = P_GROUPS.G9.grid(ctx);
+    const env8 = (d, rr, ok = dg1Ok(missionOk)) => windEnvelope(ctx, rr.filter((s) => s.design === d), d, g8.winds, ok).env;
+    const s8 = specs.filter((s) => s.tags.base === 'G8'), p8 = all.filter((s) => s.group === 'G8');
+    rows.push(['G8 envelope m/s (D-G1: a prop strike fails the run)', fmt(env8(ref, p8), 1), fmt(env8(ab, s8), 1)]);
+    rows.push(['G8 envelope m/s (prop-strike limit not counted)', fmt(env8(ref, p8, dg1NoStrike(missionOk)), 1), fmt(env8(ab, s8, dg1NoStrike(missionOk)), 1)]);
+    const A = g9.gusts.includes(3.5) ? 3.5 : g9.gusts[0];
+    const env9 = (d, rr) => windEnvelope(ctx, rr.filter((s) => s.design === d && s.tags.A === A), d, g9.winds, dg1Ok(holdOk('gustCtrlMaxM'))).env;
+    rows.push([`G9 hold envelope (gust ${A}) m/s`, fmt(env9(ref, all.filter((s) => s.group === 'G9')), 1), fmt(env9(ab, specs.filter((s) => s.tags.base === 'G9')), 1)]);
+    const env9n = (d, rr) => windEnvelope(ctx, rr.filter((s) => s.design === d && s.tags.A === A), d, g9.winds, dg1NoStrike(holdOk('gustCtrlMaxM'))).env;
+    rows.push([`G9 hold envelope (gust ${A}) m/s, prop-strike limit not counted`, fmt(env9n(ref, all.filter((s) => s.group === 'G9')), 1), fmt(env9n(ab, specs.filter((s) => s.tags.base === 'G9')), 1)]);
+    for (const cond of ['fail hover', 'degrade 50% hover']) {
+      const c = (d, rr) => passCounts({ ...ctx, designs: [d] }, firedOnly(ctx, rr.filter((s) => s.design === d && s.tags.cond === cond)).runs, dg1Ok((m) => m.outcome === 'safe landing'))[d];
+      const a = c(ref, all.filter((s) => s.group === 'G12')), b = c(ab, specs.filter((s) => s.tags.base === 'G12'));
+      rows.push([`G12 ${cond} safe`, a.n ? `${a.k}/${a.n}` : '—', b.n ? `${b.k}/${b.n}` : '—']);
+    }
+    const g6 = (d, rr) => doneWh(M(ctx, rr.find((s) => s.design === d && s.tags.part === 'verify') || {}));
+    rows.push(['G6 reference plan Wh (flown)', fmt(g6(ref, all.filter((s) => s.group === 'G6')), 1), fmt(g6(ab, specs.filter((s) => s.tags.base === 'G6')), 1)]);
+    const sR = strikeCounts(ctx, all, ref), sA = strikeCounts(ctx, specs, ab);
+    rows.push(['strike-exposure runs (time beyond the 10 mm strike angle)', `${sR.exposureRuns}/${sR.runs} (${fmt(sR.timeBeyondStrikeS, 2)} s)`, `${sA.exposureRuns}/${sA.runs} (${fmt(sA.timeBeyondStrikeS, 2)} s)`]);
+    rows.push(['contact runs (time beyond the contact angle)', `${sR.contactRuns}/${sR.runs} (${fmt(sR.timeBeyondContactS, 2)} s)`, `${sA.contactRuns}/${sA.runs} (${fmt(sA.timeBeyondContactS, 2)} s)`]);
+    tables.push(tbl('Sensitivity ref-asbuilt (tilt.min −20°, unclipped) vs ref (clipped −15°): results, not scored', ['quantity', 'ref', 'ref-asbuilt'], rows, 'F7 link sensitivity: the as-built reference flies the updated campaign\'s tilt range; its strike-exposure and contact counts are RESULTS (in the primary runs they must be 0 by the clip).'));
+    res.asbuilt = { strike: sA };
+  }
+  // swirl: Δ (variant − ref) with swirl on vs off
+  if (sub.swirl.length || sub.swirlTrim.length) {
+    const trimOf = (d, on) => M(ctx, [...specs, ...all].find((s) => s.design === d && s.method === 'trim' && s.trim?.kind === 'design' && (on ? s.modelForm : !s.modelForm) && (s.tags.part === 'trim' || s.tags.part === 'trim-nominal')) || {});
+    const g5Of = (d, on, V) => M(ctx, [...specs, ...all].find((s) => s.design === d && s.method === 'flown' && s.mission?.type === 'transition-test' && s.mission.opts?.cruiseTime === (ctx.quick ? 20 : 60) && s.mission.opts?.cruiseSpeed === V && s.seed === PLACEMENT_SWIRL.seed && (on ? s.modelForm : !s.modelForm && !s.modelMod)) || {});
+    const ref = ctx.ref, speeds = ctx.quick ? [PLACEMENT_SWIRL.speeds[1]] : PLACEMENT_SWIRL.speeds, rows = [];
+    for (const d of [...sub.swirl, ...sub.swirlTrim]) {
+      const dl = (a, b) => (Number.isFinite(a) && Number.isFinite(b) && a ? 100 * (b / a - 1) : null);
+      const base = PLACEMENTS[splitPresetId(d).placement]?.of ? sensId(PLACEMENTS[splitPresetId(d).placement].of) : d;
+      const cOff = dl(trimOf(ref, false)?.cruiseW, trimOf(d, false)?.cruiseW), cOn = dl(trimOf(ref, true)?.cruiseW, trimOf(d, true)?.cruiseW);
+      const self = dl(trimOf(d, false)?.cruiseW, trimOf(d, true)?.cruiseW);
+      const fl = sub.swirlTrim.includes(d) ? 'trim only' : speeds.map((V) => { const off = dl(g5Of(ref, false, V)?.cruiseW, g5Of(d, false, V)?.cruiseW), on = dl(g5Of(ref, true, V)?.cruiseW, g5Of(d, true, V)?.cruiseW); return `${V}: ${fmt(off, 2)} → ${fmt(on, 2)}`; }).join('; ');
+      rows.push([DESIGN_SHORT[d] || d, base === d ? '—' : DESIGN_SHORT[base] || base, fmt(self, 2), fmt(cOff, 2), fmt(cOn, 2), fl]);
+    }
+    tables.push(tbl('Sensitivity E10 swirl (on for the reference and every tractor design together): cruise power Δ to ref, % (off → on)', ['design', 'of', 'own swirl effect on trim cruise W %', 'trim Δ to ref, swirl off', 'trim Δ to ref, swirl on', 'flown G5 Δ to ref by speed (off → on)'], rows,
+      'Swirl is a model-form sensitivity (aero.slipstreamSwirl, E10), not in the primary runs or the uncertainty study. The pusher design (swap-pusher) is excluded: its rotors sit behind the wing. Cross-check with the Weissinger estimate and the literature in the report.'));
+  }
+  // pusher wake
+  if (sub.pusher) {
+    const d = sub.pusher, ref = ctx.ref;
+    const trims = specs.filter((s) => s.tags.sens === 'pusher-wake' && s.tags.part === 'trim').map((s) => ({ L: s.tags.L, m: M(ctx, s) }));
+    const t0 = trims.find((x) => x.L === 0)?.m;
+    const rows = trims.map(({ L, m }) => [`${100 * L} %`, fmt(m?.cruisePowerW, 1), fmt(m?.missionEnergyWh, 1), fmt(m?.enduranceMin, 1), t0 && m ? fmt(100 * (m.cruisePowerW / t0.cruisePowerW - 1), 2) : '—']);
+    const L = PLACEMENT_PUSHER_WAKE.flownLevel, Vd = designSpeed(d);
+    const wakeG5 = (pred = () => true) => asPaired(specs.filter((s) => s.tags.sens === 'pusher-wake' && s.tags.part === 'G5' && pred(s.tags)), { group: 'G5', tags: (t) => ({ part: 'flown', V: t.V }), modelMod: undefined });
+    const fl = pairedDeltas(ctx, all.filter((s) => s.group === 'G5' && s.design === d && s.tags.part === 'flown'), wakeG5(), (m) => (doneWh(m) != null ? m.cruiseW : null));
+    const refG5 = pairedDeltas(ctx, all.filter((s) => s.group === 'G5' && s.design === ref && s.tags.part === 'flown' && s.tags.V === Vd), wakeG5((t) => t.V === Vd), (m) => (doneWh(m) != null ? m.cruiseW / (3.6 * Vd) : null));
+    tables.push(tbl(`Sensitivity pusher-wake loss on swap-pusher (η_p × (1 − L)); flown at L = ${100 * L} %`, ['L', 'cruise W (trim)', 'ref. mission Wh', 'endurance min', 'cruise W Δ %'], rows,
+      `Flown G5 steady cruise power with the loss vs without (paired seeds, all speeds): ${fmt(fl.deltaPct, 2)} % (${fl.n} pairs). Δ to ref at ${Vd} m/s with the loss: ${fmt(refG5.deltaPct, 2)} % (${refG5.n} pairs).`));
+  }
+  // swap-pusher back-tilt: 0° clip vs the primary −10°, paired seeds per environment
+  if (sub.clip0) {
+    const d = sub.clip0, rows = [];
+    const pick = (e, clip) => specs.filter((s) => s.tags.sens === 'clip0' && s.tags.env === e && s.tags.clip === clip);
+    const okRun = dg1Ok(missionOk);
+    for (const e of PLACEMENT_CLIP0.envs) {
+      const a = pick(e, 'primary'), b = pick(e, '0');
+      const ma = a.map((s) => M(ctx, s)).filter(Boolean), mb = b.map((s) => M(ctx, s)).filter(Boolean);
+      const pd = (f) => pairedDeltas(ctx, a, asPaired(b, { modelForm: undefined, tags: (t) => ({ ...t, clip: 'primary' }) }), f);
+      const meanOf = (ms, f) => mean(ms.map(f).filter(Number.isFinite));
+      const tiltMin = (ms) => mn(ms.flatMap((m) => (m.limitExposure?.propStrike?.servos || []).map((x) => x.minDeg)).filter(Number.isFinite));
+      const q = [['back-transition altitude loss m', (m) => m.backAltLoss], ['back-transition duration s', (m) => m.backDur], ['back-transition energy Wh', (m) => m.backWh], ['worst touchdown speed m/s', (m) => m.tdWorstSpeed], ['max attitude deg', (m) => m.maxAttitudeDeg]];
+      rows.push([ENV_NAME[e], 'pass (D-G1, mission criteria)', `${ma.filter(okRun).length}/${ma.length}`, `${mb.filter(okRun).length}/${mb.length}`, '—']);
+      rows.push([ENV_NAME[e], 'lowest flown tilt angle deg', fmt(tiltMin(ma), 1), fmt(tiltMin(mb), 1), '—']);
+      for (const [lab, f] of q) { const x = pd(f); rows.push([ENV_NAME[e], lab, fmt(meanOf(ma, f), 2), fmt(meanOf(mb, f), 2), x.n ? `${fmt(x.meanDiff, 2)} (${x.n} pair${x.n === 1 ? '' : 's'}; ${fmt(x.min, 2)}…${fmt(x.max, 2)})` : '—']); }
+    }
+    tables.push(tbl('Sensitivity swap-pusher back-tilt: 0° clip (as found, D1-2) vs the primary −10° (rear gear legs moved), transition test', ['environment', 'quantity', 'primary −10°', '0° clip', 'paired Δ (0° − primary)'], rows,
+      'Lead decision 2026-12-24 on deviation D1-2: the pre-registered −10° is restored by moving the rear gear legs (F8; same mass and drag budget); the 0° clip is flown only here, as a one-off, to quantify what thrust-vector braking in the back transition is worth. Reported, not scored.'));
+    res.clip0 = true;
+  }
+  // trim-only sensitivities
+  if (sub.trims.length) {
+    const tr = (d, part, pool) => M(ctx, pool.find((s) => s.design === d && s.tags.part === part) || {});
+    const rows = [];
+    for (const d of sub.trims) {
+      const of = sensId(PLACEMENTS[splitPresetId(d).placement].of);
+      const a = tr(of, 'trim-nominal', all), b = tr(d, 'trim-nominal', specs), am = tr(of, 'margins', all), bm = tr(d, 'margins', specs), f = tr(d, 'placement', specs);
+      const dl = (x, y) => (Number.isFinite(x) && Number.isFinite(y) && x ? fmt(100 * (y / x - 1), 2) : '—');
+      rows.push([DESIGN_SHORT[d] || d, DESIGN_SHORT[of] || of, fmt(b?.mtow, 3), `${fmt(b?.hoverW, 0)} (${dl(a?.hoverW, b?.hoverW)} %)`, `${fmt(b?.cruiseW, 1)} (${dl(a?.cruiseW, b?.cruiseW)} %)`, `${fmt(b?.missionEnergyWh, 1)} (${dl(a?.missionEnergyWh, b?.missionEnergyWh)} %)`, `${fmt(b?.twBalanced, 3)} (${fmt(a?.twBalanced, 3)})`, `${fmt(bm?.hoverNominal?.yaw, 2)} (${fmt(am?.hoverNominal?.yaw, 2)})`, Array.isArray(f?.strikeFreeRange) ? f.strikeFreeRange.join('…') : '—', yes(f?.transportOk)]);
+    }
+    tables.push(tbl('Trim-only sensitivities vs their primary design (Δ % in brackets; the primary\'s value in brackets for T/W and yaw)', ['design', 'of', 'MTOW kg', 'hover W', 'cruise W', 'ref. mission Wh', 'balanced T/W', 'hover yaw authority', 'strike-free tilt deg', 'transport'], rows));
+  }
+  if (!ctx.designs.includes(sensId('ref'))) notes.push('ref not in the design set: no sensitivities');
+  notes.push('wingtip-tilt-fin (WT-5, trim only) has no registry entry in src/vehicle/placements.js: not run.');
+  return { rows: [], tables, notes, sensitivities: res };
+}
+
+/**
+ * Placement summary: per-design detail tables of every group (the campaign aggregates on all designs, decision rows dropped:
+ * there is no best-of-11 decision), and per variant the primary metrics against ref (§4.4), the pairwise secondary rows,
+ * strike-exposure counts, requirement flags ('disqualifying unless fixed') and the scorecard counts. No aggregate winner.
+ */
+export function aggregatePlacement(ctx, extra = {}) {
+  const specs = expandPlacement(ctx);
+  const ref = ctx.ref, variants = ctx.designs.filter((d) => d !== ref);
+  const groups = {};
+  for (const id of ctx.groups) {
+    const g = P_GROUPS[id];
+    let res;
+    try { res = g.aggregate(ctx); } catch (e) { res = { rows: [], tables: [], notes: [`aggregation error: ${e && e.message}`] }; }
+    groups[id] = { id, title: g.title, question: g.question, method: g.method, tables: res.tables || [], notes: res.notes || [], ...(res.envelopes ? { envelopes: res.envelopes } : {}), ...(res.sensitivities ? { sensitivities: res.sensitivities } : {}) };
+  }
+  // primary runs only (group S flies switches: swirl, pusher wake, the 0° clip); ref-asbuilt's runs are added below as results
+  const strike = Object.fromEntries(ctx.designs.map((d) => [d, strikeCounts(ctx, specs.filter((s) => s.group !== 'S'), d)]));
+  // design strike / contact angles beyond the travel (P0 / S placement facts, extended sweep)
+  const allSpecs = [...new Map([...specs, ...(ctx.groups.includes('S') ? P_GROUPS.S.expand(ctx) : [])].map((s) => [s.key, s])).values()];
+  for (const d of [...ctx.designs, ...(ctx.groups.includes('S') && ctx.designs.includes(ref) ? [sensId('ref-asbuilt')] : [])]) {
+    const f = M(ctx, allSpecs.find((s) => s.design === d && s.trim?.kind === 'placement') || {});
+    if (d !== ref && !strike[d]) strike[d] = strikeCounts(ctx, allSpecs, d);
+    if (f && strike[d]) {
+      const xs = (f.tiltExt || []).map((x) => x.strikeBackDeg).filter(Number.isFinite), cs = (f.tiltExt || []).map((x) => x.contactBackDeg).filter(Number.isFinite);
+      strike[d].designStrikeBackDeg = xs.length ? Math.max(...xs) : null;
+      strike[d].designContactBackDeg = cs.length ? Math.max(...cs) : null;
+      strike[d].tiltRangeDeg = f.tiltRangeDeg ?? null;
+    }
+  }
+  const trimOf = (d) => M(ctx, specs.find((s) => s.group === 'P0' && s.design === d && s.tags.part === 'trim-nominal') || {});
+  const reqRef = new Set(trimOf(ref)?.reqFail || []);
+  const pairs = {}, scorecard = {};
+  for (const v of variants) {
+    const primary = ctx.groups.includes('P0') || ctx.groups.includes('G6') ? placementPrimary(ctx, specs, v) : [];
+    const secondary = placementPairRows(ctx, v);
+    const newFails = (trimOf(v)?.reqFail || []).filter((id) => !reqRef.has(id));
+    const counts = Object.fromEntries(VERDICT_CLASSES.map((k) => [k, 0]));
+    for (const p of primary) counts[p.verdict] = (counts[p.verdict] || 0) + 1;
+    const flags = [];
+    if (newFails.length) flags.push(`requirement(s) move to fail: ${newFails.join(', ')} — disqualifying unless fixed`);
+    if (strike[v].exposureRuns) flags.push(`strike exposure in ${strike[v].exposureRuns} primary run(s) — clip bug: re-fly after the fix (Deviations)`);
+    if (strike[v].contactRuns) flags.push(`prop contact in ${strike[v].contactRuns} primary run(s)`);
+    const st = ctx.structures ? structuresOf(ctx.structures, v) : null;
+    pairs[v] = { primary, secondary, newFails };
+    scorecard[v] = { counts, flags, structures: st, short: DESIGN_SHORT[v] || v };
+  }
+  if (strike[ref]?.exposureRuns) for (const v of variants) scorecard[v].flags.push(`(the reference itself has strike exposure in ${strike[ref].exposureRuns} run(s): clip bug)`);
+  return {
+    version: ctx.versionTag, campaign: PLACEMENT_CAMPAIGN_VERSION, study: 'tilt-2p2 motor placement (docs/placement-study/PLAN.md)', ref, designs: ctx.designs, quick: ctx.quick, seeds: ctx.seeds,
+    groupSeeds: { default: PLACEMENT_SEEDS, ...PLACEMENT_GROUP_SEEDS, G7: [0, 5], G12: [0, 5] }, rules: PLACEMENT_RULES, cuts: (ctx.placementCuts || []).map((id) => PLACEMENT_CUTS.find((c) => c.id === id)),
+    primaryDefinitions: PRIMARY, groups, pairs, scorecard, strike, structures: ctx.structures ? { source: ctx.structures.source ?? null, ref: structuresOf(ctx.structures, ref) } : null,
+    uncertainty: ctx.uncertainty ? { source: ctx.uncertaintySource ?? null, N: ctx.uncertainty.N ?? null, level: ctx.uncertainty.placement?.level ?? null } : null,
+    scoring: SCORING_TEXT, ...extra,
+  };
+}
+/** Structural margin / rubric numbers of a design from an E11 results object ({ designs: { id | full id: {...} } }), or null. */
+export function structuresOf(S, d) {
+  const id = splitPresetId(d).placement;
+  const x = S?.designs?.[d] ?? S?.designs?.[id] ?? null;
+  if (!x) return null;
+  // E11 schema (scripts/structures.js, version e11-1): designs[id] = { result: { summary }, rubric: { scores, total } }
+  const sm = x.result?.summary;
+  if (sm) {
+    const flags = [];
+    if (sm.fails) flags.push(`${sm.fails} member(s) MoS < 0 as built${sm.failsMarginal ? ` (${sm.failsMarginal} within 2 %)` : ''}`);
+    for (const [k, l] of [['resonanceFlags', 'resonance'], ['couplingFlags', 'coupling'], ['whirlFlags', 'whirl flutter'], ['deflectionFlags', 'deflection']]) if (sm[k]) flags.push(`${sm[k]} ${l}`);
+    if (sm.windupFail) flags.push('cross-shaft wind-up');
+    return { governingMoS: fin(sm.minMoSBuilt), governingCase: sm.governing ? `${sm.governing}${sm.governingLabel ? ` (${sm.governingLC ? `${sm.governingLC}: ` : ''}${sm.governingLabel})` : ''}` : null, rubricScore: fin(x.rubric?.total), flags, label: sm.label ?? S.label ?? null };
+  }
+  return { governingMoS: fin(x.governingMoS ?? x.minMoS ?? x.mos), governingCase: x.governingCase ?? x.case ?? null, rubricScore: fin(x.rubricScore ?? x.rubric?.score ?? x.rubric), flags: x.flags ?? [] };
+}
+const VERDICT_MARK = { better: 'better', 'small better': 'small better', tie: 'tie', 'small worse': 'small worse', worse: 'worse', inconclusive: 'inconclusive', pending: 'pending', 'not established': 'not established', 'n/a': 'n/a' };
+/** Markdown summary of a placement aggregation (scorecard, primary verdicts per variant, strike counts, sensitivities). */
+export function renderPlacementSummaryMd(sum) {
+  const out = [];
+  const S = (d) => DESIGN_SHORT[d] || d;
+  out.push(`# Placement campaign — tilt-2p2 motor placement (${sum.version}${sum.quick ? ', QUICK smoke run: not for decisions' : ''})`, '');
+  out.push(`Designs: ${sum.designs.map(S).join(', ')} (reference ${S(sum.ref)}). Seeds: ${sum.seeds && sum.seeds.length ? sum.seeds.join(',') : `CRN ${PLACEMENT_SEEDS.join('/')} (G8 ${PLACEMENT_GROUP_SEEDS.G8.join('/')}, G9 ${PLACEMENT_GROUP_SEEDS.G9.join('/')}, G7 / G12 0/5)${sum.quick ? '; quick: first seed' : ''}`}. Cuts: ${sum.cuts && sum.cuts.length ? sum.cuts.map((c) => `${c.id} (${c.label})`).join('; ') : 'none'}.`, '');
+  out.push(`Rules (PLAN §4.4): energy class tie if |Δ| < ${100 * sum.rules.tieFloorFrac} % or the ${100 * sum.rules.uncertaintyLevel} % paired interval includes 0; small ${100 * sum.rules.tieFloorFrac}–${100 * sum.rules.smallMaxFrac} %; better / worse > ${100 * sum.rules.smallMaxFrac} %; inconclusive when the flown and the uncertainty-nominal Δ disagree in sign or by > ${sum.rules.inconclusivePts} pt; rates: disjoint 95 % Wilson intervals; continuous: > 25 % and disjoint spreads; envelopes: decideEnvelope. No aggregate winner.`, '');
+  if (!sum.uncertainty) out.push('Paired uncertainty study not attached: energy-class verdicts read "pending" (tier shown if the interval excludes 0).', '');
+  out.push('## Scorecard (primary metrics, each variant vs ref)', '');
+  const cls = ['better', 'small better', 'tie', 'small worse', 'worse', 'inconclusive', 'pending', 'not established', 'n/a'];
+  out.push(mdTable(['variant', ...cls, 'flags', 'governing MoS', 'rubric'], Object.entries(sum.scorecard).map(([v, c]) => [S(v), ...cls.map((k) => `${c.counts[k] || 0}`), c.flags.join('; ') || '—', c.structures ? fmt(c.structures.governingMoS, 2) : '—', c.structures ? fmt(c.structures.rubricScore, 0) : '—'])), '');
+  if (sum.structures) {
+    const rows = [[sum.ref, sum.structures.ref], ...Object.entries(sum.scorecard).map(([v, c]) => [v, c.structures])].filter(([, x]) => x);
+    if (rows.length) out.push(`## Structures and manufacturability (E11, ${sum.structures.ref?.label || 'preliminary'}; source ${sum.structures.source ?? '—'})`, '', mdTable(['design', 'governing MoS (as built)', 'governing member / load case', 'rubric (of 100; ref 50 by construction)', 'structural flags'], rows.map(([d, x]) => [S(d), fmt(x.governingMoS, 3), x.governingCase ?? '—', fmt(x.rubricScore, 1), (x.flags || []).join('; ') || '—'])), '');
+  }
+  out.push('## Primary metrics', '');
+  const defs = sum.primaryDefinitions || PRIMARY;
+  out.push(mdTable(['metric', ...Object.keys(sum.pairs).map(S)], defs.map((def) => [def.label, ...Object.values(sum.pairs).map((p) => { const x = p.primary.find((q) => q.id === def.id); if (!x) return '—'; const d = Number.isFinite(x.deltaPct) ? ` ${x.deltaPct >= 0 ? '+' : ''}${x.deltaPct.toFixed(2)} %` : x.rule === 'envelope' ? ` ${x.var ?? '<'} vs ${x.ref ?? '<'}` : x.rule === 'rate' && Number.isFinite(x.var) ? ` ${(100 * x.var).toFixed(0)} vs ${(100 * x.ref).toFixed(0)} %` : ''; return `${VERDICT_MARK[x.verdict] || x.verdict}${d}`; })])), '');
+  for (const [v, p] of Object.entries(sum.pairs)) {
+    out.push(`### ${S(v)} vs ${S(sum.ref)}`, '');
+    out.push(mdTable(['metric', 'ref', 'variant', 'Δ', 'verdict', 'basis'], p.primary.map((x) => [x.label, x.unit === '' && Number.isFinite(x.ref) ? `${(100 * x.ref).toFixed(0)} %` : fmt(x.ref, x.unit === 'Wh/km' ? 3 : 1), x.unit === '' && Number.isFinite(x.var) ? `${(100 * x.var).toFixed(0)} %` : fmt(x.var, x.unit === 'Wh/km' ? 3 : 1), Number.isFinite(x.deltaPct) ? `${x.deltaPct >= 0 ? '+' : ''}${x.deltaPct.toFixed(2)} %` : '—', x.verdict, `${x.source}; ${x.text}`])), '');
+    if (p.newFails.length) out.push(`**Disqualifying unless fixed:** ${p.newFails.join(', ')} move to fail.`, '');
+  }
+  out.push('## Strike exposure and contact (every flown run; must be 0 in the primary runs)', '');
+  out.push(mdTable(['design', 'flown runs (with E4 log)', 'tilt travel deg', 'lowest flown tilt deg', 'strike / contact angle deg (design, E4 extended)', 'runs beyond the strike angle', 'time s', 'runs beyond the contact angle', 'time s', 'examples'], Object.entries(sum.strike).map(([d, s]) => [S(d), `${s.runs} (${s.withLog})`, Array.isArray(s.tiltRangeDeg) ? s.tiltRangeDeg.join('…') : '—', fmt(s.minTiltDeg, 1), `${fmt(s.designStrikeBackDeg ?? s.strikeBackDeg, 1)} / ${fmt(s.designContactBackDeg, 1)}`, `${s.exposureRuns}`, fmt(s.timeBeyondStrikeS, 2), `${s.contactRuns}`, fmt(s.timeBeyondContactS, 2), s.worst.join('; ') || '—'])), '');
+  if (sum.groups.S) {
+    out.push('## Sensitivities (reported, not scored)', '');
+    for (const t of sum.groups.S.tables || []) { out.push(`**${t.title}**`, '', mdTable(t.head, t.rows)); if (t.note) out.push('', t.note); out.push(''); }
+    if (sum.groups.S.notes?.length) out.push(...sum.groups.S.notes.map((n) => `- ${n}`), '');
+  }
+  if (sum.errors && sum.errors.length) out.push('## Run errors', '', ...sum.errors.map((e) => `- ${e.group} ${S(e.design)} ${e.scenario}: ${e.error}`), '');
+  out.push('Per-group detail tables and the pairwise secondary rows: tables.md. Figures: figures/.');
+  return out.join('\n');
+}
+/** tables.md: per-group detail tables (all designs) and the pairwise secondary rows per variant. */
+export function renderPlacementTablesMd(sum) {
+  const out = [`# Placement campaign tables (${sum.version})`, ''];
+  for (const [id, g] of Object.entries(sum.groups)) {
+    if (id === 'S') continue;
+    out.push(`## ${id} — ${g.title}`, '', `*${g.question}*`, '', `Method: ${g.method}`, '');
+    for (const t of g.tables || []) { out.push(`**${t.title}**`, '', mdTable(t.head, t.rows)); if (t.note) out.push('', t.note); out.push(''); }
+    if (g.notes?.length) out.push(...g.notes.map((n) => `- ${n}`), '');
+  }
+  out.push('## Pairwise secondary rows (every campaign row re-decided on {ref, variant})', '');
+  for (const [v, p] of Object.entries(sum.pairs)) {
+    out.push(`### ${DESIGN_SHORT[v] || v}`, '');
+    out.push(mdTable(['group', 'row', 'metric', 'ref', 'variant', 'verdict', 'rule text'], p.secondary.map((r) => [r.group, r.label ?? r.scenario, `${r.metric ?? ''}${r.unit ? ` (${r.unit})` : ''}`, r.ref ?? '—', r.var ?? '—', r.verdict, r.text ?? ''])), '');
+  }
+  return out.join('\n');
 }

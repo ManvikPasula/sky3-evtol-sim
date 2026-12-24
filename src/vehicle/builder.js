@@ -133,15 +133,20 @@ const BLADE_STYLE = {
  * aero.js header; false switches give the quasi-steady model for model-form sensitivity studies.
  */
 export const AERO_DEFAULTS = Object.freeze({ dynamicStall: true, downwashLag: true, flapStall: true, dsT1: 3.0, dsT2: 1.0, dsMaxDelay: 15 * DEG });
+// slipstreamSwirl (placement-study E10, default OFF, sensitivity only): the rotor slipstream seen by lifting-surface strips
+// carries the swirl of the rotor torque (physics/rotor.js header "SWIRL"). Only written into model.aero when switched on, so
+// models built without it are unchanged.
 function aeroOptions(pa) {
   const a = pa && typeof pa === 'object' ? pa : {};
   const bool = (v, d) => (typeof v === 'boolean' ? v : d);
-  return {
+  const o = {
     dynamicStall: bool(a.dynamicStall, AERO_DEFAULTS.dynamicStall), downwashLag: bool(a.downwashLag, AERO_DEFAULTS.downwashLag),
     flapStall: bool(a.flapStall, AERO_DEFAULTS.flapStall),
     dsT1: Math.max(0, num(a.dsT1, AERO_DEFAULTS.dsT1)), dsT2: Math.max(0, num(a.dsT2, AERO_DEFAULTS.dsT2)),
     dsMaxDelay: Math.max(0, num(a.dsMaxDelay, AERO_DEFAULTS.dsMaxDelay)),
   };
+  if (a.slipstreamSwirl === true) o.slipstreamSwirl = true;
+  return o;
 }
 /** Drag area of drag body b for a flow along body x at servo positions `servo` (attached bodies turned, F05). */
 function bodyAxialCdA(b, servo) {
@@ -327,6 +332,21 @@ const DEFAULT_STRUCTURE = {
   tiltServo: 0.081, tiltHardware: 0.070, tiltExtra: 0,
 };
 const DEFAULT_MASS = { payload: 1.5, avionics: 0.554, gear: 0.18, wiringFrac: 0.04, miscFrac: 0.02, extra: 0, extraX: 0 };
+/**
+ * Cross-shaft of a shared (collective) tilt servo, rotors.<g>.crossShaft (placement-study E5; every field optional).
+ * Geometry: a tube on the hinge line from pivot to pivot (length L), optionally inside a fixed streamlined fairing.
+ * Mass (kg): tube ρ·π/4·(d² − (d − 2·wall)²)·(L + extraLength) (CFRP 1550 kg/m³, Ø12 × 1 mm ⇒ 0.054 kg/m), + bearings ×
+ *   bearingMass, + one crank per hinge (crankMass), + the field coupling (the shaft is split at the centre line for transport),
+ *   + the fairing (fairingAreal × 2·chord·L), + the servo up-size for the doubled hinge moment (servoUpsize); the second tilt
+ *   servo is not built at all. The defaults reproduce the placement plan's itemised stand-in (§3.1 #10: 0.046 + 0.024 + 0.030
+ *   + 0.040 + 0.015 − 0.081 + 0.030 = +0.104 kg net with a 60 mm fairing).
+ * Drag (m², body axes, one body per E1 segment): x (cruise) = fairingCdA if > 0, else 0.1·thickness·L faired / 1.1·d·L bare;
+ *   z (broadside to the hover wash) = 1.2·fairingChord·L faired, 1.1·d·L bare; y (along the shaft) = skin friction.
+ */
+export const CROSS_SHAFT_DEFAULT = Object.freeze({
+  diameter: 0.012, wall: 0.001, density: 1550, extraLength: 0.04, bearings: 4, bearingMass: 0.006, crankMass: 0.015,
+  coupling: true, couplingMass: 0.015, fairingChord: 0, fairingThickness: 0, fairingCdA: 0, fairingAreal: 0.41, servoUpsize: 0.030,
+});
 
 function normalize(params) {
   const p = deepCopy(params) || {};
@@ -682,6 +702,8 @@ export function buildVehicle(params) {
   const groupKeys = Object.keys(p.rotors);
   // pass 1: positions & tilt servos
   const pending = [];
+  const sharedTilt = new Map();   // group key → { servo, hinges } of a shared (collective, cross-shaft) tilt servo (E5)
+  const buildNotes = [];
   for (const key of groupKeys) {
     const g = p.rotors[key];
     if (!g) continue;
@@ -690,13 +712,35 @@ export function buildVehicle(params) {
     else if (g.mount === 'wingtip') y = p.wing.span / 2;
     else y = num(g.y, 0);
     const sides = g.layout === 'single' || Math.abs(y) < 1e-9 ? [0] : [1, -1];
+    // SHARED TILT (placement-study E5): rotors.<g>.tilt.shared = true makes ONE servo object drive both hinges of a mirrored
+    // pair through a cross-shaft on the common pitch-hinge line: one collective tilt column (no differential tilt), servo
+    // count −1, both rotors and their assemblies on that servo (its hinge moment is the sum of both pods' moments). Only for
+    // a pitch hinge of a two-sided group (the two pivots then lie on one hinge line); otherwise ignored with a build note.
+    let shared = -1;
+    if (g.tilt && g.tilt.shared === true) {
+      if (sides.length === 2 && g.tilt.hinge !== 'roll') {
+        const t = g.tilt, n = 2;
+        // servo up-size for the doubled hinge moment: stall torque (and current) × n unless the params give the servo's
+        // own datasheet torque; the speed line is kept
+        const act = { ...(t.servo && typeof t.servo === 'object' ? t.servo : {}) };
+        if (!(num(act.stallTorque, 0) > 0)) { act.stallTorque = TILT_SERVO_DEFAULT.stallTorque * n; if (!(num(act.stallCurrent, 0) > 0)) act.stallCurrent = TILT_SERVO_DEFAULT.stallCurrent * n; }
+        shared = servos.add({
+          name: `tilt-${key}`, kind: 'tilt', min: num(t.min, -20 * DEG), max: num(t.max, 100 * DEG), rate: num(t.rate, 90 * DEG), tau: num(t.tau, 0.05),
+          init: num(t.hover, 0), allocate: t.allocate !== false, hoverAngle: num(t.hover, 0), cruiseAngle: num(t.cruise, num(t.hover, 0)),
+          actuator: act,
+        });
+        servos.list[shared].shared = true;
+        sharedTilt.set(key, { servo: shared, hinges: n });
+      } else buildNotes.push(`rotors.${key}.tilt.shared ignored: needs a mirrored pair on a pitch hinge`);
+    }
     for (const side of sides) {
       const yy = side === 0 ? num(g.y, 0) : side * Math.abs(y);
       const spin = side < 0 ? -num(g.spinRight, 1) : num(g.spinRight, 1);
       const sideName = side > 0 ? 'R' : side < 0 ? 'L' : 'C';
       const name = `${key}-${sideName}`;
       let tiltIdx = -1;
-      if (g.tilt) {
+      if (g.tilt && shared >= 0) tiltIdx = shared;
+      else if (g.tilt) {
         const t = g.tilt;
         tiltIdx = servos.add({
           name: `tilt-${name}`, kind: 'tilt', min: num(t.min, -20 * DEG), max: num(t.max, 100 * DEG), rate: num(t.rate, 90 * DEG), tau: num(t.tau, 0.05),
@@ -772,9 +816,13 @@ export function buildVehicle(params) {
     if ((tType === 'H' || tType === 'invV') && tailInfo.teX !== null) xR = Math.min(xR, tailInfo.teX - 0.005);
     xF = Math.max(xF, wingLEat(boomY) + 0.02);
     xR = Math.min(xR, wingTEat(boomY) - 0.02);
+    // booms.xFront (placement-study E3): extends the boom forward to this station (front gear stubs when the front rotors
+    // have left the booms); never shortens it below what the boom-mounted rotors and the wing need
+    if (Number.isFinite(booms.xFront)) xF = Math.max(xF, booms.xFront);
     for (const side of [1, -1]) boomList.push({ name: `boom-${side > 0 ? 'R' : 'L'}`, start: [xF, side * boomY, zB], end: [xR, side * boomY, zB], radius: rB, clamp: num(st.boomClamp, 0.05) });
   }
-  if (p.tailBoom && (tType === 'conventional' || tType === 'V' || tType === 'invV' || tType === 'H') ) {
+  // tailBoom.enabled === false switches an existing tailBoom object off (UI toggle, placement-study E8); absent = on
+  if (p.tailBoom && p.tailBoom.enabled !== false && (tType === 'conventional' || tType === 'V' || tType === 'invV' || tType === 'H') ) {
     const zT = num(p.tailBoom.z, 0.02), rT = num(p.tailBoom.diameter, 0.025) / 2;
     let xR = tailInfo.teX !== null ? tailInfo.teX - 0.005 : fusAft - 0.3;
     rotors.forEach((r, i) => { if (rotorMeta[i].mount === 'tailBoom') xR = Math.min(xR, (rotorMeta[i].tiltOwn ? r.pivot[0] : r.hub[0]) - 0.04); });
@@ -786,6 +834,40 @@ export function buildVehicle(params) {
     const end = [wingLEat(r.hub[1]) - 0.01, r.hub[1], num(p.wing.z, 0)];
     boomList.push({ name: `pylon-${r.name}`, start, end, radius: num(tail.pylonDiameter, 0.02) / 2, clamp: num(tail.pylonClamp, 0.02) });
   });
+  // POD BEAMS (placement-study E2): rotors.<g>.podBeam = { diameter (m, default 0.025), dz (m, default 0.03) } on a 'wingtip' or
+  // 'wing' mount: a straight tube parallel to x from 0.02 m ahead of the tilt pivot (hub for a fixed rotor) to the local wing
+  // quarter-chord (the spar; for a pod behind the wing, from the quarter-chord to 0.02 m behind the pivot), its axis dz below the pivot
+  // (0.03 m with the reference 0.05 m pivot offset reproduces the reference boom-to-hub geometry). Mass, drag, clearance, strike
+  // sweep and mesh follow the boom rules (it is a boom-type part); for transport it stays attached to its wing panel.
+  rotors.forEach((r, i) => {
+    const g = p.rotors[rotorMeta[i].group];
+    if (!g || !g.podBeam || typeof g.podBeam !== 'object' || !(g.mount === 'wingtip' || g.mount === 'wing') || !mainWing) return;
+    const own = rotorMeta[i].tiltOwn;
+    const px = own ? r.pivot[0] : r.hub[0];
+    const pz = (own ? r.pivot[2] : r.hub[2]) + num(g.podBeam.dz, 0.03);
+    const yy = r.hub[1];
+    const h = mainWing.halves[0].h, sAt = Math.min(Math.abs(yy), h.bh) / h.cG, cc = h.chordAt(sAt), c4x = h.c4At(sAt)[0];
+    const xLE = c4x + cc / 4, xTE = c4x - 0.75 * cc;
+    let start, end;
+    if (px > xLE) { start = [px + 0.02, yy, pz]; end = [c4x, yy, pz]; }
+    else if (px < xTE) { start = [c4x, yy, pz]; end = [px - 0.02, yy, pz]; }
+    else { buildNotes.push(`rotors.${rotorMeta[i].group}.podBeam ignored for ${r.name}: pivot inside the wing chord`); return; }
+    boomList.push({ name: `podbeam-${r.name}`, start, end, radius: num(g.podBeam.diameter, 0.025) / 2, clamp: num(st.boomClamp, 0.05), role: 'podBeam', rotor: i });
+  });
+  // CROSS-SHAFT (placement-study E5): the shaft of a shared tilt servo, pivot to pivot on the hinge line (geometry: a boom-type
+  // part with the fairing's half thickness as radius, for clearance, strike sweep and mesh). Mass and drag: see sections 8 / 10.
+  const shaftList = [];
+  for (const [key, sh] of sharedTilt) {
+    const idx = servos.list[sh.servo].rotors;
+    if (idx.length !== 2) continue;
+    const a = rotors[idx[0]].pivot, b = rotors[idx[1]].pivot;
+    const cs = { ...CROSS_SHAFT_DEFAULT, ...(p.rotors[key].crossShaft && typeof p.rotors[key].crossShaft === 'object' ? p.rotors[key].crossShaft : {}) };
+    const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
+    const L = vNorm(vSub(hi, lo));
+    const d = Math.max(0.004, num(cs.diameter, 0.012));
+    const chord = Math.max(0, num(cs.fairingChord, 0)), thick = chord > 0 ? Math.max(d, num(cs.fairingThickness, d)) : d;
+    shaftList.push({ key, servo: sh.servo, hinges: sh.hinges, start: lo.slice(), end: hi.slice(), L, d, chord, thick, cs, name: `crossshaft-${key}` });
+  }
 
   // ---- 7. contacts (positions only; stiffness after the mass properties)
   const gp = p.gear;
@@ -850,6 +932,24 @@ export function buildVehicle(params) {
     const L = vNorm(vSub(b.end, b.start));
     add({ name: b.name, group: 'booms', mass: st.boomLinear * L + b.clamp, pos: vScale(vAdd(b.start, b.end), 0.5), shape: 'cylinder', radius: b.radius, innerRadius: b.radius * 0.85, length: L, axis: vNormalize(vSub(b.end, b.start)) });
   }
+  // TUBE-WALL DELTA (placement-study F11 hook): mass.tubeDelta (kg, signed) at datum station mass.tubeX = the F11 tube-wall
+  // re-sizing mass of the design minus that of the reference re-sized by the same rule (src/analysis/structures.js, E11).
+  // Folded into the boom / bar / tail-boom tube components in proportion to their mass, each shifted along x so that the
+  // total mass and the x-moment of the delta are exact (y and z stay those of the tubes). Default 0: nothing changes.
+  {
+    const dTube = num(M.tubeDelta, 0);
+    if (dTube !== 0) {
+      const tubes = comps.filter((c) => c.group === 'booms');
+      const mT = tubes.reduce((s, c) => s + c.mass, 0);
+      if (!(mT > 0) || mT + dTube < 0.2 * mT) throw new Error(`builder: mass.tubeDelta ${dTube} kg needs boom tubes of more than ${(-dTube / 0.8).toFixed(3)} kg (have ${mT.toFixed(3)} kg)`);
+      const xT = num(M.tubeX, 0);
+      for (const c of tubes) {
+        const dm = (dTube * c.mass) / mT, m2 = c.mass + dm;
+        c.pos = [(c.mass * c.pos[0] + dm * xT) / m2, c.pos[1], c.pos[2]];
+        c.mass = m2;
+      }
+    }
+  }
   // propulsion
   const tiltUnit = st.tiltServo + st.tiltHardware + num(st.tiltExtra, 0);
   rotors.forEach((r, i) => {
@@ -862,7 +962,25 @@ export function buildVehicle(params) {
   });
   servos.list.forEach((s, j) => {
     if (s.kind === 'tilt') {
-      if (s.rotors.length && !s.surfaces.length) {
+      const sh = s.shared ? shaftList.find((q) => q.servo === j) : null;
+      if (sh) {
+        // shared tilt (E5): ONE servo (+ up-size) at the shaft centre, hinge hardware (+ tiltExtra) at every pivot, cranks and
+        // bearings at the pivots, field coupling at the centre, tube + fairing distributed along the hinge line
+        const cs = sh.cs, mid = vScale(vAdd(sh.start, sh.end), 0.5), ax = vNormalize(vSub(sh.end, sh.start));
+        add({ name: `tilt servo ${s.name}`, group: 'tilt', mass: st.tiltServo + Math.max(0, num(cs.servoUpsize, 0)), pos: mid.slice(), shape: 'point' });
+        const nb = Math.max(0, Math.round(num(cs.bearings, 4)));
+        for (const i of s.rotors) {
+          const r = rotors[i], side = r.hub[1] >= mid[1] ? 'R' : 'L';
+          add({ name: `tilt hinge ${s.name} ${side}`, group: 'tilt', mass: st.tiltHardware + num(st.tiltExtra, 0), pos: r.pivot.slice(), shape: 'point' });
+          add({ name: `shaft crank + bearings ${s.name} ${side}`, group: 'tilt', mass: Math.max(0, num(cs.crankMass, 0)) + (nb * Math.max(0, num(cs.bearingMass, 0))) / s.rotors.length, pos: r.pivot.slice(), shape: 'point' });
+        }
+        if (cs.coupling !== false) add({ name: `shaft coupling ${s.name}`, group: 'tilt', mass: Math.max(0, num(cs.couplingMass, 0)), pos: mid.slice(), shape: 'point' });
+        const di = Math.max(0, sh.d - 2 * Math.max(0, num(cs.wall, 0.001)));
+        const mTube = Math.max(0, num(cs.density, 1550)) * (Math.PI / 4) * (sh.d * sh.d - di * di) * (sh.L + Math.max(0, num(cs.extraLength, 0)));
+        add({ name: `cross-shaft ${s.name}`, group: 'tilt', mass: mTube, pos: mid.slice(), shape: 'cylinder', radius: sh.d / 2, innerRadius: di / 2, length: sh.L, axis: ax });
+        if (sh.chord > 0) add({ name: `shaft fairing ${s.name}`, group: 'tilt', mass: Math.max(0, num(cs.fairingAreal, 0)) * 2 * sh.chord * sh.L, pos: mid.slice(), shape: 'cylinder', radius: sh.chord / 2, innerRadius: 0.9 * sh.chord / 2, length: sh.L, axis: ax });
+        sh.mass = mTube;
+      } else if (s.rotors.length && !s.surfaces.length) {
         const r = rotors[s.rotors[0]];
         add({ name: `tilt unit ${s.name}`, group: 'tilt', mass: tiltUnit, pos: r.pivot.slice(), shape: 'point' });
       } else {
@@ -916,7 +1034,17 @@ export function buildVehicle(params) {
   {
     const known = computeMassProperties(comps);
     const mWM = (fWM / (1 - fWM)) * known.mass;
-    add({ name: 'wiring + misc', group: 'wiringMisc', mass: mWM, pos: known.cg.slice(), shape: 'box', dims: [fusL * 0.6, fusW * 0.6, fusH * 0.5] });
+    const wm = add({ name: 'wiring + misc', group: 'wiringMisc', mass: mWM, pos: known.cg.slice(), shape: 'box', dims: [fusL * 0.6, fusW * 0.6, fusH * 0.5] });
+    // HARNESS DELTA (placement-study F9 hook): mass.harnessDelta (kg, signed: a longer / shorter rotor harness than the reference
+    // routing) at mass.harnessX (datum x, on the centre line at the fuselage axis), folded into the wiring + misc component (mass
+    // and first moment exact) because the fixed wiring fraction scales with total mass only, not with harness length
+    const dh = num(M.harnessDelta, 0);
+    if (dh !== 0) {
+      const m2 = Math.max(1e-6, mWM + dh), xh = [num(M.harnessX, 0), 0, fusZ];
+      wm.pos = [0, 1, 2].map((k) => (mWM * known.cg[k] + (m2 - mWM) * xh[k]) / m2);
+      wm.mass = m2;
+      if (!comps.includes(wm)) comps.push(wm);
+    }
   }
   const mp = computeMassProperties(comps);
   const cg = mp.cg;
@@ -979,6 +1107,20 @@ export function buildVehicle(params) {
     const KfM = interp1(KF_X, KF_Y, clamp((fusX0 - num(p.wing.x, 0)) / fusL, 0.1, 0.7));
     const munk = { pitch: (KfM * fusW * fusW * fusL) / DEG, yaw: 1.3 * fusVol * (fusH / fusW) };
     bodies.push({ name: 'fuselage', pos: B(fusCenter), CdA: [cdaX, 0.7 * fusL * fusH, 0.7 * fusL * fusW], munk });
+    // SEGMENTED TUBE DRAG (placement-study E1): structure.boomDragSegment = s > 0 splits every boom, pod-beam, tail-boom and
+    // cross-shaft drag body into n = ⌈L/s⌉ equal segments, each at its own midpoint with CdA/n (Σ CdA unchanged, so the free-
+    // stream drag is unchanged), so that only the parts inside a rotor wash see it (hover download). s = 0 (default): one body
+    // at the tube midpoint, as before. Faired pylon struts keep one body.
+    const segLen = Math.max(0, num(st.boomDragSegment, 0));
+    const pushTube = (name, start, end, CdA) => {
+      const L = vNorm(vSub(end, start));
+      if (!(segLen > 0)) { bodies.push({ name, pos: B(vScale(vAdd(start, end), 0.5)), CdA }); return; }
+      const n = Math.max(1, Math.ceil(L / segLen - 1e-9));
+      for (let k = 0; k < n; k++) {
+        const c = vAdd(start, vScale(vSub(end, start), (k + 0.5) / n));
+        bodies.push({ name: `${name}#${k}`, pos: B(c), CdA: CdA.map((v) => v / n), segment: { of: name, k, n } });
+      }
+    };
     for (const b of boomList) {
       const L = vNorm(vSub(b.end, b.start)), d = 2 * b.radius;
       const ax = vNormalize(vSub(b.end, b.start));
@@ -987,7 +1129,18 @@ export function buildVehicle(params) {
       // boom axis mostly along x; pylons are inclined struts, faired (streamlined, Cd ≈ 0.1 on frontal area) in x
       const faired = b.name.startsWith('pylon');
       const CdA = [0, 1, 2].map((k) => cdAx * ax[k] * ax[k] + (faired && k === 0 ? 0.1 * d * L : cdCross) * (1 - ax[k] * ax[k]));
-      bodies.push({ name: b.name, pos: B(vScale(vAdd(b.start, b.end), 0.5)), CdA });
+      if (faired) bodies.push({ name: b.name, pos: B(vScale(vAdd(b.start, b.end), 0.5)), CdA });
+      else pushTube(b.name, b.start, b.end, CdA);
+    }
+    // cross-shaft (E5), axis along the pitch-hinge line (body y): x = cruise frontal (faired: fairingCdA), z = broadside to the
+    // hover wash (faired: 1.2·chord·L; bare: 1.1·d·L), y = skin friction along it
+    for (const sh of shaftList) {
+      const cs = sh.cs, faired = sh.chord > 0, L = sh.L;
+      const perim = faired ? 2.1 * sh.chord : Math.PI * sh.d;
+      const cY = skinFriction((V_REF * L) / NU_AIR) * perim * L * INTERFERENCE;
+      const cX = faired ? (num(cs.fairingCdA, 0) > 0 ? cs.fairingCdA : 0.1 * sh.thick * L) : 1.1 * sh.d * L;
+      const cZ = faired ? 1.2 * sh.chord * L : 1.1 * sh.d * L;
+      pushTube(sh.name, sh.start, sh.end, [cX, cY, cZ]);
     }
     rotors.forEach((r, i) => {
       const own = rotorMeta[i].tiltOwn;
@@ -1051,7 +1204,12 @@ export function buildVehicle(params) {
       }
     }
   }
-  for (const b of boomList) part({ id: b.name, type: 'boom', start: b.start.slice(), end: b.end.slice(), radius: b.radius });
+  for (const b of boomList) {
+    if (b.role) part({ id: b.name, type: 'boom', start: b.start.slice(), end: b.end.slice(), radius: b.radius, role: b.role, rotor: b.rotor });
+    else part({ id: b.name, type: 'boom', start: b.start.slice(), end: b.end.slice(), radius: b.radius });
+  }
+  // cross-shaft (E5): boom-type part (clearance, strike sweep, mesh) of the fairing envelope (bare: the shaft); fixed fairing
+  for (const sh of shaftList) part({ id: sh.name, type: 'boom', start: sh.start.slice(), end: sh.end.slice(), radius: sh.thick / 2, role: 'crossShaft', chord: sh.chord, shaftDiameter: sh.d, servo: -1, tiltServoDriven: sh.servo });
   rotors.forEach((r, i) => {
     const meta = rotorMeta[i];
     let nid;
@@ -1303,6 +1461,7 @@ export function buildVehicle(params) {
   d.actuators = { motors: rotors.length, surfaceServos: servos.list.filter((s) => s.kind === 'surface').length, tiltServos: servos.list.filter((s) => s.kind === 'tilt').length };
   d.propClearance = propClearance(model);
   d.transport = transportCheck(model);
+  if (buildNotes.length) d.buildNotes = buildNotes;   // ignored placement-study switches (E2 / E5), with the reason
   if (p.massBudget) {
     const budget = Object.values(p.massBudget).reduce((a, b) => a + (Number(b) || 0), 0);
     d.massBudgetTotal = budget;
@@ -1559,7 +1718,8 @@ export const TILT_STRIKE_MARGIN = 0.010;
  * minimum, "Fwd" = towards the maximum; an angle is null when the swept range holds no strike / contact on that side.
  * strikeFreeRange = [lo, hi] (deg): the largest whole-degree range inside the servo limits that contains the hover angle
  * and keeps ≥ marginM at every swept angle (the limits themselves when nothing strikes inside them). ok: no strike inside
- * any servo's limits.
+ * any servo's limits. The top-level strikeFreeRange is the range common to all tilt servos (null without any). Pod beams and
+ * tilt cross-shafts (placement-study E2 / E5) are boom-type parts and so take part as fixed capsules.
  */
 export function tiltClearanceSweep(model, opts = {}) {
   const step = (opts.stepDeg ?? 0.5) * DEG, margin = opts.marginM ?? TILT_STRIKE_MARGIN, ext = (opts.extendDeg ?? 0) * DEG;
@@ -1706,7 +1866,9 @@ export function tiltClearanceSweep(model, opts = {}) {
     bySv.set(r.servo, s);
   }
   const sv = [...bySv.values()].map((s) => ({ ...s, ok: s.strikeFreeRange[0] <= s.rangeDeg[0] + 1e-9 && s.strikeFreeRange[1] >= s.rangeDeg[1] - 1e-9 }));
-  return { ok: sv.every((s) => s.ok), marginM: margin, stepDeg: dg(step), extendDeg: dg(ext), rotors: results, servos: sv };
+  // design summary (placement-study E4): the strike-free range common to all tilt servos (null without tilt servos)
+  const strikeFreeRange = sv.length ? [Math.max(...sv.map((s) => s.strikeFreeRange[0])) + 0, Math.min(...sv.map((s) => s.strikeFreeRange[1])) + 0] : null;   // + 0: no −0
+  return { ok: sv.every((s) => s.ok), marginM: margin, stepDeg: dg(step), extendDeg: dg(ext), rotors: results, servos: sv, strikeFreeRange };
 }
 
 // ------------------------------------------------------------------------------------------ transport
@@ -1762,6 +1924,9 @@ export function transportCheck(model) {
   const pieces = [];
   const usedRotor = new Set();
   const fusW = p.fuselage?.width ?? 0.2;
+  const allParts = model.geometry?.parts || [];
+  const podBeams = allParts.filter((q) => q.type === 'boom' && q.role === 'podBeam');
+  const shafts = allParts.filter((q) => q.type === 'boom' && q.role === 'crossShaft');
   // wings
   const wingDefs = [['wing', p.wing]];
   if (p.rearWing) wingDefs.push(['rear wing', p.rearWing]);
@@ -1794,6 +1959,11 @@ export function transportCheck(model) {
         if (r.hub[1] < Math.min(y0, y1) - 1e-6 || r.hub[1] > Math.max(y0, y1) + 1e-6) return;
         for (const q of rotorTransportPoints(model, r)) pts.push(q);
         usedRotor.add(i);
+        // its pod beam (placement-study E2) stays bolted to this panel
+        for (const pb of podBeams) {
+          if (pb.rotor !== i) continue;
+          for (const q of [D(pb.start), D(pb.end)]) for (const dz of [-pb.radius, pb.radius]) pts.push([q[0], q[1], q[2] + dz]);
+        }
       });
       if (tipFin && (Math.abs(Math.abs(y0) - bh) < 1e-6 || Math.abs(Math.abs(y1) - bh) < 1e-6)) {
         const yy = Math.abs(y0) > Math.abs(y1) ? y0 : y1;
@@ -1829,6 +1999,7 @@ export function transportCheck(model) {
     const s = D(b.start), e = D(b.end);
     const isPylon = b.id.startsWith('pylon');
     if (isPylon) continue;
+    if (b.role === 'podBeam' || b.role === 'crossShaft') continue;   // carried by their wing panel / boom pieces (below)
     const segs = [];
     if (b.id.startsWith('boom') && p.booms?.split !== false && p.wing) {
       const h = wingHalfGeom(p.wing, 1);
@@ -1848,6 +2019,16 @@ export function transportCheck(model) {
         for (const q of rotorTransportPoints(model, r)) pts.push(q);
         usedRotor.add(i);
       });
+      // a tilt cross-shaft (placement-study E5) splits at its centre coupling: each half stays on the boom piece at its pivot
+      for (const sh of shafts) {
+        const a = D(sh.start), c = D(sh.end);
+        for (const q of [a, c]) {
+          if (Math.abs(q[1] - s[1]) > 0.05 || q[0] > Math.max(x0, x1) + 0.06 || q[0] < Math.min(x0, x1) - 0.06) continue;
+          const mid = [0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1]), 0.5 * (a[2] + c[2])];
+          const hc = 0.5 * Math.max(sh.chord || 0, 2 * sh.radius), ht = sh.radius;
+          for (const qq of [q, mid]) pts.push([qq[0] + hc, qq[1], qq[2] + ht], [qq[0] - hc, qq[1], qq[2] - ht]);
+        }
+      }
       pieces.push({ name: `${b.id}${tag ? ` (${tag})` : ''}`, dims: bbox(pts).sort((a, c) => c - a) });
     }
   }

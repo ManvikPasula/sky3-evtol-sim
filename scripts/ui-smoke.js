@@ -5,6 +5,9 @@
 //                                        `node scripts/bundle.js` first), plus: no network request at all, the same
 //                                        bundle inside a sandboxed iframe, and with Web Workers blocked by a CSP
 //                                        (the analysis then runs on the main thread in chunks).
+// The motor-placement study (docs/placement-study/PLAN.md §6) is covered too: the tilt-2p2 'Motor placement' selector,
+// every study design builds and trims (hover + cruise) in the app, hash / gallery / design-JSON round trips, the
+// placement trade-study set and the 400 px phone layout with a placement loaded.
 // Without --bundle it starts scripts/serve.js on a free port, drives the app, fails on any console error / page
 // error, saves screenshots to $SMOKE_OUT (default <os tmpdir>/sky3-ui-smoke/ui3-*.png), kills the server.
 import { spawn } from 'node:child_process';
@@ -183,8 +186,63 @@ async function main() {
       const r = await page.evaluate(() => ({ id: sky3.presetId, simKind: sky3.simKind, nRotors: sky3.model.rotors.length, mass: sky3.model.mass, t: sky3.sim.state.t }));
       check(r.id === id && r.simKind === 'real' && r.nRotors > 0 && r.t === 0, `preset ${id}: mass ${r.mass.toFixed(2)} kg, ${r.nRotors} rotors`);
     }
+    check(await page.$eval('#placement-picker', (e) => e.hidden), 'motor-placement selector hidden for a preset other than tilt-2p2');
     await page.selectOption('#preset-select', 'tilt-2p2');
     await sleep(300);
+
+    // ---- motor-placement study (tilt-2p2 only, docs/placement-study/PLAN.md §6): selector, every design builds, trims
+    // and comes back from the hash; gallery cards; design JSON round trip; trade-study design set
+    {
+      const pk = await page.evaluate(() => ({ hidden: document.querySelector('#placement-picker').hidden, panel: document.querySelector('#placement-panel').hidden,
+        opts: [...document.querySelectorAll('#placement-select option')].map((o) => o.value), study: sky3.placementApi?.primary || [] }));
+      check(!pk.hidden && !pk.panel && pk.study.length === 11 && pk.study.every((id) => pk.opts.includes(id)) && pk.opts[0] === '',
+        `motor-placement selector shown with tilt-2p2: ${pk.study.length} study designs + ${pk.opts.length - 1 - pk.study.length} sensitivity variants`);
+      for (const id of pk.study) {
+        await page.selectOption('#placement-select', id);
+        await page.waitForFunction((pid) => sky3.placement === pid, id, { timeout: 5000 }).catch(() => {});
+        const r = await page.evaluate(async () => ({ placement: sky3.placement, kind: sky3.modelKind, sim: sky3.simKind, rotors: sky3.model.rotors.length, mass: sky3.model.mass, hash: location.hash,
+          why: document.querySelector('#placement-panel .pl-why')?.textContent || '', badge: document.querySelector('#placement-panel .pl-info .badge-crit')?.textContent || '',
+          trim: await sky3.trimCheck() }));
+        const tr = r.trim || {};
+        check(r.placement === id && r.kind === 'real' && r.sim === 'real' && r.rotors >= 4 && r.hash === `#preset=tilt-2p2&placement=${id}` && r.why.length > 20 && r.badge
+          && tr.hover?.feasible && tr.cruise?.feasible,
+        `placement ${id} [${r.badge}]: ${r.mass.toFixed(3)} kg, ${r.rotors} rotors, hover ${tr.hover?.Pbus?.toFixed(0)} W, cruise ${tr.cruise?.Pbus?.toFixed(1)} W @ ${tr.cruise?.V} m/s${tr.error ? ' ' + tr.error : ''}`);
+      }
+      await shot('02b-placement');
+      // the hash alone restores a placement (fresh navigation)
+      await page.evaluate(() => { location.hash = '#preset=tilt-2p2&placement=low-boom'; });
+      await page.waitForFunction(() => sky3.placement === 'low-boom', null, { timeout: 5000 }).catch(() => {});
+      check(await page.evaluate(() => sky3.placement === 'low-boom' && document.querySelector('#placement-select').value === 'low-boom'), 'hash change loads the placement');
+      // gallery: 11 placement cards with top views; a card loads its design
+      await page.click('#btn-gallery');
+      await sleep(300);
+      const cards = await page.$$eval('.placement-card', (c) => c.map((x) => ({ id: x.dataset.placement, svg: !!x.querySelector('.pl-thumb svg'), badge: x.querySelector('.badge-crit')?.textContent, cur: x.classList.contains('current') })));
+      check(cards.length === 11 && cards.every((c) => c.svg && c.badge) && cards.find((c) => c.cur)?.id === 'low-boom', `gallery shows ${cards.length} placement cards with top views (current: ${cards.find((c) => c.cur)?.id})`);
+      await shot('02c-gallery-placements');
+      await page.click('.placement-card[data-placement="swap-pusher"]');
+      await page.waitForFunction(() => sky3.placement === 'swap-pusher', null, { timeout: 5000 }).catch(() => {});
+      check(await page.evaluate(() => sky3.placement === 'swap-pusher' && document.querySelector('#gallery').hidden !== false), 'gallery card loads the placement');
+      // design JSON: an edited placement design survives export → import on another preset byte-for-byte
+      const rt = await page.evaluate(async () => {
+        const p = JSON.parse(JSON.stringify(sky3.params));
+        p.wing.span = +(p.wing.span + 0.1).toFixed(3);
+        sky3.importDesign({ preset: 'tilt-2p2', placement: 'swap-pusher', params: p }); // edited design in place
+        const text = sky3.designText();
+        document.querySelector('#preset-select').value = 'osprey';
+        document.querySelector('#preset-select').dispatchEvent(new Event('change'));
+        const mid = sky3.presetId;
+        sky3.importDesign(text);
+        return { mid, same: sky3.designText() === text, placement: sky3.placement, span: sky3.params.wing.span, span0: sky3.presetParams.wing.span,
+          mod: !document.querySelector('#placement-mod').hidden, reset: document.querySelector('.param-reset-all').textContent };
+      });
+      check(rt.mid === 'osprey' && rt.same && rt.placement === 'swap-pusher' && Math.abs(rt.span - rt.span0 - 0.1) < 1e-9 && rt.mod && /placement/.test(rt.reset),
+        `design JSON round trip (edited swap-pusher via osprey): identical ${rt.same}, modified marker ${rt.mod}, '${rt.reset}'`);
+      // back to the plain preset for the rest of the smoke test
+      await page.selectOption('#placement-select', '');
+      await sleep(300);
+      const plain = await page.evaluate(() => ({ placement: sky3.placement, hash: location.hash, panel: document.querySelector('#placement-panel').hidden, reset: document.querySelector('.param-reset-all').textContent }));
+      check(plain.placement === null && plain.hash === '#preset=tilt-2p2' && !plain.panel && /preset/.test(plain.reset), `plain tilt-2p2 preset again (${JSON.stringify(plain)})`);
+    }
 
     // ---- regressions found in review: stale phase table after a reset, `.center` class collision, manual-flight ground interlock
     await page.click('#btn-reset');
@@ -300,6 +358,31 @@ async function main() {
     await sleep(300);
     await shot('06-analysis-bottom');
 
+    // ---- trade study over the tilt-2p2 placement designs (design-set selector), then back to the configurations
+    {
+      const sets = await page.$$eval('.set-select option', (o) => o.map((x) => x.value));
+      check(['configs', 'placements', 'all'].every((s) => sets.includes(s)), `trade-study design sets: ${sets.join(', ')}`);
+      await page.evaluate(() => { const a = document.querySelector('#view-analysis'); a.scrollTop = 0; document.scrollingElement.scrollTop = 0; });
+      await page.selectOption('.set-select', 'placements');
+      const tp = Date.now();
+      let prow = 0;
+      while (Date.now() - tp < 240000) {
+        prow = await page.$$eval('.trade-table tbody tr.trade-row', (r) => r.length);
+        const running = await page.evaluate(() => /Evaluating|Scoring/.test(document.querySelector('.an-card.wide .card-head')?.textContent || ''));
+        if (prow >= 11 && !running) break;
+        await sleep(500);
+      }
+      const pinfo = await page.evaluate(() => ({ badges: document.querySelectorAll('.trade-table tbody tr.trade-row .badge-crit').length, deltas: document.querySelectorAll('.trade-table tbody tr.trade-row .dv').length }));
+      check(prow === 11 && pinfo.badges === 11 && pinfo.deltas > 10, `placement trade study: ${prow} rows, ${pinfo.badges} criterion badges, ${pinfo.deltas} Δ-vs-Reference values (${((Date.now() - tp) / 1000).toFixed(1)} s)`);
+      await page.evaluate(() => document.querySelector('.trade-table')?.scrollIntoView({ block: 'start' }));
+      await sleep(200);
+      await shot('06b-analysis-placements');
+      await page.selectOption('.set-select', 'configs');
+      await sleep(800);
+      const back = await page.$$eval('.trade-table tbody tr.trade-row', (r) => r.length);
+      check(back === 7, `back to the configuration set: ${back} rows (cached)`);
+    }
+
     // ---- layout: no horizontal page scroll from 1024 px up (both views); stacked layout below
     for (const [w, h] of [[1024, 768], [1100, 800], [1280, 720], [1366, 768]]) {
       await page.setViewportSize({ width: w, height: h });
@@ -311,12 +394,14 @@ async function main() {
     }
     await page.click('.vtab[data-view="sim"]');
     await sleep(500);
-    for (const [w, h] of [[1024, 768], [1100, 800], [1280, 720], [1366, 768]]) {
+    for (const [w, h] of [[1024, 768], [1100, 800], [1240, 760], [1280, 720], [1366, 768], [1536, 864]]) {
       await page.setViewportSize({ width: w, height: h });
       await sleep(400);
       const o = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth, vp: document.querySelector('#viewport').clientHeight,
-        tb: document.querySelector('#toolbar').scrollWidth - document.querySelector('#toolbar').clientWidth, top: document.querySelector('.topbar').scrollWidth - document.querySelector('.topbar').clientWidth }));
-      check(o.doc <= o.win && o.body <= o.win && o.tb <= 0 && o.top <= 0 && o.vp >= 150, `simulator view: no horizontal scroll at ${w}x${h}, 3-D viewport ${o.vp} px (${JSON.stringify(o)})`);
+        tb: document.querySelector('#toolbar').scrollWidth - document.querySelector('#toolbar').clientWidth, top: document.querySelector('.topbar').scrollWidth - document.querySelector('.topbar').clientWidth,
+        topH: Math.round(document.querySelector('.topbar').getBoundingClientRect().height), picker: !document.querySelector('#placement-picker').hidden }));
+      // one-row top bar (48 px) with the tilt-2p2 motor-placement picker shown
+      check(o.doc <= o.win && o.body <= o.win && o.tb <= 0 && o.top <= 0 && o.vp >= 150 && o.topH <= 56, `simulator view: no horizontal scroll at ${w}x${h}, 3-D viewport ${o.vp} px, one-row top bar (${JSON.stringify(o)})`);
       if (w === 1024) await shot('09-sim-1024');
     }
     await page.setViewportSize({ width: 820, height: 900 });
@@ -324,6 +409,24 @@ async function main() {
     const st2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth, vp: document.querySelector('#viewport').getBoundingClientRect().height, canScroll: document.scrollingElement.scrollHeight > innerHeight + 50 }));
     check(st2.doc <= st2.win && st2.vp >= 250 && st2.canScroll, `stacked layout at 820 px: no horizontal scroll, viewport ${st2.vp.toFixed(0)} px, page scrolls (${JSON.stringify(st2)})`);
     await shot('10-stacked-820');
+    // phone width with a placement design loaded (placement picker + panel visible): no horizontal scroll in either view
+    await page.selectOption('#placement-select', 'collective-shaft');
+    await sleep(300);
+    for (const view of ['sim', 'analysis']) {
+      await page.setViewportSize({ width: 400, height: 860 });
+      await page.click(`.vtab[data-view="${view}"]`);
+      await sleep(500);
+      const ph = await page.evaluate(() => {
+        const over = [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && getComputedStyle(e).position !== 'fixed' && !e.closest('[hidden]'); })
+          .filter((e) => { for (let p = e.parentElement; p; p = p.parentElement) { const s = getComputedStyle(p); if (/(auto|scroll|hidden|clip)/.test(s.overflowX) && p.getBoundingClientRect().right <= innerWidth + 1) return false; } return true; });
+        return { doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth, picker: !document.querySelector('#placement-picker').hidden,
+          over: over.slice(0, 4).map((e) => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${[...e.classList].join('.')}`) };
+      });
+      check(ph.doc <= ph.win && ph.body <= ph.win && ph.picker && ph.over.length === 0, `${view} view at 400 px with a placement loaded: no horizontal scroll (${JSON.stringify(ph)})`);
+      await shot(`11-phone-400-${view}`);
+    }
+    await page.click('.vtab[data-view="sim"]');
+    await page.selectOption('#placement-select', '');
     await page.setViewportSize({ width: 1280, height: 800 });
     await sleep(300);
 

@@ -471,7 +471,9 @@ const lsSet = (k, v) => { try { localStorage.setItem(`sky3:${k}`, JSON.stringify
 
 /**
  * createAnalysisView(root, ctx)
- * ctx = { getModel(), getParams(), getEnv() (simulator env), getPresets() (param objects),
+ * ctx = { getModel(), getParams(), getEnv() (simulator env), getPresets(set) (param objects of a design set: 'configs'
+ *         (default), 'placements' (tilt-2p2 motor-placement study, ids 'tilt-2p2@<placement>'), 'all'),
+ *         designSets()? → [{ id, label }], placementCard(id)? → { name, criterion, … } for 'tilt-2p2@<id>' ids,
  *         currentPresetId(), designKey(), getMissions() → { 'transition-test'?: {summary, log}, 'hover-gust'?: {summary} },
  *         loadPreset(id) }
  * → { show(), hide(), invalidate(), refreshRequirements() }
@@ -485,6 +487,12 @@ export function createAnalysisView(root, ctx) {
   let visible = false;
   let designState = { key: null, data: null, partial: null, running: false, error: null };
   let trade = { key: null, data: lsGet('tradeCache', null), running: false, progress: null };
+  // design set of the trade study (PLAN.md §6: the compare view accepts the tilt-2p2 placement designs)
+  const sets = () => (typeof ctx.designSets === 'function' ? ctx.designSets() : [{ id: 'configs', label: 'configurations' }]);
+  let designSet = sets().some((x) => x.id === lsGet('designSet', 'configs')) ? lsGet('designSet', 'configs') : 'configs';
+  const getList = () => ctx.getPresets(designSet);
+  const tradeMem = new Map();        // key → finished study data (switching sets back does not recompute)
+  if (trade.data?.key) tradeMem.set(trade.data.key, trade.data);
   let weights = { ...FALLBACK_WEIGHTS, ...lsGet('weights2', {}) };
   let defaultWeights = FALLBACK_WEIGHTS;
   let profiles = null;               // tradestudy.WEIGHT_PROFILES when the module provides it (feature-detected)
@@ -525,12 +533,17 @@ export function createAnalysisView(root, ctx) {
   const seedSel = el('select', { class: 'select', 'aria-label': 'Gust seeds in the full study', title: 'Full study: number of Dryden turbulence seeds flown per gust direction. 1 is fast; 4 (seeds 0, 5, 9, 13 = tradestudy.GUST_SEEDS) takes about 4 times longer for the gust-hold part; the score uses the seed mean, SKY3-009b the worst true run.', onchange: () => { gustSeeds = Number(seedSel.value) === 4 ? 4 : 1; lsSet('gustSeeds', gustSeeds); } },
     el('option', { value: '1' }, 'gust seeds: 1'), el('option', { value: '4' }, 'gust seeds: 4'));
   seedSel.value = String(gustSeeds);
+  const setSel = el('select', { class: 'select set-select', 'aria-label': 'Designs in the trade study', title: 'Designs compared in the trade study: the configuration presets, the tilt-2p2 motor-placement study (Reference + 10 variants) or both', onchange: () => setDesignSet(setSel.value) },
+    sets().map((x) => el('option', { value: x.id }, x.label)));
+  setSel.value = designSet;
+  setSel.hidden = sets().length < 2;
+  const tradeSub = el('span', { class: 'muted small' });
   const quickBtn = el('button', { class: 'btn', onclick: () => runTrade(false) }, 'Quick study (static)');
   const fullBtn = el('button', { class: 'btn primary', onclick: () => runTrade(true), title: 'Flies the transition-test and hover-gust missions for every preset (takes a while)' }, '▶ Full study (fly missions)');
   const cancelBtn = el('button', { class: 'btn', hidden: true, onclick: () => { tradeCh.cancel(); trade.running = false; tradeProgress.hidden = true; cancelBtn.hidden = true; tradeInfo.textContent = 'Cancelled.'; } }, 'Cancel');
   const tradeCard = el('section', { class: 'card an-card wide' },
-    el('header', { class: 'card-head' }, el('h3', {}, 'Configuration trade study'), el('span', { class: 'muted small' }, 'all presets, same physics and environment; drag the weights to re-rank'),
-      el('span', { class: 'grow' }), tradeInfo, seedSel, quickBtn, fullBtn, cancelBtn),
+    el('header', { class: 'card-head' }, el('h3', {}, 'Configuration trade study'), tradeSub,
+      el('span', { class: 'grow' }), tradeInfo, setSel, seedSel, quickBtn, fullBtn, cancelBtn),
     tradeProgress,
     el('div', { class: 'trade-body' }, weightBox, tradeTable));
 
@@ -543,6 +556,7 @@ export function createAnalysisView(root, ctx) {
   root.replaceChildren(
     el('div', { class: 'an-header' }, el('div', {}, el('h2', {}, 'Analysis & Trade Study'), el('div', {}, designName, ' ', envTxt)), el('span', { class: 'grow' }), status, backendChip, recomputeBtn),
     el('div', { class: 'an-grid' }, pcCard, corCard, tradeCard, reqCard));
+  setSubtitle();
 
   const pcChart = createXYChart(pcCanvas, { title: '', xLabel: 'True airspeed V (m/s)', yLabel: 'Electrical power P_bus (W)', xName: 'V', yName: 'P', formatX: (x) => `${x.toFixed(1)} m/s`, formatY: (y) => `${y.toFixed(0)} W` });
   const corChart = createXYChart(corCanvas, { title: '', xLabel: 'Airspeed V (m/s)', yLabel: 'Tilt angle (deg)', xName: 'V', yName: 'tilt', formatX: (x) => `${x.toFixed(1)} m/s`, formatY: (y) => `${y.toFixed(0)}°` });
@@ -612,7 +626,8 @@ export function createAnalysisView(root, ctx) {
   function drawPower() {
     const d = designData();
     const model = ctx.getModel();
-    designName.textContent = model ? `${model.name || model.id} · ${fmtMass(model.mass)}` : '';
+    const plc = typeof ctx.placementCard === 'function' && String(ctx.currentPresetId()).includes('@') ? ctx.placementCard(ctx.currentPresetId()) : null;
+    designName.textContent = model ? `${model.name || model.id}${plc ? ` · ${plc.id === 'ref' ? 'placement Reference' : plc.name}` : ''} · ${fmtMass(model.mass)}` : '';
     const env = ctx.getEnv();
     envTxt.textContent = `${fmt(env.tempC, 0)} °C · elevation ${fmt(env.elevation, 0)} m`;
     if (!d || !d.powerCurve) {
@@ -757,13 +772,36 @@ export function createAnalysisView(root, ctx) {
 
   // ---------------------------------------------------------------- trade study
   function tradeKey(full) {
-    const list = ctx.getPresets();
+    const list = getList();
     return hashString(JSON.stringify({ env: ctx.getEnv(), list, full, seeds: full ? gustSeeds : 0, v: 3 }));
+  }
+
+  function setSubtitle() {
+    tradeSub.textContent = designSet === 'placements'
+      ? 'tilt-2p2 motor placements (Reference + 10 variants), same physics and environment; Δ vs the Reference under each value. The rank uses the trade-study weights on the left, not the placement study\'s pre-registered evaluation (docs/placement-study/PLAN.md §4)'
+      : designSet === 'all' ? 'configuration presets and tilt-2p2 placements, same physics and environment' : 'all presets, same physics and environment; drag the weights to re-rank';
+  }
+
+  /** Switch the compared design set; a finished study of that set (same environment) is reused, else a quick one runs. */
+  function setDesignSet(id) {
+    if (!sets().some((x) => x.id === id) || (id === designSet && setSel.value === id)) { setSel.value = designSet; return; }
+    if (trade.running) { tradeCh.cancel(); trade.running = false; tradeProgress.hidden = true; cancelBtn.hidden = true; quickBtn.disabled = fullBtn.disabled = false; }
+    designSet = id;
+    setSel.value = id;
+    lsSet('designSet', id);
+    setSubtitle();
+    expanded.clear();
+    const kq = tradeKey(false), kf = tradeKey(true);
+    trade.data = tradeMem.get(kf) || tradeMem.get(kq) || null;
+    tradeInfo.textContent = trade.data ? 'Cached study for this design set.' : '';
+    renderTrade();
+    refreshRequirements();
+    if (visible && !trade.data) runTrade(false);
   }
 
   function runTrade(full) {
     if (trade.running) return;
-    const list = ctx.getPresets();
+    const list = getList();
     const key = tradeKey(full);
     trade.running = true;
     trade.progress = { i: 0, n: list.length };
@@ -784,6 +822,7 @@ export function createAnalysisView(root, ctx) {
       }
     }).then((res) => {
       trade = { key, data: { ...res, key, gustSeeds: full ? gustSeeds : 0, at: Date.now() }, running: false, progress: null };
+      tradeMem.set(key, trade.data);
       lsSet('tradeCache', trade.data);
       tradeInfo.textContent = `${full ? `Full (${gustSeeds} gust seed${gustSeeds > 1 ? 's' : ''})` : 'Quick'} study · ${res.backend === 'real' ? 'full physics' : res.backend === 'mixed' ? 'partly mock' : 'MOCK'} · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
       done();
@@ -930,12 +969,31 @@ export function createAnalysisView(root, ctx) {
     // per-column best value highlighting
     const bestOf = (key, better) => { const xs = results.map((r) => m(r, key)).filter(Number.isFinite); return xs.length ? (better === 'high' ? Math.max(...xs) : Math.min(...xs)) : NaN; };
     const bests = { mtow: bestOf('mtow', 'low'), missionEnergyWh: bestOf('missionEnergyWh', 'low'), hoverPowerW: bestOf('hoverPowerW', 'low'), cruisePowerW: bestOf('cruisePowerW', 'low'), enduranceMin: bestOf('enduranceMin', 'high'), transitionEnergyWh: bestOf('transitionEnergyWh', 'low'), peakPowerW: bestOf('peakPowerW', 'low'), gustHoldErrM: bestOf('gustHoldErrM', 'low') };
-    const hl = (key, v, d) => { const td = cell(v, d); if (Number.isFinite(v) && Math.abs(v - bests[key]) < 1e-9) td.classList.add('best-val'); return td; };
+    // placement designs: Δ against the study Reference (same set, same physics) under each value
+    const refRow = results.find((r) => r.id === 'tilt-2p2@ref');
+    let rowNow = null;
+    const hl = (key, v, d) => {
+      const td = cell(v, d);
+      if (Number.isFinite(v) && Math.abs(v - bests[key]) < 1e-9) td.classList.add('best-val');
+      const rv = refRow ? m(refRow, key) : NaN;
+      if (rowNow && refRow && rowNow !== refRow && String(rowNow.id).includes('@') && Number.isFinite(v) && Number.isFinite(rv) && Math.abs(rv) > 1e-9) {
+        const pct = (100 * (v - rv)) / Math.abs(rv);
+        td.appendChild(el('span', { class: `dv${Math.abs(pct) < 0.05 ? ' zero' : ''}`, title: `${fmt(pct, 1)} % vs the Reference (${fmt(rv, d)})` }, `${pct >= 0 ? '+' : ''}${fmt(pct, 1)}%`));
+      }
+      return td;
+    };
+    const critBadge = (id) => {
+      const c = String(id).includes('@') && typeof ctx.placementCard === 'function' ? ctx.placementCard(id) : null;
+      if (!c) return null;
+      const cls = { P: 'p', M: 'm', 'P+M': 'pm' }[c.criterion] || 'ref';
+      return el('span', { class: `badge badge-crit crit-${cls}`, title: `tilt-2p2 motor placement · ${c.criterion === '—' ? 'study Reference' : `criterion ${c.criterion}`}: ${c.why}` }, c.criterion === '—' ? 'ref' : c.criterion);
+    };
     // per-row "mock" badges only when real and mock results are mixed (the status line covers all-mock)
     const mixed = data.results.some((r) => r && r.mock) && data.results.some((r) => r && !r.mock);
     const NCOL = 14;
     const rows = [];
     for (const r of ordered) {
+      rowNow = r;
       const s = byId.get(r.id);
       const wsum = Object.values(eff.weights).reduce((a, b) => a + b, 0) || 1;
       const segs = Object.keys(eff.weights).map((k) => ({ k, v: s?.contributions ? (s.contributions[k] ?? 0) : (100 * eff.weights[k] * (s?.breakdown?.[k] ?? 0)) / wsum }));
@@ -947,6 +1005,7 @@ export function createAnalysisView(root, ctx) {
       const tr = el('tr', { class: `trade-row${r.id === best ? ' best' : ''}${r.id === curId ? ' current' : ''}${fails.length ? ' infeasible' : ''}${open ? ' open' : ''}`, tabindex: 0, role: 'button', 'aria-expanded': open ? 'true' : 'false', title: 'Click for the per-criterion breakdown', onclick: (e) => { if (e.target.closest('a')) return; toggle(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
         el('td', { class: 'num rank' }, s ? String(s.rank) : DASH),
         el('td', {}, el('div', { class: 'dn' }, el('span', { class: 'caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), el('a', { href: '#', class: 'preset-link', onclick: (e) => { e.preventDefault(); ctx.loadPreset(r.id); }, title: 'Load this preset into the simulator' }, r.name || r.id),
+          critBadge(r.id),
           r.recommended ? el('span', { class: 'badge badge-rec', title: "Team's main design (preset flag), not a result of these weights" }, 'Rec.') : null, r.id === best ? el('span', { class: 'badge badge-best', title: 'Rank 1 under the current weights (hard fails ranked last)' }, 'Best') : null,
           fails.length ? el('span', { class: 'badge badge-fail', title: fails.map((f) => `${f.id}: ${f.text}`).join('\n') }, `${fails.length} hard fail${fails.length > 1 ? 's' : ''}`) : null,
           r.mock && mixed ? el('span', { class: 'badge' }, 'mock') : null)),
@@ -1017,6 +1076,9 @@ export function createAnalysisView(root, ctx) {
   }
 
   return {
+    /** Compare set: 'configs' | 'placements' | 'all' (the placement panel's "Compare placements"). */
+    setDesignSet(id) { setDesignSet(id); },
+    get designSet() { return designSet; },
     show() {
       visible = true;
       runDesign(false);

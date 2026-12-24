@@ -116,6 +116,18 @@
 // times too thick in the a-direction (the true cross-section is the disk projected along wakeDir, an ellipse
 // with semi-axes R and R·|wakeDir·a|) and put tail surfaces into the wake core that geometrically lie outside it.
 //
+// Slipstream SWIRL (placement-study E10, model-form sensitivity, default OFF: model.aero.slipstreamSwirl). When the rotor
+// state carries its aerodynamic torque Q and the air density rho (physics/model.js adds them only with the switch on), the
+// wake seen by LIFTING-SURFACE strips (aero.js passes the strip's half-span vector: averaged over the strip span; drag
+// bodies never) also rotates in the rotor's sense: w_swirl = s·v_θ(r)·(a × e_r), s = rotor.spin (ω = s·Ω·a), e_r = e/|e|, with
+//     v_θ(r) = N_b·Γ_b(r)/(2π r),   Γ_b(r) = Γ0·(x − 0.2)(1 − x) on 0.2 ≤ x = r/Rw(d) < 1 (0 inboard of 0.2),
+// r measured in the contracted wake (radius Rw(d) as for the axial wash) and the same radial / axial fades (fr·fa). Γ0 makes
+// the far-wake angular-momentum flux equal the rotor torque, ρ·U·N_b·∫Γ_b r_w dr_w = Q with U = Vn + 2vi; with the
+// contraction (Vn + vi)R² = (Vn + 2vi)Rw² this is ρ·(Vn + vi)·N_b·R²·I·Γ0 = Q, I = ∫_0.2^1 (x − 0.2)(1 − x)x dx = 0.0512,
+// so N_b cancels: v_θ = s·Q·(x − 0.2)(1 − x)/(2π·ρ·(Vn + vi)·R²·I·r). Swirl exists only DOWNSTREAM of the disk (d > 0;
+// upstream the flow is irrotational: no swirl ahead of an actuator disk) and only for vi > 0. Without Q / rho in the state
+// (switch off, controller-side states, analysis callers) the term is exactly absent and the arithmetic is unchanged.
+//
 // Validation (tests/rotor.test.js, research 01 §3): APC 10×5E static CT0 0.095 / CP0 0.040 / FM 0.59 vs UIUC
 // 0.10 / 0.040–0.045 / 0.6; at J = 0.346 CT 0.0553, CP 0.0316, η 0.60 vs 0.0543, 0.0323, 0.58; APC-E 15–20″
 // and T-Motor carbon 15–20″ inside the published CT0/CP0/FM bands ±15 %; zero-thrust J = 1.25–1.42·P/D
@@ -1128,7 +1140,8 @@ export function resolveWashSelector(sel, rotors, owner) {
 }
 /**
  * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model
- * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax?, name? }] (index = rotor id).
+ * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax?, name?, Q?, rho?, spin? }] (index =
+ * rotor id; Q / rho / spin only for the E10 swirl term).
  * sel: wake selector (see WAKE-SELECTOR CONTRACT; a compiled mask from resolveWashSelector is the fast path; a raw
  * selector is resolved against rotorStates on every call).
  */
@@ -1139,7 +1152,16 @@ export function rotorWashVelocity(rotorStates, pBody, sel) {
  * rotorWashVelocity writing into `out` (a 3-array, returned; allocation-free form for the per-strip force loops, which read
  * the result before the next call). Same arithmetic, operation for operation, as rotorWashVelocity.
  */
-export function rotorWashInto(rotorStates, pBody, sel, out) {
+/** ∫_0.2^1 (x − 0.2)(1 − x)·x dx: torque integral of the E10 swirl circulation shape (see header). */
+export const SWIRL_I = 0.0512;
+/** E10 swirl coefficient s·Q/(2π ρ (Vn + vi) R² I) of a rotor state (m³/s² → v_θ·r = coef·(x − 0.2)(1 − x)); 0 = no swirl. */
+function swirlCoef(s, Vn) {
+  const Q = s.Q, rho = s.rho, vi = s.vi;
+  if (!(Number.isFinite(Q) && rho > 0 && vi > 0) || Q === 0) return 0;
+  const sp = s.spin === -1 || s.spin === 1 ? s.spin : (s.spin < 0 ? -1 : 1);
+  return (sp * Q) / (2 * Math.PI * rho * (Vn + vi) * s.R * s.R * SWIRL_I);
+}
+export function rotorWashInto(rotorStates, pBody, sel, out, swirl) {   // swirl: as rotorWashPackedInto
   let mask = null;
   if (sel !== undefined && sel !== null && sel !== 'all') {
     mask = sel instanceof Uint8Array ? sel : resolveWashSelector(sel, rotorStates);
@@ -1179,22 +1201,73 @@ export function rotorWashInto(rotorStates, pBody, sel, out) {
     ox -= a[0] * v; oy -= a[1] * v; oz -= a[2] * v;
   }
   out[0] = ox; out[1] = oy; out[2] = oz;
+  if (swirl) {
+    // E10 swirl (see header), its own pass so the axial arithmetic above is untouched
+    for (let i = 0; i < rotorStates.length; i++) {
+      const s = rotorStates[i];
+      if (!s || (mask && !mask[i]) || s.Q === undefined || !(Math.abs(s.vi) > 1e-6)) continue;
+      const Vn = s.Vax > 0 ? s.Vax : 0, c = swirlCoef(s, Vn);
+      if (c === 0) continue;
+      const w = s.wakeDir, a = s.axis;
+      let wa = w[0] * a[0] + w[1] * a[1] + w[2] * a[2];
+      if (wa > -WAKE_WA_MIN && wa < WAKE_WA_MIN) wa = wa < 0 ? -WAKE_WA_MIN : WAKE_WA_MIN;
+      const h = s.hub;
+      swirlAdd(out, pBody, swirl, h[0], h[1], h[2], a[0], a[1], a[2], w[0], w[1], w[2], wa, s.R, s.vi, Vn, c);
+    }
+  }
   return out;
+}
+
+/**
+ * E10 swirl of one rotor wake at strip point p, added to out (see header). span: true (point value) or the strip's
+ * half-span vector [3] (body axes): the swirl is then averaged over the strip span (midpoint rule, spacing ≤ 0.05 R),
+ * because it changes sign across the wake core and a single centre sample of a strip as wide as the wake radius (the
+ * builder's strips are 50–150 mm, the props' R ≈ 0.2 m) leaves a spurious net up- or downwash.
+ */
+function swirlAdd(out, p, span, h0, h1, h2, a0, a1, a2, w0, w1, w2, wa, R, vi, Vn, c) {
+  let sx = 0, sy = 0, sz = 0, K = 1;
+  if (span !== true && span && span.length === 3) {
+    const hl = Math.sqrt(span[0] * span[0] + span[1] * span[1] + span[2] * span[2]);
+    K = Math.min(64, Math.max(1, Math.ceil((2 * hl) / (0.05 * R))));
+  }
+  for (let k = 0; k < K; k++) {
+    let qx = p[0], qy = p[1], qz = p[2];
+    if (K > 1) { const t = -1 + (2 * k + 1) / K; qx += t * span[0]; qy += t * span[1]; qz += t * span[2]; }
+    const dx = qx - h0, dy = qy - h1, dz = qz - h2;
+    const d = (dx * a0 + dy * a1 + dz * a2) / wa;
+    if (d <= 0 || d >= 8 * R) continue;              // swirl only downstream of the disk
+    const ex = dx - d * w0, ey = dy - d * w1, ez = dz - d * w2;
+    const e2 = ex * ex + ey * ey + ez * ez;
+    if (e2 > 2.6 * R * R) continue;
+    const rp = Math.sqrt(e2);
+    const vfac = 1 + d / Math.sqrt(R * R + d * d);
+    const Rw = vi > 0 ? R * Math.sqrt((Vn + vi) / (Vn + vi * Math.max(vfac, 0.4))) : R;
+    if (rp >= Rw) continue;
+    const x = rp / Rw;
+    if (x <= 0.2) continue;
+    const fr = 1 - smoothstep(0.8 * Rw, Rw, rp);
+    const fa = d > 5 * R ? 1 - smoothstep(5 * R, 8 * R, d) : 1;
+    const g = (c * (x - 0.2) * (1 - x) * fr * fa) / e2;
+    sx += g * (a1 * ez - a2 * ey); sy += g * (a2 * ex - a0 * ez); sz += g * (a0 * ey - a1 * ex);
+  }
+  out[0] += sx / K; out[1] += sy / K; out[2] += sz / K;
 }
 
 /**
  * Packed wake field of a rotor-state list for many rotorWashPackedInto calls (the per-strip loops of one force
  * evaluation): per rotor [hub(3), axis(3), wakeDir(3), R, vi, Vn = max(0, Vax), wakeDir·axis (clamped as in
- * rotorWashInto), active (state present and |vi| > 1e-6)]. A snapshot: build it after the states are final. Written into
- * `buf` when it has the right length (14 per rotor), else into a new array; returned.
+ * rotorWashInto), active (state present and |vi| > 1e-6), E10 swirl coefficient (0 without Q / rho in the state)].
+ * A snapshot: build it after the states are final. Written into `buf` when it has the right length (WASH_STRIDE = 15 per
+ * rotor), else into a new array; returned.
  */
-const WP = 14;
+const WP = 15;
+export const WASH_STRIDE = WP;
 export function packRotorWash(rotorStates, buf) {
   const n = rotorStates.length;
   const P = buf && buf.length === WP * n ? buf : new Float64Array(WP * n);
   for (let i = 0; i < n; i++) {
     const s = rotorStates[i], o = WP * i;
-    if (!s || !(Math.abs(s.vi) > 1e-6)) { P[o + 13] = 0; continue; }
+    if (!s || !(Math.abs(s.vi) > 1e-6)) { P[o + 13] = 0; P[o + 14] = 0; continue; }
     const w = s.wakeDir, h = s.hub, a = s.axis;
     P[o] = h[0]; P[o + 1] = h[1]; P[o + 2] = h[2];
     P[o + 3] = a[0]; P[o + 4] = a[1]; P[o + 5] = a[2];
@@ -1203,14 +1276,16 @@ export function packRotorWash(rotorStates, buf) {
     let wa = w[0] * a[0] + w[1] * a[1] + w[2] * a[2];
     if (wa > -WAKE_WA_MIN && wa < WAKE_WA_MIN) wa = wa < 0 ? -WAKE_WA_MIN : WAKE_WA_MIN;
     P[o + 12] = wa; P[o + 13] = 1;
+    P[o + 14] = s.Q !== undefined ? swirlCoef(s, P[o + 11]) : 0;
   }
   return P;
 }
 /**
- * rotorWashInto on a packed field (packRotorWash); sel: null (all), WASH_NONE or a compiled Uint8Array mask. Operation for
- * operation the arithmetic of rotorWashInto, so the result is bit-identical.
+ * rotorWashInto on a packed field (packRotorWash); sel: null (all), WASH_NONE or a compiled Uint8Array mask; swirl: for a
+ * lifting-surface strip (E10, see header) true or the strip's half-span vector (span-averaged swirl), else falsy. Operation for operation the arithmetic of rotorWashInto, so the result is
+ * bit-identical.
  */
-export function rotorWashPackedInto(P, pBody, mask, out) {
+export function rotorWashPackedInto(P, pBody, mask, out, swirl) {
   if (mask === WASH_NONE) { out[0] = 0; out[1] = 0; out[2] = 0; return out; }
   const n = P.length / WP, p0 = pBody[0], p1 = pBody[1], p2 = pBody[2];
   let ox = 0, oy = 0, oz = 0;
@@ -1240,6 +1315,13 @@ export function rotorWashPackedInto(P, pBody, mask, out) {
     ox -= a0 * v; oy -= a1 * v; oz -= a2 * v;
   }
   out[0] = ox; out[1] = oy; out[2] = oz;
+  if (swirl) {
+    for (let i = 0; i < n; i++) {
+      const o = WP * i;
+      if (P[o + 13] === 0 || P[o + 14] === 0 || (mask && !mask[i])) continue;
+      swirlAdd(out, pBody, swirl, P[o], P[o + 1], P[o + 2], P[o + 3], P[o + 4], P[o + 5], P[o + 6], P[o + 7], P[o + 8], P[o + 12], P[o + 9], P[o + 10], P[o + 11], P[o + 14]);
+    }
+  }
   return out;
 }
 

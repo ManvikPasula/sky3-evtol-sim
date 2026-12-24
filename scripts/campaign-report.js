@@ -11,11 +11,17 @@
  * Nothing is simulated or re-scored here: every number comes from those two files (requirement thresholds are the
  * team's: SKY3-001 45 min, SKY3-009a T/W 1.8, 2 m hover hold limit of docs/campaign/README.md). A figure whose
  * data are absent is skipped. Self-contained SVG, no dependencies.
+ *
+ *   node scripts/campaign-report.js --placement [--in docs/placement-study/campaign] [--out <in>]
+ *
+ * Placement study (docs/placement-study/PLAN.md, E12): figures from the placement campaign's summary.json (each variant vs
+ * ref): verdict scorecard heat-map, energy / power Δ with the paired intervals, envelopes, safety rates with Wilson intervals,
+ * structural margins and rubric scores side by side, flown tilt vs strike angle. Written by scripts/placement-campaign.js too.
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachUncertainty, reduceUncertainty, uncertaintyText, exposureText, statusText } from '../src/analysis/campaign.js';
+import { attachUncertainty, reduceUncertainty, uncertaintyText, exposureText, statusText, DESIGN_SHORT, wilson, renderPlacementTablesMd } from '../src/analysis/campaign.js';
 
 // Categorical slots 1–3 of the dataviz reference palette (validated all-pairs on a white surface); marker shape is
 // the secondary encoding. Order and colour follow the design in every figure.
@@ -617,6 +623,235 @@ export function buildFigures(summary, records = []) {
   return out;
 }
 
+// ---------------------------------------------------------------- placement study (E12)
+// Verdict classes on a diverging blue ↔ red scale with a neutral grey tie (dataviz reference diverging pair; blue 500 / 200,
+// red slot 8 and its tint). Undecided classes are white with a grey outline; every cell also carries its text label.
+const VERDICT_FILL = { better: '#2370cd', 'small better': '#9dc8f7', tie: '#efefef', 'small worse': '#f7b3b0', worse: '#ec4647' };
+const VERDICT_INK = { better: '#ffffff', worse: '#ffffff' };
+const VERDICT_ORDER = ['better', 'small better', 'tie', 'small worse', 'worse', 'inconclusive', 'pending', 'not established', 'n/a'];
+const pShort = (d) => DESIGN_SHORT[d] || String(d).replace(/^tilt-2p2@/, '');
+const sgnPct = (x, k = 1) => (fin(x) ? `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(k)} %` : '—');
+function verdictCell(x, y, w, h, verdict, label) {
+  const fill = VERDICT_FILL[verdict];
+  let out = fill ? rect(x + 1, y + 1, w - 2, h - 2, fill, { rx: 2 }) : rect(x + 1.5, y + 1.5, w - 3, h - 3, SURFACE, { rx: 2, stroke: AXIS });
+  out += text(x + w / 2, y + h / 2 + 4, label, { anchor: 'middle', size: 11, fill: VERDICT_INK[verdict] || INK, weight: verdict === 'better' || verdict === 'worse' ? 700 : 400 });
+  return out;
+}
+function verdictLegend(x, y) {
+  let out = '', cx = x;
+  for (const v of VERDICT_ORDER.slice(0, 6)) {
+    out += VERDICT_FILL[v] ? rect(cx, y - 11, 14, 14, VERDICT_FILL[v], { rx: 2 }) : rect(cx + 0.5, y - 10.5, 13, 13, SURFACE, { rx: 2, stroke: AXIS });
+    out += text(cx + 19, y, v, { fill: INK });
+    cx += 30 + textW(v);
+  }
+  return out + text(cx, y, '(pending = no paired interval yet)', { size: 11 });
+}
+const primaryOf = (s, v, id) => (s.pairs?.[v]?.primary || []).find((p) => p.id === id) || null;
+function cellLabel(p) {
+  if (!p) return '—';
+  if (p.rule === 'energy') return sgnPct(p.deltaPct);
+  if (p.rule === 'envelope') return `${p.var ?? '<'} / ${p.ref ?? '<'}`;
+  if (p.rule === 'rate' && p.counts) return `${p.counts.var.k}/${p.counts.var.n} · ${p.counts.ref.k}/${p.counts.ref.n}`;
+  return p.verdict;
+}
+
+/** Scorecard heat-map: variants × primary metrics (verdict colour, Δ label) + structural margin and rubric columns. */
+function figPlacementScorecard(s) {
+  const vs = Object.keys(s.pairs || {});
+  const defs = s.primaryDefinitions || [];
+  if (!vs.length || !defs.length) return null;
+  const hasStr = vs.some((v) => s.scorecard?.[v]?.structures);
+  const colLab = { mission: 'mission|Wh', endurance: 'endurance|min', whkm: 'cruise|Wh/km', hover: 'hover|W', g8: 'G8 env|m/s', g9: 'G9 hold|m/s', g12h: 'G12|hover', g12c: 'G12|cruise', g14: 'G14|servo' };
+  const x0 = 132, cw = hasStr ? 70 : 74, rh = 26, y0 = 126;
+  const head = (cx, lab) => lab.split('|').map((l, k, a) => text(cx, y0 - 8 - (a.length - 1 - k) * 13, l, { anchor: 'middle', size: 11, fill: INK, weight: 600 })).join('');
+  const cols = defs.map((d) => d.id);
+  const W = Math.max(800, x0 + (cols.length + (hasStr ? 2 : 0)) * cw + 16);
+  let out = verdictLegend(16, 66);
+  out += text(16, 88, 'Cell: Δ to ref (energy class); variant / ref envelope (m/s); variant · ref safe counts (rates)', { size: 11 });
+  cols.forEach((c, i) => { out += head(x0 + (i + 0.5) * cw, colLab[c] || c); });
+  if (hasStr) ['MoS|(gov.)', 'rubric|of 100'].forEach((c, i) => { out += head(x0 + (cols.length + i + 0.5) * cw, c); });
+  vs.forEach((v, j) => {
+    const y = y0 + j * rh;
+    out += text(x0 - 8, y + rh / 2 + 4, pShort(v), { anchor: 'end', size: 12, fill: INK });
+    cols.forEach((c, i) => { const p = primaryOf(s, v, c); out += verdictCell(x0 + i * cw, y, cw, rh, p?.verdict ?? 'n/a', cellLabel(p)); });
+    if (hasStr) {
+      const st = s.scorecard[v].structures, r = s.structures?.ref;
+      const sx = x0 + cols.length * cw;
+      out += rect(sx + 1.5, y + 1.5, cw - 3, rh - 3, SURFACE, { rx: 2, stroke: GRID }) + text(sx + cw / 2, y + rh / 2 + 4, st && fin(st.governingMoS) ? `${st.governingMoS.toFixed(2)}${r && fin(r.governingMoS) ? ` (${r.governingMoS.toFixed(2)})` : ''}` : '—', { anchor: 'middle', size: 10, fill: st && st.governingMoS < 0 ? '#dc3c3d' : INK });
+      out += rect(sx + cw + 1.5, y + 1.5, cw - 3, rh - 3, SURFACE, { rx: 2, stroke: GRID }) + text(sx + 1.5 * cw, y + rh / 2 + 4, st && fin(st.rubricScore) ? `${st.rubricScore.toFixed(0)}${r && fin(r.rubricScore) ? ` (${r.rubricScore.toFixed(0)})` : ''}` : '—', { anchor: 'middle', size: 10, fill: INK });
+    }
+  });
+  const h = y0 + vs.length * rh + 40;
+  out += text(16, h - 20, `Each variant against ref, PLAN §4.4 rules (no aggregate winner).${s.quick ? ' QUICK smoke run: not for decisions.' : ''}`, { size: 11 });
+  if (hasStr) out += text(16, h - 6, 'Structures (E11, preliminary): governing as-built margin of safety and rubric score, the reference in brackets.', { size: 11 });
+  return svgDoc(W, h, 'Placement scorecard: every variant against the reference', `${vs.length} variants × ${cols.length} pre-registered primary metrics; colour = verdict, label = the number behind it`, out);
+}
+
+/** Forest panels: Δ % to ref with the paired uncertainty interval, tie floor band (±1 %) and the ±3 % tier lines. */
+function figPlacementDeltas(s) {
+  const vs = Object.keys(s.pairs || {});
+  const ids = [['mission', 'Mission energy'], ['whkm', 'Cruise Wh/km'], ['hover', 'Hover power'], ['endurance', 'Endurance']];
+  const vals = vs.flatMap((v) => ids.flatMap(([id]) => { const p = primaryOf(s, v, id); return p ? [p.deltaPct, ...(p.uncertainty?.intervalPct || [])] : []; })).filter(fin);
+  if (!vals.length) return null;
+  const lim = Math.max(4, Math.ceil(Math.max(...vals.map(Math.abs)) + 0.5));
+  const x0 = 132, pw = 138, gap = 28, rh = 24, y0 = 96;
+  let out = '';
+  ids.forEach(([id, title], k) => {
+    const px = x0 + k * (pw + gap), sx = (v) => px + ((v + lim) / (2 * lim)) * pw;
+    out += text(px + pw / 2, y0 - 22, title, { anchor: 'middle', size: 13, fill: INK, weight: 600 });
+    out += rect(sx(-1), y0 - 6, sx(1) - sx(-1), vs.length * rh + 6, '#efefef');
+    for (const t of [-3, 3]) out += line(sx(t), y0 - 6, sx(t), y0 + vs.length * rh, { stroke: AXIS, dash: '4 3' });
+    out += line(sx(0), y0 - 6, sx(0), y0 + vs.length * rh, { stroke: INK2 });
+    for (const t of niceTicks(-lim, lim, 4)) out += text(sx(t), y0 + vs.length * rh + 16, `${t > 0 ? '+' : ''}${t}`, { anchor: 'middle', size: 11 });
+    vs.forEach((v, j) => {
+      const p = primaryOf(s, v, id), cy = y0 + j * rh + rh / 2 - 3;
+      if (!p || !fin(p.deltaPct)) { out += text(sx(0), cy + 4, '·', { anchor: 'middle' }); return; }
+      const iv = p.uncertainty?.intervalPct;
+      if (Array.isArray(iv) && iv.every(fin)) out += line(sx(Math.max(-lim, iv[0])), cy, sx(Math.min(lim, iv[1])), cy, { stroke: INK2, width: 2 });
+      const fill = VERDICT_FILL[p.verdict];
+      out += `<circle cx="${r2(sx(Math.max(-lim, Math.min(lim, p.deltaPct))))}" cy="${r2(cy)}" r="5" fill="${fill && p.verdict !== 'tie' ? fill : SURFACE}" stroke="${fill && p.verdict !== 'tie' ? SURFACE : INK}" stroke-width="${fill && p.verdict !== 'tie' ? 1.5 : 1.5}"/>`;
+    });
+  });
+  vs.forEach((v, j) => { out += text(x0 - 8, y0 + j * rh + rh / 2 + 1, pShort(v), { anchor: 'end', size: 12, fill: INK }); });
+  const h = y0 + vs.length * rh + 70;
+  out += text(x0 + 2 * (pw + gap) - gap / 2, h - 34, 'Δ to ref, % (lower is better for energy and power; higher for endurance)', { anchor: 'middle' });
+  out += text(16, h - 18, 'Dot = Δ (flown CRN mean where flown, else trim), filled in the verdict colour when decided, hollow for tie / undecided;', { size: 11 });
+  out += text(16, h - 4, 'bar = 90 % paired interval (placement uncertainty study); grey band = 1 % tie floor; dashed = ±3 %.', { size: 11 });
+  return svgDoc(800, h, 'Energy and power: every variant against the reference', `${s.uncertainty ? `paired uncertainty study attached (${s.uncertainty.N ?? '—'} draws)` : 'no paired uncertainty study attached: intervals absent, verdicts pending'}${s.quick ? '; QUICK smoke run' : ''}`, out);
+}
+
+/** Envelopes: G8 wind envelope and G9 hold limiting wind per design, the reference as a dashed line. */
+function figPlacementEnvelopes(s) {
+  const vs = Object.keys(s.pairs || {});
+  const get = (id) => vs.map((v) => primaryOf(s, v, id)).filter(Boolean);
+  const g8 = get('g8'), g9 = get('g9');
+  if (!g8.length && !g9.length) return null;
+  const all = [...g8, ...g9].flatMap((p) => [p.ref, p.var]).filter(fin);
+  const hi = Math.max(1, ...all) * 1.15;
+  const x0 = 132, pw = 300, gap = 40, rh = 24, y0 = 96;
+  let out = '';
+  [['g8', 'G8 wind envelope (transition mission), m/s'], ['g9', 'G9 hover-hold limiting wind (< 2 m), m/s']].forEach(([id, title], k) => {
+    const px = x0 + k * (pw + gap), sx = (v) => px + (v / hi) * pw;
+    out += text(px, y0 - 22, title, { size: 13, fill: INK, weight: 600 });
+    for (const t of niceTicks(0, hi, 4)) out += line(sx(t), y0 - 6, sx(t), y0 + vs.length * rh, { stroke: GRID }) + text(sx(t), y0 + vs.length * rh + 16, t, { anchor: 'middle', size: 11 });
+    const refV = vs.map((v) => primaryOf(s, v, id)?.ref).find(fin);
+    vs.forEach((v, j) => {
+      const p = primaryOf(s, v, id), cy = y0 + j * rh;
+      if (!p) return;
+      if (fin(p.var)) out += rect(px, cy + 4, sx(p.var) - px, rh - 10, VERDICT_FILL[p.verdict] || '#c9c9c9', { rx: 2 }) + text(sx(p.var) + 4, cy + rh / 2 + 2, `${p.var}${p.verdict !== 'tie' ? ` (${p.verdict})` : ''}`, { size: 11, fill: INK });
+      else out += text(px + 4, cy + rh / 2 + 2, '< lowest wind', { size: 11 });
+    });
+    if (fin(refV)) out += line(sx(refV), y0 - 8, sx(refV), y0 + vs.length * rh, { stroke: INK, width: 1.5, dash: '6 4' }) + text(sx(refV), y0 - 10, `ref ${refV}`, { anchor: 'middle', size: 11, fill: INK, halo: true });
+  });
+  vs.forEach((v, j) => { out += text(x0 - 8, y0 + j * rh + rh / 2 + 2, pShort(v), { anchor: 'end', size: 12, fill: INK }); });
+  const h = y0 + vs.length * rh + 40;
+  out += text(16, h - 6, 'Highest wind with ≥ 2/3 of seeds passing in every direction at every wind up to it (D-G1). Bar colour = verdict (decideEnvelope).', { size: 11 });
+  return svgDoc(800, h, 'Wind envelopes: every variant against the reference', s.quick ? 'QUICK smoke run (one seed, one wind): not for decisions' : 'CRN seeds; dashed line = the reference', out);
+}
+
+/** Safety rates with 95 % Wilson intervals: G12 hover / cruise motor failure and G14 servo faults, ref + variants. */
+function figPlacementSafety(s) {
+  const vs = Object.keys(s.pairs || {});
+  const ids = [['g12h', 'G12 motor failure, hover'], ['g12c', 'G12 motor failure, cruise'], ['g14', 'G14 servo faults (pooled)']];
+  const any = vs.some((v) => ids.some(([id]) => primaryOf(s, v, id)?.counts?.var?.n));
+  if (!any) return null;
+  const x0 = 132, pw = 180, gap = 34, rh = 22, y0 = 96;
+  const designs = [s.ref, ...vs];
+  let out = '';
+  ids.forEach(([id, title], k) => {
+    const px = x0 + k * (pw + gap), sx = (v) => px + v * pw;
+    out += text(px, y0 - 22, title, { size: 13, fill: INK, weight: 600 });
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) out += line(sx(t), y0 - 6, sx(t), y0 + designs.length * rh, { stroke: GRID }) + text(sx(t), y0 + designs.length * rh + 16, `${t * 100}`, { anchor: 'middle', size: 11 });
+    designs.forEach((d, j) => {
+      const p = d === s.ref ? vs.map((v) => primaryOf(s, v, id)).find((q) => q?.counts?.ref?.n) : primaryOf(s, d, id);
+      const c = d === s.ref ? p?.counts?.ref : p?.counts?.var;
+      const cy = y0 + j * rh + rh / 2 - 2;
+      if (!c || !c.n) { out += text(sx(0.5), cy + 4, 'not flown', { anchor: 'middle', size: 10 }); return; }
+      const w = wilson(c.k, c.n);
+      out += line(sx(w.lo), cy, sx(w.hi), cy, { stroke: INK2, width: 2 });
+      const fill = d === s.ref ? INK : VERDICT_FILL[p.verdict] && p.verdict !== 'tie' ? VERDICT_FILL[p.verdict] : SURFACE;
+      out += `<circle cx="${r2(sx(c.k / c.n))}" cy="${r2(cy)}" r="4.5" fill="${fill}" stroke="${fill === SURFACE ? INK : SURFACE}" stroke-width="1.5"/>`;
+      out += text(px + pw + 8, cy + 4, `${c.k}/${c.n}`, { size: 10 });
+    });
+  });
+  designs.forEach((d, j) => { out += text(x0 - 8, y0 + j * rh + rh / 2 + 2, pShort(d), { anchor: 'end', size: 12, fill: d === s.ref ? INK : INK2, weight: d === s.ref ? 600 : 400 }); });
+  const h = y0 + designs.length * rh + 52;
+  out += text(16, h - 18, 'Safe-landing rate (D-G1: safe landing AND no operational-limit violation), %; bar = 95 % Wilson interval;', { size: 11 });
+  out += text(16, h - 4, 'filled = a difference the Wilson rule calls; the reference in black.', { size: 11 });
+  return svgDoc(800, h, 'Fault tolerance: motor failure and servo faults', 'No design has fault detection or re-allocation (plant-only faults): inherent tolerance', out);
+}
+
+/** Structural margins and rubric scores side by side (E11 results attached to the summary). */
+function figPlacementStructures(s) {
+  const vs = Object.keys(s.scorecard || {});
+  const rows = [[s.ref, s.structures?.ref], ...vs.map((v) => [v, s.scorecard[v].structures])].filter(([, x]) => x && (fin(x.governingMoS) || fin(x.rubricScore)));
+  if (!rows.length) return null;
+  const mos = rows.map(([, x]) => x.governingMoS).filter(fin), rub = rows.map(([, x]) => x.rubricScore).filter(fin);
+  const x0 = 132, pw = 300, gap = 40, rh = 24, y0 = 96;
+  let out = '';
+  const panel = (k, title, vals, get, dom, refLine) => {
+    const px = x0 + k * (pw + gap), sx = (v) => px + ((v - dom[0]) / (dom[1] - dom[0])) * pw;
+    out += text(px, y0 - 22, title, { size: 13, fill: INK, weight: 600 });
+    for (const t of niceTicks(dom[0], dom[1], 4)) out += line(sx(t), y0 - 6, sx(t), y0 + rows.length * rh, { stroke: GRID }) + text(sx(t), y0 + rows.length * rh + 16, t, { anchor: 'middle', size: 11 });
+    if (refLine != null) out += line(sx(refLine), y0 - 6, sx(refLine), y0 + rows.length * rh, { stroke: '#dc3c3d', width: 1.5, dash: '6 4' });
+    rows.forEach(([d, x], j) => {
+      const v = get(x), cy = y0 + j * rh;
+      if (!fin(v)) { out += text(px + 4, cy + rh / 2 + 2, '—', { size: 11 }); return; }
+      const b0 = sx(Math.max(dom[0], Math.min(dom[1], 0))), b1 = sx(v);
+      out += rect(Math.min(b0, b1), cy + 4, Math.max(1, Math.abs(b1 - b0)), rh - 10, !k && v < 0 ? '#dc3c3d' : d === s.ref ? INK2 : '#257de0', { rx: 2 }) + (v < 0 ? text(Math.min(b0, b1) - 4, cy + rh / 2 + 2, v.toFixed(k ? 0 : 2), { size: 11, fill: INK, anchor: 'end' }) : text(Math.max(b0, b1) + 4, cy + rh / 2 + 2, v.toFixed(k ? 0 : 2), { size: 11, fill: INK }));
+    });
+  };
+  if (mos.length) panel(0, 'Governing margin of safety (ultimate)', mos, (x) => x.governingMoS, [Math.min(0, ...mos) * 1.15 - 0.1, Math.max(0, ...mos) * 1.15 + 0.05], 0);
+  if (rub.length) panel(1, 'Manufacturability rubric score (of 100)', rub, (x) => x.rubricScore, [0, 100], null);
+  rows.forEach(([d], j) => { out += text(x0 - 8, y0 + j * rh + rh / 2 + 2, pShort(d), { anchor: 'end', size: 12, fill: INK, weight: d === s.ref ? 600 : 400 }); });
+  const h = y0 + rows.length * rh + 40;
+  out += text(16, h - 6, 'E11 preliminary sizing (PLAN §5), as built; red bar = MoS < 0; rubric §5.6, ref 50 by construction (see the structures report).', { size: 11 });
+  return svgDoc(800, h, 'Structural margins and manufacturability side by side', s.structures?.source ? `source: ${s.structures.source}` : '', out);
+}
+
+/** Flown tilt vs the 10 mm strike angle per design: the E4 log verifies the F7 clip (the dot must stay right of the line). */
+function figPlacementStrike(s) {
+  const ds = Object.keys(s.strike || {}).filter((d) => s.strike[d].withLog && fin(s.strike[d].minTiltDeg));
+  if (!ds.length) return null;
+  const xs = ds.flatMap((d) => [s.strike[d].minTiltDeg, s.strike[d].strikeBackDeg, s.strike[d].designStrikeBackDeg, s.strike[d].tiltRangeDeg?.[0]]).filter(fin);
+  const lo = Math.floor(Math.min(...xs) / 5) * 5 - 5, hi = Math.max(5, Math.ceil(Math.max(...xs) / 5) * 5 + 5);
+  const x0 = 132, pw = 470, rh = 22, y0 = 84, sx = (v) => x0 + ((v - lo) / (hi - lo)) * pw;
+  let out = '';
+  for (const t of niceTicks(lo, hi, 6)) out += line(sx(t), y0 - 6, sx(t), y0 + ds.length * rh, { stroke: GRID }) + text(sx(t), y0 + ds.length * rh + 16, t, { anchor: 'middle', size: 11 });
+  ds.forEach((d, j) => {
+    const x = s.strike[d], cy = y0 + j * rh + rh / 2 - 2, sb = fin(x.designStrikeBackDeg) ? x.designStrikeBackDeg : x.strikeBackDeg;
+    if (fin(sb)) out += line(sx(sb), cy - 8, sx(sb), cy + 8, { stroke: '#dc3c3d', width: 2.5 });
+    if (Array.isArray(x.tiltRangeDeg) && fin(x.tiltRangeDeg[0])) out += line(sx(x.tiltRangeDeg[0]), cy - 10, sx(x.tiltRangeDeg[0]), cy + 10, { stroke: INK2, width: 1.5 });
+    const bad = x.exposureRuns > 0;
+    out += `<circle cx="${r2(sx(x.minTiltDeg))}" cy="${r2(cy)}" r="4.5" fill="${bad ? '#dc3c3d' : '#257de0'}" stroke="${SURFACE}" stroke-width="1.5"/>`;
+    out += text(x0 + pw + 8, cy + 4, `${x.exposureRuns}/${x.runs} runs beyond${x.contactRuns ? `, ${x.contactRuns} contact` : ''}`, { size: 11, fill: bad ? '#dc3c3d' : INK2 });
+    out += text(x0 - 8, cy + 4, pShort(d), { anchor: 'end', size: 12, fill: INK });
+  });
+  const h = y0 + ds.length * rh + 70;
+  out += text(x0 + pw / 2, h - 34, 'tilt angle, deg (negative = back-tilt)', { anchor: 'middle' });
+  out += text(16, h - 18, 'Dot = lowest tilt angle flown by any tilt servo in any run; red tick = the design’s 10 mm strike angle (E4, extended past the travel);', { size: 11 });
+  out += text(16, h - 4, 'grey tick = the servo’s lower limit (F7 clip). Primary designs must show 0 runs beyond.', { size: 11 });
+  return svgDoc(800, h, 'Strike exposure: flown back-tilt vs the strike angle', 'every flown run (E4 log); ref-asbuilt (the unclipped reference) is a result, the primary designs a check of the F7 clip', out);
+}
+
+export const PLACEMENT_FIGURES = {
+  'placement-scorecard': figPlacementScorecard, 'placement-energy-deltas': figPlacementDeltas, 'placement-envelopes': figPlacementEnvelopes,
+  'placement-safety-rates': figPlacementSafety, 'placement-structures-rubric': figPlacementStructures, 'placement-strike-exposure': figPlacementStrike,
+};
+export function buildPlacementFigures(summary) {
+  const out = {};
+  for (const [name, fn] of Object.entries(PLACEMENT_FIGURES)) { const svg = fn(summary); if (svg) out[name] = svg; }
+  return out;
+}
+export function generatePlacement(inDir, outDir) {
+  const summary = JSON.parse(readFileSync(join(inDir, 'summary.json'), 'utf8'));
+  const figs = buildPlacementFigures(summary);
+  mkdirSync(join(outDir, 'figures'), { recursive: true });
+  for (const [name, svg] of Object.entries(figs)) writeFileSync(join(outDir, 'figures', `${name}.svg`), svg);
+  writeFileSync(join(outDir, 'tables.md'), `${renderPlacementTablesMd(summary)}\n`);
+  return Object.keys(figs);
+}
+
 // ---------------------------------------------------------------- tables.md
 const md = (v) => String(v ?? '—').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const mdTable = (head, rows) => [`| ${head.map(md).join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map(md).join(' | ')} |`)].join('\n');
@@ -685,6 +920,13 @@ export function generate(inDir, outDir, opts = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? resolve(process.argv[i + 1]) : null; };
+  if (process.argv.includes('--placement')) {
+    const pIn = arg('--in') || join(root, 'docs/placement-study/campaign');
+    const pOut = arg('--out') || pIn;
+    const names = generatePlacement(pIn, pOut);
+    console.log(`wrote ${names.length} placement figures (${names.join(', ')}) and tables.md to ${pOut}`);
+    process.exit(0);
+  }
   const inDir = arg('--in') || join(root, 'docs/campaign-updated');
   const outDir = arg('--out') || inDir;
   const names = generate(inDir, outDir, { uncertainty: arg('--uncertainty') });

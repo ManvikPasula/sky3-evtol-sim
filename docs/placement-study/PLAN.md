@@ -796,9 +796,305 @@ Building and flying start only after the updated design-comparison campaign has 
 
 ## Deviations
 
-*(none yet; any change after the first study flight is recorded here with date and reason)*
+*Any change after the first study flight is recorded here with date and reason. Entries marked "pre-flight" were made before any study flight.*
+
+### D1. E7 freeze: core extensions and placement registry (2026-12-24, pre-flight)
+
+The study extensions E1, E2, E3, E5, E6, E8 and E10 landed, together with `src/vehicle/placements.js` (E7). R-CG, R-TAIL and the F7 clip were then re-run once on this tree and frozen as numbers. `tests/placements.test.js` re-runs the solvers and fails if a frozen number goes stale. Changes against §3.1, §3.3 and Appendix A:
+
+1. **R-CG / R-TAIL (rules unchanged).**
+   - CG target: `PLACEMENT_REF.cgX` = −0.01427 m, which is 30.05 % MAC (the ref design's cruise-pose CG station). Every design lands within 0.022 mm of it.
+   - Frozen battery.x, with the §3.1 screening value in brackets:
+
+     | design | battery.x (screening) |
+     |---|---|
+     | ref | −0.1859 |
+     | wingtip-tilt | −0.2055 (−0.205) |
+     | outer-wing-tilt | −0.206 (−0.200; it now carries the harness hook like #1, see item 6) |
+     | wide-booms | −0.1894 (−0.189) |
+     | wide-booms-cs110 | −0.1886 (−0.188) |
+     | long-front-arm | −0.2402 (−0.239) |
+     | short-pods | −0.1513, payload.x 0.085 (−0.151, 0.085) |
+     | short-pods-16x10 | −0.1478, payload.x 0.085 |
+     | prop-18x11-x070 | −0.19 |
+     | underslung-lift, canted-lift (all cants) | unchanged |
+     | low-boom | −0.1978 (−0.197) |
+     | swap-pusher | +0.2056, payload.x −0.025 (+0.207, −0.025) |
+     | swap-pusher-b | +0.2004, payload.x −0.03 |
+     | tailboom-bars | −0.1979 (−0.197) |
+     | collective-shaft | −0.2258 (−0.225; real E5 masses replace the stand-in) |
+
+   - R-TAIL is unchanged for all three conventional-tail designs: area 0.1108 m², span 0.842 m, fin area 0.0629 m².
+2. **F7 clip.** It is as planned (−15° for the boom-front pod geometry, −14° for the 18x11 designs, −28°…95° for `low-boom`), with one exception. **`swap-pusher` is clipped at 0°, not −10°.**
+   - The E4 sweep includes the gear legs. The rear gear leg (x −0.40 m, footprint unchanged under F8) is 10.8 mm from the pusher disc edge in the hover pose. The margin drops below 10 mm from −1° on, and contact is at −13.5°.
+   - The screening sweep had no gear-leg capsules ("none in −10…100°").
+   - Consequence: as defined, `swap-pusher` cannot back-tilt, so it has no thrust-vector braking in the back transition. **Lead decision needed before its flights:** accept the 0° clip, or move its rear gear legs (an F8 change).
+   - *Resolved in D2 item 2: rear legs moved 5 mm forward, −10° kept; the 0° clip is flown as a sensitivity.*
+   - `swap-pusher-b` keeps −10° (strike-free down to −13.5°, minimum 21.5 mm).
+   - Pre-existing builder limitation: the static prop-clearance check (`derived.propClearance`, ≥ 15 mm) does not include gear legs. It would fail `swap-pusher` (10.8 mm) if it did. It was left unchanged so the 7 presets build exactly as before.
+3. **§3.3 cant rule re-run.**
+   - Under the rule's defining condition (the as-built −20° tilt range), the angle stays at **10°**: yaw fraction 1.293, rate-limited yaw acceleration 3.166 rad/s² against the needed 2.917 (1.3 × ref 2.244), side-wind trim feasible with both drag models.
+   - The other cants under the same condition: 5° fails (a) and (b) (1.153, 2.713); 8° fails (a) (1.241); 12° passes (1.339).
+   - The 8° segmented side-wind trim is now feasible, so the non-monotone artefact is gone.
+   - With the F7 clip (−15°), hover yaw is limited by the back-tilt range and **no cant meets (a)**: ref 1.122; 5° 0.977, 8° 1.072, 10° 1.129, 12° 1.18. (b) and (c) are unchanged.
+   - Kept at 10° (`CANT_LIFT_DEG`). Recorded so that the yaw-authority hypothesis of #6 is read with the clipped ref as its baseline.
+4. **E10 swirl, implementation choices within the fixed definition.**
+   - Swirl acts only downstream of the disk (d > 0), only on lifting-surface strips (never on drag bodies or rotors), and only in the plant: controller-side rotor states carry no torque, so the controller model has no swirl. It is a model-form sensitivity switch.
+   - It is span-averaged over each strip (midpoint rule, spacing ≤ 0.05 R, at most 64 points). Strips of 50–150 mm are as wide as the wake radius, and point sampling at strip centres gave a spurious net upwash (ref −6.0 %).
+   - Cross-check: cruise power at 17 m/s, swirl on against off, with the same swirl field fed to a Weissinger lifting line:
+
+     | design | sim | lifting line |
+     |---|---:|---:|
+     | ref | −1.83 % | −0.61 % |
+     | wingtip-tilt | −3.75 % | −2.51 % |
+     | outer-wing-tilt | −1.61 % | −1.89 % |
+
+   - Δ(#1 − ref) is 1.92 points in the sim and 1.90 in the lifting line; the plan expected about 2.
+   - The strip model overstates the absolute benefit by about 1.2 points, because it lacks the induced penalty of the perturbation loading. Differences between designs agree.
+   - The swirl twist at the wing is about ±3°.
+5. **#10 collective-shaft (E5 real model).**
+   - Cross-shaft: `fairingChord 0.06`, `fairingThickness 0.015` (the plan's 60 mm fairing), `fairingCdA 0.0012`.
+   - Mass items: tube, bearings, cranks, coupling and fairing, minus one servo, plus the 0.030 kg up-size: +0.104 kg net (equal to the stand-in).
+   - The shaft drag body carries the hover download (broadside 1.2·chord·L). Screened hover +7.4 % vs ref, at the top of the plan's +5.0 % + ≤ 2.7 % bound.
+   - Transport: the shaft halves ride on the front boom pieces, giving 3 layers / 342 mm (stand-in: 2 layers / 270 mm).
+   - The 6° tilt-group cant persists in cruise as ±6° toe (cruise axes [0.995, ±0.105, 0]).
+   - `tilt.allocate` is left at its default. With one servo, differential tilt is impossible by construction, so the plan's `allocate:false` approximation (which also removed collective tilt) is no longer used.
+   - The stand-ins `structure.tiltExtra +0.052` and `gear.CdA 0.0037` are not used.
+6. **#1 / outer-wing-tilt harness (F9 hook).** Booked as `mass.harnessDelta +0.088 kg` at `mass.harnessX 0.10` (wiring group), not as `mass.extra`. outer-wing-tilt gets the same 0.088 kg, an assumption until E11. #1's other stand-ins (`tiltExtra`, `mass.gear`) are replaced by the real E2 pod beams (boom mass rule) and E3 boom extension.
+7. **Geometry semantics.**
+   - `booms.xFront` only extends the booms (front end = max(computed, xFront)).
+   - Pod beam: from 20 mm ahead of the pivot to the local quarter chord, with its axis `dz` below the pivot. For a rear (pusher) pod it runs from the quarter chord to 20 mm behind the pivot.
+   - `tailboom-bars` / `swap-pusher`: the conventional tail sits on `tailBoom {enabled true, 0.025, 0.01}`; the other designs carry `tailBoom.enabled false` (neutral).
+8. **Gear drag.** `gear.CdA 0.0025` is a faired-leg budget (unfaired ≈ 0.0121) and is kept for every design, as an assumption. Drag booked beyond it: #7's saddles (+0.0006, stand-in), #10's fairing (in the E5 shaft body), and #1's front legs on the extended rear booms (same legs, no extra CdA).
+9. **Schema (E8).** The `wing.centerSpan` range is widened from 0–1.0 to 0–1.2 m so that `wide-booms-cs110` (1.10 m) is editable in the UI (§2.3 noted it was outside the range).
+10. **Re-screen of the frozen designs.** Same quick evaluation as Appendix A (`evaluatePreset`, quick trims, 15 °C), E1 segmented drag for all designs. For the ref, the lumped builder gives hover 1117 W / cruise 222.5 W, so segmentation adds +2.9 % hover.
+
+| id | MTOW kg | SM % | Vs m/s | Hover W | Δ % | Cruise W | Δ % | Mission Wh | T/W | Bal. T/W | Bal. worst |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ref | 8.143 | 15.3 | 11.31 | 1150 | 0.0 | 222.2 | 0.0 | 188.3 | 1.829 | 1.705 | 1.380 |
+| wingtip-tilt | 8.548 | 15.3 | 12.00 | 1234 | +7.3 | 228.6 | +2.9 | 194.7 | 1.742 | 1.624 | 1.314 |
+| wide-booms | 8.137 | 18.7 | 11.31 | 1149 | −0.1 | 221.8 | −0.2 | 188.1 | 1.830 | 1.706 | 1.381 |
+| long-front-arm | 8.165 | 15.1 | 11.50 | 1147 | −0.3 | 222.3 | 0.0 | 188.4 | 1.824 | 1.815 | 1.468 |
+| short-pods | 8.129 | 15.1 | 11.38 | 1096 | −4.7 | 225.9 | +1.7 | 190.2 | 1.983 | 1.917 | 1.472 |
+| underslung-lift | 8.143 | 15.7 | 11.38 | 1138 | −1.0 | 222.2 | 0.0 | 188.2 | 1.829 | 1.705 | 1.380 |
+| canted-lift (10°) | 8.143 | 15.3 | 11.31 | 1163 | +1.1 | 222.2 | 0.0 | 188.6 | 1.829 | 1.705 | 1.380 |
+| low-boom | 8.228 | 15.7 | 11.38 | 1169 | +1.7 | 225.8 | +1.6 | 191.4 | 1.810 | 1.688 | 1.365 |
+| swap-pusher | 8.114 | 19.0 | 11.75 | 1125 | −2.2 | 219.5 | −1.2 | 185.8 | 1.835 | 1.739 | 1.407 |
+| tailboom-bars | 8.159 | 15.3 | 11.38 | 1144 | −0.5 | 222.6 | +0.2 | 188.5 | 1.825 | 1.702 | 1.377 |
+| collective-shaft | 8.253 | 15.3 | 11.31 | 1235 | +7.4 | 228.4 | +2.8 | 194.6 | 1.804 | 1.673 | 1.354 |
+
+The orderings and signs match Appendix A. Larger moves than screening:
+
+- collective-shaft hover +7.4 % (was +5.0 %): the shaft download is now booked.
+- wingtip-tilt cruise +2.9 % (was +2.6 %).
+- swap-pusher stall speed 11.75 m/s (was 12.06).
+- T/W is about 0.07 lower for every design: the post-fix tree's ref is 1.829, against 1.901 in screening.
+
+### D2. Integration freeze: E11 hooks, swap-pusher rear-leg move, collective-shaft shaft re-size (2026-12-24, pre-flight)
+
+Integration review on this tree, before any study flight. Each built design's parameter differences against `ref` are printed by `node scripts/placement-deltas.js` (all ids; `--vs-preset` for the raw preset). `tests/placements.test.js` re-solves R-CG / R-TAIL / F7 and checks every frozen number and every delta. Changes against §3.1, §3.2, §5.4, Appendix A and D1:
+
+1. **E11 hooks frozen (F9 harness, F11 wing and tubes).** The values come from `docs/placement-study/structures.md` §2. They are frozen at the hook → R-CG → harness fixed point (3 passes): the harness power runs start at the battery, so they move when R-CG moves the battery.
+
+   | design | wingFactor | harness Δ kg @ x m (power / servo run Δ m) | tube-wall Δ kg (F11) |
+   |---|---:|---|---:|
+   | wingtip-tilt | **1.115** (§5.4: 1.15) | +0.125 @ −0.01 (+1.74 / +1.68) | (+0.002, below 0.1 % MTOW) |
+   | wide-booms | 1.000 (raw 1.004) | +0.044 @ −0.08 (+0.57 / +0.85) | 0 |
+   | long-front-arm | 1.000 (raw 1.004) | +0.029 @ 0.31 (+0.44 / +0.20) | +0.011 |
+   | short-pods | 1.000 (raw 0.997) | −0.025 @ 0.39 (−0.38 / −0.22) | −0.012 |
+   | underslung-lift, canted-lift (all cants), ref-asbuilt, prop-18x11-x070 | 1.000 | 0 | 0 |
+   | low-boom | 1.000 | +0.012 @ 0.27 (+0.15 / +0.20) | 0 |
+   | swap-pusher | 1.000 (raw 0.998) | −0.042 @ 0.44 (−0.34 / −1.81) | −0.070 |
+   | tailboom-bars | 1.000 (raw 1.001) | −0.015 @ −0.57 (+0.07 / −1.61) | 0 |
+   | collective-shaft | 1.000 | −0.003 @ 0.90 (+0.33 / −1.94) | 0 (the shaft re-size, item 3) |
+   | outer-wing-tilt | **1.084** (§5.4: 1.12) | +0.096 @ −0.01 | (+0.002) |
+   | wide-booms-cs110 | **1.013** | +0.044 @ −0.08 | 0 |
+   | short-pods-16x10 | 1.000 (raw 0.996) | −0.025 @ 0.39 | −0.012 |
+   | swap-pusher-b | 1.000 | −0.027 @ 0.70 | −0.070 |
+
+   - **wingtip-tilt's 1.115 differs from the pre-registered 1.15 by 0.035 (> 0.03),** so it is recorded here, as §5.4 requires. outer-wing-tilt's 1.084 replaces 1.12, and wide-booms-cs110's 1.013 is ≠ 1.00 ± 0.01, so it is frozen (§5.4). Every other factor is within 1.00 ± 0.01 and stays 1.00.
+   - The #1 harness (+0.125 kg) replaces the screening stand-in (+0.088 kg @ 0.10, D1 item 6). outer-wing-tilt gets its own E11 value (+0.096 kg), which replaces the "same as #1" assumption.
+   - **Tube-wall deltas (F11): new hook `mass.tubeDelta` / `mass.tubeX`** (builder default 0, so presets are unchanged). The delta is spread over the existing boom-tube items, so the boom group carries it; a negative delta can never make a mass negative.
+     - It is booked **mass-only, at the R-CG station** (`PLACEMENT_REF.cgX`). F11's wording asks for the member centroid. Reason: Δ = E_design − E_ref, where E_ref is the wall step the reference's *own* front booms need under LC5b (1.0 → 1.5 mm, structures.md §0). The reference is flown as built, so placing the difference's first moment on the variant would invent a moment on structure that does not change (for swap-pusher, a −0.070 kg "credit" at the reference's front-boom station x 0.40).
+     - After R-CG, both a sized reference and the sized variant sit at the same CG, so only the mass difference is physical. Booked only where |Δ| ≥ 0.1 % MTOW (F9's negligible-item rule): #3 +0.011, #4 −0.012, #8 −0.070 kg (and short-pods-16x10, swap-pusher-b).
+     - This resolves structures.md D-E11-10.
+   - **Fixed point:** 19 of 20 designs reproduce their own hooks exactly (structures.md "current hook" columns). swap-pusher-b's harness sits on the 1 g rounding boundary: raw ≈ −0.0265 kg gives −0.027 → battery 0.2062 → −0.026 → 0.2058 → −0.027. It is kept at −0.027 with its own R-CG battery; the CG effect of 1 g is < 0.1 mm.
+   - The uncertainty registry's `placement.harnessMass` now covers the 8 designs with a harness hook (65 plan dimensions, previously 58). `docs/PARAMETER_REGISTRY.md` was regenerated (`node scripts/placement-campaign.js --registry`). The tube delta is not scaled by `placement.structureMass`: it is the difference of two re-sizings of existing tube stock by the same rule, so its method error is common to the variant and the reference.
+
+2. **swap-pusher: rear gear legs moved, −10° restored (F8 change, lead decision, 2026-12-24).**
+   - **Decision.** D1 item 2 asked the lead to choose. The lead decided: keep the pre-registered `tilt.min` −10° (F6 / F7), and move the rear gear legs by the minimum shift that restores ≥ 10 mm disc clearance over −10…100°. Leg mass and drag budget stay the same. The static tip-over angles must be no worse than the reference's.
+   - **Change:** `gear.xRear` −0.400 → **−0.395 m** (`SWAP_PUSHER_GEAR_X_REAR`). The legs move 5 mm forward; the lateral station, height, leg mass and gear CdA are unchanged.
+   - **Clearance (E4 sweep including gear-leg capsules):** 10.2 mm at −10°, so the strike-free range is −10…100° (whole degrees). −0.396 m gives 9.2 mm. A lateral move would need about 50 mm. The margin over the threshold is 0.2 mm and each millimetre aft costs about 1 mm of clearance, so the leg station is a build-tolerance item: it must not end up more than ≈ 0.2 mm aft of −0.395 m.
+   - **Static tip-over** (hover-pose CG, gear contact points, h = gear z − CG z): the reference is 55.6° fwd / 60.5° back / 62.1° lateral. swap-pusher with the moved legs is 56.4° / 61.5° / 63.1°, so no angle is worse than the reference's.
+   - **Consequence:** the primary swap-pusher runs fly −10°…100°. swap-pusher-b is unchanged: legs at −0.40, −10°, minimum 21.5 mm.
+   - **0° clip:** flown only as a one-off sensitivity (`PLACEMENT_CLIP0`): transition test, calm and 6.5 m/s tail wind, CRN seeds, paired against the primary −10° (12 runs). It shows what back-tilt braking is worth for this geometry.
+   - R-CG was re-run for swap-pusher (item 4).
+
+3. **collective-shaft: cross-shaft re-sized (E11 / F11, lead decision).**
+   - The E5 shaft (Ø12 × 1 mm, D1 item 5) winds up 2.5° differentially under the LC6 hinge moments of the two counter-rotating pods, against the 0.5° limit (E5 check). The E11 catalogue rule picks the smallest OD first (12 / 16 / 20 / 25 mm, wall in 0.5 mm steps). Its first passing shaft is **Ø16 × 3.0 mm roll-wrapped** (0.49°).
+   - Builder: `crossShaft.diameter` 0.016, `wall` 0.003. Tube mass by the builder's tube rule: +0.116 kg against Ø12 × 1.
+   - The 60 mm fairing grows from 15 to **20 mm** thick to enclose the shaft. Its cruise `fairingCdA` keeps the pre-registered thickness coefficient (0.0012 m² at 15 mm → **0.0016 m²**). The hover broadside (1.2·chord·L) is unchanged.
+   - MTOW 8.373 kg (D1: 8.253).
+   - The smallest-OD rule keeps the fairing thin. A Ø20 × 1.5 mm shaft would be about 0.05 kg lighter but needs a ≈ 24 mm fairing. The difference is inside the `placement.structureMass` 0.8–1.3 range of the shaft assembly.
+
+4. **R-CG re-frozen after items 1–3** (same rule; with the §3.1 screening value and the D1 value in brackets):
+
+   | design | battery.x |
+   |---|---|
+   | wingtip-tilt | −0.2012 (−0.205; D1 −0.2055) |
+   | outer-wing-tilt | −0.2017 (−0.200; D1 −0.206) |
+   | wide-booms | −0.1879 (−0.189; D1 −0.1894) |
+   | wide-booms-cs110 | −0.1870 (−0.188; D1 −0.1886) |
+   | long-front-arm | −0.2450 (−0.239; D1 −0.2402) |
+   | short-pods | −0.1462, payload.x 0.085 (−0.151; D1 −0.1513) |
+   | short-pods-16x10 | −0.1467, payload.x 0.09 (D1 −0.1478, 0.085) |
+   | low-boom | −0.1996 (−0.197; D1 −0.1978) |
+   | **swap-pusher** | **+0.2105, payload.x −0.025, F2 fallback** (+0.207; D1 +0.2056) |
+   | swap-pusher-b | +0.2062, payload.x −0.025 (D1 +0.2004, −0.03) |
+   | tailboom-bars | −0.2022 (−0.197; D1 −0.1979) |
+   | collective-shaft | −0.2692 (−0.225; D1 −0.2258) |
+   | ref, underslung-lift, canted-lift (all cants), ref-asbuilt | unchanged (−0.1859) |
+   | prop-18x11-x070 | −0.19 (unchanged) |
+
+   - **swap-pusher needs the F2 fallback.** With the E11 harness (−0.042 kg at x 0.44) and the tube credit, no packaging-feasible battery / bay position restores the CG. The battery sits against the fixed avionics box at +0.2105 m, and moving the payload bay (5 mm steps within ±0.15 m) does not help.
+   - The closest feasible CG is kept, as F2 prescribes: **1.11 mm aft of the reference station (30.44 % MAC against 30.05 %)**. The static margin is reported as an outcome: 18.6 %.
+   - The harness alone already makes it infeasible. Screening (+0.207) did not need the fallback.
+   - The registry marks it `rcgFallback: true`. The solver implements F2's fallback explicitly: the nearest packaging-feasible battery station, re-verified with the builder.
+   - Every other design is within 0.025 mm of the station, and all designs pass packaging and transport.
+   - R-TAIL is unchanged: area 0.1108 m², span 0.842 m, fin area 0.0629 m².
+
+5. **F6 check:** builder stall speeds are 12.15–12.56 m/s against 12.26 m/s for the ref (−0.9 % swap-pusher, +2.4 % wingtip-tilt). All are within 3 %, so no `vBlend` / `vTrans` scaling.
+
+6. **F7 clips (unchanged rule):**
+   - −15°…100° for the ref and the boom-front designs (incl. #1 and #10);
+   - −14° for short-pods and prop-18x11-x070;
+   - −28°…95° for low-boom;
+   - **−10°…100° for swap-pusher** (item 2) and swap-pusher-b.
+
+   ref-asbuilt keeps −20° (link sensitivity).
+
+7. **Re-screen of the frozen designs.** Same quick evaluation as D1 (`evaluatePreset` quick trims, 15 °C, E1 segmented drag; scratch `screen.mjs`). Columns:
+   - Strike-free range: E4 sweep including gear legs; the flown servo range in brackets.
+   - Minimum disc clearance: the minimum over that sweep.
+   - Tip-over: static, hover-pose CG.
+
+   | id | MTOW kg | SM % | CG % MAC | Vs m/s (trim / builder) | Hover W | Δ % | Cruise W | Δ % | Mission Wh | Δ % | Endur. min | T/W | Bal. T/W | Bal. worst | Landing T/W | Strike-free range (F7 flown) | Min. disc clearance mm | Transport | Tip-over fwd / back / lat ° |
+   |---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|
+   | ref | 8.143 | 15.3 | 30.05 | 11.31 / 12.26 | 1150 | 0.0 | 222.2 | 0.0 | 188.3 | 0.0 | 65.3 | 1.829 | 1.705 | 1.380 | 1.746 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | wingtip-tilt | 8.553 | 15.3 | 30.04 | 11.94 / 12.56 | 1235 | +7.4 | 228.6 | +2.9 | 194.8 | +3.4 | 62.1 | 1.741 | 1.623 | 1.313 | 1.665 | −15…100° (−15…100°) | 13.2 | 10 pcs, 4 layers, 426 mm | 55.0 / 59.9 / 61.6 |
+   | wide-booms | 8.181 | 18.7 | 30.05 | 11.44 / 12.28 | 1158 | +0.7 | 222.4 | +0.1 | 188.6 | +0.2 | 65.2 | 1.820 | 1.697 | 1.373 | 1.738 | −15…100° (−15…100°) | 13.2 | 10 pcs, 3 layers, 440 mm | 55.6 / 60.5 / 68.5 |
+   | long-front-arm | 8.206 | 15.1 | 30.05 | 11.50 / 12.30 | 1155 | +0.5 | 222.8 | +0.3 | 188.9 | +0.3 | 65.1 | 1.815 | 1.806 | 1.461 | 1.733 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | short-pods | 8.091 | 15.1 | 30.05 | 11.31 / 12.22 | 1089 | −5.3 | 225.4 | +1.5 | 189.7 | +0.7 | 65.3 | 1.992 | 1.925 | 1.479 | 1.904 | −14…100° (−14…100°) | 10.7 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | underslung-lift | 8.143 | 15.7 | 30.05 | 11.38 / 12.26 | 1138 | −1.0 | 222.2 | 0.0 | 188.2 | −0.1 | 65.5 | 1.829 | 1.705 | 1.380 | 1.746 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 56.8 / 61.6 / 63.2 |
+   | canted-lift (10°) | 8.143 | 15.3 | 30.05 | 11.31 / 12.26 | 1163 | +1.1 | 222.2 | 0.0 | 188.6 | +0.1 | 65.1 | 1.829 | 1.705 | 1.380 | 1.747 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | low-boom | 8.240 | 15.7 | 30.05 | 11.44 / 12.33 | 1171 | +1.9 | 225.9 | +1.7 | 191.6 | +1.7 | 63.9 | 1.807 | 1.685 | 1.363 | 1.726 | −28…95° (−28…95°) | 10.6 | 10 pcs, 3 layers, 330 mm | 56.6 / 61.4 / 63.0 |
+   | swap-pusher | 7.998 | 18.6 | 30.44 | 11.69 / 12.15 | 1102 | −4.1 | 218.1 | −1.8 | 184.3 | −2.1 | 67.4 | 1.862 | 1.760 | 1.424 | 1.777 | −10…100° (−10…100°) | 10.2 | 11 pcs, 2 layers, 344 mm | 56.4 / 61.5 / 63.1 |
+   | tailboom-bars | 8.144 | 15.3 | 30.05 | 11.31 / 12.26 | 1141 | −0.8 | 222.4 | +0.1 | 188.4 | 0.0 | 65.4 | 1.828 | 1.705 | 1.379 | 1.746 | −15…100° (−15…100°) | 13.2 | 11 pcs, 2 layers, 344 mm | 55.5 / 60.4 / 62.1 |
+   | collective-shaft | 8.373 | 15.4 | 30.05 | 11.44 / 12.43 | 1261 | +9.7 | 231.7 | +4.3 | 197.6 | +4.9 | 60.9 | 1.778 | 1.649 | 1.334 | 1.702 | −15…100° (−15…100°) | 13.1 | 10 pcs, 3 layers, 342 mm | 55.4 / 60.3 / 62.0 |
+   | ref-asbuilt | 8.143 | 15.3 | 30.05 | 11.31 / 12.26 | 1150 | 0.0 | 222.2 | 0.0 | 188.3 | 0.0 | 65.3 | 1.829 | 1.705 | 1.380 | 1.746 | −15…100° (−20…100°) | −1.4 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | outer-wing-tilt | 8.495 | 15.3 | 30.05 | 11.81 / 12.52 | 1223 | +6.3 | 228.1 | +2.7 | 194.1 | +3.1 | 62.5 | 1.753 | 1.634 | 1.322 | 1.676 | −15…100° (−15…100°) | 13.2 | 10 pcs, 4 layers, 417 mm | 55.1 / 60.0 / 61.7 |
+   | wide-booms-cs110 | 8.212 | 17.8 | 29.96 | 11.25 / 12.19 | 1164 | +1.2 | 223.4 | +0.6 | 189.5 | +0.6 | 64.8 | 1.813 | 1.691 | 1.368 | 1.732 | −15…100° (−15…100°) | 13.2 | 10 pcs, 4 layers, 506 mm | 55.6 / 60.5 / 68.5 |
+   | short-pods-16x10 | 8.081 | 15.5 | 30.05 | 11.25 / 12.21 | 1152 | +0.2 | 221.5 | −0.3 | 187.9 | −0.2 | 65.5 | 1.843 | 1.566 | 1.267 | 1.760 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | prop-18x11-x070 | 8.154 | 14.8 | 30.05 | 11.38 / 12.26 | 1094 | −4.8 | 226.2 | +1.8 | 190.4 | +1.1 | 65.1 | 1.977 | 1.775 | 1.363 | 1.890 | −14…100° (−14…100°) | 10.7 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | canted-lift-5 | 8.143 | 15.3 | 30.05 | 11.31 / 12.26 | 1153 | +0.3 | 222.2 | 0.0 | 188.4 | 0.0 | 65.3 | 1.829 | 1.705 | 1.380 | 1.746 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | canted-lift-8 | 8.143 | 15.3 | 30.05 | 11.31 / 12.26 | 1158 | +0.7 | 222.2 | 0.0 | 188.5 | +0.1 | 65.2 | 1.829 | 1.705 | 1.380 | 1.747 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | canted-lift-12 | 8.143 | 15.3 | 30.05 | 11.31 / 12.26 | 1169 | +1.7 | 222.2 | 0.0 | 188.7 | +0.2 | 65.0 | 1.829 | 1.705 | 1.380 | 1.747 | −15…100° (−15…100°) | 13.2 | 10 pcs, 2 layers, 270 mm | 55.6 / 60.5 / 62.1 |
+   | swap-pusher-b | 8.040 | 19.1 | 30.05 | 11.75 / 12.18 | 1118 | −2.8 | 218.9 | −1.5 | 185.2 | −1.7 | 66.9 | 1.852 | 1.652 | 1.337 | 1.768 | −10…100° (−10…100°) | 21.5 | 11 pcs, 2 layers, 344 mm | 56.4 / 61.9 / 63.2 |
+
+   **Changes against Appendix A** (the review rows where they exist) and D1 item 10:
+
+   - **swap-pusher:**
+     - MTOW 7.998 kg (A 8.114). This comes from the tube credit −0.070 kg and the harness −0.042 kg.
+     - Hover −4.1 % (A −2.1 %, D1 −2.2 %), cruise −1.8 % (A −1.4 %), mission −2.1 % (A −1.5 %).
+     - V_s 11.69 m/s (A 12.06).
+     - CG 30.44 % MAC (F2 fallback), SM 18.6 % (A 19.0).
+     - Part of its advantage is now an E11 *mass* credit, not aerodynamics. The decomposition against tailboom-bars (same tail, no credit) separates the two.
+   - **collective-shaft:**
+     - MTOW 8.373 kg (A review 8.254).
+     - Hover +9.7 % (A review +5.0 %, D1 +7.4 %), cruise +4.3 % (A +2.9 %), mission +4.9 % (A +3.2 %).
+     - The causes are the shaft re-size (item 3) and the hover download already booked in D1.
+     - It is now outside the plan's "+5.0 % + ≤ 2.7 %" hover bound (§2.2 #10). The excess is structural mass that the pre-registered E5 wind-up check requires.
+   - **wide-booms and long-front-arm hover Δ change sign:**
+     - wide-booms +0.7 % (A −0.1 %), long-front-arm +0.5 % (A −0.3 %).
+     - Their E11 harness (+0.044 / +0.029 kg) and the #3 tube step (+0.011 kg) are now booked.
+     - Cruise and mission are within +0.3 %, so ties are expected.
+   - **wingtip-tilt:** MTOW 8.553 kg, hover +7.4 %, cruise +2.9 %. This matches the A review row (8.554, +7.4 %, +2.6 %). The E11 wing factor 1.115 (lower) and the E11 harness +0.125 kg (higher) nearly cancel.
+   - **short-pods:** hover −5.3 % (A −5.0 %), MTOW 8.091 kg (A 8.129). This comes from the tube and harness credits.
+   - **low-boom:** MTOW 8.240 kg, hover +1.9 %. This matches the A review row (8.228, +1.7 %).
+   - **tailboom-bars:** hover −0.8 % (A −0.5 %), from its E11 harness credit (−0.015 kg; shorter servo runs to the central tail).
+   - **Absolute values:**
+     - T/W is about 0.07 lower for every design than in screening (post-fix tree, as in D1).
+     - Ref hover is 1150 W (A 1123 W, segmented, pre-fix copy).
+   - **Static tip-over angles:** F8 keeps the footprint, so a design whose CG sits higher gets slightly smaller angles than the reference:
+     - wingtip-tilt −0.6°;
+     - collective-shaft −0.2°;
+     - tailboom-bars −0.1°.
+
+     This is an outcome, reported and not corrected. swap-pusher, low-boom and underslung-lift are ≥ ref.
+   - **All designs** have hover and cruise trims feasible, endurance complete, packaging ok, transport ok and E4 strike-free inside the flown range. ref-asbuilt is the exception by design: −1.4 mm at −20°.
+
+8. **Flown check on the frozen designs (pre-study, not study data).** Each primary design flew the validation transition test with realistic sensors, seed 0, single process (scratch `fly.mjs` → `validate.js runCase`), in calm air and in a 6.5 m/s crosswind (`wind90`).
+   - **Calm:** all 11 PASS.
+   - **wind90:** all 11 complete the mission without a crash or abort, with status DOMAIN. The only failing check is `rotor-vrs`, a model-domain flag. The reference preset and osprey, quadplane, tilt-tri and tilt-quad show the same wind90 DOMAIN status in the validation matrix.
+   - **Strike and contact exposure (E4 logging) are 0 in every run.** The minimum flown tilt equals each design's clip (−15 / −14 / −28 / −10°), so the clip is used and respected.
+   - **swap-pusher:**
+     - It uses its −10° back-tilt and completes the calm back transition in 6.8 s (ref 7.3 s).
+     - Its back-transition altitude loss is 0.62 m (ref 0.24 m; limit 3 m). This is the largest of the 11 and consistent with less braking authority. To watch in G5 and G6.
+   - **collective-shaft:** 26.2 Wh calm (ref 24.1 Wh), the highest, consistent with item 7.
+   - These flights ran on the final frozen registry (an earlier pass, one fixed-point iteration before, gave the same statuses).
+
+9. **Structures engineer's interpretations (structures.md §13, D-E11-1…12),** accepted as method choices within §5:
+   - D-E11-1: the wing re-size includes the shear web and the D-box skin.
+   - D-E11-2: wingFactor uses the design's own areal mass.
+   - D-E11-3: rubric criterion 7 uses a linear anchor because the reference exceeds 7.5 min.
+   - D-E11-4: criterion 9(b) uses the hover-pose ground clearance.
+   - D-E11-5: servo and signal runs use 0.012 kg/m, not 0.06.
+   - D-E11-6: the LC6 gyroscopic term is reported both as the plan's sum and as its resolved hinge component.
+   - D-E11-7: LC4 uses maximum static thrust.
+   - D-E11-8: LC5b wing loads are reacted at the centreline.
+   - D-E11-9: shaft catalogue rule (item 3).
+   - D-E11-10: tube hook (item 1).
+   - D-E11-11: mode checks cover the rotor-carrying members and the wing only.
+   - D-E11-12: the LC6 sim side uses one calm transition per design until the campaign's 99.9th percentile exists. The structures report was regenerated on the frozen registry with re-flown hinge flights (`node scripts/structures.js --flights`).
+
+10. **Campaign implementation (`scripts/placement-campaign.js`, `src/analysis/campaign.js`) against §4:**
+    1. G8 has 87 runs per design (plan 81). There are 465–470 flown runs per primary design (plan ≈ 494).
+    2. Cut 3 is adapted to the campaign's 3 G9 headings; 0° and 90° are kept.
+    3. G11's joint registry draws are dropped: they are defined only on the 3-design plan.
+    4. wingtip-tilt-fin (WT-5) is not run, because it has no registry entry. WT-5 is therefore untested.
+    5. The clip-0 sensitivity is now a real comparison, since the primary flies −10° (item 2).
+    6. The uncertainty cost is measured at 1.6–2.6 core-s per design-draw (plan 0.73). The estimate now uses 2.5 s: ≈ 5.1 core-h, inside the §4.7 budget.
+    7. **short-pods' tilt propeller (18×11) draws its propeller-model uncertainty independently of the reference's 16×10.** That follows the §4.5 per-component scope, and it widens short-pods' paired intervals by 3–6 points on the cruise Δ. The short-pods-16x10 sensitivity isolates the geometry. **Not changed here:** a shared "propeller family" key would be a change to §4.5. It needs a lead decision before the uncertainty runs.
+    8. The result-cache tag hashes the code that campaign.js and validate.js import, plus the run functions. UI and structures edits do not invalidate it.
+    9. The reports show the E11 as-built governing MoS (negative for the ref and most variants) and the rubric total (ref = 50 by construction).
+
+11. **Simulator logging fix (no dynamics change).** Servo-jam faults now log the jam position: `jamPosDeg` / `offsetDeg` in the run summary and `jamDeg` in the event. G14's per-jam analysis needs it.
+    - `validate.js` on the 7 presets (calm, wind90, gust; seed 0) is bit-identical to the main tree's `mission-matrix.json` (7006 values).
+    - `physics-metrics.js all --fly` is identical (245 values).
+
+12. **Known limitation kept:**
+    - The static prop-clearance check (`derived.propClearance`, ≥ 15 mm in the hover and cruise poses) does not include gear legs.
+    - The E4 tilt sweep (≥ 10 mm), which does include them, is the binding check, and every design passes it inside its flown range.
+    - swap-pusher's hover-pose disc-to-leg clearance is 10.8 mm. It would fail the 15 mm static threshold if legs were included.
+    - Left unchanged so that the 7 presets build exactly as before.
 
 ---
+
+### D3. Lead decisions before the study flights (2026-12-24, pre-flight)
+
+1. **short-pods propeller uncertainty (D2 item 10.7): no change to §4.5.** The registry already splits the propeller inputs into two parts:
+   - the BEMT model-form inputs (`prop.bemtHover`, `prop.bemtCruise`), scope `shared`, which take one draw value for all 11 designs, the 18×11 included;
+   - the blade-shape inputs (`prop.typeHover`, `prop.typeCruise`), scope `component`, with one draw per prop type.
+
+   The second part is the error of the generic blade geometry for one specific product. It differs between two different propellers. So the 3–6 point wider short-pods cruise interval is real uncertainty about the 18×11 choice, not noise between the designs. A shared "propeller family" key would understate it.
+
+   The report separates the geometry effect from the prop effect with the `short-pods-16x10` sensitivity (same prop as the reference, so only the shared draws act).
+2. **Run order.**
+   1. The calibration step (§4.7) runs first. Any cut it requires is recorded here before any variant flies.
+   2. The full campaign follows.
+   3. The paired uncertainty run (scope `placement`, 512 draws, seed 26) runs next to it on spare cores.
+
+   The code is committed on branch `placement-study` before the first study flight. That commit is the frozen pre-flight state.
 
 ## Review changes (adversarial review, 2026-12-23, before any study flight)
 
