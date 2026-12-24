@@ -322,7 +322,7 @@ function figWind(s) {
   const winds = uniq(t.map((o) => num(o['wind m/s']))).sort((a, b) => b - a);
   const hm = heatmaps({ cols: dirs, rows: winds, xLabel: 'wind from (0° = head)', yLabel: 'mean wind (m/s)', y: 84,
     cell: (d, dir, w) => fracCell(t.find((o) => idOf(o.design) === d && num(o['wind m/s']) === w)?.[dir]) });
-  return svgDoc(800, hm.height + 26, 'Transition mission in wind: passes by speed and direction', 'Take-off, transition, cruise, back-transition, landing; Dryden turbulence; passes / seeds under the standard pass criteria.',
+  return svgDoc(800, hm.height + 26, 'Transition mission in wind: passes by speed and direction', 'Full transition mission, Dryden turbulence; passes / seeds under D-G1 (DOMAIN-only runs count as passes).',
     hm.svg + text(16, hm.height + 14, 'Darker = more seeds pass. · = not flown (calm air has no direction). Bold = at least one failure.', { size: 11 }));
 }
 function figHover(s, records) {
@@ -410,11 +410,11 @@ function passMatrix(title, subtitle, rows) {
 function figMismatch(s) {
   const t = objects(table(s, 'G11', 'G11 passes'));
   const rows = t.map((o) => ({
-    section: String(o.case).startsWith('sensors') ? 'Sensor quality (nominal aircraft)' : 'Real aircraft differs from the controller’s model',
+    section: String(o.case).startsWith('sensors') ? 'Sensor quality (nominal aircraft)' : String(o.case).startsWith('joint') ? 'Joint registry draws (12 paired Latin-hypercube plant draws)' : 'Real aircraft differs from the controller’s model',
     label: `${o.case}, ${o.environment}`,
     values: Object.fromEntries(IDS.map((d) => [d, fracCell(o[STYLE[d].name])?.label])),
   }));
-  return passMatrix('Robustness to model mismatch and sensor quality', 'Transition mission under the standard pass criteria.', rows);
+  return passMatrix('Robustness to model mismatch and sensor quality', 'Transition mission; passes under D-G1 (DOMAIN-only runs count as passes).', rows);
 }
 function figVariants(s) {
   const rows = [];
@@ -475,7 +475,7 @@ const METRIC_SHORT = {
   'pass rate (validate.js criteria)': 'pass rate', 'pass rate (D-G1: mission criteria, no operational-limit violation)': 'pass rate', 'reference-mission energy': 'mission energy', 'max mean wind': 'wind envelope',
   'safe-landing rate (D-G1)': 'safe-landing rate', 'hold success rate (D-G1)': 'hold success rate',
 };
-/** Decided rows → scenario families with win / tie / not-best counts per design. */
+/** Decided rows → scenario families with win / tie / not-best counts per design, and ne = rows not established (model domain, D-G1). */
 export function families(s) {
   const out = new Map();
   for (const g of s.groups || []) {
@@ -483,11 +483,12 @@ export function families(s) {
       if (r.decision?.result === 'reported') continue;   // reported rows (G17) are not decisions
       const what = g.id === 'G6' ? r.scenario : METRIC_SHORT[r.metric] || r.metric;
       const key = `${g.id}|${what}`;
-      if (!out.has(key)) out.set(key, { group: g.id, label: `${GROUP_NAME[g.id] || g.id}: ${what}`, n: 0, counts: Object.fromEntries(IDS.map((d) => [d, { win: 0, tie: 0 }])) });
+      if (!out.has(key)) out.set(key, { group: g.id, label: `${GROUP_NAME[g.id] || g.id}: ${what}`, n: 0, ne: 0, counts: Object.fromEntries(IDS.map((d) => [d, { win: 0, tie: 0 }])) });
       const f = out.get(key);
       f.n++;
       if (r.decision?.result === 'win' && f.counts[r.decision.winner]) f.counts[r.decision.winner].win++;
-      else if (r.decision?.result === 'tie') for (const d of r.decision.tie || []) if (f.counts[d]) f.counts[d].tie++;
+      else if (r.decision?.result === 'tie') { for (const d of r.decision.tie || []) if (f.counts[d]) f.counts[d].tie++; }
+      else if (r.decision?.result === 'not established') f.ne++;
     }
   }
   return [...out.values()];
@@ -498,7 +499,7 @@ function figWinners(s) {
   const x = 270, cw = 176, rh = 21;
   let out = '', y = 108;
   IDS.forEach((d, k) => { out += marker(d, x + k * cw + 14, 90) + text(x + k * cw + 26, 94, STYLE[d].name, { size: 13, fill: INK, weight: 600 }); });
-  out += rect(16, 54, 14, 14, INK2, { rx: 2 }) + text(36, 66, 'decisive win', { fill: INK }) + rect(140, 54, 14, 14, INK2, { opacity: 0.28, rx: 2 }) + text(160, 66, 'tied best', { fill: INK }) + rect(250, 54, 14, 14, SURFACE, { stroke: AXIS, rx: 2 }) + text(270, 66, 'not among the best (design colour fills each column)', { fill: INK });
+  out += rect(16, 54, 14, 14, INK2, { rx: 2 }) + text(36, 66, 'decisive win', { fill: INK }) + rect(140, 54, 14, 14, INK2, { opacity: 0.28, rx: 2 }) + text(160, 66, 'tied best', { fill: INK }) + rect(250, 54, 14, 14, SURFACE, { stroke: AXIS, rx: 2 }) + text(270, 66, 'not among the best (design colour fills each column)', { fill: INK }) + text(610, 66, 'rows are not equally important', { fill: INK2 });
   let prev = null;
   for (const f of fam) {
     if (f.group !== prev) { if (prev) out += line(16, y + 2, 784, y + 2, { stroke: AXIS }); prev = f.group; y += 4; }
@@ -509,12 +510,12 @@ function figWinners(s) {
       const ww = (win / f.n) * bw, tw = (tie / f.n) * bw;
       if (ww) out += rect(bx, y + 3, ww, rh - 6, STYLE[d].color);
       if (tw) out += rect(bx + ww, y + 3, tw, rh - 6, STYLE[d].color, { opacity: 0.28 });
-      const lab = f.n === 1 ? (win ? 'WIN' : tie ? 'tie' : '—') : `${win} W  ${tie} T  / ${f.n}`;
+      const lab = f.n === 1 ? (win ? 'WIN' : tie ? 'tie' : f.ne ? 'n.e.' : '—') : `${win} W  ${tie} T${f.ne ? `  ${f.ne} n.e.` : ''}  / ${f.n}`;
       out += text(bx + bw + 6, y + 14, lab, { size: 11, fill: win ? INK : INK2, weight: win ? 700 : 400 });
     });
     y += rh;
   }
-  return svgDoc(800, y + 16, 'Which design comes out best, scenario by scenario', 'Pre-registered decision rules; W = rows won, T = rows tied for best, after the slash: rows in the family. Rows are not equally important.', out);
+  return svgDoc(800, y + 16, 'Which design comes out best, scenario by scenario', 'Pre-registered rules (D-G1). W = won, T = tied best, n.e. = not established (model domain); after the slash: rows in the family.', out);
 }
 
 /** Outcome bars (safe / hard / loss) per design × role × condition from an outcomes table ('design', unit column, conditions…). */
