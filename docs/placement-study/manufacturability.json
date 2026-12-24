@@ -1,0 +1,1899 @@
+{
+ "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
+ "version": "e11-2",
+ "generated": "2026-12-24T23:52:34.730Z",
+ "provenance": {
+  "schema": "sky3-provenance/1",
+  "generated": "2026-12-24T23:52:34.693Z",
+  "gitCommit": "d95fe8aa8ff380224c710d77de60da5cad88d2dd",
+  "gitDirty": true,
+  "gitDirtyFiles": [
+   "scripts/structures.js",
+   "src/analysis/structures.js",
+   "scripts/placement-flown-loads.js"
+  ],
+  "codeHash": "8d4983db50f388632a311326213676335f26ebea362b7a45f6547ad39dc07e52",
+  "codeEntries": [
+   "scripts/structures.js"
+  ],
+  "codeFiles": {
+   "scripts/campaign-report.js": "abcb7cdfcafe938f",
+   "scripts/placement-flown-loads.js": "c1b14a7d66dee21a",
+   "scripts/structures.js": "a98a8b768ee78cc5",
+   "scripts/validate.js": "730ef4114df15a0e",
+   "src/analysis/authority.js": "4ae08231742b20f1",
+   "src/analysis/campaign.js": "2b32e7fedd3a2ca1",
+   "src/analysis/liftingline.js": "73e2a003f18c9d0a",
+   "src/analysis/performance.js": "9ab6fb24c387e166",
+   "src/analysis/requirements.js": "dd1c3b1c94a2cc2f",
+   "src/analysis/structures.js": "f2d6c6c3fcf599d9",
+   "src/analysis/tradestudy.js": "68cf2526dcfdc302",
+   "src/analysis/trim.js": "a10617aa2c2da579",
+   "src/analysis/uncertainty.js": "0ac1b3f2018b61a0",
+   "src/control/allocator.js": "7cf46010e39c528b",
+   "src/control/attitude.js": "ce8659c84960ca53",
+   "src/control/controller.js": "e48ac1adae1d4e58",
+   "src/control/effectiveness.js": "954924add525ee9f",
+   "src/control/fw.js": "3e485d15b38e1b78",
+   "src/control/mc.js": "269f24f1c9d66218",
+   "src/control/vtol.js": "7342058ea6eaed5a",
+   "src/core/atmosphere.js": "3e25d65b93ef1829",
+   "src/core/filters.js": "845c64389d4f16b4",
+   "src/core/integrator.js": "20357bfcc6136870",
+   "src/core/math.js": "a36c90cd2508c961",
+   "src/core/rng.js": "070575743173429c",
+   "src/core/wind.js": "113fa1fd04db8272",
+   "src/physics/aero.js": "aeabd8fe1f5715b9",
+   "src/physics/battery.js": "b8fcadf8bf4a2c89",
+   "src/physics/ground.js": "27b991669877a4ba",
+   "src/physics/model.js": "4ecdd5ddb99f64cf",
+   "src/physics/motor.js": "af196edba3a66ec3",
+   "src/physics/propulsion.js": "e34a67e03cc21a2e",
+   "src/physics/rotor.js": "2d2a131eb495650a",
+   "src/sim/faults.js": "fefa58211d2a588e",
+   "src/sim/mission.js": "a2807d243db92666",
+   "src/sim/simulator.js": "7e4c8365ee7275ea",
+   "src/vehicle/builder.js": "11e9e4bf8e21be05",
+   "src/vehicle/massprops.js": "6047f96be12a0ef0",
+   "src/vehicle/placements.js": "40ae686d7bbc4bf4",
+   "src/vehicle/presets.js": "ce2c4f06d06278d2"
+  },
+  "node": "v22.23.5",
+  "platform": "linux-x64",
+  "command": "node scripts/structures.js",
+  "structuresVersion": "e11-2",
+  "designs": [
+   "ref",
+   "wingtip-tilt",
+   "wide-booms",
+   "long-front-arm",
+   "short-pods",
+   "underslung-lift",
+   "canted-lift",
+   "low-boom",
+   "swap-pusher",
+   "tailboom-bars",
+   "collective-shaft",
+   "ref-asbuilt",
+   "outer-wing-tilt",
+   "wide-booms-cs110",
+   "short-pods-16x10",
+   "prop-18x11-x070",
+   "canted-lift-5",
+   "canted-lift-8",
+   "canted-lift-12",
+   "swap-pusher-b"
+  ],
+  "hingeSource": "PRELIMINARY: one calm transition-test flight per primary design (takeoff, hover, front transition, cruise, back transition, landing); replaced by the 99.9th percentile over the study campaign (--campaign)"
+ },
+ "source": "scripts/structures.js (same run as structures.json)",
+ "rubric": [
+  {
+   "k": 1,
+   "key": "uniqueParts",
+   "label": "Unique part count",
+   "weight": 10,
+   "unit": "parts (mirrored pair 1.5)",
+   "anchor": -0.5
+  },
+  {
+   "k": 2,
+   "key": "sharedShare",
+   "label": "Identical / mirrored modules",
+   "weight": 6,
+   "unit": "share of parts",
+   "anchor": 10
+  },
+  {
+   "k": 3,
+   "key": "joints",
+   "label": "Joints and fasteners",
+   "weight": 8,
+   "unit": "structural joints",
+   "anchor": -0.25
+  },
+  {
+   "k": 4,
+   "key": "tiltMech",
+   "label": "Tilt mechanisms",
+   "weight": 10,
+   "unit": "actuators / bearings + linkages",
+   "anchor": null
+  },
+  {
+   "k": 5,
+   "key": "wiringM",
+   "label": "Wiring length",
+   "weight": 6,
+   "unit": "m",
+   "anchor": -2
+  },
+  {
+   "k": 6,
+   "key": "precision",
+   "label": "Precision interfaces",
+   "weight": 8,
+   "unit": "interfaces",
+   "anchor": -1
+  },
+  {
+   "k": 7,
+   "key": "assemblyS",
+   "label": "Field assembly time (SKY3-015, 7.5 min)",
+   "weight": 10,
+   "unit": "s",
+   "anchor": -0.0333333
+  },
+  {
+   "k": 8,
+   "key": "transport",
+   "label": "Transport (SKY3-014)",
+   "weight": 8,
+   "unit": "pieces / layers",
+   "anchor": null
+  },
+  {
+   "k": 9,
+   "key": "crash",
+   "label": "Crash / prop-strike exposure",
+   "weight": 12,
+   "unit": "composite",
+   "anchor": null
+  },
+  {
+   "k": 10,
+   "key": "repair",
+   "label": "Field repairability",
+   "weight": 10,
+   "unit": "parts removed / spare types",
+   "anchor": null
+  },
+  {
+   "k": 11,
+   "key": "costEur",
+   "label": "Cost (BOM delta)",
+   "weight": 12,
+   "unit": "€",
+   "anchor": -0.04
+  }
+ ],
+ "prices": {
+  "tube25PerM": 18,
+  "tube12PerM": 8,
+  "tiltServo": 60,
+  "bearing": 4,
+  "machinedFitting": 15,
+  "printedBracket": 3,
+  "cantWedge": 2,
+  "connectorPair": 3,
+  "wirePerM": 2,
+  "crossShaftAssembly": 40
+ },
+ "assemblyTimes": {
+  "plug": 10,
+  "pin": 20,
+  "connector": 15,
+  "boltedClamp": 45,
+  "functionalCheck": 30,
+  "limitS": 450
+ },
+ "rule": "verdict better / worse needs |Δ| ≥ 5 points and the same sign of Δ under all 22 one-at-a-time weight perturbations (×1.5, ×0.5, renormalised to 100); otherwise tie",
+ "perturbations": [
+  {
+   "key": "uniqueParts",
+   "f": 1.5
+  },
+  {
+   "key": "uniqueParts",
+   "f": 0.5
+  },
+  {
+   "key": "sharedShare",
+   "f": 1.5
+  },
+  {
+   "key": "sharedShare",
+   "f": 0.5
+  },
+  {
+   "key": "joints",
+   "f": 1.5
+  },
+  {
+   "key": "joints",
+   "f": 0.5
+  },
+  {
+   "key": "tiltMech",
+   "f": 1.5
+  },
+  {
+   "key": "tiltMech",
+   "f": 0.5
+  },
+  {
+   "key": "wiringM",
+   "f": 1.5
+  },
+  {
+   "key": "wiringM",
+   "f": 0.5
+  },
+  {
+   "key": "precision",
+   "f": 1.5
+  },
+  {
+   "key": "precision",
+   "f": 0.5
+  },
+  {
+   "key": "assemblyS",
+   "f": 1.5
+  },
+  {
+   "key": "assemblyS",
+   "f": 0.5
+  },
+  {
+   "key": "transport",
+   "f": 1.5
+  },
+  {
+   "key": "transport",
+   "f": 0.5
+  },
+  {
+   "key": "crash",
+   "f": 1.5
+  },
+  {
+   "key": "crash",
+   "f": 0.5
+  },
+  {
+   "key": "repair",
+   "f": 1.5
+  },
+  {
+   "key": "repair",
+   "f": 0.5
+  },
+  {
+   "key": "costEur",
+   "f": 1.5
+  },
+  {
+   "key": "costEur",
+   "f": 0.5
+  }
+ ],
+ "designs": {
+  "ref": {
+   "total": 50,
+   "delta": 0,
+   "scores": {
+    "uniqueParts": 5,
+    "sharedShare": 5,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 5,
+    "precision": 5,
+    "assemblyS": 5,
+    "transport": 5,
+    "crash": 5,
+    "repair": 5,
+    "costEur": 5
+   },
+   "proxies": {
+    "uniqueParts": 24.5,
+    "sharedShare": 0.946429,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 15.1086,
+    "precision": 2,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.662353,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.125,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      7,
+      6,
+      7
+     ]
+    },
+    "costEur": 471.775
+   },
+   "sensitivity": {
+    "minDelta": 0,
+    "maxDelta": 0,
+    "robustOrdering": null,
+    "verdict": "ref"
+   },
+   "bomDiff": [],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 1.00598,
+    "elasticMisalignDeg": 0.494018,
+    "machinedFittings": 14,
+    "tubePieces": 4,
+    "bondedInserts": 0,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 15.1086,
+    "powerM": 5.1836,
+    "servoM": 9.92505,
+    "memberRemoved": [
+     6,
+     7,
+     6,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.662353,
+     "exposedMech": 0
+    },
+    "groundMm": 310,
+    "sumML": 0.662353,
+    "structural": {
+     "governing": "boom-R (front)",
+     "minMoSBuilt": -0.157432,
+     "addedWingKg": 0,
+     "addedTubeKg": 0,
+     "flags": {
+      "resonance": null,
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "wingtip-tilt": {
+   "total": 32.2826,
+   "delta": -17.7174,
+   "scores": {
+    "uniqueParts": 3.75,
+    "sharedShare": 5.03571,
+    "joints": 4.5,
+    "tiltMech": 5,
+    "wiringM": 0,
+    "precision": 1,
+    "assemblyS": 5,
+    "transport": 3,
+    "crash": 0,
+    "repair": 4.9375,
+    "costEur": 3.1447
+   },
+   "proxies": {
+    "uniqueParts": 27,
+    "sharedShare": 0.95,
+    "joints": 18,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 18.5298,
+    "precision": 6,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 4,
+     "stackMm": 426
+    },
+    "crash": {
+     "discsBeyond": 4,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 2.04506,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.25,
+     "spareTypes": 8,
+     "memberRemoved": [
+      7,
+      7,
+      7,
+      7
+     ]
+    },
+    "costEur": 518.157
+   },
+   "sensitivity": {
+    "minDelta": -19.5447,
+    "maxDelta": -15.6568,
+    "robustOrdering": true,
+    "verdict": "worse"
+   },
+   "bomDiff": [
+    {
+     "item": "tube Ø25×645 (boom)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "tube Ø25×245 (boom)",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "tube Ø25×665 (podBeam)",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "pod-beam-to-spar socket fitting (machined)",
+     "ref": 0,
+     "design": 2
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 2.5,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 1.25,
+     "z": -0.094
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": -1.1282,
+    "elasticMisalignDeg": 2.6282,
+    "machinedFittings": 16,
+    "tubePieces": 6,
+    "bondedInserts": 2,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 6,
+    "harnessM": 18.5298,
+    "powerM": 6.9248,
+    "servoM": 11.605,
+    "memberRemoved": [
+     7,
+     7,
+     7,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 4,
+     "stackMm": 426
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 4,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 2.04506,
+     "exposedMech": 0
+    },
+    "groundMm": 310,
+    "sumML": 2.04506,
+    "structural": {
+     "governing": "wing shear web y=1.25",
+     "minMoSBuilt": -0.601852,
+     "addedWingKg": 0.100661,
+     "addedTubeKg": 0.00243617,
+     "flags": {
+      "resonance": null,
+      "whirl": "robust",
+      "coupling": null,
+      "twistFlag": "not robust",
+      "deflection": "robust",
+      "windup": null
+     }
+    }
+   }
+  },
+  "wide-booms": {
+   "total": 41.7961,
+   "delta": -8.20388,
+   "scores": {
+    "uniqueParts": 5,
+    "sharedShare": 5,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 2.1677,
+    "precision": 3,
+    "assemblyS": 2,
+    "transport": 4,
+    "crash": 4.87767,
+    "repair": 5,
+    "costEur": 4.20191
+   },
+   "proxies": {
+    "uniqueParts": 24.5,
+    "sharedShare": 0.946429,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 16.5248,
+    "precision": 4,
+    "assemblyS": 780,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 3,
+     "stackMm": 440
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.678558,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.125,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      7,
+      6,
+      7
+     ]
+    },
+    "costEur": 491.727
+   },
+   "sensitivity": {
+    "minDelta": -9.24179,
+    "maxDelta": -7.05672,
+    "robustOrdering": true,
+    "verdict": "worse"
+   },
+   "bomDiff": [
+    {
+     "item": "tube Ø25×870 (boom)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "connector pair",
+     "ref": 10,
+     "design": 16
+    },
+    {
+     "item": "tube Ø25×855 (boom)",
+     "ref": 0,
+     "design": 2
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 1.1,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 0.55,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 0.99724,
+    "elasticMisalignDeg": 0.50276,
+    "machinedFittings": 14,
+    "tubePieces": 4,
+    "bondedInserts": 0,
+    "wedges": 0,
+    "connectors": 16,
+    "wingCutCrossings": 8,
+    "harnessM": 16.5248,
+    "powerM": 5.7516,
+    "servoM": 10.7732,
+    "memberRemoved": [
+     6,
+     7,
+     6,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 3,
+     "stackMm": 440
+    },
+    "assemblyS": 780,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.678558,
+     "exposedMech": 0
+    },
+    "groundMm": 310,
+    "sumML": 0.678558,
+    "structural": {
+     "governing": "wing shear web y=0.55",
+     "minMoSBuilt": -0.368029,
+     "addedWingKg": 0.00358795,
+     "addedTubeKg": 0.000406028,
+     "flags": {
+      "resonance": null,
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "long-front-arm": {
+   "total": 48.2886,
+   "delta": -1.71139,
+   "scores": {
+    "uniqueParts": 5,
+    "sharedShare": 5,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 3.7272,
+    "precision": 5,
+    "assemblyS": 5,
+    "transport": 5,
+    "crash": 4.40515,
+    "repair": 5,
+    "costEur": 4.80509
+   },
+   "proxies": {
+    "uniqueParts": 24.5,
+    "sharedShare": 0.946429,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 15.745,
+    "precision": 2,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.741153,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.125,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      7,
+      6,
+      7
+     ]
+    },
+    "costEur": 476.647
+   },
+   "sensitivity": {
+    "minDelta": -2.03226,
+    "maxDelta": -1.37067,
+    "robustOrdering": true,
+    "verdict": "tie"
+   },
+   "bomDiff": [
+    {
+     "item": "tube Ø25×645 (boom)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "tube Ø25×745 (boom)",
+     "ref": 0,
+     "design": 2
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.8,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 0.753528,
+    "elasticMisalignDeg": 0.746472,
+    "machinedFittings": 14,
+    "tubePieces": 4,
+    "bondedInserts": 0,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 15.745,
+    "powerM": 5.62,
+    "servoM": 10.125,
+    "memberRemoved": [
+     6,
+     7,
+     6,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.741153,
+     "exposedMech": 0
+    },
+    "groundMm": 310,
+    "sumML": 0.741153,
+    "structural": {
+     "governing": "boom-R (front)",
+     "minMoSBuilt": -0.261121,
+     "addedWingKg": 0.0032452,
+     "addedTubeKg": 0.0109563,
+     "flags": {
+      "resonance": null,
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "short-pods": {
+   "total": 51.6051,
+   "delta": 1.60506,
+   "scores": {
+    "uniqueParts": 5,
+    "sharedShare": 5,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 6.1976,
+    "precision": 5,
+    "assemblyS": 5,
+    "transport": 5,
+    "crash": 5.53244,
+    "repair": 5,
+    "costEur": 5.2063
+   },
+   "proxies": {
+    "uniqueParts": 24.5,
+    "sharedShare": 0.946429,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 14.5098,
+    "precision": 2,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 14,
+     "sumML": 0.578573,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.125,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      7,
+      6,
+      7
+     ]
+    },
+    "costEur": 466.617
+   },
+   "sensitivity": {
+    "minDelta": 1.2843,
+    "maxDelta": 1.90712,
+    "robustOrdering": true,
+    "verdict": "tie"
+   },
+   "bomDiff": [
+    {
+     "item": "tube Ø25×645 (boom)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "prop 16×10 carbon folding (cruise-biased tilt) (CW/CCW)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "tube Ø25×535 (boom)",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "prop 18×11 carbon folding (cruise-biased) (CW/CCW)",
+     "ref": 0,
+     "design": 2
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.59,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 1.0898,
+    "elasticMisalignDeg": 0.410198,
+    "machinedFittings": 14,
+    "tubePieces": 4,
+    "bondedInserts": 0,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 14.5098,
+    "powerM": 4.8048,
+    "servoM": 9.70505,
+    "memberRemoved": [
+     6,
+     7,
+     6,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 14,
+     "sumML": 0.578573,
+     "exposedMech": 0
+    },
+    "groundMm": 310,
+    "sumML": 0.578573,
+    "structural": {
+     "governing": "wing spar cap y=0.45",
+     "minMoSBuilt": -0.0615963,
+     "addedWingKg": -0.00288182,
+     "addedTubeKg": -0.0120519,
+     "flags": {
+      "resonance": null,
+      "whirl": "none nominally (triggered by a perturbation)",
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "underslung-lift": {
+   "total": 48.08,
+   "delta": -1.92,
+   "scores": {
+    "uniqueParts": 5,
+    "sharedShare": 5,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 5,
+    "precision": 5,
+    "assemblyS": 5,
+    "transport": 5,
+    "crash": 3.4,
+    "repair": 5,
+    "costEur": 5
+   },
+   "proxies": {
+    "uniqueParts": 24.5,
+    "sharedShare": 0.946429,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 15.1086,
+    "precision": 2,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 150,
+     "backTiltDeg": 15,
+     "sumML": 0.662353,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.125,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      7,
+      6,
+      7
+     ]
+    },
+    "costEur": 471.775
+   },
+   "sensitivity": {
+    "minDelta": -2.71698,
+    "maxDelta": -1.02128,
+    "robustOrdering": true,
+    "verdict": "tie"
+   },
+   "bomDiff": [],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 1.00598,
+    "elasticMisalignDeg": 0.494018,
+    "machinedFittings": 14,
+    "tubePieces": 4,
+    "bondedInserts": 0,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 15.1086,
+    "powerM": 5.1836,
+    "servoM": 9.92505,
+    "memberRemoved": [
+     6,
+     7,
+     6,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 150,
+     "backTiltDeg": 15,
+     "sumML": 0.662353,
+     "exposedMech": 0
+    },
+    "groundMm": 150,
+    "sumML": 0.662353,
+    "structural": {
+     "governing": "boom-R (front)",
+     "minMoSBuilt": -0.157432,
+     "addedWingKg": 0.0000100997,
+     "addedTubeKg": 0,
+     "flags": {
+      "resonance": null,
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "canted-lift": {
+   "total": 46.9411,
+   "delta": -3.05892,
+   "scores": {
+    "uniqueParts": 4.25,
+    "sharedShare": 5.01847,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 5,
+    "precision": 3,
+    "assemblyS": 5,
+    "transport": 5,
+    "crash": 4.56,
+    "repair": 5,
+    "costEur": 4.84
+   },
+   "proxies": {
+    "uniqueParts": 26,
+    "sharedShare": 0.948276,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 15.1086,
+    "precision": 4,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 266,
+     "backTiltDeg": 15,
+     "sumML": 0.662353,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.125,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      7,
+      6,
+      7
+     ]
+    },
+    "costEur": 475.775
+   },
+   "sensitivity": {
+    "minDelta": -3.7105,
+    "maxDelta": -2.35304,
+    "robustOrdering": true,
+    "verdict": "tie"
+   },
+   "bomDiff": [
+    {
+     "item": "cant wedge lift",
+     "ref": 0,
+     "design": 2
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 0.992854,
+    "elasticMisalignDeg": 0.507146,
+    "machinedFittings": 14,
+    "tubePieces": 4,
+    "bondedInserts": 0,
+    "wedges": 2,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 15.1086,
+    "powerM": 5.1836,
+    "servoM": 9.92505,
+    "memberRemoved": [
+     6,
+     7,
+     6,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 2,
+     "stackMm": 270
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 266,
+     "backTiltDeg": 15,
+     "sumML": 0.662353,
+     "exposedMech": 0
+    },
+    "groundMm": 266,
+    "sumML": 0.662353,
+    "structural": {
+     "governing": "boom-R (front)",
+     "minMoSBuilt": -0.157432,
+     "addedWingKg": 0.00000180763,
+     "addedTubeKg": 0,
+     "flags": {
+      "resonance": null,
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "low-boom": {
+   "total": 46.6126,
+   "delta": -3.38744,
+   "scores": {
+    "uniqueParts": 4.25,
+    "sharedShare": 5.01847,
+    "joints": 4,
+    "tiltMech": 5,
+    "wiringM": 4.2904,
+    "precision": 5,
+    "assemblyS": 5,
+    "transport": 4,
+    "crash": 5.70941,
+    "repair": 5,
+    "costEur": 3.77162
+   },
+   "proxies": {
+    "uniqueParts": 26,
+    "sharedShare": 0.948276,
+    "joints": 20,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 15.4634,
+    "precision": 2,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 3,
+     "stackMm": 330
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 260,
+     "backTiltDeg": 28,
+     "sumML": 0.674353,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 3.125,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      7,
+      6,
+      7
+     ]
+    },
+    "costEur": 502.484
+   },
+   "sensitivity": {
+    "minDelta": -4.05648,
+    "maxDelta": -2.79414,
+    "robustOrdering": true,
+    "verdict": "tie"
+   },
+   "bomDiff": [
+    {
+     "item": "wing-to-boom saddle (machined)",
+     "ref": 0,
+     "design": 2
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 1.00381,
+    "elasticMisalignDeg": 0.496192,
+    "machinedFittings": 16,
+    "tubePieces": 4,
+    "bondedInserts": 4,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 15.4634,
+    "powerM": 5.3384,
+    "servoM": 10.125,
+    "memberRemoved": [
+     6,
+     7,
+     6,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 3,
+     "stackMm": 330
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 260,
+     "backTiltDeg": 28,
+     "sumML": 0.674353,
+     "exposedMech": 0
+    },
+    "groundMm": 260,
+    "sumML": 0.674353,
+    "structural": {
+     "governing": "boom-R (front)",
+     "minMoSBuilt": -0.20434,
+     "addedWingKg": 0.000108114,
+     "addedTubeKg": 0,
+     "flags": {
+      "resonance": null,
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": "none nominally (triggered by a perturbation)",
+      "windup": null
+     }
+    }
+   }
+  },
+  "swap-pusher": {
+   "total": 51.155,
+   "delta": 1.15496,
+   "scores": {
+    "uniqueParts": 4.75,
+    "sharedShare": 4.44481,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 9.30695,
+    "precision": 5,
+    "assemblyS": 5,
+    "transport": 4.5,
+    "crash": 3.7465,
+    "repair": 5.1875,
+    "costEur": 5.72551
+   },
+   "proxies": {
+    "uniqueParts": 25,
+    "sharedShare": 0.890909,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 12.9552,
+    "precision": 2,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 11,
+     "layers": 2,
+     "stackMm": 344
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 170,
+     "backTiltDeg": 10,
+     "sumML": 0.576711,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 2.75,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      6,
+      6,
+      6
+     ]
+    },
+    "costEur": 453.637
+   },
+   "sensitivity": {
+    "minDelta": -0.141361,
+    "maxDelta": 2.37577,
+    "robustOrdering": false,
+    "verdict": "tie"
+   },
+   "bomDiff": [
+    {
+     "item": "tube Ø25×645 (boom)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "tube Ø25×870 (boom)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "tube clamp Ø25 (machined)",
+     "ref": 4,
+     "design": 5
+    },
+    {
+     "item": "fin L/R",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "surface linkage",
+     "ref": 5,
+     "design": 4
+    },
+    {
+     "item": "tail attachment fitting (machined)",
+     "ref": 2,
+     "design": 1
+    },
+    {
+     "item": "tube Ø25×365 (boom)",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "tube Ø25×410 (boom)",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "tube Ø25×715 (tailBoom)",
+     "ref": 0,
+     "design": 1
+    },
+    {
+     "item": "central fin",
+     "ref": 0,
+     "design": 1
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": -0.62,
+     "y": 0.41,
+     "z": 0.08
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 1.14367,
+    "elasticMisalignDeg": 0.356331,
+    "machinedFittings": 14,
+    "tubePieces": 5,
+    "bondedInserts": 0,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 12.9552,
+    "powerM": 4.842,
+    "servoM": 8.11317,
+    "memberRemoved": [
+     6,
+     6,
+     6,
+     6
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 11,
+     "layers": 2,
+     "stackMm": 344
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 170,
+     "backTiltDeg": 10,
+     "sumML": 0.576711,
+     "exposedMech": 0
+    },
+    "groundMm": 170,
+    "sumML": 0.576711,
+    "structural": {
+     "governing": "wing spar cap y=0.00",
+     "minMoSBuilt": -0.0655614,
+     "addedWingKg": -0.00170851,
+     "addedTubeKg": -0.0704233,
+     "flags": {
+      "resonance": "none nominally (triggered by a perturbation)",
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "tailboom-bars": {
+   "total": 50.9469,
+   "delta": 0.946877,
+   "scores": {
+    "uniqueParts": 4.75,
+    "sharedShare": 4.44481,
+    "joints": 5,
+    "tiltMech": 5,
+    "wiringM": 8.09335,
+    "precision": 5,
+    "assemblyS": 5,
+    "transport": 4.5,
+    "crash": 4.51644,
+    "repair": 5.1875,
+    "costEur": 5.38897
+   },
+   "proxies": {
+    "uniqueParts": 25,
+    "sharedShare": 0.890909,
+    "joints": 16,
+    "tiltMech": {
+     "actuators": 2,
+     "bearings": 4,
+     "linkages": 2
+    },
+    "wiringM": 13.562,
+    "precision": 2,
+    "assemblyS": 690,
+    "transport": {
+     "ok": true,
+     "pieces": 11,
+     "layers": 2,
+     "stackMm": 344
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.726411,
+     "exposedMech": 0
+    },
+    "repair": {
+     "meanRemoved": 2.75,
+     "spareTypes": 8,
+     "memberRemoved": [
+      6,
+      6,
+      6,
+      6
+     ]
+    },
+    "costEur": 462.05
+   },
+   "sensitivity": {
+    "minDelta": 0.0194567,
+    "maxDelta": 1.82027,
+    "robustOrdering": true,
+    "verdict": "tie"
+   },
+   "bomDiff": [
+    {
+     "item": "tube Ø25×870 (boom)",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "tube clamp Ø25 (machined)",
+     "ref": 4,
+     "design": 5
+    },
+    {
+     "item": "fin L/R",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "surface linkage",
+     "ref": 5,
+     "design": 4
+    },
+    {
+     "item": "tail attachment fitting (machined)",
+     "ref": 2,
+     "design": 1
+    },
+    {
+     "item": "tube Ø25×330 (boom)",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "tube Ø25×715 (tailBoom)",
+     "ref": 0,
+     "design": 1
+    },
+    {
+     "item": "central fin",
+     "ref": 0,
+     "design": 1
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": false,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": null,
+    "riggingBudgetDeg": 0.898466,
+    "elasticMisalignDeg": 0.601534,
+    "machinedFittings": 14,
+    "tubePieces": 5,
+    "bondedInserts": 0,
+    "wedges": 0,
+    "connectors": 10,
+    "wingCutCrossings": 2,
+    "harnessM": 13.562,
+    "powerM": 5.2488,
+    "servoM": 8.31317,
+    "memberRemoved": [
+     6,
+     6,
+     6,
+     6
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 11,
+     "layers": 2,
+     "stackMm": 344
+    },
+    "assemblyS": 690,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 310,
+     "backTiltDeg": 15,
+     "sumML": 0.726411,
+     "exposedMech": 0
+    },
+    "groundMm": 310,
+    "sumML": 0.726411,
+    "structural": {
+     "governing": "boom-R (front)",
+     "minMoSBuilt": -0.157432,
+     "addedWingKg": 0.000844651,
+     "addedTubeKg": 0,
+     "flags": {
+      "resonance": "robust",
+      "whirl": null,
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": null
+     }
+    }
+   }
+  },
+  "collective-shaft": {
+   "total": 38.2975,
+   "delta": -11.7025,
+   "scores": {
+    "uniqueParts": 1.25,
+    "sharedShare": 4.80042,
+    "joints": 4,
+    "tiltMech": 4,
+    "wiringM": 8.2136,
+    "precision": 0,
+    "assemblyS": 4.5,
+    "transport": 4,
+    "crash": 2.67822,
+    "repair": 4.875,
+    "costEur": 5.20854
+   },
+   "proxies": {
+    "uniqueParts": 32,
+    "sharedShare": 0.926471,
+    "joints": 20,
+    "tiltMech": {
+     "actuators": 1,
+     "bearings": 8,
+     "linkages": 3
+    },
+    "wiringM": 13.5018,
+    "precision": 10,
+    "assemblyS": 705,
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 3,
+     "stackMm": 342
+    },
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 244,
+     "backTiltDeg": 15,
+     "sumML": 0.75002,
+     "exposedMech": 1
+    },
+    "repair": {
+     "meanRemoved": 3.375,
+     "spareTypes": 8,
+     "memberRemoved": [
+      8,
+      7,
+      8,
+      7
+     ]
+    },
+    "costEur": 466.561
+   },
+   "sensitivity": {
+    "minDelta": -13.1755,
+    "maxDelta": -10.1067,
+    "robustOrdering": true,
+    "verdict": "worse"
+   },
+   "bomDiff": [
+    {
+     "item": "tilt servo",
+     "ref": 2,
+     "design": 1
+    },
+    {
+     "item": "tilt servo linkage",
+     "ref": 2,
+     "design": 0
+    },
+    {
+     "item": "connector pair",
+     "ref": 10,
+     "design": 8
+    },
+    {
+     "item": "cant wedge tilt",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "cant wedge lift",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "cross-shaft bearing",
+     "ref": 0,
+     "design": 4
+    },
+    {
+     "item": "cross-shaft assembly price (tube halves, coupling, cranks, fairing)",
+     "ref": 0,
+     "design": 1
+    },
+    {
+     "item": "cross-shaft tube half",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "shaft crank",
+     "ref": 0,
+     "design": 2
+    },
+    {
+     "item": "shaft field coupling",
+     "ref": 0,
+     "design": 1
+    },
+    {
+     "item": "shaft fairing half",
+     "ref": 0,
+     "design": 2
+    }
+   ],
+   "engineering": {
+    "tiltAxes": 2,
+    "tiltAxisBaselineM": 0.82,
+    "tiltAxesCoupled": true,
+    "tiltAxisStation": {
+     "x": 0.7,
+     "y": 0.41,
+     "z": -0.06
+    },
+    "crossShaft": {
+     "span": 0.809547,
+     "bearings": 4,
+     "D": 0.016,
+     "wall": 0.003,
+     "windupDeg": 0.488051
+    },
+    "riggingBudgetDeg": 1.00555,
+    "elasticMisalignDeg": 0.494445,
+    "machinedFittings": 14,
+    "tubePieces": 4,
+    "bondedInserts": 0,
+    "wedges": 4,
+    "connectors": 8,
+    "wingCutCrossings": 2,
+    "harnessM": 13.5018,
+    "powerM": 5.5168,
+    "servoM": 7.98505,
+    "memberRemoved": [
+     8,
+     7,
+     8,
+     7
+    ],
+    "transport": {
+     "ok": true,
+     "pieces": 10,
+     "layers": 3,
+     "stackMm": 342
+    },
+    "assemblyS": 705,
+    "crash": {
+     "discsBeyond": 2,
+     "groundMm": 244,
+     "backTiltDeg": 15,
+     "sumML": 0.75002,
+     "exposedMech": 1
+    },
+    "groundMm": 244,
+    "sumML": 0.75002,
+    "structural": {
+     "governing": "boom-R (front)",
+     "minMoSBuilt": -0.157432,
+     "addedWingKg": -0.000135853,
+     "addedTubeKg": 0,
+     "flags": {
+      "resonance": null,
+      "whirl": "robust",
+      "coupling": null,
+      "twistFlag": null,
+      "deflection": null,
+      "windup": "none nominally (triggered by a perturbation)"
+     }
+    }
+   }
+  }
+ },
+ "references": [
+  {
+   "key": "Houbolt 1962",
+   "citation": "Houbolt, J. C., and Reed, W. H., III, \"Propeller-Nacelle Whirl Flutter,\" Journal of the Aerospace Sciences, Vol. 29, No. 3, 1962, pp. 333–346."
+  },
+  {
+   "key": "Reed 1967",
+   "citation": "Reed, W. H., III, \"Review of Propeller-Rotor Whirl Flutter,\" NASA TR R-264, NASA, Washington, DC, 1967."
+  },
+  {
+   "key": "Čečrdle 2015",
+   "citation": "Čečrdle, J., Whirl Flutter of Turboprop Aircraft Structures, Woodhead Publishing (Elsevier), Cambridge, 2015."
+  },
+  {
+   "key": "SP-8007",
+   "citation": "Seide, P., Weingarten, V. I., and Peterson, J. P., \"Buckling of Thin-Walled Circular Cylinders,\" NASA SP-8007, NASA, 1965 (revised 1968)."
+  },
+  {
+   "key": "Hart-Smith 1973",
+   "citation": "Hart-Smith, L. J., \"Adhesive-Bonded Double-Lap Joints,\" NASA CR-112235, NASA Langley Research Center, 1973."
+  },
+  {
+   "key": "Adams 1997",
+   "citation": "Adams, R. D., Comyn, J., and Wake, W. C., Structural Adhesive Joints in Engineering, 2nd ed., Chapman & Hall, London, 1997."
+  },
+  {
+   "key": "ECSS-E-HB-32-22A",
+   "citation": "European Cooperation for Space Standardization, \"Space engineering: Insert design handbook,\" ECSS-E-HB-32-22A, ESA Requirements and Standards Division, Noordwijk, 2011."
+  },
+  {
+   "key": "CMH-17-3G",
+   "citation": "Composite Materials Handbook-17, Volume 3: Polymer Matrix Composites, Materials Usage, Design, and Analysis, Rev. G, SAE International, Warrendale, PA, 2012."
+  },
+  {
+   "key": "Zenkert 1995",
+   "citation": "Zenkert, D., An Introduction to Sandwich Construction, Engineering Materials Advisory Services (EMAS), Cradley Heath, 1995."
+  },
+  {
+   "key": "Hoff 1945",
+   "citation": "Hoff, N. J., and Mautner, S. E., \"The Buckling of Sandwich-Type Panels,\" Journal of the Aeronautical Sciences, Vol. 12, No. 3, 1945, pp. 285–297."
+  },
+  {
+   "key": "14 CFR 25.625",
+   "citation": "Title 14 Code of Federal Regulations, §25.623 \"Bearing factors\" and §25.625 \"Fitting factors\" (fitting factor of at least 1.15), U.S. Federal Aviation Administration."
+  },
+  {
+   "key": "Pratt 1954",
+   "citation": "Pratt, K. G., and Walker, W. G., \"A Revised Gust-Load Formula and a Re-evaluation of V-G Data Taken on Civil Transport Airplanes from 1933 to 1950,\" NACA Report 1206, 1954."
+  },
+  {
+   "key": "Blevins 1979",
+   "citation": "Blevins, R. D., Formulas for Natural Frequency and Mode Shape, Van Nostrand Reinhold, New York, 1979."
+  },
+  {
+   "key": "Megson 2013",
+   "citation": "Megson, T. H. G., Aircraft Structures for Engineering Students, 5th ed., Butterworth-Heinemann, Oxford, 2013."
+  },
+  {
+   "key": "Ahn 2002",
+   "citation": "Ahn, S.-H., Montero, M., Odell, D., Roundy, S., and Wright, P. K., \"Anisotropic Material Properties of Fused Deposition Modeling ABS,\" Rapid Prototyping Journal, Vol. 8, No. 4, 2002, pp. 248–257."
+  }
+ ]
+}

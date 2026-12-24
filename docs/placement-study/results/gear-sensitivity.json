@@ -1,0 +1,3424 @@
+{
+ "tailChecks": [
+  {
+   "variant": "tilt-2p2@wingtip-tilt",
+   "level": "B",
+   "gearScale": 2,
+   "n": 60,
+   "drawsEvaluated": 60,
+   "metrics": {
+    "cruisePowerW": {
+     "nominalPct": 2.91875944733484,
+     "endA": 0.05364104884843292,
+     "endL": 0.013282377472864128,
+     "shiftMean": -0.051639794375185254,
+     "shiftMin": -0.12370581381861978,
+     "shiftMax": 0.004743223285164078,
+     "which": "lower (5 %)"
+    }
+   }
+  },
+  {
+   "variant": "tilt-2p2@wingtip-tilt",
+   "level": "C",
+   "gearScale": 4.84,
+   "n": 60,
+   "drawsEvaluated": 62,
+   "metrics": {
+    "cruisePowerW": {
+     "nominalPct": 2.91875944733484,
+     "endA": 0.05364104884843292,
+     "endL": -0.1302445250670864,
+     "shiftMean": -0.1784538353712382,
+     "shiftMin": -0.41202887041043024,
+     "shiftMax": 0.02972866984303213,
+     "which": "lower (5 %)"
+    },
+    "missionEnergyWh": {
+     "nominalPct": 3.4069550369223656,
+     "endA": 0.7434664388450407,
+     "endL": 0.48834714098442644,
+     "shiftMean": -0.2638812489453172,
+     "shiftMin": -0.5166279319140044,
+     "shiftMax": -0.05629688622578177,
+     "which": "lower (5 %)"
+    }
+   }
+  }
+ ],
+ "meta": {
+  "generated": "2026-12-24T23:01:10.469Z",
+  "verdictsFile": null,
+  "verdictsPartial": false,
+  "uncertaintyFile": "docs/placement-study/campaign/uncertainty.json",
+  "wallS": 536.703,
+  "trimPath": "src/analysis/campaign.js trimDesignMetrics (P0 trim kind design, calm 15 °C), gear.CdA as modelForm"
+ },
+ "levels": [
+  {
+   "id": "A",
+   "label": "model value (faired legs, 0.0025 m²)",
+   "scale": 1
+  },
+  {
+   "id": "B",
+   "label": "four bare 10 mm legs (0.005 m², all axes ×2)",
+   "scale": 2
+  },
+  {
+   "id": "C",
+   "label": "drawn legs unfaired (0.0121 m², all axes ×4.84)",
+   "scale": 4.84
+  }
+ ],
+ "designs": [
+  "tilt-2p2@ref",
+  "tilt-2p2@wingtip-tilt",
+  "tilt-2p2@wide-booms",
+  "tilt-2p2@long-front-arm",
+  "tilt-2p2@short-pods",
+  "tilt-2p2@underslung-lift",
+  "tilt-2p2@canted-lift",
+  "tilt-2p2@low-boom",
+  "tilt-2p2@swap-pusher",
+  "tilt-2p2@tailboom-bars",
+  "tilt-2p2@collective-shaft"
+ ],
+ "trims": {
+  "tilt-2p2@ref": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1149.6615226937117,
+     "cruiseW": 222.15262922245228,
+     "missionEnergyWh": 188.34116378442633,
+     "enduranceMin": 65.34266351686007,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 3.575
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1149.6615226937117,
+     "cruiseW": 232.74321092691602,
+     "missionEnergyWh": 196.28852285631294,
+     "enduranceMin": 62.32695097041678,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 2.52
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1149.6615226937117,
+     "cruiseW": 263.4635377265913,
+     "missionEnergyWh": 219.35512139551048,
+     "enduranceMin": 54.94730010265769,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 2.369
+    }
+   }
+  },
+  "tilt-2p2@wingtip-tilt": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1234.6449200588497,
+     "cruiseW": 228.63665783501116,
+     "missionEnergyWh": 194.75790001242243,
+     "enduranceMin": 62.113588573464355,
+     "mtow": 8.552709464887457,
+     "reqFail": [
+      "SKY3-009a"
+     ],
+     "wallS": 2.341
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1234.6449200588497,
+     "cruiseW": 239.24185642303303,
+     "missionEnergyWh": 202.71902705917518,
+     "enduranceMin": 59.319008148721295,
+     "mtow": 8.552709464887457,
+     "reqFail": [
+      "SKY3-009a"
+     ],
+     "wallS": 1.992
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1234.6449200588497,
+     "cruiseW": 269.8390106722486,
+     "missionEnergyWh": 225.6920192342877,
+     "enduranceMin": 52.48617836875091,
+     "mtow": 8.552709464887457,
+     "reqFail": [
+      "SKY3-009a"
+     ],
+     "wallS": 1.866
+    }
+   }
+  },
+  "tilt-2p2@wide-booms": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1157.5768136491033,
+     "cruiseW": 222.3781830316324,
+     "missionEnergyWh": 188.63645681134966,
+     "enduranceMin": 65.15070240782079,
+     "mtow": 8.181492261717437,
+     "reqFail": [],
+     "wallS": 2.306
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1157.5768136491033,
+     "cruiseW": 232.95535244135093,
+     "missionEnergyWh": 196.57700728131695,
+     "enduranceMin": 62.14945539173222,
+     "mtow": 8.181492261717437,
+     "reqFail": [],
+     "wallS": 2.168
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1157.5768136491033,
+     "cruiseW": 263.62720681077116,
+     "missionEnergyWh": 219.59717070392634,
+     "enduranceMin": 54.80932083934692,
+     "mtow": 8.181492261717437,
+     "reqFail": [],
+     "wallS": 1.764
+    }
+   }
+  },
+  "tilt-2p2@long-front-arm": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1155.0255973522644,
+     "cruiseW": 222.78043267576953,
+     "missionEnergyWh": 188.92183200231864,
+     "enduranceMin": 65.06450163784646,
+     "mtow": 8.205996083012904,
+     "reqFail": [],
+     "wallS": 2.403
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1155.0255973522644,
+     "cruiseW": 233.35439501431347,
+     "missionEnergyWh": 196.86148190077392,
+     "enduranceMin": 62.07276352449651,
+     "mtow": 8.205996083012904,
+     "reqFail": [],
+     "wallS": 2.404
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1155.0255973522644,
+     "cruiseW": 264.01131301090544,
+     "missionEnergyWh": 219.88230568814623,
+     "enduranceMin": 54.752847383835515,
+     "mtow": 8.205996083012904,
+     "reqFail": [],
+     "wallS": 2.021
+    }
+   }
+  },
+  "tilt-2p2@short-pods": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1089.1191516097558,
+     "cruiseW": 225.4299865387778,
+     "missionEnergyWh": 189.71801856470069,
+     "enduranceMin": 65.3468321526664,
+     "mtow": 8.091251402161841,
+     "reqFail": [],
+     "wallS": 2.627
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1089.1191516097558,
+     "cruiseW": 235.7721498008799,
+     "missionEnergyWh": 197.48111516384714,
+     "enduranceMin": 62.43827281301594,
+     "mtow": 8.091251402161841,
+     "reqFail": [],
+     "wallS": 1.845
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1089.1191516097558,
+     "cruiseW": 265.8622851532891,
+     "missionEnergyWh": 220.06396726452505,
+     "enduranceMin": 55.26348022964698,
+     "mtow": 8.091251402161841,
+     "reqFail": [],
+     "wallS": 1.87
+    }
+   }
+  },
+  "tilt-2p2@underslung-lift": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1137.984369928708,
+     "cruiseW": 222.24067757456606,
+     "missionEnergyWh": 188.21186572872273,
+     "enduranceMin": 65.50366562736937,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 1.979
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1137.984369928708,
+     "cruiseW": 232.8351447671016,
+     "missionEnergyWh": 196.1638471820275,
+     "enduranceMin": 62.48011652997097,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 1.797
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1137.984369928708,
+     "cruiseW": 263.5644335830471,
+     "missionEnergyWh": 219.23596754407424,
+     "enduranceMin": 55.083250939116745,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 1.764
+    }
+   }
+  },
+  "tilt-2p2@canted-lift": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1162.687942692669,
+     "cruiseW": 222.1575050100827,
+     "missionEnergyWh": 188.57675084144242,
+     "enduranceMin": 65.12874040924501,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 1.787
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1162.687942692669,
+     "cruiseW": 232.74806606167232,
+     "missionEnergyWh": 196.52634814752213,
+     "enduranceMin": 62.12235361548228,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 1.744
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1162.687942692669,
+     "cruiseW": 263.46820193773834,
+     "missionEnergyWh": 219.59111274401374,
+     "enduranceMin": 54.76751039697982,
+     "mtow": 8.142953529821416,
+     "reqFail": [],
+     "wallS": 1.771
+    }
+   }
+  },
+  "tilt-2p2@low-boom": {
+   "presetGearCdA": [
+    0.0031,
+    0.002,
+    0.001
+   ],
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0031,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1171.2107217937482,
+     "cruiseW": 225.92438291681114,
+     "missionEnergyWh": 191.5892650649149,
+     "enduranceMin": 63.88132149171856,
+     "mtow": 8.24005991280014,
+     "reqFail": [],
+     "wallS": 1.826
+    },
+    "B": {
+     "gearCdA": [
+      0.0056,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1171.2107217937482,
+     "cruiseW": 236.5678052269028,
+     "missionEnergyWh": 199.57939058025624,
+     "enduranceMin": 60.9646853991071,
+     "mtow": 8.24005991280014,
+     "reqFail": [],
+     "wallS": 1.887
+    },
+    "C": {
+     "gearCdA": [
+      0.0127,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1171.2107217937482,
+     "cruiseW": 267.34516499717415,
+     "missionEnergyWh": 222.69085036306964,
+     "enduranceMin": 53.83558182647097,
+     "mtow": 8.24005991280014,
+     "reqFail": [],
+     "wallS": 1.727
+    }
+   }
+  },
+  "tilt-2p2@swap-pusher": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1102.3449375593614,
+     "cruiseW": 218.08030646346947,
+     "missionEnergyWh": 184.3041676561106,
+     "enduranceMin": 67.4059781736634,
+     "mtow": 7.997847299690028,
+     "reqFail": [],
+     "wallS": 1.673
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1102.3449375593614,
+     "cruiseW": 228.48831574272464,
+     "missionEnergyWh": 192.10552450283623,
+     "enduranceMin": 64.29506453976495,
+     "mtow": 7.997847299690028,
+     "reqFail": [],
+     "wallS": 1.654
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1102.3449375593614,
+     "cruiseW": 258.78465774251515,
+     "missionEnergyWh": 214.83821830535922,
+     "enduranceMin": 56.657754642004036,
+     "mtow": 7.997847299690028,
+     "reqFail": [],
+     "wallS": 1.691
+    }
+   }
+  },
+  "tilt-2p2@tailboom-bars": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1140.9613922297415,
+     "cruiseW": 222.38550013526591,
+     "missionEnergyWh": 188.3523920168379,
+     "enduranceMin": 65.41781405892756,
+     "mtow": 8.143996235860241,
+     "reqFail": [],
+     "wallS": 1.904
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1140.9613922297415,
+     "cruiseW": 232.98178154281902,
+     "missionEnergyWh": 196.3089236775914,
+     "enduranceMin": 62.39870782432841,
+     "mtow": 8.143996235860241,
+     "reqFail": [],
+     "wallS": 1.695
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1140.9613922297415,
+     "cruiseW": 263.71267281691024,
+     "missionEnergyWh": 219.383559410658,
+     "enduranceMin": 55.01485665084704,
+     "mtow": 8.143996235860241,
+     "reqFail": [],
+     "wallS": 1.732
+    }
+   }
+  },
+  "tilt-2p2@collective-shaft": {
+   "presetGearCdA": null,
+   "levels": {
+    "A": {
+     "gearCdA": [
+      0.0025,
+      0.002,
+      0.001
+     ],
+     "hoverW": 1261.1464054669166,
+     "cruiseW": 231.7296379833211,
+     "missionEnergyWh": 197.5685001584449,
+     "enduranceMin": 60.85779385118963,
+     "mtow": 8.37310949233821,
+     "reqFail": [
+      "SKY3-009a"
+     ],
+     "wallS": 2.052
+    },
+    "B": {
+     "gearCdA": [
+      0.005,
+      0.004,
+      0.002
+     ],
+     "hoverW": 1261.1464054669166,
+     "cruiseW": 242.49729173783044,
+     "missionEnergyWh": 205.6526961546447,
+     "enduranceMin": 58.114226535882786,
+     "mtow": 8.37310949233821,
+     "reqFail": [
+      "SKY3-009a"
+     ],
+     "wallS": 1.741
+    },
+    "C": {
+     "gearCdA": [
+      0.0121,
+      0.00968,
+      0.00484
+     ],
+     "hoverW": 1261.1464054669166,
+     "cruiseW": 273.41535585945303,
+     "missionEnergyWh": 228.8685573156376,
+     "enduranceMin": 51.43650595369238,
+     "mtow": 8.37310949233821,
+     "reqFail": [
+      "SKY3-009a"
+     ],
+     "wallS": 1.676
+    }
+   }
+  }
+ },
+ "rows": [
+  {
+   "variant": "tilt-2p2@wingtip-tilt",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1234.6449200588497,
+     "deltaW": 84.98339736513799,
+     "deltaPct": 7.392036324397266,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1234.6449200588497,
+     "deltaW": 84.98339736513799,
+     "deltaPct": 7.392036324397266,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1234.6449200588497,
+     "deltaW": 84.98339736513799,
+     "deltaPct": 7.392036324397266,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 7.392036324397266,
+     "intervalPct": [
+      5.9811996287126945,
+      10.168571800655183
+     ],
+     "nominalPct": 7.391998691789414,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "B": {
+     "deltaPct": 7.392036324397266,
+     "intervalPct": [
+      5.9811996287126945,
+      10.168571800655183
+     ],
+     "nominalPct": 7.391998691789414,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "C": {
+     "deltaPct": 7.392036324397266,
+     "intervalPct": [
+      5.9811996287126945,
+      10.168571800655183
+     ],
+     "nominalPct": 7.391998691789414,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    5.9811996287126945,
+    10.168571800655183
+   ],
+   "nominalPct": 7.391998691789414
+  },
+  {
+   "variant": "tilt-2p2@wingtip-tilt",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 228.63665783501116,
+     "deltaW": 6.4840286125588875,
+     "deltaPct": 2.91872692898274,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 239.24185642303303,
+     "deltaW": 6.498645496117007,
+     "deltaPct": 2.7921955146342103,
+     "shiftPt": -0.12653141434852966
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 269.8390106722486,
+     "deltaW": 6.375472945657293,
+     "deltaPct": 2.4198691783579696,
+     "shiftPt": -0.49885775062477045
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 2.91872692898274,
+     "intervalPct": [
+      0.0536410488484328,
+      9.513118944294046
+     ],
+     "nominalPct": 2.91875944733484,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "B": {
+     "deltaPct": 2.7921955146342103,
+     "intervalPct": [
+      -0.07289036550009687,
+      9.386587529945515
+     ],
+     "nominalPct": 2.7922280329863103,
+     "verdict": "tie",
+     "floorFirst": "tie",
+     "tailCheck": {
+      "intervalPct": [
+       0.013282377472864128,
+       9.386587529945515
+      ],
+      "verdict": "small worse"
+     }
+    },
+    "C": {
+     "deltaPct": 2.4198691783579696,
+     "intervalPct": [
+      -0.44521670177633765,
+      9.014261193669276
+     ],
+     "nominalPct": 2.4199016967100695,
+     "verdict": "tie",
+     "floorFirst": "tie",
+     "tailCheck": {
+      "intervalPct": [
+       -0.1302445250670864,
+       9.014261193669276
+      ],
+      "verdict": "tie"
+     }
+    }
+   },
+   "classChangedAt": [
+    "B",
+    "C"
+   ],
+   "classChangedAtFloorFirst": [
+    "B",
+    "C"
+   ],
+   "intervalPct": [
+    0.0536410488484328,
+    9.513118944294046
+   ],
+   "nominalPct": 2.91875944733484
+  },
+  {
+   "variant": "tilt-2p2@wingtip-tilt",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 194.75790001242243,
+     "deltaW": 6.416736227996097,
+     "deltaPct": 3.4069749273401673,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 202.71902705917518,
+     "deltaW": 6.430504202862238,
+     "deltaPct": 3.2760469686602622,
+     "shiftPt": -0.13092795867990503
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 225.6920192342877,
+     "deltaW": 6.336897838777219,
+     "deltaPct": 2.888876174152055,
+     "shiftPt": -0.518098753188112
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 3.4069749273401673,
+     "intervalPct": [
+      0.7434664388450405,
+      9.514843077063496
+     ],
+     "nominalPct": 3.4069550369223656,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "B": {
+     "deltaPct": 3.2760469686602622,
+     "intervalPct": [
+      0.6125384801651355,
+      9.383915118383591
+     ],
+     "nominalPct": 3.2760270782424605,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "C": {
+     "deltaPct": 2.888876174152055,
+     "intervalPct": [
+      0.22536768565692844,
+      8.996744323875383
+     ],
+     "nominalPct": 2.8888562837342535,
+     "verdict": "small worse",
+     "floorFirst": "small worse",
+     "tailCheck": {
+      "intervalPct": [
+       0.48834714098442644,
+       8.996744323875383
+      ],
+      "verdict": "small worse"
+     }
+    }
+   },
+   "classChangedAt": [
+    "C"
+   ],
+   "classChangedAtFloorFirst": [
+    "C"
+   ],
+   "intervalPct": [
+    0.7434664388450405,
+    9.514843077063496
+   ],
+   "nominalPct": 3.4069550369223656
+  },
+  {
+   "variant": "tilt-2p2@wingtip-tilt",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 62.113588573464355,
+     "deltaW": -3.229074943395716,
+     "deltaPct": -4.9417559211716755,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 59.319008148721295,
+     "deltaW": -3.0079428216954867,
+     "deltaPct": -4.8260708647904105,
+     "shiftPt": 0.11568505638126503
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 52.48617836875091,
+     "deltaW": -2.4611217339067792,
+     "deltaPct": -4.4790585330101385,
+     "shiftPt": 0.46269738816153705
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -4.9417559211716755,
+     "intervalPct": [
+      -11.624125450966345,
+      -2.019677261593125
+     ],
+     "nominalPct": -4.941748621803876,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "B": {
+     "deltaPct": -4.8260708647904105,
+     "intervalPct": [
+      -11.50844039458508,
+      -1.90399220521186
+     ],
+     "nominalPct": -4.826063565422611,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "C": {
+     "deltaPct": -4.4790585330101385,
+     "intervalPct": [
+      -11.161428062804807,
+      -1.556979873431588
+     ],
+     "nominalPct": -4.479051233642339,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -11.624125450966345,
+    -2.019677261593125
+   ],
+   "nominalPct": -4.941748621803876
+  },
+  {
+   "variant": "tilt-2p2@wide-booms",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1157.5768136491033,
+     "deltaW": 7.915290955391583,
+     "deltaPct": 0.6884888116326371,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1157.5768136491033,
+     "deltaW": 7.915290955391583,
+     "deltaPct": 0.6884888116326371,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1157.5768136491033,
+     "deltaW": 7.915290955391583,
+     "deltaPct": 0.6884888116326371,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.6884888116326371,
+     "intervalPct": [
+      0.4774502902569566,
+      0.8991941248487101
+     ],
+     "nominalPct": 0.6884632178849159,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.6884888116326371,
+     "intervalPct": [
+      0.4774502902569566,
+      0.8991941248487101
+     ],
+     "nominalPct": 0.6884632178849159,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.6884888116326371,
+     "intervalPct": [
+      0.4774502902569566,
+      0.8991941248487101
+     ],
+     "nominalPct": 0.6884632178849159,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.4774502902569566,
+    0.8991941248487101
+   ],
+   "nominalPct": 0.6884632178849159
+  },
+  {
+   "variant": "tilt-2p2@wide-booms",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 222.3781830316324,
+     "deltaW": 0.22555380918012702,
+     "deltaPct": 0.10153101044518831,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 232.95535244135093,
+     "deltaW": 0.21214151443490437,
+     "deltaPct": 0.09114831474139606,
+     "shiftPt": -0.010382695703792244
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 263.62720681077116,
+     "deltaW": 0.16366908417984405,
+     "deltaPct": 0.062122100686923254,
+     "shiftPt": -0.039408909758265054
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.10153101044518831,
+     "intervalPct": [
+      -0.016826086169998162,
+      0.20110077520839598
+     ],
+     "nominalPct": 0.10155181618400899,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.09114831474139606,
+     "intervalPct": [
+      -0.027208781873790406,
+      0.19071807950460373
+     ],
+     "nominalPct": 0.09116912048021675,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.062122100686923254,
+     "intervalPct": [
+      -0.05623499592826321,
+      0.16169186545013092
+     ],
+     "nominalPct": 0.06214290642574394,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -0.016826086169998162,
+    0.20110077520839598
+   ],
+   "nominalPct": 0.10155181618400899
+  },
+  {
+   "variant": "tilt-2p2@wide-booms",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 188.63645681134966,
+     "deltaW": 0.29529302692333204,
+     "deltaPct": 0.15678623886030696,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 196.57700728131695,
+     "deltaW": 0.2884844250040146,
+     "deltaPct": 0.14696958375666203,
+     "shiftPt": -0.009816655103644933
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 219.59717070392634,
+     "deltaW": 0.24204930841585792,
+     "deltaPct": 0.11034586604405927,
+     "shiftPt": -0.04644037281624769
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.15678623886030696,
+     "intervalPct": [
+      0.0424727197039787,
+      0.2650775930499305
+     ],
+     "nominalPct": 0.1567899110763049,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.14696958375666203,
+     "intervalPct": [
+      0.03265606460033377,
+      0.25526093794628557
+     ],
+     "nominalPct": 0.14697325597265998,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.11034586604405927,
+     "intervalPct": [
+      -0.003967653112268987,
+      0.21863722023368282
+     ],
+     "nominalPct": 0.11034953826005722,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.0424727197039787,
+    0.2650775930499305
+   ],
+   "nominalPct": 0.1567899110763049
+  },
+  {
+   "variant": "tilt-2p2@wide-booms",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 65.15070240782079,
+     "deltaW": -0.19196110903928343,
+     "deltaPct": -0.2937760701930303,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 62.14945539173222,
+     "deltaW": -0.17749557868456378,
+     "deltaPct": -0.28478142428114417,
+     "shiftPt": 0.008994645911886145
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 54.80932083934692,
+     "deltaW": -0.13797926331077548,
+     "deltaPct": -0.25111199832018594,
+     "shiftPt": 0.04266407187284438
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -0.2937760701930303,
+     "intervalPct": [
+      -0.4553317503905663,
+      -0.13684769965462643
+     ],
+     "nominalPct": -0.2937743887377664,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": -0.28478142428114417,
+     "intervalPct": [
+      -0.44633710447868014,
+      -0.12785305374274028
+     ],
+     "nominalPct": -0.28477974282588026,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": -0.25111199832018594,
+     "intervalPct": [
+      -0.4126676785177219,
+      -0.09418362778178205
+     ],
+     "nominalPct": -0.251110316864922,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -0.4553317503905663,
+    -0.13684769965462643
+   ],
+   "nominalPct": -0.2937743887377664
+  },
+  {
+   "variant": "tilt-2p2@long-front-arm",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1155.0255973522644,
+     "deltaW": 5.364074658552681,
+     "deltaPct": 0.46657860184660116,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1155.0255973522644,
+     "deltaW": 5.364074658552681,
+     "deltaPct": 0.46657860184660116,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1155.0255973522644,
+     "deltaW": 5.364074658552681,
+     "deltaPct": 0.46657860184660116,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.46657860184660116,
+     "intervalPct": [
+      0.05262091205843751,
+      0.878707427947083
+     ],
+     "nominalPct": 0.4665719141800029,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.46657860184660116,
+     "intervalPct": [
+      0.05262091205843751,
+      0.878707427947083
+     ],
+     "nominalPct": 0.4665719141800029,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.46657860184660116,
+     "intervalPct": [
+      0.05262091205843751,
+      0.878707427947083
+     ],
+     "nominalPct": 0.4665719141800029,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.05262091205843751,
+    0.878707427947083
+   ],
+   "nominalPct": 0.4665719141800029
+  },
+  {
+   "variant": "tilt-2p2@long-front-arm",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 222.78043267576953,
+     "deltaW": 0.6278034533172558,
+     "deltaPct": 0.28260005542792843,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 233.35439501431347,
+     "deltaW": 0.6111840873974472,
+     "deltaPct": 0.2626001785243748,
+     "shiftPt": -0.01999987690355365
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 264.01131301090544,
+     "deltaW": 0.5477752843141275,
+     "deltaPct": 0.2079131287163527,
+     "shiftPt": -0.07468692671157573
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.28260005542792843,
+     "intervalPct": [
+      0.15945168746243077,
+      0.40708893409021063
+     ],
+     "nominalPct": 0.2825985381219809,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.2626001785243748,
+     "intervalPct": [
+      0.13945181055887712,
+      0.387089057186657
+     ],
+     "nominalPct": 0.26259866121842723,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.2079131287163527,
+     "intervalPct": [
+      0.08476476075085504,
+      0.3324020073786349
+     ],
+     "nominalPct": 0.20791161141040515,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.15945168746243077,
+    0.40708893409021063
+   ],
+   "nominalPct": 0.2825985381219809
+  },
+  {
+   "variant": "tilt-2p2@long-front-arm",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 188.92183200231864,
+     "deltaW": 0.5806682178923097,
+     "deltaPct": 0.3083065890773229,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 196.86148190077392,
+     "deltaW": 0.5729590444609869,
+     "deltaPct": 0.2918963554891185,
+     "shiftPt": -0.01641023358820437
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 219.88230568814623,
+     "deltaW": 0.5271842926357522,
+     "deltaPct": 0.24033370603879778,
+     "shiftPt": -0.06797288303852511
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.3083065890773229,
+     "intervalPct": [
+      0.17789640379660687,
+      0.4345638419729403
+     ],
+     "nominalPct": 0.30827030941715794,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.2918963554891185,
+     "intervalPct": [
+      0.1614861702084025,
+      0.4181536083847359
+     ],
+     "nominalPct": 0.29186007582895357,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.24033370603879778,
+     "intervalPct": [
+      0.10992352075808176,
+      0.3665909589344152
+     ],
+     "nominalPct": 0.24029742637863283,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.17789640379660687,
+    0.4345638419729403
+   ],
+   "nominalPct": 0.30827030941715794
+  },
+  {
+   "variant": "tilt-2p2@long-front-arm",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 65.06450163784646,
+     "deltaW": -0.27816187901360934,
+     "deltaPct": -0.4256971847219515,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 62.07276352449651,
+     "deltaW": -0.2541874459202731,
+     "deltaPct": -0.4078291043643767,
+     "shiftPt": 0.01786808035757481
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 54.752847383835515,
+     "deltaW": -0.19445271882217696,
+     "deltaPct": -0.35388948767069994,
+     "shiftPt": 0.07180769705125156
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -0.4256971847219515,
+     "intervalPct": [
+      -0.6273095523348488,
+      -0.23699955924843255
+     ],
+     "nominalPct": -0.42569433200301265,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": -0.4078291043643767,
+     "intervalPct": [
+      -0.6094414719772739,
+      -0.21913147889085774
+     ],
+     "nominalPct": -0.40782625164543784,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": -0.35388948767069994,
+     "intervalPct": [
+      -0.5555018552835972,
+      -0.165191862197181
+     ],
+     "nominalPct": -0.3538866349517611,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -0.6273095523348488,
+    -0.23699955924843255
+   ],
+   "nominalPct": -0.42569433200301265
+  },
+  {
+   "variant": "tilt-2p2@short-pods",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1089.1191516097558,
+     "deltaW": -60.54237108395591,
+     "deltaPct": -5.266103969636404,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1089.1191516097558,
+     "deltaW": -60.54237108395591,
+     "deltaPct": -5.266103969636404,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1089.1191516097558,
+     "deltaW": -60.54237108395591,
+     "deltaPct": -5.266103969636404,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -5.266103969636404,
+     "intervalPct": [
+      -8.213545197066669,
+      -2.330092586333314
+     ],
+     "nominalPct": -5.266156487732932,
+     "verdict": "better",
+     "floorFirst": "better"
+    },
+    "B": {
+     "deltaPct": -5.266103969636404,
+     "intervalPct": [
+      -8.213545197066669,
+      -2.330092586333314
+     ],
+     "nominalPct": -5.266156487732932,
+     "verdict": "better",
+     "floorFirst": "better"
+    },
+    "C": {
+     "deltaPct": -5.266103969636404,
+     "intervalPct": [
+      -8.213545197066669,
+      -2.330092586333314
+     ],
+     "nominalPct": -5.266156487732932,
+     "verdict": "better",
+     "floorFirst": "better"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -8.213545197066669,
+    -2.330092586333314
+   ],
+   "nominalPct": -5.266156487732932
+  },
+  {
+   "variant": "tilt-2p2@short-pods",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 225.4299865387778,
+     "deltaW": 3.2773573163255207,
+     "deltaPct": 1.4752728013152305,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 235.7721498008799,
+     "deltaW": 3.028938873963881,
+     "deltaPct": 1.3014080461900113,
+     "shiftPt": -0.17386475512521926
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 265.8622851532891,
+     "deltaW": 2.3987474266978097,
+     "deltaPct": 0.9104665667956979,
+     "shiftPt": -0.5648062345195326
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 1.4752728013152305,
+     "intervalPct": [
+      -5.336496909243285,
+      7.983095262769797
+     ],
+     "nominalPct": 1.475292209049095,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 1.3014080461900113,
+     "intervalPct": [
+      -5.510361664368504,
+      7.809230507644577
+     ],
+     "nominalPct": 1.3014274539238757,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.9104665667956979,
+     "intervalPct": [
+      -5.901303143762817,
+      7.418289028250264
+     ],
+     "nominalPct": 0.9104859745295624,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -5.336496909243285,
+    7.983095262769797
+   ],
+   "nominalPct": 1.475292209049095
+  },
+  {
+   "variant": "tilt-2p2@short-pods",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 189.71801856470069,
+     "deltaW": 1.376854780274357,
+     "deltaPct": 0.7310429396360174,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 197.48111516384714,
+     "deltaW": 1.1925923075341984,
+     "deltaPct": 0.6075710847379456,
+     "shiftPt": -0.12347185489807178
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 220.06396726452505,
+     "deltaW": 0.7088458690145671,
+     "deltaPct": 0.32314990619091155,
+     "shiftPt": -0.40789303344510586
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.7310429396360174,
+     "intervalPct": [
+      -5.258204963676458,
+      6.3881853546496625
+     ],
+     "nominalPct": 0.7310137134094896,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.6075710847379456,
+     "intervalPct": [
+      -5.38167681857453,
+      6.264713499751591
+     ],
+     "nominalPct": 0.6075418585114178,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.32314990619091155,
+     "intervalPct": [
+      -5.666097997121564,
+      5.980292321204557
+     ],
+     "nominalPct": 0.32312067996438376,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -5.258204963676458,
+    6.3881853546496625
+   ],
+   "nominalPct": 0.7310137134094896
+  },
+  {
+   "variant": "tilt-2p2@short-pods",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 65.3468321526664,
+     "deltaW": 0.0041686358063230955,
+     "deltaPct": 0.006379653938126673,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 62.43827281301594,
+     "deltaW": 0.11132184259916045,
+     "deltaPct": 0.1786094793117643,
+     "shiftPt": 0.17222982537363762
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 55.26348022964698,
+     "deltaW": 0.31618012698928766,
+     "deltaPct": 0.5754243182077623,
+     "shiftPt": 0.5690446642696356
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.006379653938126673,
+     "intervalPct": [
+      -6.23991846695093,
+      7.365481638217796
+     ],
+     "nominalPct": 0.00638174203499986,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.1786094793117643,
+     "intervalPct": [
+      -6.067688641577292,
+      7.5377114635914335
+     ],
+     "nominalPct": 0.17861156740863748,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.5754243182077623,
+     "intervalPct": [
+      -5.670873802681294,
+      7.9345263024874315
+     ],
+     "nominalPct": 0.5754264063046355,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -6.23991846695093,
+    7.365481638217796
+   ],
+   "nominalPct": 0.00638174203499986
+  },
+  {
+   "variant": "tilt-2p2@underslung-lift",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1137.984369928708,
+     "deltaW": -11.677152765003711,
+     "deltaPct": -1.0157035383461022,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1137.984369928708,
+     "deltaW": -11.677152765003711,
+     "deltaPct": -1.0157035383461022,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1137.984369928708,
+     "deltaW": -11.677152765003711,
+     "deltaPct": -1.0157035383461022,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -1.0157035383461022,
+     "intervalPct": [
+      -1.5614921143690486,
+      -0.6133707118021898
+     ],
+     "nominalPct": -1.0157768109235632,
+     "verdict": "small better",
+     "floorFirst": "small better"
+    },
+    "B": {
+     "deltaPct": -1.0157035383461022,
+     "intervalPct": [
+      -1.5614921143690486,
+      -0.6133707118021898
+     ],
+     "nominalPct": -1.0157768109235632,
+     "verdict": "small better",
+     "floorFirst": "small better"
+    },
+    "C": {
+     "deltaPct": -1.0157035383461022,
+     "intervalPct": [
+      -1.5614921143690486,
+      -0.6133707118021898
+     ],
+     "nominalPct": -1.0157768109235632,
+     "verdict": "small better",
+     "floorFirst": "small better"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -1.5614921143690486,
+    -0.6133707118021898
+   ],
+   "nominalPct": -1.0157768109235632
+  },
+  {
+   "variant": "tilt-2p2@underslung-lift",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 222.24067757456606,
+     "deltaW": 0.08804835211378759,
+     "deltaPct": 0.039634170624935905,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 232.8351447671016,
+     "deltaW": 0.09193384018558959,
+     "deltaPct": 0.039500116810908814,
+     "shiftPt": -0.00013405381402709082
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 263.5644335830471,
+     "deltaW": 0.10089585645579291,
+     "deltaPct": 0.03829594687994042,
+     "shiftPt": -0.0013382237449954815
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.039634170624935905,
+     "intervalPct": [
+      0.024382437225771714,
+      0.06440883035457978
+     ],
+     "nominalPct": 0.03965742467115785,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.039500116810908814,
+     "intervalPct": [
+      0.024248383411744623,
+      0.06427477654055269
+     ],
+     "nominalPct": 0.03952337085713076,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.03829594687994042,
+     "intervalPct": [
+      0.023044213480776232,
+      0.0630706066095843
+     ],
+     "nominalPct": 0.03831920092616237,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.024382437225771714,
+    0.06440883035457978
+   ],
+   "nominalPct": 0.03965742467115785
+  },
+  {
+   "variant": "tilt-2p2@underslung-lift",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 188.21186572872273,
+     "deltaW": -0.1292980557036003,
+     "deltaPct": -0.06865098054272822,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 196.1638471820275,
+     "deltaW": -0.12467567428544157,
+     "deltaPct": -0.06351653803859936,
+     "shiftPt": 0.005134442504128867
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 219.23596754407424,
+     "deltaW": -0.1191538514362378,
+     "deltaPct": -0.05432006815168089,
+     "shiftPt": 0.014330912391047335
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -0.06865098054272822,
+     "intervalPct": [
+      -0.13052434551646896,
+      -0.01467139938365947
+     ],
+     "nominalPct": -0.06865199966866742,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": -0.06351653803859936,
+     "intervalPct": [
+      -0.1253899030123401,
+      -0.009536956879530604
+     ],
+     "nominalPct": -0.06351755716453855,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": -0.05432006815168089,
+     "intervalPct": [
+      -0.11619343312542163,
+      -0.0003404869926121358
+     ],
+     "nominalPct": -0.054321087277620084,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -0.13052434551646896,
+    -0.01467139938365947
+   ],
+   "nominalPct": -0.06865199966866742
+  },
+  {
+   "variant": "tilt-2p2@underslung-lift",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 65.50366562736937,
+     "deltaW": 0.16100211050930113,
+     "deltaPct": 0.24639661416274716,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 62.48011652997097,
+     "deltaW": 0.1531655595541892,
+     "deltaPct": 0.24574531108843,
+     "shiftPt": -0.0006513030743171555
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 55.083250939116745,
+     "deltaW": 0.13595083645905248,
+     "deltaPct": 0.24742041229515177,
+     "shiftPt": 0.0010237981324046075
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.24639661416274716,
+     "intervalPct": [
+      0.12154478053904016,
+      0.42596048844352524
+     ],
+     "nominalPct": 0.2464087014517169,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.24574531108843,
+     "intervalPct": [
+      0.12089347746472301,
+      0.4253091853692081
+     ],
+     "nominalPct": 0.24575739837739974,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.24742041229515177,
+     "intervalPct": [
+      0.12256857867144477,
+      0.42698428657592985
+     ],
+     "nominalPct": 0.2474324995841215,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.12154478053904016,
+    0.42596048844352524
+   ],
+   "nominalPct": 0.2464087014517169
+  },
+  {
+   "variant": "tilt-2p2@canted-lift",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1162.687942692669,
+     "deltaW": 13.02641999895718,
+     "deltaPct": 1.1330656668786965,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1162.687942692669,
+     "deltaW": 13.02641999895718,
+     "deltaPct": 1.1330656668786965,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1162.687942692669,
+     "deltaW": 13.02641999895718,
+     "deltaPct": 1.1330656668786965,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 1.1330656668786965,
+     "intervalPct": [
+      0.9159131926744146,
+      1.371728344406714
+     ],
+     "nominalPct": 1.1330286640769183,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "B": {
+     "deltaPct": 1.1330656668786965,
+     "intervalPct": [
+      0.9159131926744146,
+      1.371728344406714
+     ],
+     "nominalPct": 1.1330286640769183,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "C": {
+     "deltaPct": 1.1330656668786965,
+     "intervalPct": [
+      0.9159131926744146,
+      1.371728344406714
+     ],
+     "nominalPct": 1.1330286640769183,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.9159131926744146,
+    1.371728344406714
+   ],
+   "nominalPct": 1.1330286640769183
+  },
+  {
+   "variant": "tilt-2p2@canted-lift",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 222.1575050100827,
+     "deltaW": 0.004875787630425066,
+     "deltaPct": 0.0021947917733466937,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 232.74806606167232,
+     "deltaW": 0.00485513475629773,
+     "deltaPct": 0.0020860478537443328,
+     "shiftPt": -0.00010874391960236096
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 263.46820193773834,
+     "deltaW": 0.004664211147030528,
+     "deltaPct": 0.0017703440814864635,
+     "shiftPt": -0.00042444769186023024
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.0021947917733466937,
+     "intervalPct": [
+      0.0010567484997014986,
+      0.0033316010314132782
+     ],
+     "nominalPct": 0.002205691043011271,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.0020860478537443328,
+     "intervalPct": [
+      0.0009480045800991377,
+      0.0032228571118109173
+     ],
+     "nominalPct": 0.00209694712340891,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.0017703440814864635,
+     "intervalPct": [
+      0.0006323008078412684,
+      0.002907153339553048
+     ],
+     "nominalPct": 0.0017812433511510406,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.0010567484997014986,
+    0.0033316010314132782
+   ],
+   "nominalPct": 0.002205691043011271
+  },
+  {
+   "variant": "tilt-2p2@canted-lift",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 188.57675084144242,
+     "deltaW": 0.23558705701609028,
+     "deltaPct": 0.12508527200445485,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 196.52634814752213,
+     "deltaW": 0.23782529120919094,
+     "deltaPct": 0.1211610784718653,
+     "shiftPt": -0.003924193532589548
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 219.59111274401374,
+     "deltaW": 0.2359913485032621,
+     "deltaPct": 0.10758415258413923,
+     "shiftPt": -0.017501119420315625
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.12508527200445485,
+     "intervalPct": [
+      0.09661995990545846,
+      0.1599550810374062
+     ],
+     "nominalPct": 0.12509212004596648,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.1211610784718653,
+     "intervalPct": [
+      0.09269576637286892,
+      0.15603088750481664
+     ],
+     "nominalPct": 0.12116792651337693,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.10758415258413923,
+     "intervalPct": [
+      0.07911884048514284,
+      0.14245396161709056
+     ],
+     "nominalPct": 0.10759100062565086,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.09661995990545846,
+    0.1599550810374062
+   ],
+   "nominalPct": 0.12509212004596648
+  },
+  {
+   "variant": "tilt-2p2@canted-lift",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 65.12874040924501,
+     "deltaW": -0.2139231076150594,
+     "deltaPct": -0.32738657425536166,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 62.12235361548228,
+     "deltaW": -0.20459735493449926,
+     "deltaPct": -0.3282646619944707,
+     "shiftPt": -0.0008780877391090236
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 54.76751039697982,
+     "deltaW": -0.17978970567786945,
+     "deltaPct": -0.3272038941712685,
+     "shiftPt": 0.0001826800840931675
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -0.32738657425536166,
+     "intervalPct": [
+      -0.44677999308990635,
+      -0.24910300756525394
+     ],
+     "nominalPct": -0.32738183600117265,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": -0.3282646619944707,
+     "intervalPct": [
+      -0.44765808082901537,
+      -0.24998109530436297
+     ],
+     "nominalPct": -0.3282599237402817,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": -0.3272038941712685,
+     "intervalPct": [
+      -0.4465973130058132,
+      -0.24892032748116077
+     ],
+     "nominalPct": -0.3271991559170795,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -0.44677999308990635,
+    -0.24910300756525394
+   ],
+   "nominalPct": -0.32738183600117265
+  },
+  {
+   "variant": "tilt-2p2@low-boom",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1171.2107217937482,
+     "deltaW": 21.549199100036503,
+     "deltaPct": 1.874395087133629,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1171.2107217937482,
+     "deltaW": 21.549199100036503,
+     "deltaPct": 1.874395087133629,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1171.2107217937482,
+     "deltaW": 21.549199100036503,
+     "deltaPct": 1.874395087133629,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 1.874395087133629,
+     "intervalPct": [
+      1.5794954513782533,
+      2.3326255879073887
+     ],
+     "nominalPct": 1.8743769908025065,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "B": {
+     "deltaPct": 1.874395087133629,
+     "intervalPct": [
+      1.5794954513782533,
+      2.3326255879073887
+     ],
+     "nominalPct": 1.8743769908025065,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "C": {
+     "deltaPct": 1.874395087133629,
+     "intervalPct": [
+      1.5794954513782533,
+      2.3326255879073887
+     ],
+     "nominalPct": 1.8743769908025065,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    1.5794954513782533,
+    2.3326255879073887
+   ],
+   "nominalPct": 1.8743769908025065
+  },
+  {
+   "variant": "tilt-2p2@low-boom",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 225.92438291681114,
+     "deltaW": 3.771753694358864,
+     "deltaPct": 1.6978208664737426,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 236.5678052269028,
+     "deltaW": 3.824594299986785,
+     "deltaPct": 1.643267824979766,
+     "shiftPt": -0.05455304149397655
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 267.34516499717415,
+     "deltaW": 3.8816272705828396,
+     "deltaPct": 1.4733071999553093,
+     "shiftPt": -0.2245136665184333
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 1.6978208664737426,
+     "intervalPct": [
+      1.0256649309779486,
+      3.4361072759237907
+     ],
+     "nominalPct": 1.697841933877875,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "B": {
+     "deltaPct": 1.643267824979766,
+     "intervalPct": [
+      0.9711118894839721,
+      3.381554234429814
+     ],
+     "nominalPct": 1.6432888923838984,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "C": {
+     "deltaPct": 1.4733071999553093,
+     "intervalPct": [
+      0.8011512644595153,
+      3.2115936094053574
+     ],
+     "nominalPct": 1.4733282673594417,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    1.0256649309779486,
+    3.4361072759237907
+   ],
+   "nominalPct": 1.697841933877875
+  },
+  {
+   "variant": "tilt-2p2@low-boom",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 191.5892650649149,
+     "deltaW": 3.2481012804885836,
+     "deltaPct": 1.7245838430765659,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 199.57939058025624,
+     "deltaW": 3.2908677239433075,
+     "deltaPct": 1.6765461760350986,
+     "shiftPt": -0.04803766704146728
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 222.69085036306964,
+     "deltaW": 3.335728967559163,
+     "deltaPct": 1.5206980107588475,
+     "shiftPt": -0.2038858323177184
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 1.7245838430765659,
+     "intervalPct": [
+      1.1242814357353703,
+      3.287234105282357
+     ],
+     "nominalPct": 1.724582831584387,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "B": {
+     "deltaPct": 1.6765461760350986,
+     "intervalPct": [
+      1.076243768693903,
+      3.2391964382408895
+     ],
+     "nominalPct": 1.6765451645429197,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "C": {
+     "deltaPct": 1.5206980107588475,
+     "intervalPct": [
+      0.9203956034176519,
+      3.0833482729646384
+     ],
+     "nominalPct": 1.5206969992666686,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    1.1242814357353703,
+    3.287234105282357
+   ],
+   "nominalPct": 1.724582831584387
+  },
+  {
+   "variant": "tilt-2p2@low-boom",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 63.88132149171856,
+     "deltaW": -1.4613420251415121,
+     "deltaPct": -2.236428615684527,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 60.9646853991071,
+     "deltaW": -1.3622655713096847,
+     "deltaPct": -2.1856765814780132,
+     "shiftPt": 0.05075203420651375
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 53.83558182647097,
+     "deltaW": -1.1117182761867213,
+     "deltaPct": -2.023244589105755,
+     "shiftPt": 0.2131840265787721
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -2.236428615684527,
+     "intervalPct": [
+      -3.9298005625003225,
+      -1.567407621008804
+     ],
+     "nominalPct": -2.2364256367891855,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "B": {
+     "deltaPct": -2.1856765814780132,
+     "intervalPct": [
+      -3.8790485282938088,
+      -1.5166555868022902
+     ],
+     "nominalPct": -2.1856736025826717,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    },
+    "C": {
+     "deltaPct": -2.023244589105755,
+     "intervalPct": [
+      -3.7166165359215504,
+      -1.3542235944300318
+     ],
+     "nominalPct": -2.0232416102104134,
+     "verdict": "small worse",
+     "floorFirst": "small worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -3.9298005625003225,
+    -1.567407621008804
+   ],
+   "nominalPct": -2.2364256367891855
+  },
+  {
+   "variant": "tilt-2p2@swap-pusher",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1102.3449375593614,
+     "deltaW": -47.31658513435036,
+     "deltaPct": -4.11569702911213,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1102.3449375593614,
+     "deltaW": -47.31658513435036,
+     "deltaPct": -4.11569702911213,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1102.3449375593614,
+     "deltaW": -47.31658513435036,
+     "deltaPct": -4.11569702911213,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -4.11569702911213,
+     "intervalPct": [
+      -5.070585406935293,
+      -2.9345857721634756
+     ],
+     "nominalPct": -4.115731406274192,
+     "verdict": "better",
+     "floorFirst": "better"
+    },
+    "B": {
+     "deltaPct": -4.11569702911213,
+     "intervalPct": [
+      -5.070585406935293,
+      -2.9345857721634756
+     ],
+     "nominalPct": -4.115731406274192,
+     "verdict": "better",
+     "floorFirst": "better"
+    },
+    "C": {
+     "deltaPct": -4.11569702911213,
+     "intervalPct": [
+      -5.070585406935293,
+      -2.9345857721634756
+     ],
+     "nominalPct": -4.115731406274192,
+     "verdict": "better",
+     "floorFirst": "better"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -5.070585406935293,
+    -2.9345857721634756
+   ],
+   "nominalPct": -4.115731406274192
+  },
+  {
+   "variant": "tilt-2p2@swap-pusher",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 218.08030646346947,
+     "deltaW": -4.072322758982807,
+     "deltaPct": -1.8331193167671178,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 228.48831574272464,
+     "deltaW": -4.254895184191383,
+     "deltaPct": -1.828150074601953,
+     "shiftPt": 0.004969242165164811
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 258.78465774251515,
+     "deltaW": -4.678879984076161,
+     "deltaPct": -1.7759117730103746,
+     "shiftPt": 0.057207543756743195
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -1.8331193167671178,
+     "intervalPct": [
+      -1.54858380743193,
+      2.7177383293120845
+     ],
+     "nominalPct": -1.8331093131478182,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": -1.828150074601953,
+     "intervalPct": [
+      -1.5436145652667652,
+      2.7227075714772493
+     ],
+     "nominalPct": -1.8281400709826534,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": -1.7759117730103746,
+     "intervalPct": [
+      -1.4913762636751868,
+      2.7749458730688277
+     ],
+     "nominalPct": -1.775901769391075,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -1.54858380743193,
+    2.7177383293120845
+   ],
+   "nominalPct": -1.8331093131478182
+  },
+  {
+   "variant": "tilt-2p2@swap-pusher",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 184.3041676561106,
+     "deltaW": -4.036996128315735,
+     "deltaPct": -2.143448647761592,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 192.10552450283623,
+     "deltaW": -4.182998353476705,
+     "deltaPct": -2.1310458159281898,
+     "shiftPt": 0.012402831833402406
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 214.83821830535922,
+     "deltaW": -4.51690309015126,
+     "deltaPct": -2.059173755057675,
+     "shiftPt": 0.08427489270391719
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -2.143448647761592,
+     "intervalPct": [
+      -1.9067652732925917,
+      1.9533810917226135
+     ],
+     "nominalPct": -2.143450291279858,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": -2.1310458159281898,
+     "intervalPct": [
+      -1.8943624414591893,
+      1.965783923556016
+     ],
+     "nominalPct": -2.1310474594464557,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": -2.059173755057675,
+     "intervalPct": [
+      -1.8224903805886745,
+      2.0376559844265305
+     ],
+     "nominalPct": -2.059175398575941,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -1.9067652732925917,
+    1.9533810917226135
+   ],
+   "nominalPct": -2.143450291279858
+  },
+  {
+   "variant": "tilt-2p2@swap-pusher",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 67.4059781736634,
+     "deltaW": 2.0633146568033283,
+     "deltaPct": 3.1576837333405328,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 64.29506453976495,
+     "deltaW": 1.9681135693481693,
+     "deltaPct": 3.1577247702720523,
+     "shiftPt": 0.00004103693151957799
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 56.657754642004036,
+     "deltaW": 1.710454539346344,
+     "deltaPct": 3.112900062697732,
+     "shiftPt": -0.044783670642800644
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 3.1576837333405328,
+     "intervalPct": [
+      -1.5645176396165705,
+      2.999336530518979
+     ],
+     "nominalPct": 3.157692080487706,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 3.1577247702720523,
+     "intervalPct": [
+      -1.564476602685051,
+      2.9993775674504985
+     ],
+     "nominalPct": 3.157733117419226,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 3.112900062697732,
+     "intervalPct": [
+      -1.6093013102593712,
+      2.9545528598761783
+     ],
+     "nominalPct": 3.1129084098449056,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -1.5645176396165705,
+    2.999336530518979
+   ],
+   "nominalPct": 3.157692080487706
+  },
+  {
+   "variant": "tilt-2p2@tailboom-bars",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1140.9613922297415,
+     "deltaW": -8.700130463970254,
+     "deltaPct": -0.756755818319943,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1140.9613922297415,
+     "deltaW": -8.700130463970254,
+     "deltaPct": -0.756755818319943,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1140.9613922297415,
+     "deltaW": -8.700130463970254,
+     "deltaPct": -0.756755818319943,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -0.756755818319943,
+     "intervalPct": [
+      -1.2862480230946345,
+      -0.08531257968921183
+     ],
+     "nominalPct": -0.7568311381954018,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": -0.756755818319943,
+     "intervalPct": [
+      -1.2862480230946345,
+      -0.08531257968921183
+     ],
+     "nominalPct": -0.7568311381954018,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": -0.756755818319943,
+     "intervalPct": [
+      -1.2862480230946345,
+      -0.08531257968921183
+     ],
+     "nominalPct": -0.7568311381954018,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -1.2862480230946345,
+    -0.08531257968921183
+   ],
+   "nominalPct": -0.7568311381954018
+  },
+  {
+   "variant": "tilt-2p2@tailboom-bars",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 222.38550013526591,
+     "deltaW": 0.23287091281363814,
+     "deltaPct": 0.10482473857216235,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 232.98178154281902,
+     "deltaW": 0.23857061590300077,
+     "deltaPct": 0.10250379160485767,
+     "shiftPt": -0.002320946967304671
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 263.71267281691024,
+     "deltaW": 0.24913509031893,
+     "deltaPct": 0.09456150648727846,
+     "shiftPt": -0.010263232084883889
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.10482473857216235,
+     "intervalPct": [
+      0.01116326473284301,
+      0.26338386731431185
+     ],
+     "nominalPct": 0.1048378456970589,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.10250379160485767,
+     "intervalPct": [
+      0.008842317765538338,
+      0.2610629203470072
+     ],
+     "nominalPct": 0.10251689872975422,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.09456150648727846,
+     "intervalPct": [
+      0.0009000326479591206,
+      0.25312063522942796
+     ],
+     "nominalPct": 0.09457461361217501,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    0.01116326473284301,
+    0.26338386731431185
+   ],
+   "nominalPct": 0.1048378456970589
+  },
+  {
+   "variant": "tilt-2p2@tailboom-bars",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 188.3523920168379,
+     "deltaW": 0.01122823241158244,
+     "deltaPct": 0.0059616454448852,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 196.3089236775914,
+     "deltaW": 0.020400821278457215,
+     "deltaPct": 0.010393282796972159,
+     "shiftPt": 0.004431637352086959
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 219.383559410658,
+     "deltaW": 0.02843801514751476,
+     "deltaPct": 0.012964372551049763,
+     "shiftPt": 0.0070027271061645635
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.0059616454448852,
+     "intervalPct": [
+      -0.11172513023551711,
+      0.1992347086251833
+     ],
+     "nominalPct": 0.005946654263655482,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.010393282796972159,
+     "intervalPct": [
+      -0.10729349288343015,
+      0.20366634597727026
+     ],
+     "nominalPct": 0.010378291615742441,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.012964372551049763,
+     "intervalPct": [
+      -0.10472240312935255,
+      0.20623743573134787
+     ],
+     "nominalPct": 0.012949381369820046,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -0.11172513023551711,
+    0.1992347086251833
+   ],
+   "nominalPct": 0.005946654263655482
+  },
+  {
+   "variant": "tilt-2p2@tailboom-bars",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 65.41781405892756,
+     "deltaW": 0.07515054206749028,
+     "deltaPct": 0.11500991545607686,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 62.39870782432841,
+     "deltaW": 0.07175685391163,
+     "deltaPct": 0.11512973568319484,
+     "shiftPt": 0.00011982022711798379
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 55.01485665084704,
+     "deltaW": 0.06755654818934431,
+     "deltaPct": 0.12294789382394367,
+     "shiftPt": 0.007937978367866805
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 0.11500991545607686,
+     "intervalPct": [
+      -0.18846494741698366,
+      0.31607377499512146
+     ],
+     "nominalPct": 0.11500909206942911,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "B": {
+     "deltaPct": 0.11512973568319484,
+     "intervalPct": [
+      -0.18834512718986568,
+      0.31619359522223944
+     ],
+     "nominalPct": 0.11512891229654709,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    },
+    "C": {
+     "deltaPct": 0.12294789382394367,
+     "intervalPct": [
+      -0.18052696904911686,
+      0.32401175336298826
+     ],
+     "nominalPct": 0.12294707043729591,
+     "verdict": "tie",
+     "floorFirst": "tie"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -0.18846494741698366,
+    0.31607377499512146
+   ],
+   "nominalPct": 0.11500909206942911
+  },
+  {
+   "variant": "tilt-2p2@collective-shaft",
+   "metric": "hover",
+   "label": "hover power W",
+   "better": "low",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 1149.6615226937117,
+     "var": 1261.1464054669166,
+     "deltaW": 111.48488277320484,
+     "deltaPct": 9.697191788413551,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 1149.6615226937117,
+     "var": 1261.1464054669166,
+     "deltaW": 111.48488277320484,
+     "deltaPct": 9.697191788413551,
+     "shiftPt": 0
+    },
+    "C": {
+     "ref": 1149.6615226937117,
+     "var": 1261.1464054669166,
+     "deltaW": 111.48488277320484,
+     "deltaPct": 9.697191788413551,
+     "shiftPt": 0
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 9.697191788413551,
+     "intervalPct": [
+      8.07348319790558,
+      14.081127135962523
+     ],
+     "nominalPct": 9.697110976965394,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "B": {
+     "deltaPct": 9.697191788413551,
+     "intervalPct": [
+      8.07348319790558,
+      14.081127135962523
+     ],
+     "nominalPct": 9.697110976965394,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "C": {
+     "deltaPct": 9.697191788413551,
+     "intervalPct": [
+      8.07348319790558,
+      14.081127135962523
+     ],
+     "nominalPct": 9.697110976965394,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    8.07348319790558,
+    14.081127135962523
+   ],
+   "nominalPct": 9.697110976965394
+  },
+  {
+   "variant": "tilt-2p2@collective-shaft",
+   "metric": "whkm",
+   "label": "cruise power W (Wh/km at 17 m/s)",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 222.15262922245228,
+     "var": 231.7296379833211,
+     "deltaW": 9.577008760868836,
+     "deltaPct": 4.311004013046782,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 232.74321092691602,
+     "var": 242.49729173783044,
+     "deltaW": 9.754080810914417,
+     "deltaPct": 4.190919585610309,
+     "shiftPt": -0.12008442743647318
+    },
+    "C": {
+     "ref": 263.4635377265913,
+     "var": 273.41535585945303,
+     "deltaW": 9.951818132861717,
+     "deltaPct": 3.777303766105655,
+     "shiftPt": -0.5337002469411267
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 4.311004013046782,
+     "intervalPct": [
+      2.9634799312213755,
+      7.603831530400133
+     ],
+     "nominalPct": 4.311000636499407,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "B": {
+     "deltaPct": 4.190919585610309,
+     "intervalPct": [
+      2.8433955037849024,
+      7.48374710296366
+     ],
+     "nominalPct": 4.190916209062934,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "C": {
+     "deltaPct": 3.777303766105655,
+     "intervalPct": [
+      2.429779684280249,
+      7.070131283459006
+     ],
+     "nominalPct": 3.77730038955828,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    2.9634799312213755,
+    7.603831530400133
+   ],
+   "nominalPct": 4.311000636499407
+  },
+  {
+   "variant": "tilt-2p2@collective-shaft",
+   "metric": "mission",
+   "label": "reference-mission energy Wh",
+   "better": "low",
+   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "levels": {
+    "A": {
+     "ref": 188.34116378442633,
+     "var": 197.5685001584449,
+     "deltaW": 9.227336374018563,
+     "deltaPct": 4.899266941230174,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 196.28852285631294,
+     "var": 205.6526961546447,
+     "deltaW": 9.364173298331764,
+     "deltaPct": 4.770616825715535,
+     "shiftPt": -0.12865011551463912
+    },
+    "C": {
+     "ref": 219.35512139551048,
+     "var": 228.8685573156376,
+     "deltaW": 9.513435920127108,
+     "deltaPct": 4.337001962663911,
+     "shiftPt": -0.5622649785662626
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": 4.899266941230174,
+     "intervalPct": [
+      3.580569863840284,
+      8.082284077636395
+     ],
+     "nominalPct": 4.899246686333103,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "B": {
+     "deltaPct": 4.770616825715535,
+     "intervalPct": [
+      3.4519197483256447,
+      7.9536339621217556
+     ],
+     "nominalPct": 4.770596570818464,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "C": {
+     "deltaPct": 4.337001962663911,
+     "intervalPct": [
+      3.0183048852740213,
+      7.520019099070132
+     ],
+     "nominalPct": 4.33698170776684,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    3.580569863840284,
+    8.082284077636395
+   ],
+   "nominalPct": 4.899246686333103
+  },
+  {
+   "variant": "tilt-2p2@collective-shaft",
+   "metric": "endurance",
+   "label": "endurance min",
+   "better": "high",
+   "basis": "trim Δ (the verdict basis)",
+   "levels": {
+    "A": {
+     "ref": 65.34266351686007,
+     "var": 60.85779385118963,
+     "deltaW": -4.484869665670438,
+     "deltaPct": -6.863616241344717,
+     "shiftPt": 0
+    },
+    "B": {
+     "ref": 62.32695097041678,
+     "var": 58.114226535882786,
+     "deltaW": -4.212724434533996,
+     "deltaPct": -6.7590735130514386,
+     "shiftPt": 0.10454272829327849
+    },
+    "C": {
+     "ref": 54.94730010265769,
+     "var": 51.43650595369238,
+     "deltaW": -3.51079414896531,
+     "deltaPct": -6.389384268937903,
+     "shiftPt": 0.47423197240681425
+    }
+   },
+   "classes": {
+    "A": {
+     "deltaPct": -6.863616241344717,
+     "intervalPct": [
+      -11.172709537658857,
+      -5.136772167894186
+     ],
+     "nominalPct": -6.863617122412824,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "B": {
+     "deltaPct": -6.7590735130514386,
+     "intervalPct": [
+      -11.068166809365579,
+      -5.032229439600908
+     ],
+     "nominalPct": -6.759074394119546,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    },
+    "C": {
+     "deltaPct": -6.389384268937903,
+     "intervalPct": [
+      -10.698477565252043,
+      -4.662540195487372
+     ],
+     "nominalPct": -6.38938515000601,
+     "verdict": "worse",
+     "floorFirst": "worse"
+    }
+   },
+   "classChangedAt": [],
+   "classChangedAtFloorFirst": [],
+   "intervalPct": [
+    -11.172709537658857,
+    -5.136772167894186
+   ],
+   "nominalPct": -6.863617122412824
+  }
+ ],
+ "summary": [
+  "Largest shift of any Δ: 0.174 pt at level B (0.005 m²), 0.569 pt at level C (0.0121 m²).",
+  "Level B (0.005 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie. After re-evaluating the decision-relevant tail: no class change.",
+  "Level C (0.0121 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie; wingtip-tilt mission worse → small worse. After re-evaluating the decision-relevant tail: wingtip-tilt whkm small worse → tie (trim Δ (PROVISIONAL: the verdict uses the flown Δ)); wingtip-tilt mission worse → small worse (trim Δ (PROVISIONAL: the verdict uses the flown Δ)).",
+  "Tail check wingtip-tilt whkm at level B: re-evaluated interval [+0.013 %, +9.387 %] → small worse (shifted-interval approximation: tie).",
+  "Tail check wingtip-tilt whkm at level C: re-evaluated interval [-0.130 %, +9.014 %] → tie (shifted-interval approximation: tie).",
+  "Tail check wingtip-tilt mission at level C: re-evaluated interval [+0.488 %, +8.997 %] → small worse (shifted-interval approximation: small worse).",
+  "Mission-energy and Wh/km classes here use the trim Δ in place of the flown Δ: provisional until re-run with --verdicts on the final campaign verdicts (a re-run only re-reads the trims; no flights)."
+ ]
+}

@@ -1099,6 +1099,39 @@ Integration review on this tree, before any study flight. Each built design's pa
    - Projection: 16.9 core-h of runs, plus 5.1 core-h for the uncertainty run, plus 0.1 for structures, gives **22.1 core-h**. The budget is 33 core-h.
    - The full campaign runs with `--cuts none`: 5,846 runs, of which 5,409 are flown (`docs/placement-study/campaign/calibration.json`).
 
+### D4. Lead decisions on rule clarifications and tooling, before any final verdict was read (2026-12-24, during the study flights)
+
+Recorded while the campaign was still flying (about 4,700 of 5,652 runs done, no `summary.json` yet). Partial cache data were used only to test the tooling, and no flown result was read to make these decisions. Items 1–8 settle ambiguities that the independent re-implementation of §4.4 (`scripts/placement-verdicts.js`) and its adversarial review found between this plan's text and the frozen generator (`src/analysis/campaign.js`). Each item applies to both tools, so `summary.json` and `results/verdicts.json` agree.
+
+1. **G8 aggregation bug (tooling, aggregation only; no run re-flown).**
+   - The fault: `aggregatePlacement` handed `placementPrimary` the de-duplicated run list, in which a run key shared by two groups is filed under its first group only. The same applied to the ref-asbuilt G8/G9/G12/G6/G5 link rows in `placementSensitivities`.
+   - The effect: the G8 envelope lost its calm cells (filed under G2) and its 6.5 m/s 90° cells (filed under G1), 66 cells in all, so the envelope read null.
+   - The fix: group-filtered selections now use a per-group list (`expandPlacementByGroup`). Strike counts stay on the unique list.
+   - Results are re-aggregated from the run cache. The executors and the cache tag are unchanged.
+2. **"Inconclusive" vs "tie" precedence.** §4.4 does not say which applies when both trigger. Decision: "inconclusive" takes precedence, **except** when both |Δ| and |nominal Δ| are below the 1 % floor. That case is a tie: the frozen generator's `bothTiny` rule, and both readings say no difference can be resolved. The rows where this exemption applies are listed in `results/verdicts.md`, so the literal reading can be checked too.
+3. **An interval that excludes zero on the opposite side of the flown Δ is "inconclusive"** (the generator's rule; §4.4 is silent). With the final `uncertainty.json` this cannot change a verdict once the 1-point test has run.
+4. **G14 two-row agreement (§4.3) applies to a "better" only, as written.** The generator also downgraded a "worse" to "tie" when the tilt-servo counts differ. It no longer does, because downgrading a penalty is not conservative. The exposure row is always shown next to the rate row.
+5. **Envelopes with a missing grid wind or direction are "n/a (incomplete)"** in both tools, not read off a truncated grid. A complete campaign is not expected to have any.
+6. **Requirements (§4.4)** are the static/trim SKY3 statuses of each design (`P0` `reqFail` vs the reference's). Requirement checks made during flown runs are reported for information only.
+7. **Energy means include every completed flown run** (including invalid, limit-violation and model-domain runs), as in the three-design campaign. The counts of each kind are reported next to every energy row.
+8. **Hypothesis size (§4.4 "a size is met when…").** A stated bound such as WB-3's "|Δ| < 1 %" is checked on the measured Δ as well as on the rule's class. A tie whose |Δ| is ≥ 1 % only because its interval includes zero does not meet such a size.
+9. **Skid-gear drag.** The 0.0025 m² gear CdA that every design uses is a *faired-leg* budget: the drawn legs are about 0.0121 m² unfaired, four bare 10 mm legs about 0.005 m². Placement deltas are paired against the same budget, so most of it cancels. `results/gear-sensitivity.md` (steady-state trim at 0.0025 and 0.005 m², no flights) is the bounding check on the cruise, mission and endurance verdicts. Hover power does not depend on gear drag in this model.
+10. **Structures interpretation and tooling** (E11; details and tests in `structures.md` §deviations).
+    - **D-E11-13:** the §5.3 comparative whirl criterion V_wf < 0.75 V_wf,ref is implemented next to the absolute one.
+    - **D-E11-14:** information-only rpm-band rows (transition/cruise trims, spin-down crossings). These are not flags.
+    - **D-E11-15:** flag robustness is tracked for the deflection, twist and wind-up flags. The cross-shaft LC1 rotor download uses the R/2 lever arm.
+    - **D-E11-16:** the hinge-servo basis is the flown 99.9th-percentile moment, against the rated and the hinge-referred (rated × η) torque, both shown. The analytic plan sum is a comparison only.
+    - **D-E11-17:** the wing shear web uses the non-concurrent shear/torque envelope (conservative).
+    - **D-E11-18:** structural orderings use the strict sign test of §4.4. A |Δ| < 2 % is marked for information only; it is not a tie.
+    - **Rubric criterion 9(c)** uses the builder's strike-free back-tilt range as §5.6 defines it. This changes only ref-asbuilt.
+11. **Flown-loads basis (marked post-hoc).** §5.1 LC6 says "all flown runs". The flown-loads tool also gives the basis without group S (the sensitivity/model-form runs, swirl-on among them). That variant was prompted by a partial-data quality check, so it is marked post-hoc. Both bases are reported, and the literal one (all flown runs) decides.
+12. **Factual notes on the frozen campaign.**
+    - Seeds as flown: G7, G9 and G12 on [0, 5], G6 on seed 0 (its plans compose basis flights; each variant flies a verification of the reference plan). Other flown groups use [0, 5, 9]. §4.1's "every flown group [0, 5, 9]" was not what the frozen pre-flight code listed. The report states the seeds as flown.
+    - The S-group 0° clip sensitivity has 11 unique runs, not D2's "12".
+    - `summarizePlacement` drops non-finite draws rather than counting them on the worse side. This has no effect, because all 512 draws are finite for every design. The code is unchanged because it is in the run closure.
+    - When G5 is not flown at V_d, Wh/km falls back to the G5 trim sweep and then the P0 cruise power. This is not exercised.
+13. **Figures** (tooling). Wing saddles and tilt posts are drawn by the UI mesh rule; they are not builder parts. The strike clearance curve is the minimum over [δ, 0] and stops at contact. `uncertainty-deltas-secondary.svg` (cold endurance, T/W, balanced T/W, MTOW) was added.
+
 ## Review changes (adversarial review, 2026-12-23, before any study flight)
 
 Pre-review copy: `/tmp/claude-0/s/457721941625/scratchpad/placement/review/PLAN.before-review.md` (scratch). All checks were run on a copied tree (`review/snap`, `review/snapx`); nothing in the repository was changed except this file.

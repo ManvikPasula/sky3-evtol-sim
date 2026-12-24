@@ -28,12 +28,12 @@
  * (body + model.cgDatum, the frame of the preset parameters). Forces in the load cases are written "up positive".
  */
 import { G0, DEG, rodrigues } from '../core/math.js';
-import { makeTrimContext, trimHover, fwTrim, evaluateTrim } from './trim.js';
+import { makeTrimContext, trimHover, fwTrim, evaluateTrim, bestTrimAt } from './trim.js';
 import { staticThrustToWeight } from './performance.js';
 import { estimateStaticThrust } from '../vehicle/builder.js';
 
 export const STRUCTURES_LABEL = 'PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)';
-export const STRUCTURES_VERSION = 'e11-1';
+export const STRUCTURES_VERSION = 'e11-2';
 
 // ------------------------------------------------------------------------------------------------ 1. constants
 /** Materials (PLAN §5.2, fixed). G and ρ of the ±45° glass, ρ of the caps and Al are stated assumptions (not in §5.2). */
@@ -287,6 +287,9 @@ function materials(perturb = {}) {
  * Simulator quantities used by the load cases (computed once per design; plain JSON so it can be cached):
  * static thrust per rotor at 15 °C / full SOC (LC1) and the moment-balanced factor, hover shares, hover / max rpm,
  * wing and tail strip loads at the 17 m/s cruise trim (LC2 shape), V_max level (V_D), rotor torque/thrust ratio.
+ * rpmBands (reported beside the pre-registered hover-to-max 1P / 2P check, never counted as a §5.3 flag): the trim rpm
+ * of every rotor through the transition (best trim at 2–10 m/s), in the cruise configuration from the lowest feasible
+ * fixed-wing speed up to V_max level, and the rotors stopped in cruise (they spin down through every lower frequency).
  */
 export function structuresInputs(model, o = {}) {
   const tempC = o.tempC ?? LOADS.tempC, soc = o.soc ?? LOADS.soc;
@@ -311,6 +314,7 @@ export function structuresInputs(model, o = {}) {
   // V_max level by bisection on the trim (V_D = 1.25 V_max, PLAN §5.1; G5 flown speeds replace it when available)
   let lo = LOADS.VC, hi = 50, warm = fw?.warm;
   for (let k = 0; k < 9; k++) { const mid = 0.5 * (lo + hi); const r = fwTrim(ctx, mid, { warm }); if (r && r.feasible) { lo = mid; warm = r.warm; } else hi = mid; }
+  const rpmBands = rpmBandsOf(ctx, model, fw, fwTrim(ctx, lo, { warm }), lo, hv);
   const Vbus = model.derived?.twBusVoltage;
   const qRatio = model.rotors.map((r) => { const e = estimateStaticThrust(r, ctx.rho, { Vbus }); return e.T > 0 ? e.Qm / e.T : 0; });
   return {
@@ -318,8 +322,28 @@ export function structuresInputs(model, o = {}) {
     thrustMaxN: tw.perRotorN.slice(), twMax: tw.tw, twBalanced: tw.twBalanced, hoverSharesN: (model.derived?.hoverShares || []).slice(),
     rpmHover: (hv?.rpm || []).slice(), rpmMax: (hv?.rpmMax || []).slice(), hoverFeasible: !!hv?.feasible,
     cruiseFeasible: !!fw?.feasible, cruiseThrustN: (fw?.thrust || []).slice(), strips, tailStrips: tail,
-    vMaxLevel: lo, qRatio,
+    vMaxLevel: lo, qRatio, rpmBands,
   };
+}
+
+/** Trim rpm bands through the transition and in cruise (see structuresInputs). Plain JSON. */
+function rpmBandsOf(ctx, model, fwC, fwMax, vMax, hv) {
+  const n = model.rotors.length;
+  const transition = [], cruise = [];
+  for (const V of [2, 4, 6, 8, 10, 12, 14]) {
+    const b = bestTrimAt(ctx, V);
+    const t = b.best;
+    if (!t || !t.feasible) continue;
+    (t.modeLabel === 'fw' ? cruise : transition).push({ V, rpm: t.rpm.slice(), mode: t.modeLabel });
+  }
+  for (const [V, t] of [[LOADS.VC, fwC], [vMax, fwMax]]) if (t && t.feasible) cruise.push({ V, rpm: t.rpm.slice(), mode: 'fw' });
+  const range = (list, i) => { const v = list.map((q) => q.rpm[i]).filter((x) => x > 1); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
+  const rotors = model.rotors.map((r, i) => {
+    const tr = range(transition, i), cr = range(cruise, i);
+    const stopped = cruise.length > 0 && cruise.every((q) => !(q.rpm[i] > 1));
+    return { name: r.name, transition: tr, cruise: cr, stoppedInCruise: stopped, hover: hv?.rpm?.[i] ?? null, max: hv?.rpmMax?.[i] ?? null };
+  });
+  return { speedsTransition: transition.map((q) => q.V), speedsCruise: cruise.map((q) => q.V), rotors, n };
 }
 
 // ------------------------------------------------------------------------------------------------ 4. geometry extraction
@@ -795,9 +819,14 @@ export function analyzeStructures(model, inputs, opts = {}) {
       const sec = tubeSection(D, wall), M = m.rollWrapped;
       const Mb = (n) => n * G0 * (centre * Ls / 4 + distrib * Ls / 8);
       const qW = rotors.filter((r) => r.tilting && r.servo === shaft.servo).map((r) => Tmax[r.i] / (Math.PI * r.R * r.R));
-      const download = qW.length ? 1.2 * (shaft.chord || D) * Math.min(...rotors.filter((r) => r.servo === shaft.servo).map((r) => r.R)) * Math.max(...qW) : 0;
+      const Rw = Math.min(...rotors.filter((r) => r.servo === shaft.servo).map((r) => r.R));
+      const download = qW.length ? 1.2 * (shaft.chord || D) * Rw * Math.max(...qW) : 0;
+      // the shaft is simply supported at the hinges (Mb above: PL/4, wL²/8); the slipstream washes a length R inboard of
+      // each support, so the two symmetric downloads act at a = R/2 from the supports and add F·a at mid-span
+      // (e11-1 used F·(L/2 − 0.1), the cantilever-from-centre arm: conservative by ≈ ×3, never governing)
+      const aW = Math.min(Rw / 2, Ls / 2);
       const cases = [
-        { lc: 'LC1', M: Mb(n1) + download * (Ls / 2 - 0.1), T: Mhalf },
+        { lc: 'LC1', M: Mb(n1) + download * aW, T: Mhalf },
         { lc: 'LC2', M: Mb(n2), T: Mhalf },
         { lc: 'LC3', M: Mb(nL), T: 0 },
         { lc: 'LC5a', M: Mb(LOADS.transportG), T: 0 },
@@ -805,7 +834,7 @@ export function analyzeStructures(model, inputs, opts = {}) {
       const gov = cases.reduce((a, b) => (b.mos < a.mos ? b : a));
       const GJ = M.G * sec.J;
       const windup = (Mdiff * (Ls / 2)) / GJ / DEG;
-      return { D, wall, sec, cases, gov, GJ, windupDeg: windup, massKg: M.rho * sec.A * (Ls + 0.04) };
+      return { D, wall, sec, cases, gov, GJ, windupDeg: windup, massKg: M.rho * sec.A * (Ls + 0.04), downloadN: download, downloadArm: aW };
     };
     const base = evalShaft(shaft.D, shaft.wall);
     let pick = base;
@@ -820,7 +849,7 @@ export function analyzeStructures(model, inputs, opts = {}) {
     }
     shaftRes = {
       span: Ls, D: shaft.D, wall: shaft.wall, material: 'rollWrapped', MdiffNm: Mdiff, MhalfNm: Mhalf,
-      built: { mos: base.gov.mos, gov: base.gov.lc, windupDeg: base.windupDeg, GJ: base.GJ, massKg: base.massKg },
+      built: { mos: base.gov.mos, gov: base.gov.lc, windupDeg: base.windupDeg, GJ: base.GJ, massKg: base.massKg, downloadN: base.downloadN, downloadArm: base.downloadArm, cases: base.cases.map(({ lc, M, T, mos }) => ({ lc, M, T, mos })) },
       sizedD: pick.D, sizedWall: pick.wall, sized: { mos: pick.gov.mos, gov: pick.gov.lc, windupDeg: pick.windupDeg, GJ: pick.GJ, massKg: pick.massKg },
       windupOk: base.windupDeg <= ASSUMPTIONS.windupMaxDeg, dMassKg: pick.massKg - base.massKg,
       fairingNote: pick.D > (p.rotors?.tilt?.crossShaft?.fairingThickness ?? 0) - 0.003 ? `fairing thickness ${(1000 * (p.rotors?.tilt?.crossShaft?.fairingThickness ?? 0)).toFixed(0)} mm does not enclose a Ø${(1000 * pick.D).toFixed(0)} mm shaft` : null,
@@ -857,6 +886,9 @@ export function analyzeStructures(model, inputs, opts = {}) {
 
   // ---------------------------------------------------------------- whirl flutter screen (tilting rotors)
   const kServo = ASSUMPTIONS.servoK * (perturb.servoK ?? 1);
+  // PLAN §5.3 flags V_wf < 1.5 V_D OR V_wf < 0.75 V_wf,ref. The reference value is the (same-perturbation) reference
+  // design's minimum; opts.refVwf overrides it (the perturbation loop passes the perturbed reference), null disables it.
+  const refVwf = 'refVwf' in opts ? opts.refVwf : opts.ref?.summary?.VwfMin ?? null;
   const whirl = rotors.filter((r) => r.tilting).map((r) => {
     const pr = r.piece ? pieceById(r.piece) : null;
     const h = hinge.find((q) => q.i === r.i);
@@ -868,7 +900,8 @@ export function analyzeStructures(model, inputs, opts = {}) {
     const kShaft = sh && shaftRes ? (mat.rollWrapped.G * tubeSection(shaftRes.sizedD, shaftRes.sizedWall).J) / (shaftRes.span / 2) : null;
     const K = seriesK(kArm, h?.kPost, kWing, kShaft);
     const w0 = whirlScreen(K, r.R), wS = whirlScreen(seriesK(K, kServo), r.R), wA = whirlScreen(seriesK(kArm, h?.kPost, kWingAll, kShaft), r.R);
-    return { rotor: r.name, K, kArm, kPost: h?.kPost ?? null, kWing, kShaft, Vwf: w0.V, VwfServo: wS.V, VwfWingAll: wA.V, VD, flag: w0.V < 1.5 * VD };
+    const flagAbs = w0.V < 1.5 * VD, flagRel = refVwf > 0 ? w0.V < 0.75 * refVwf : false;
+    return { rotor: r.name, K, kArm, kPost: h?.kPost ?? null, kWing, kShaft, Vwf: w0.V, VwfServo: wS.V, VwfWingAll: wA.V, VD, refVwf, flagAbs, flagRel, flag: flagAbs || flagRel };
   });
 
   // ---------------------------------------------------------------- modes vs 1P / 2P and the control bandwidth
@@ -879,11 +912,24 @@ export function analyzeStructures(model, inputs, opts = {}) {
     for (const [k, mult] of [['1P', 1], ['2P', 2]]) { const lo = b[0] * mult * (1 - B), hi = b[1] * mult * (1 + B); if (f >= lo && f <= hi) hits.push(`${k} ${model.rotors[i].name}`); }
     return hits;
   };
+  // beside the pre-registered hover-to-max band: transition and cruise trim rpm (inputs.rpmBands; information only, not
+  // a §5.3 flag, not counted in resonanceFlags). Rotors stopped in cruise spin down through every lower frequency.
+  const nearExt = (f, i) => {
+    const rb = inputs.rpmBands?.rotors?.[i], B = ASSUMPTIONS.resonanceBand, hits = [];
+    if (!rb) return hits;
+    for (const [phase, rg] of [['transition', rb.transition], ['cruise', rb.cruise]]) {
+      if (!rg) continue;
+      for (const [k, mult] of [['1P', 1], ['2P', 2]]) { const lo = (rg[0] / 60) * mult * (1 - B), hi = (rg[1] / 60) * mult * (1 + B); if (f >= lo && f <= hi) hits.push(`${k} ${model.rotors[i].name} ${phase}`); }
+    }
+    return hits;
+  };
   const modes = [];
   const addMode = (member, kind, f, rotorIdx) => {
     if (!Number.isFinite(f)) return;
     const res = rotorIdx.flatMap((i) => near(f, i));
-    modes.push({ member, kind, f, resonance: res.length ? [...new Set(res)] : null, coupling: f < ASSUMPTIONS.couplingCrit * fCtrl ? 'critical' : f < ASSUMPTIONS.couplingWarn * fCtrl ? 'warning' : null });
+    const ext = rotorIdx.flatMap((i) => nearExt(f, i)).filter((h) => !res.some((q) => h.startsWith(q)));
+    const spinDown = rotorIdx.filter((i) => inputs.rpmBands?.rotors?.[i]?.stoppedInCruise && f <= (2 * (inputs.rpmBands.rotors[i].hover || 0) / 60) * (1 + ASSUMPTIONS.resonanceBand)).map((i) => model.rotors[i].name);
+    modes.push({ member, kind, f, resonance: res.length ? [...new Set(res)] : null, extended: ext.length ? [...new Set(ext)] : null, spinDownCrossing: spinDown.length ? spinDown : null, coupling: f < ASSUMPTIONS.couplingCrit * fCtrl ? 'critical' : f < ASSUMPTIONS.couplingWarn * fCtrl ? 'warning' : null });
   };
   const allIdx = model.rotors.map((_, i) => i);
   // rotor-carrying members (PLAN §5.3) on the right side (symmetric), against their own rotors' bands; the wing against all
@@ -934,7 +980,8 @@ export function analyzeStructures(model, inputs, opts = {}) {
     // of those, the ones within 2 % of zero (the as-built wing is the reference-sized spar, which has zero margin by construction)
     failsMarginal: memberMoS.filter((q) => q.mosBuilt < 0 && q.mosBuilt >= -0.02).length,
     resonanceFlags: modes.filter((q) => q.resonance).length, couplingFlags: modes.filter((q) => q.coupling).length,
-    whirlFlags: whirl.filter((q) => q.flag).length,
+    extendedBandHits: modes.filter((q) => q.extended).length,
+    whirlFlags: whirl.filter((q) => q.flag).length, whirlFlagsAbs: whirl.filter((q) => q.flagAbs).length, whirlFlagsRel: whirl.filter((q) => q.flagRel).length,
     windupFail: shaftRes ? !shaftRes.windupOk : false,
     maxDeflRatio: Math.max(0, ...deflChecks.map((d) => Math.max(d.ratioL, d.ratioClear ?? 0))),
     deflectionFlags: deflChecks.filter((d) => d.ratioL > 1 || (d.ratioClear ?? 0) > 1 || d.misalignDeg > ASSUMPTIONS.misalignLimitDeg).length + (tipTwistLC1 > ASSUMPTIONS.twistLimitDeg ? 1 : 0),
@@ -1190,7 +1237,10 @@ export function rubricProxies(model, res, bom) {
   }
   const groundMm = Math.round(1000 * (model.derived?.propClearance?.minGround ?? 0));
   const tiltG = Object.values(p.rotors).find((g) => g.tilt);
-  const backTiltDeg = tiltG ? Math.max(0, -(tiltG.tilt.min ?? 0) / DEG) : 0;
+  // criterion 9(c) is the E4 *strike-free* back-tilt range (PLAN §5.6): the flown servo minimum, limited by the 10 mm strike
+  // angle where a design flies past it (only the unclipped ref-asbuilt does: flown −20°, strike-free −15°)
+  const sfLo = (model.derived?.propClearance?.tilt?.servos || []).map((q) => q.strikeFreeRange?.[0]).filter(Number.isFinite);
+  const backTiltDeg = sfLo.length ? Math.max(0, -Math.max(...sfLo)) : tiltG ? Math.max(0, -(tiltG.tilt.min ?? 0) / DEG) : 0;
   const shaftPart = model.geometry.parts.find((q) => q.role === 'crossShaft');
   const exposedMech = shaftPart && shaftPart.start[0] + cg[0] > xNose ? 1 : 0;     // a mechanism spanning the centreline ahead of the nose
   const crash = { discsBeyond: beyond, groundMm, backTiltDeg: Math.round(backTiltDeg * 10) / 10, sumML: res.summary.sumML, exposedMech };

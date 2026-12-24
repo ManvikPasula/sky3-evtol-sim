@@ -198,6 +198,58 @@ test('a wingtip-tilt design needs a heavier wing (wingFactor > 1) and is whirl-f
   assert.ok(soft.summary.tipTwistLC1Deg > 1.9 * r.summary.tipTwistLC1Deg);
 });
 
+test('whirl flag: absolute (V_wf < 1.5 V_D) and comparative (V_wf < 0.75 V_wf,ref, PLAN §5.3) criteria', () => {
+  // the reference has no comparative flag against itself; an artificially high reference speed triggers it
+  for (const w of rRef.whirl) { assert.equal(w.flagAbs, false); assert.equal(w.flagRel, false); assert.equal(w.flag, false); }
+  const high = analyzeStructures(mRef, inRef, { ref: rRef, fixed: rRef, refVwf: 2 * rRef.summary.VwfMin });
+  assert.ok(high.whirl.every((w) => w.flagRel && !w.flagAbs && w.flag), 'comparative drop flags without the absolute criterion');
+  assert.equal(high.summary.whirlFlags, high.whirl.length);
+  assert.equal(high.summary.whirlFlagsRel, high.whirl.length);
+  assert.equal(high.summary.whirlFlagsAbs, 0);
+  const off = analyzeStructures(mRef, inRef, { ref: rRef, fixed: rRef, refVwf: null });
+  assert.equal(off.summary.whirlFlags, 0);
+});
+
+test('rpm bands: transition and cruise trim rpm beside the pre-registered hover-to-max band (information only)', () => {
+  const rb = inRef.rpmBands;
+  assert.ok(rb && rb.rotors.length === mRef.rotors.length);
+  for (const [i, r] of mRef.rotors.entries()) {
+    const b = rb.rotors[i];
+    assert.ok(b.transition && b.transition[0] > 0 && b.transition[1] <= inRef.rpmMax[i] + 1, `${r.name} transition ${b.transition}`);
+    if (r.tiltServo >= 0) {
+      // the tilt rotors run in cruise: lower rpm than hover at the slow end, above the static maximum at V_max (unloaded prop)
+      assert.equal(b.stoppedInCruise, false);
+      assert.ok(b.cruise[0] < inRef.rpmHover[i] && b.cruise[1] > b.cruise[0], `${r.name} cruise ${b.cruise}`);
+    } else {
+      assert.equal(b.stoppedInCruise, true, `${r.name} stops in cruise`);
+      assert.equal(b.cruise, null);
+    }
+  }
+  // the extended bands never change the pre-registered resonance count
+  assert.equal(rRef.summary.resonanceFlags, rRef.modes.filter((q) => q.resonance).length);
+  assert.ok(rRef.modes.every((q) => !q.extended || !q.resonance || q.extended.every((h) => !q.resonance.some((x) => h.startsWith(x)))));
+});
+
+test('cross-shaft LC1: the slipstream download acts at R/2 from the simply supported ends (F·R/2 at mid-span)', () => {
+  const m = buildVehicle(getPreset('tilt-2p2@collective-shaft'));
+  const inp = structuresInputs(m);
+  const r = analyzeStructures(m, inp, { ref: rRef });
+  const sh = r.shaft;
+  assert.ok(sh && sh.built.cases.length === 4);
+  const tilt = m.rotors.map((q, i) => ({ q, i })).filter(({ q }) => q.tiltServo >= 0);
+  const R = Math.min(...tilt.map(({ q }) => q.R));
+  const qw = Math.max(...tilt.map(({ i }) => inp.thrustMaxN[i] / (Math.PI * R * R)));
+  const chord = m.geometry.parts.find((p) => p.role === 'crossShaft')?.chord;
+  close(sh.built.downloadN, 1.2 * chord * R * qw, 1e-9, 'download');
+  close(sh.built.downloadArm, R / 2, 1e-9, 'arm');
+  // LC1 minus the inertia part scaled from LC5a (same mass distribution, n1 vs 3 g) = F·R/2
+  const c = Object.fromEntries(sh.built.cases.map((x) => [x.lc, x]));
+  close(c.LC1.M - (c.LC5a.M * r.conditions.n1) / LOADS.transportG, sh.built.downloadN * R / 2, 1e-9, 'LC1 download moment');
+  // the Ø16 × 3 roll-wrapped shaft passes strength; wind-up just inside the 0.5° limit (PLAN D2 item 3)
+  assert.ok(sh.built.mos > 0);
+  assert.ok(sh.built.windupDeg < ASSUMPTIONS.windupMaxDeg && sh.built.windupDeg > 0.45, `wind-up ${sh.built.windupDeg}`);
+});
+
 test('rubric: weights sum to 100, reference = 50, 22 weight perturbations', () => {
   assert.equal(RUBRIC.reduce((s, q) => s + q.weight, 0), 100);
   const bom = buildBOM(mRef, rRef);
@@ -210,4 +262,8 @@ test('rubric: weights sum to 100, reference = 50, 22 weight perturbations', () =
   const ws = rubricWeightSensitivity(scored, 'ref');
   assert.equal(ws.perturbations.length, 22);
   assert.equal(ws.byDesign.copy.verdict, 'tie');
+  // criterion 9(c) is the E4 strike-free back-tilt range: the unclipped ref-asbuilt flies to −20° but strikes at −16°
+  assert.equal(px.crash.backTiltDeg, 15);
+  const mA = buildVehicle(getPreset('tilt-2p2@ref-asbuilt'));
+  assert.equal(rubricProxies(mA, rRef, buildBOM(mA, rRef)).crash.backTiltDeg, 15);
 });
