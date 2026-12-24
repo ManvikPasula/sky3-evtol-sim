@@ -1,0 +1,71 @@
+{
+ "runs": 93,
+ "wallS": 958.31,
+ "simS": 10031.987999995163,
+ "setupS": 0.6,
+ "coreSPerSimS": 0.08996322563388584,
+ "sPerRun": 10.304408602150538,
+ "realTimeFactor": 10.468416274478157,
+ "estimatorRatio": 1.0361396281699866,
+ "cached": 0,
+ "generated": "2026-12-24T09:34:59.190Z",
+ "versionTag": "placement-1-9808d15b1863-10d0fb22",
+ "workers": 3,
+ "loadavg": "2.88 2.43 2.15",
+ "cpus": 4,
+ "quick": false,
+ "projection": {
+  "coreH": 22.111458820931237,
+  "fits": true,
+  "cuts": [],
+  "steps": [
+   {
+    "cut": null,
+    "label": "no cut",
+    "runs": 5846,
+    "flown": 5409,
+    "coreH": 22.111458820931237
+   },
+   {
+    "cut": 1,
+    "label": "G11 reduced to the model-mismatch items (sensor-quality items dropped)",
+    "runs": 5703,
+    "flown": 5266,
+    "coreH": 21.654677464234855,
+    "applied": false
+   },
+   {
+    "cut": 2,
+    "label": "G7 reduced to the hot-high (40 °C, 3000 m) and cold (−10 °C, 0 m) corners",
+    "runs": 5571,
+    "flown": 5134,
+    "coreH": 21.286319045544474,
+    "applied": false
+   },
+   {
+    "cut": 3,
+    "label": "G9 headings halved: 0° and 90° kept (the plan's \"8 → 4\" assumed 8 headings; campaign G9 flies 3)",
+    "runs": 5197,
+    "flown": 4760,
+    "coreH": 20.336098654774602,
+    "applied": false
+   },
+   {
+    "cut": 4,
+    "label": "G2 analytic only (flown runs dropped)",
+    "runs": 5032,
+    "flown": 4595,
+    "coreH": 19.875650631411485,
+    "applied": false
+   },
+   {
+    "cut": 5,
+    "label": "G14 slow-servo cases dropped (surface servo-slow and tilt servo-slow)",
+    "runs": 4867,
+    "flown": 4430,
+    "coreH": 19.41520260804851,
+    "applied": false
+   }
+  ]
+ }
+}

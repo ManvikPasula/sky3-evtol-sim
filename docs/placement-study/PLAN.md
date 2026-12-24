@@ -1095,6 +1095,9 @@ Integration review on this tree, before any study flight. Each built design's pa
    3. The paired uncertainty run (scope `placement`, 512 draws, seed 26) runs next to it on spare cores.
 
    The code is committed on branch `placement-study` before the first study flight. That commit is the frozen pre-flight state.
+3. **Calibration result (§4.7): no cuts.** The reference's G8 group flew 93 runs at 10.3 s per run, 0.0900 core-s per simulated second. That is 1.04× the static estimator, with load average 2.9.
+   - Projection: 16.9 core-h of runs, plus 5.1 core-h for the uncertainty run, plus 0.1 for structures, gives **22.1 core-h**. The budget is 33 core-h.
+   - The full campaign runs with `--cuts none`: 5,846 runs, of which 5,409 are flown (`docs/placement-study/campaign/calibration.json`).
 
 ## Review changes (adversarial review, 2026-12-23, before any study flight)
 
