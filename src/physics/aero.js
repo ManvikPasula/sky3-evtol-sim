@@ -158,7 +158,10 @@
 //     ±180° (research §1.6 suggests ≈ 0.75 C_Lα with a separate attached reversed-flow sigmoid).
 //   * ctx.washAt(r, element.washFrom, element) is called with the surface's / body's washFrom selector (wake-selector
 //     contract, rotor.js resolveWashSelector: 'all' | 'none' | [ids/names/'own'] | { exclude: [...] }) and the element
-//     itself (for 'own' = element.rotor); washFrom === 'none' skips the call. A falsy return = no wash.
+//     itself (for 'own' = element.rotor); washFrom === 'none' skips the call. A falsy return = no wash. Surface strips
+//     pass a 4th argument, the strip's half-span vector (placement-study E10: the optional slipstream-swirl term of rotor.js
+//     applies to lifting-surface strips only, averaged over the strip span, never to drag bodies; callbacks that ignore
+//     the argument are unaffected).
 //   * ctx.servoRate (optional, rad/s per servo) adds the hinge velocity of tilting strips / attached bodies (F06).
 //   * ctx.hingeM (optional Float64Array(3·nServos)): the aerodynamic moment of every tilting surface / attached body about
 //     its own pivot is ADDED to hingeM[3j..3j+2] (j = its tilt servo) for the hinge-moment / servo-load model (F22).
@@ -498,6 +501,7 @@ let scrMixed = new Uint8Array(64);     // 1 if flaps of different τ are active 
 const COEF = { CL: 0, CD: 0, Cm: 0, sigma: 0, sigmaStatic: 0, att0: 1 };
 const ZERO3 = [0, 0, 0];
 const RP = [0, 0, 0];                  // scratch point passed to washAt (callee must not retain it)
+const SPAN = [0, 0, 0];                // scratch strip half-span vector passed to washAt (E10 swirl; not retained)
 
 /**
  * Aerodynamic force and moment of one Surface (body frame, moment about the CG).
@@ -627,7 +631,10 @@ export function surfaceForces(surface, ctx, details, out) {
     let wwx = 0, wwy = 0, wwz = 0;
     if (washAt) {
       RP[0] = rx; RP[1] = ry; RP[2] = rz;
-      const ww = washAt(RP, washFrom, surface);
+      // 4th arg: a lifting-surface strip, its half-span vector (E10 slipstream swirl, averaged over the strip; if enabled)
+      const hs = st.span > 0 ? 0.5 * st.span : 0;
+      SPAN[0] = hs * y0; SPAN[1] = hs * y1; SPAN[2] = hs * y2;
+      const ww = washAt(RP, washFrom, surface, hs > 0 ? SPAN : true);
       if (ww) { wwx = ww[0]; wwy = ww[1]; wwz = ww[2]; }
     }
     // the strip's own hinge motion is not free stream: added with the wash, after the downwash rotation

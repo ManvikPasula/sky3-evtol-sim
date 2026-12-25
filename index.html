@@ -28,9 +28,14 @@
     <div class="preset-picker">
       <label for="preset-select" class="muted small">Design</label>
       <select id="preset-select" class="select"></select>
-      <button id="btn-gallery" class="btn icon" title="Browse configuration presets" aria-label="Browse configuration presets">
+      <button id="btn-gallery" class="btn icon" title="Browse configuration presets and tilt-2p2 motor placements" aria-label="Browse configuration presets">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" fill="currentColor"/></svg>
       </button>
+    </div>
+    <div id="placement-picker" class="preset-picker placement-picker" hidden>
+      <label for="placement-select" class="muted small">Motor placement</label>
+      <select id="placement-select" class="select" title="tilt-2p2 motor-placement study: the Reference and 10 variants (P = performance, M = manufacturing). Loads an editable starting point."></select>
+      <span id="placement-mod" class="badge badge-mod" hidden>modified</span>
     </div>
     <span id="chip-physics" class="chip">Physics</span>
     <span id="chip-scene" class="chip">Scene</span>
@@ -84,6 +89,7 @@
       <div class="side-scroll">
         <section data-lpane="vehicle">
           <div id="preset-brief" class="panel brief"></div>
+          <div id="placement-panel" class="panel placement-panel" hidden></div>
           <div class="panel"><div class="panel-title">Derived metrics</div><div id="derived"></div></div>
           <div class="panel params-panel"><div class="panel-title">Parameters</div><div id="params"></div></div>
         </section>
@@ -135,11 +141,11 @@
         <section>
           <h3>Workflow</h3>
           <ol>
-            <li>Pick a <b>design</b> (top bar, or ▦ for the preset cards). Edit any parameter in the <b>Vehicle</b> tab. Derived metrics update live.</li>
+            <li>Pick a <b>design</b> (top bar, or ▦ for the preset cards). With the 2+2 tilt-rotor, the <b>Motor placement</b> selector loads the study Reference or one of 10 placement variants (P = performance, M = manufacturing) as an editable starting point. Edit any parameter in the <b>Vehicle</b> tab. Derived metrics update live.</li>
             <li>Set the <b>environment</b> (temperature −10…40 °C, wind, turbulence, discrete gust) and the <b>mission</b>.</li>
             <li>Press <b>Run Mission</b>. Use <b>Speed</b> for time acceleration. The bottom charts, phase/energy table and events log fill in as it flies.</li>
             <li>Open <b>Analysis &amp; Trade Study</b> for the power-required curve, the transition corridor, the scored comparison of all presets and the SKY3 requirement checklist.</li>
-            <li>Export the 50 Hz telemetry (<b>CSV</b>) or parameters and summary (<b>JSON</b>).</li>
+            <li>Export the 50 Hz telemetry (<b>CSV</b>) or the run summary (<b>JSON</b>). The parameter panel's <b>Export</b> / <b>Import</b> save and restore the design (preset, motor placement and every edit). The address bar keeps the preset and placement (<code>#preset=tilt-2p2&amp;placement=…</code>).</li>
           </ol>
         </section>
         <section>

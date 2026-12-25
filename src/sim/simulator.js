@@ -785,7 +785,7 @@ export class Simulator {
     for (let j = 0; j < this._plantServos0.length; j++) this.plantModel.servos[j] = this._plantServos0[j];
     this.faults = this.faultSpecs.map((f) => ({
       ...f, fired: false, tFail: null, phaseAtFail: null, modeAtFail: null, altAtFail: null, airspeedAtFail: null,
-      ...(f.servo != null ? { posAtFail: null, cmdAtFail: null, maxCmdErr: 0, floatTarget: null } : {}),
+      ...(f.servo != null ? { posAtFail: null, cmdAtFail: null, maxCmdErr: 0, floatTarget: null, jamPos: null } : {}),
     }));
     this._failedRotors = [];
     this._servoFaults = [];   // fired servo faults (commanded-vs-achieved tracking; 'servo-float' command override)
@@ -1056,11 +1056,13 @@ export class Simulator {
     const pos = this.state.servo[j];
     this.plantModel.servos[j] = faultedServo(this.plantModel.servos[j], f, pos);
     f.fired = true; f.tFail = t; f.posAtFail = pos;
+    // jam position (E6 offset jam: onset + offset clamped to the travel; plain jam: the onset position)
+    if (f.kind === 'servo-jam') f.jamPos = this.plantModel.servos[j].jamPos ?? pos;
     f.cmdAtFail = this.cmd && this.cmd.servoCmd ? this.cmd.servoCmd[j] : null;
     f.phaseAtFail = this.curPhase ? this.curPhase.name : PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode;
     f.modeAtFail = this.ctrl.mode; f.altAtFail = -this.state.pos[2]; f.airspeedAtFail = this.lastEval ? this.lastEval.airspeed : null;
     this._servoFaults.push(f);
-    this.events.push({ t, type: 'fault', servo: j, name: role.name, role: role.role, side: role.side, kind: f.kind, rateFrac: f.rateFrac ?? null, posDeg: pos / DEG, phase: f.phaseAtFail });
+    this.events.push({ t, type: 'fault', servo: j, name: role.name, role: role.role, side: role.side, kind: f.kind, rateFrac: f.rateFrac ?? null, posDeg: pos / DEG, ...(f.kind === 'servo-jam' ? { jamDeg: f.jamPos / DEG } : {}), phase: f.phaseAtFail });
   }
 
   /**
@@ -2016,6 +2018,7 @@ export class Simulator {
             phaseAtFail: f.phaseAtFail, modeAtFail: f.modeAtFail, altAtFail: f.altAtFail, airspeedAtFail: f.airspeedAtFail,
             posAtFailDeg: d(f.posAtFail), cmdAtFailDeg: d(f.cmdAtFail), maxCmdErrDeg: f.fired ? f.maxCmdErr / DEG : null,
             ...(f.kind === 'servo-float' ? { floatRatio: f.floatRatio, floatTargetDeg: d(f.floatTarget) } : {}),
+            ...(f.kind === 'servo-jam' ? { offsetDeg: d(f.offset ?? 0), jamPosDeg: d(f.jamPos ?? null) } : {}),
           };
         }
         const r = this.rotorRoles[f.rotor];

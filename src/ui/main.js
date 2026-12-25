@@ -27,9 +27,13 @@ import {
   fmt, fmtTime, framesToCSV, parseHash, buildHash, hashString, createPhaseAccumulator, describeEvent, DASH,
 } from './format.js';
 import * as P from './panels.js';
-import { createAnalysisView } from './analysisView.js';
+import { createAnalysisView, loadBackend } from './analysisView.js';
 import * as mock from './mock.js';
 import { phaseColor } from './plots.js';
+import {
+  makePlacementApi, resolveDesign, splitDesignId, designId, designDocument, designJSON, parseDesignImport,
+  mergeImportedParams, compareEntry, diffCount, topViewSvg,
+} from './placementUi.js';
 
 const $ = (sel) => document.querySelector(sel);
 /** Display factor of the 3-D control-surface deflections (scene.SURFACE_EXAGGERATION when the 'surfx' toggle is on). */
@@ -43,6 +47,8 @@ const app = {
   mods: {}, status: {},
   presets: [], schema: [], buildVehicle: null, Simulator: null, missionTypes: null, getPreset: null,
   presetId: null, presetParams: null, params: null, model: null, modelKind: 'mock',
+  // motor-placement study (PLAN.md §6): registry view (null without the real vehicle modules) and the loaded placement
+  placementApi: null, placement: null,
   sim: null, simKind: 'mock', simError: null,
   env: P.store.get('env', P.DEFAULT_UI_ENV), mission: P.store.get('mission', P.DEFAULT_UI_MISSION),
   running: false, speed: P.store.get('speed', 1), uiMode: 'auto',
@@ -70,19 +76,24 @@ async function tryImport(name, load) {
 }
 
 async function loadModules() {
-  const [presets, schema, builder, simulator, mission, scene, hud] = await Promise.all([
+  const [presets, schema, builder, simulator, mission, scene, hud, placements] = await Promise.all([
     tryImport('presets', () => import('../vehicle/presets.js')), tryImport('schema', () => import('../vehicle/schema.js')), tryImport('builder', () => import('../vehicle/builder.js')),
     tryImport('simulator', () => import('../sim/simulator.js')), tryImport('mission', () => import('../sim/mission.js')),
     tryImport('scene', () => import('./scene.js')), tryImport('hud', () => import('./hud.js')),
+    tryImport('placements', () => import('../vehicle/placements.js')),
   ]);
   if (presets && Array.isArray(presets.PRESETS) && presets.PRESETS.length) {
     app.presets = presets.PRESETS;
     const find = (id) => JSON.parse(JSON.stringify(app.presets.find((p) => p.id === id) || app.presets.find((p) => p.recommended) || app.presets[0]));
     app.getPreset = (id) => {
-      if (presets.getPreset && app.presets.some((p) => p.id === id)) { try { return presets.getPreset(id); } catch { /* fall through */ } }
-      return find(id);
+      // 'tilt-2p2@<placement>' → the placement design (src/vehicle/placements.js through presets.getPreset)
+      const { base, placement } = splitDesignId(id);
+      if (placement && app.placementApi && base === app.placementApi.base) { try { return presets.getPreset(id); } catch { /* fall through */ } }
+      if (presets.getPreset && app.presets.some((p) => p.id === base)) { try { return presets.getPreset(base); } catch { /* fall through */ } }
+      return find(base);
     };
     app.presetSource = 'real';
+    app.placementApi = makePlacementApi(placements, presets.getPreset);
   } else {
     app.presets = mock.MOCK_PRESETS;
     app.getPreset = mock.mockGetPreset;
@@ -163,23 +174,74 @@ function setModel(model, kind) {
   app.scene?.setModel?.(model);
   app.hud?.setModel?.(model);
   ui.presetBrief();
+  updatePlacementUi();
   createSim();
   analysis?.invalidate();
 }
 
-function loadPreset(id, { keepParams = null } = {}) {
-  const p = app.getPreset(id);
+/**
+ * Load a preset, optionally with a motor placement (tilt-2p2 only): id may be 'tilt-2p2@<placement>' or the placement
+ * comes in opts.placement. keepParams: start from these parameters instead (import); the preset / placement stays the
+ * reference of the "modified" marker and of "Reset to placement".
+ */
+function loadPreset(id, { keepParams = null, placement = undefined } = {}) {
+  const r = resolveDesign({ preset: id, placement }, { presetIds: app.presets.map((q) => q.id), api: app.placementApi });
+  if (r.notice) P.toast(r.notice, 'warn', 6000);
+  const p = app.getPreset(designId(r.preset || splitDesignId(id).base, r.placement));
   app.presetId = p.id;
+  app.placement = r.placement && p.placement === r.placement ? r.placement : null;
   app.presetParams = p;
   app.params = keepParams ? JSON.parse(JSON.stringify(keepParams)) : JSON.parse(JSON.stringify(p));
   ui.presetSelect.value = p.id;
   if (app.schemaFor) { try { ui.editor.setSchema(app.schemaFor(app.params)); } catch (e) { console.warn('schemaFor failed, using the full schema', e); } }
   ui.editor.setParams(app.params, app.presetParams);
+  ui.editor.setResetLabel?.(app.placement ? '↺ Reset to placement' : '↺ Reset to preset', app.placement ? 'Restore every parameter of the loaded motor placement' : 'Restore every parameter to the loaded preset');
   let { model, kind } = buildModel(app.params);
   if (!model) { ({ model, kind } = { model: mock.mockBuildVehicle(app.params), kind: 'mock' }); }
   setModel(model, kind);
+  if (r.notice) ui.events?.note(r.notice, 'warn'); // after createSim (which clears the log)
   P.store.set('preset', p.id);
+  P.store.set('placement', app.placement);
   writeHash();
+}
+
+/** Current design id for the analysis / compare views: 'tilt-2p2@<placement>' or the preset id. */
+const currentDesignId = () => designId(app.presetId, app.placement);
+
+function selectPlacement(id) {
+  if (!app.placementApi) return;
+  loadPreset(app.placementApi.base, { placement: id || null });
+}
+
+/** Top view of the current (possibly edited) model for the placement panel; '' when there is no geometry. */
+function currentThumb() {
+  try { return app.model?.geometry?.parts?.length ? topViewSvg(app.model, { width: 132, height: 96, pad: 4 }) : ''; } catch { return ''; }
+}
+
+/** Placement selectors, panel and modified marker (also called after every edit). */
+function updatePlacementUi() {
+  const api = app.placementApi;
+  const show = !!api && app.presetId === api?.base;
+  const modified = app.params && app.presetParams ? diffCount(app.params, app.presetParams) : 0;
+  const wrap = $('#placement-picker');
+  if (wrap) {
+    wrap.hidden = !show;
+    if (show) {
+      const sel = ui.placementSelect;
+      if (!sel.options.length) {
+        sel.replaceChildren(...P.placementOptions(api).map((o) => (o.group
+          ? P.h('optgroup', { label: o.group }, o.options.map((x) => P.h('option', { value: x.value, title: x.title || '' }, x.label)))
+          : P.h('option', { value: o.value, title: o.title || '' }, o.label))));
+      }
+      sel.value = app.placement || '';
+      const chip = $('#placement-mod');
+      chip.hidden = !(modified > 0);
+      chip.title = `${modified} parameter value${modified === 1 ? '' : 's'} differ from the loaded ${app.placement ? 'placement' : 'preset'}`;
+    }
+  }
+  const m = app.model;
+  const facts = show && m ? `${fmt(m.mass, 2)} kg · ${m.rotors?.length ?? '?'} motors · ${m.servos?.length ?? '?'} servos${Number.isFinite(m.derived?.staticMargin) ? ` · SM ${fmt(m.derived.staticMargin * 100, 1)} %` : ''}` : '';
+  ui.placement?.update({ api, preset: app.presetId, placement: app.placement, modified, thumb: show ? currentThumb() : '', facts });
 }
 
 function onParamsChanged(params) {
@@ -188,7 +250,7 @@ function onParamsChanged(params) {
   if (app.params && JSON.stringify(params) === JSON.stringify(app.params)) return;
   app.params = JSON.parse(JSON.stringify(params));
   const { model, kind } = buildModel(app.params);
-  if (!model) return; // keep the previous model; the toast explains the builder error
+  if (!model) { updatePlacementUi(); return; } // keep the previous model; the toast explains the builder error
   const wasRunning = app.running || (app.sim && app.sim.missionStarted && !app.sim.finished);
   setModel(model, kind);
   if (wasRunning) P.toast('Design changed: simulation reset', 'info', 2000);
@@ -206,8 +268,15 @@ function buildTopbar() {
   sel.replaceChildren(...app.presets.map((p) => P.h('option', { value: p.id }, `${p.name || p.id}${p.recommended ? '  ★' : ''}`)));
   sel.addEventListener('change', () => loadPreset(sel.value));
   ui.presetSelect = sel;
+  // motor-placement sub-selector (shown while tilt-2p2 is loaded)
+  ui.placementSelect = $('#placement-select');
+  ui.placementSelect.addEventListener('change', () => selectPlacement(ui.placementSelect.value || null));
   ui.gallery = P.createPresetGallery($('#gallery'), app.presets, { onSelect: (id) => loadPreset(id) });
-  $('#btn-gallery').addEventListener('click', () => ui.gallery.open(app.presetId));
+  if (app.placementApi) {
+    const api = app.placementApi;
+    ui.gallery.setPlacements({ base: api.base, cards: api.cards(false), thumb: placementThumb, meta: placementMeta, onSelect: (id) => selectPlacement(id) });
+  }
+  $('#btn-gallery').addEventListener('click', () => ui.gallery.open(app.presetId, app.placement));
 
   // view tabs
   for (const b of document.querySelectorAll('.vtab[data-view]')) b.addEventListener('click', () => setView(b.dataset.view));
@@ -249,6 +318,28 @@ function buildTopbar() {
   $('#help').addEventListener('click', (e) => { if (e.target.id === 'help' || e.target.closest('[data-close]')) $('#help').hidden = true; });
 }
 
+// gallery thumbnails / key numbers of the placement designs: built on first use from the builder geometry (cached)
+const placementModels = new Map();
+function placementModel(id) {
+  if (!placementModels.has(id)) {
+    let m = null;
+    try { m = app.buildVehicle ? app.buildVehicle(app.placementApi.get(id)) : null; } catch (e) { console.warn(`placement ${id}: build failed`, e); }
+    placementModels.set(id, m);
+  }
+  return placementModels.get(id);
+}
+function placementThumb(id) {
+  const m = placementModel(id);
+  return m ? topViewSvg(m, { width: 220, height: 150, pad: 6 }) : '';
+}
+function placementMeta(id) {
+  const m = placementModel(id);
+  if (!m) return '';
+  // static margin rather than the builder's ideal static T/W (which reads well above the best-estimate coupled value)
+  const sm = m.derived?.staticMargin;
+  return `MTOW ${fmt(m.mass, 2)} kg · ${m.rotors?.length ?? '?'} motors · ${m.servos?.length ?? '?'} servos${Number.isFinite(sm) ? ` · SM ${fmt(sm * 100, 1)} %` : ''}`;
+}
+
 function buildSidebar() {
   // left tabs
   for (const b of document.querySelectorAll('[data-ltab]')) {
@@ -265,25 +356,32 @@ function buildSidebar() {
     const p = app.presetParams;
     const host = $('#preset-brief');
     if (!p) return;
-    host.replaceChildren(
+    host.replaceChildren(...[
       P.h('div', { class: 'brief-head' },
-        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null),
+        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec', title: "Team's main design: the configuration with the lowest reference-mission energy in the configuration trade study (docs/TRADE_STUDY.md). Its motor-placement variants are compared separately (docs/MOTOR_PLACEMENT_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null),
           P.h('div', { class: 'muted small' }, `${p.vtolType || ''} · ${app.model?.rotors?.length ?? '?'} motors · ${app.model?.servos?.length ?? '?'} servos`)),
         P.h('button', { class: 'btn small', onclick: () => ui.gallery.open(app.presetId) }, 'All presets')),
-      p.summary ? P.h('p', { class: 'brief-summary' }, p.summary) : null,
-      P.h('details', { class: 'brief-more' }, P.h('summary', {}, 'Pros, cons & examples'), P.presetCard(p, { current: true })));
+      // with a motor placement loaded the preset text describes the reference layout: keep it folded (the placement
+      // panel below describes the loaded variant)
+      p.summary && !app.placement ? P.h('p', { class: 'brief-summary' }, p.summary) : null,
+      app.placement ? P.h('p', { class: 'brief-summary muted small' }, 'Motor-placement study design: see Motor placement below.') : null,
+      P.h('details', { class: 'brief-more' }, P.h('summary', {}, app.placement ? 'Preset description (reference layout), pros, cons & examples' : 'Pros, cons & examples'),
+        app.placement && p.summary ? P.h('p', { class: 'brief-summary' }, p.summary) : null, P.presetCard(p, { current: true })),
+    ].filter(Boolean)); // replaceChildren() would insert a literal "null" text node
   };
 
+  ui.placement = P.createPlacementPanel($('#placement-panel'), {
+    onSelect: (id) => selectPlacement(id),
+    onReset: () => { loadPreset(app.presetId, { placement: app.placement }); P.toast('Parameters reset to the loaded placement', 'info', 2000); },
+    onCompare: () => { analysis?.setDesignSet?.('placements'); setView('analysis'); },
+    onBrowse: () => { ui.gallery.open(app.presetId, app.placement); ui.gallery.showPlacements(); },
+  });
   ui.derived = P.createDerivedPanel($('#derived'));
   ui.editor = P.createParamEditor($('#params'), {
     schema: app.schema,
     onChange: (params) => onParamsChanged(params),
-    onImport: (obj) => {
-      const match = app.presets.find((p) => p.id === obj.id) || app.presets.find((p) => p.config && p.config === obj.config);
-      if (!match) { P.toast('Imported parameters do not match any preset configuration', 'error'); return; }
-      loadPreset(match.id, { keepParams: { ...app.getPreset(match.id), ...obj } });
-      P.toast(`Imported parameters (${match.name})`, 'success');
-    },
+    onImport: (obj) => importDesign(obj),
+    onExport: () => exportDesign(),
   });
   ui.envPanel = P.createEnvironmentPanel($('#env'), { env: app.env, onChange: (e) => { app.env = e; P.store.set('env', e); createSim(); analysis?.invalidate(); } });
   ui.missionPanel = P.createMissionPanel($('#mission'), {
@@ -775,25 +873,56 @@ function exportJSON() {
   const out = {
     app: 'Sky 3-1 eVTOL Transition Simulator', exportedAt: new Date().toISOString(),
     backend: { physics: app.simKind, model: app.modelKind },
-    presetId: app.presetId, params: app.params,
+    preset: app.presetId, placement: app.placement, presetId: app.presetId, params: app.params,
     environment: P.envForSim(app.env), mission: P.missionForSim(app.mission),
     model: app.model ? { id: app.model.id, name: app.model.name, mass: app.model.mass, cgDatum: app.model.cgDatum, ref: app.model.ref, derived: app.model.derived, rotors: app.model.rotors?.length, servos: app.model.servos?.length } : null,
     summary: app.summary || (sim ? { live: true, simTime: sim.state?.t, phases: app.phaseAcc.rows() } : null),
     events: sim ? sim.events.map((e) => ({ ...e, text: describeEvent(e).text })) : [],
   };
-  P.downloadText(`sky3-${app.presetId}-design.json`, JSON.stringify(out, (k, v) => (v instanceof Float64Array ? Array.from(v) : v), 2), 'application/json');
+  P.downloadText(`sky3-${app.presetId}${app.placement ? '-' + app.placement : ''}-run.json`, JSON.stringify(out, (k, v) => (v instanceof Float64Array ? Array.from(v) : v), 2), 'application/json');
+}
+
+/** The editable design as JSON (PLAN §6): { preset, placement, params }; Import restores it byte-for-byte. */
+function designText() {
+  return designJSON(designDocument({ preset: app.presetId, placement: app.placement, params: app.params }));
+}
+function exportDesign() {
+  ui.editor?.flush?.();
+  P.downloadText(`sky3-${app.presetId}${app.placement ? '-' + app.placement : ''}-design.json`, designText(), 'application/json');
+}
+/** Import a design document, a top-bar export or a bare params object (preset and placement resolved, edits kept). */
+function importDesign(obj) {
+  let r;
+  try {
+    r = parseDesignImport(obj, { presetIds: app.presets.map((p) => p.id), configOf: (id) => app.presets.find((p) => p.id === id)?.config, api: app.placementApi });
+  } catch (e) { P.toast(`Import failed: ${e.message}`, 'error'); return false; }
+  if (r.notice) P.toast(r.notice, 'warn', 6000);
+  const base = app.getPreset(designId(r.preset, r.placement));
+  loadPreset(r.preset, { placement: r.placement, keepParams: mergeImportedParams(base, r.params) });
+  const pname = app.placement ? app.placementApi.card(app.placement)?.name : null;
+  P.toast(`Imported design (${base.name || r.preset}${pname ? ' · ' + pname : ''})`, 'success');
+  return true;
 }
 
 function writeHash() {
-  const h = buildHash({ preset: app.presetId, view: app.view === 'analysis' ? 'analysis' : undefined });
+  const h = buildHash({ preset: app.presetId, placement: app.placement || undefined, view: app.view === 'analysis' ? 'analysis' : undefined });
   try { if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search); } catch { /* sandboxed / opaque origin */ }
 }
 
 function onHashChange() {
   const hs = parseHash(location.hash);
-  if (hs.preset && hs.preset !== app.presetId && app.presets.some((p) => p.id === hs.preset)) loadPreset(hs.preset);
+  const want = hashDesign(hs);
+  if (want && (want.preset !== app.presetId || (want.placement || null) !== app.placement)) loadPreset(want.preset, { placement: want.placement || null });
   const v = hs.view === 'analysis' ? 'analysis' : 'sim';
   if (v !== app.view) setView(v);
+}
+
+/** Design requested by the hash: { preset, placement } or null (placement alone implies tilt-2p2). */
+function hashDesign(hs) {
+  const base = splitDesignId(hs.preset).base;
+  if (hs.preset && app.presets.some((p) => p.id === base)) return { preset: hs.preset, placement: hs.placement || null };
+  if (!hs.preset && hs.placement) return { preset: app.placementApi?.base || 'tilt-2p2', placement: hs.placement };
+  return null;
 }
 
 function onResize() {
@@ -801,6 +930,47 @@ function onResize() {
   ui.charts?.resize();
   analysis?.resize();
 }
+
+// ------------------------------------------------------------------------------------------
+// Design sets of the analysis / compare views
+
+/** Design sets the trade study can compare: the 7 configurations, the 11 placement designs, or both. */
+function designSets() {
+  const sets = [{ id: 'configs', label: `${app.presets.length} configurations` }];
+  if (app.placementApi) {
+    sets.push({ id: 'placements', label: `tilt-2p2 placements (${app.placementApi.primary.length})` });
+    sets.push({ id: 'all', label: `configurations + placements (${app.presets.length + app.placementApi.primary.length})` });
+  }
+  return sets;
+}
+/** Parameter objects of a design set (placement designs get ids 'tilt-2p2@<placement>' so their rows stay distinct). */
+function designList(set = 'configs') {
+  const configs = () => app.presets.map((p) => app.getPreset(p.id));
+  const api = app.placementApi;
+  const pls = () => (api ? api.primary.map((id) => compareEntry(api.get(id), id, api.card(id))) : []);
+  if (set === 'placements' && api) return pls();
+  if (set === 'all' && api) return [...configs(), ...pls()];
+  return configs();
+}
+
+/**
+ * Hover and cruise trim of the CURRENT model (smoke test / console: sky3.trimCheck()). V = cruise airspeed (m/s,
+ * default the mission's). Returns { hover: { feasible, Pbus }, cruise: { feasible, Pbus, V } } or { error }.
+ */
+async function trimCheck(V = null) {
+  try {
+    const be = await loadBackend();
+    if (!be.real || !app.model || app.modelKind !== 'real') return { error: 'real trim module or model unavailable' };
+    const ctx = be.trim.makeTrimContext(app.model, P.envForSim(app.env));
+    const h = be.trim.trimHover(ctx);
+    const Vc = Number.isFinite(V) ? V : (app.mission.cruiseSpeed || 18);
+    const c = be.trim.fwTrim(ctx, Vc);
+    return { hover: { feasible: !!h.feasible, Pbus: h.Pbus, status: h.status }, cruise: { feasible: !!c.feasible, Pbus: c.Pbus, V: Vc, status: c.status } };
+  } catch (e) { return { error: String(e.message || e) }; }
+}
+app.trimCheck = trimCheck;
+app.designText = () => designText();
+app.importDesign = (obj) => importDesign(typeof obj === 'string' ? JSON.parse(obj) : obj);
 
 // ------------------------------------------------------------------------------------------
 // Boot
@@ -813,7 +983,8 @@ async function boot() {
   await setupScene();
   analysis = createAnalysisView($('#view-analysis'), {
     getModel: () => app.model, getParams: () => app.params, getEnv: () => P.envForSim(app.env),
-    getPresets: () => app.presets.map((p) => app.getPreset(p.id)), currentPresetId: () => app.presetId,
+    getPresets: (set = 'configs') => designList(set), designSets: () => designSets(), placementCard: (id) => app.placementApi?.card(splitDesignId(id).placement) || null,
+    currentPresetId: () => currentDesignId(),
     isUnmodifiedPreset: () => JSON.stringify(app.params) === JSON.stringify(app.presetParams),
     designKey: () => designKey(),
     getMissions: () => {
@@ -821,13 +992,16 @@ async function boot() {
       if (app.sim && app.sim.log.length > 50 && ['transition-test', 'circuit', 'endurance-sample'].includes(app.mission.type)) m.live = { log: app.sim.log };
       return m;
     },
-    loadPreset: (id) => { loadPreset(id); setView('sim'); },
+    loadPreset: (id) => { loadPreset(id, { placement: splitDesignId(id).placement }); setView('sim'); },
   });
   app.analysis = analysis; // debugging / smoke test: app.analysis.mode is 'worker' or 'inline'
   const hs = parseHash(location.hash);
-  const initial = [hs.preset, P.store.get('preset', null), 'tilt-2p2'].find((id) => id && app.presets.some((p) => p.id === id)) || app.presets[0].id;
+  const fromHash = hashDesign(hs);
+  const stored = P.store.get('preset', null);
+  const initial = fromHash || (stored && app.presets.some((p) => p.id === stored) ? { preset: stored, placement: P.store.get('placement', null) } : null)
+    || { preset: app.presets.some((p) => p.id === 'tilt-2p2') ? 'tilt-2p2' : app.presets[0].id, placement: null };
   if (app.mission.type === 'manual') setUiMode('manual', { quiet: true }); else setUiMode('auto', { quiet: true });
-  loadPreset(initial);
+  loadPreset(initial.preset, { placement: initial.placement });
   setCamera(app.camera);
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);

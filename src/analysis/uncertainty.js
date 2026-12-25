@@ -28,7 +28,7 @@
 //
 // Browser-compatible (no Node imports); the Node CLI with worker threads is scripts/uncertainty-study.js.
 
-import { buildVehicle } from '../vehicle/builder.js';
+import { buildVehicle, CROSS_SHAFT_DEFAULT } from '../vehicle/builder.js';
 import { makeTrimContext, fwTrim, evaluateTrim } from './trim.js';
 import {
   powerCurve, transitionEnergyEstimate, hoverEfficiency, enduranceStudy, enduranceEstimate, coldEnduranceStudy,
@@ -105,6 +105,14 @@ const bodyKind = (b) => {
   if (n.startsWith('nacelle') || n.startsWith('hub')) return 'nacelle';
   if (n === 'gear') return 'gear';
   if (n.startsWith('misc')) return 'misc';
+  // placement study (E1 segmented tubes, E2 pod beams, E5 cross-shaft): these bodies exist only in the tilt-2p2@<placement>
+  // designs (structure.boomDragSegment > 0, rotors.<g>.podBeam, tilt.shared), so every existing preset classifies as before.
+  // A segmented body is classified by the tube it belongs to (segment.of); pod beams and a segmented tail boom are boom
+  // tube stock; the cross-shaft fairing is its own kind (its drag is a stand-in, registry placement.standInDrag).
+  const of = b.segment && typeof b.segment.of === 'string' ? b.segment.of : null;
+  const base = of ?? n;
+  if (base.startsWith('podbeam') || (of && base.startsWith('tailboom'))) return 'boom';
+  if (base.startsWith('crossshaft')) return 'shaft';
   return 'other';
 };
 const scaleBodies = (model, kind, f, axes = [0, 1, 2]) => {
@@ -175,7 +183,7 @@ export const REGISTRY = [
   },
   {
     id: 'drag.gear', label: 'Landing gear drag', category: 'component', scope: 'component', stage: 'model',
-    keys: (ctx) => [gearKey(ctx.params)], dist: D.uniform(0.4, 1.6), apply: (m, vals) => { for (const v of vals.values()) scaleBodies(m, 'gear', v); },
+    keys: (ctx) => [gearKey(ctx.gearParams || ctx.params)], dist: D.uniform(0.4, 1.6), apply: (m, vals) => { for (const v of vals.values()) scaleBodies(m, 'gear', v); },
     nominal: 'default skids 0.0025 m²; tailsitter integrated 0.0005 m²', correlation: 'component: per gear type (tilt-2p2 and quadplane share the default skid gear; the tailsitter\'s fin-tip pads are their own draw)',
     justification: 'Fixed skid / strut gear 0.002–0.005 m² (research guide estimate). The gear geometry is not specified: four round Ø10 mm legs ≈ 0.11 m below the pod give ≈ 0.005 m² (subcritical cylinders, C_D ≈ 1.1), streamlined struts ≈ 0.001 m². D-G2: judgement, range re-centred on the builder value with the width of the earlier U[0.8, 2]. The builder value is the research 05 §2.2 drag BUDGET for faired legs; the upper end (0.004 m²) is below bare round legs (0.005 m²; the builder\'s drawn legs, Ø12 mm × 0.23 m, would be 0.012 m² unfaired): the comparison holds only for faired gear (docs/PARAMETER_SET.md §11.3: the tilt-2p2 / tailsitter energy break-even is at 0.0053 m², the quadplane / tailsitter one at 0.0042 m²).',
     provenance: 'research 02 §5 CdA guide; cylinder C_D (Hoerner, Fluid-Dynamic Drag ch. 3) — range assumed', affects: ['cruise', 'energy'],
@@ -427,6 +435,252 @@ export const REGISTRY = [
   },
 ];
 
+// ================================================================================================ placement registry (E12)
+
+/**
+ * Placement-study entries (docs/placement-study/PLAN.md §4.5; extension E12). Used ONLY by makePlan(…, { scope:
+ * 'placement' }) — they are not in REGISTRY, so the three-design study, the G11 joint draws and docs/PARAMETER_REGISTRY.md's
+ * main tables are unchanged. Scope 'placement' = one independent dimension per variant (installation inputs that exist only
+ * in that variant); drag.boomDownload is the shared model-form E1 coefficient (one dimension for all 11 designs). Every
+ * entry acts on the DIFFERENCE of the variant to the reference design (tilt-2p2@ref), whose context makePlan attaches as
+ * ctx.ref; ctx.pinfo holds the nominal items (placementInfo). Order matters for the params stage: the harness factor is
+ * applied before the structure factor, which books its signed point masses through the same harness-delta slot.
+ */
+const DEG_U = Math.PI / 180;
+const numU = (x, d = 0) => (Number.isFinite(x) ? x : d);
+const tubeBase = (b) => (b.segment && typeof b.segment.of === 'string' ? b.segment.of : b.name || '');
+/**
+ * Book a signed point mass dm (kg) at datum station x (m, centre line) through the builder's harness-delta slot
+ * (mass.harnessDelta / mass.harnessX: folded into the wiring + misc component, mass and first moment exact), combined with
+ * the delta already there so that the total mass and the x-moment are both preserved.
+ */
+export function bookSignedMass(p, dm, x) {
+  if (!(Math.abs(dm) > 0) || !Number.isFinite(x)) return p;
+  p.mass = p.mass || {};
+  const h = numU(p.mass.harnessDelta, 0), xh = numU(p.mass.harnessX, 0);
+  const tot = h + dm;
+  p.mass.harnessDelta = tot;
+  p.mass.harnessX = Math.abs(tot) > 1e-9 ? (h * xh + dm * x) / tot : (Math.abs(dm) >= Math.abs(h) ? x : xh);
+  return p;
+}
+/** Nominal placement items of a design relative to the reference context (PLACEMENT_REGISTRY inputs). */
+export function placementInfo(ctx, ref) {
+  const p = ctx.params, r = ref.params, m0 = ctx.model0, comps = m0.components || [];
+  const wf = numU(p.structure?.wingFactor, 1), wfRef = numU(r.structure?.wingFactor, 1);
+  // signed-mass items: tube structure absent on the reference (pod beams, central tail boom) and the cross-shaft assembly
+  const boomItems = [], shaftItems = [];
+  const refNames = new Set((ref.model0.components || []).map((c) => c.name));
+  // the builder folds the F11 tube-wall delta (mass.tubeDelta) into the boom-tube components in proportion to their mass;
+  // the item masses below are taken without it (the delta is not new structure: see placement.structureMass)
+  const dTube = numU(p.mass?.tubeDelta, 0), mTubes = comps.filter((c) => c.group === 'booms').reduce((a, c) => a + c.mass, 0);
+  const unfold = dTube && mTubes > 0 ? (mTubes - dTube) / mTubes : 1;
+  for (const c of comps) {
+    if (c.group === 'booms' && (c.name.startsWith('podbeam') || c.name === 'tailboom') && !refNames.has(c.name)) boomItems.push({ name: c.name, mass: c.mass * unfold, x: c.pos[0] });
+    if (/^(cross-shaft|shaft fairing|shaft crank \+ bearings|shaft coupling) /.test(c.name)) shaftItems.push({ name: c.name, mass: c.mass, x: c.pos[0] });
+  }
+  for (const [g, rg] of Object.entries(p.rotors || {})) {
+    if (!rg || !rg.tilt || !rg.tilt.shared) continue;
+    const up = Math.max(0, numU(rg.crossShaft?.servoUpsize, CROSS_SHAFT_DEFAULT.servoUpsize));
+    const sv = comps.find((c) => c.name.startsWith('tilt servo '));
+    if (up > 0 && sv) shaftItems.push({ name: `servo up-size (${g})`, mass: up, x: sv.pos[0] });
+  }
+  const extraDelta = Math.max(0, numU(p.mass?.extra, 0) - numU(r.mass?.extra, 0));
+  const tiltExtraDelta = Math.max(0, numU(p.structure?.tiltExtra, 0) - numU(r.structure?.tiltExtra, 0));
+  const gx = (mm) => { const b = mm.bodies.find((q) => q.name === 'gear'); return b ? b.CdA[0] : 0; };
+  const gearRefX = gx(ref.model0), gearIncrX = gx(m0) - gearRefX;
+  const wingNacelles = m0.rotors.filter((ro) => { const g = p.rotors?.[ro.group]; return g && (g.mount === 'wing' || g.mount === 'wingtip'); }).map((ro) => `nacelle ${ro.name}`);
+  const sumM = (xs) => xs.reduce((a, q) => a + q.mass, 0);
+  const cx = (xs) => (sumM(xs) > 0 ? xs.reduce((a, q) => a + q.mass * q.x, 0) / sumM(xs) : 0);
+  const structure = {
+    wingFactor: wf, wingFactorRef: wfRef, boomItems, boomKg: sumM(boomItems), boomX: cx(boomItems), shaftItems, shaftKg: sumM(shaftItems), shaftX: cx(shaftItems),
+    extraDelta, tiltExtraDelta, extraRef: numU(r.mass?.extra, 0), tiltExtraRef: numU(r.structure?.tiltExtra, 0),
+  };
+  structure.any = Math.abs(wf - wfRef) > 1e-9 || structure.boomKg > 0 || structure.shaftKg > 0 || extraDelta > 0 || tiltExtraDelta > 0;
+  return {
+    structure,
+    podBeamBodies: m0.bodies.filter((b) => tubeBase(b).startsWith('podbeam')).length, wingNacelles,
+    shaftBodies: m0.bodies.filter((b) => bodyKind(b) === 'shaft').length, gearRefX, gearIncrX: gearIncrX > 1e-12 ? gearIncrX : 0,
+    harnessKg: numU(p.mass?.harnessDelta, 0),
+    pusherIdx: m0.rotors.map((ro, i) => (ro.pusher && ro.fwMode !== 'off' ? i : -1)).filter((i) => i >= 0),
+    cantGroups: Object.entries(p.rotors || {}).filter(([, g]) => g && Math.abs(numU(g.cant, 0)) > 1e-9).map(([k]) => k),
+  };
+}
+/** Structure-mass factor v on the new / changed structure of a design (params stage; see placement.structureMass). */
+function applyStructureFactor(p, v, ctx) {
+  const s = ctx.pinfo.structure;
+  p.structure = p.structure || {};
+  if (Math.abs(s.wingFactor - s.wingFactorRef) > 1e-9) p.structure.wingFactor = s.wingFactorRef + (s.wingFactor - s.wingFactorRef) * v;
+  if (s.extraDelta > 0) p.mass.extra = s.extraRef + s.extraDelta * v;
+  if (s.tiltExtraDelta > 0) p.structure.tiltExtra = s.tiltExtraRef + s.tiltExtraDelta * v;
+  // tube items scale with the (shared × design) boom density the earlier params entries already applied
+  const kB = numU(ctx.params.structure?.boomLinear, 0) > 0 ? numU(p.structure.boomLinear, 0) / ctx.params.structure.boomLinear : 1;
+  if (s.boomKg > 0) bookSignedMass(p, (v - 1) * kB * s.boomKg, s.boomX);
+  if (s.shaftKg > 0) bookSignedMass(p, (v - 1) * s.shaftKg, s.shaftX);
+}
+const hasP = (ctx) => !!(ctx && ctx.pinfo);
+
+export const PLACEMENT_REGISTRY = [
+  {
+    id: 'drag.boomDownload', label: 'Tube download coefficient in the rotor wash (E1 segmented booms, rotor bars, pod beams, tail boom, cross-shaft)', category: 'model-form', scope: 'shared', stage: 'model',
+    applies: (ctx) => ctx.model0.bodies.some((b) => b.segment), dist: D.uniform(0.7, 1.3),
+    apply: (m, v) => { for (const b of m.bodies) if (b.segment) { b.CdA[1] *= v; b.CdA[2] *= v; } },
+    nominal: 'cross-flow 1.1·d·L per 50 mm segment (sub-critical circular cylinder; faired cross-shaft 1.2·chord·L), wash from the rotor wake model', correlation: 'shared model-form: ONE dimension for all 11 designs — the same cross-flow law acts on every boom, bar, pod beam, tail boom and shaft segment (PLAN.md §4.5, review)',
+    justification: 'The hover download of a tube is its cross-flow drag in the rotor wash (E1: only the segments inside a wash see it). The 2-D sub-critical cylinder coefficient is ≈ 1.0–1.2 (Re_d ≈ 1.5·10⁴ for Ø22 mm in a 10 m/s wash); the effective value in a slipstream is uncertain through the wash non-uniformity and swirl, the wake contraction at 0.1–0.3 R below the disc, the tube–wing / tube–nacelle junctions and end effects. ±30 % covers the 2-D coefficient range and the spread between formula-based and measured download fractions (research 02 §6.2). Drawn once per draw for all designs: an independent draw per variant would add noise that does not exist between the designs (review).',
+    provenance: 'PLAN.md §4.5 (pre-registered ±30 %); Hoerner, Fluid-Dynamic Drag ch. 3 (cylinder C_D); research 02 §6.2 (download estimates) — range assumed', affects: ['hover', 'energy', 'tw'],
+  },
+  {
+    id: 'placement.nacelleDrag', label: 'Wing-mounted nacelle + pod-beam installation drag (wingtip / outer-wing pods)', category: 'design-specific installation', scope: 'placement', stage: 'model',
+    applies: (ctx) => hasP(ctx) && ctx.pinfo.podBeamBodies > 0, dist: D.uniform(0.5, 2.0),
+    apply: (m, v, ctx) => { for (const b of m.bodies) if (tubeBase(b).startsWith('podbeam') || ctx.pinfo.wingNacelles.includes(b.name)) for (let k = 0; k < 3; k++) b.CdA[k] *= v; },
+    nominal: 'pod beam C_f·1.1·πdL ×1.10 (+ 1.1·dL across); nacelle 0.35·A_motor + 0.0003 m² (the boom-mounted reference rules)', correlation: 'placement: independent per variant (only the wingtip-tilt design and its outer-wing sensitivity have pod beams)',
+    justification: 'A tip nacelle on a pod beam is a junction the reference does not have: pod beam to wing tip / outer panel, nacelle in the tip-vortex flow, beam-to-nacelle fairing. Junction and tip-installation drag of small nacelles varies by a factor of 2 either way between clean faired and poorly faired installations (Raymer §12.5.5 interference factors 1.0–1.5 for wing-mounted nacelles; Hoerner ch. 8–9 junction drag), and no faired design exists yet: 0.5–2.0 (log-symmetric about the estimate is not needed: the range is pre-registered).',
+    provenance: 'PLAN.md §4.5 (pre-registered 0.5–2.0); Raymer, Aircraft Design §12.5.5; Hoerner, Fluid-Dynamic Drag ch. 8 — range assumed', affects: ['cruise', 'energy', 'endurance'],
+  },
+  {
+    id: 'placement.harnessMass', label: 'Rotor-harness mass delta (F9 routing rule)', category: 'design-specific installation', scope: 'placement', stage: 'params',
+    applies: (ctx) => hasP(ctx) && Math.abs(ctx.pinfo.harnessKg) > 0, dist: D.uniform(0.7, 1.3),
+    apply: (p, v) => { p.mass.harnessDelta = numU(p.mass.harnessDelta, 0) * v; },
+    nominal: 'mass.harnessDelta = harness length difference to the reference routing × 0.06 kg/m (placements.js hooks; E11 replaces the screening numbers)', correlation: 'placement: independent per variant (routing lengths differ)',
+    justification: 'The harness delta is a routing length × a mass per metre (2 × 12 AWG + signal, 0.06 kg/m). The routing rule fixes the path but not the slack, connectors, strain reliefs and the as-built gauge: ±30 % (pre-registered).',
+    provenance: 'PLAN.md §4.5 and §5.6 (F9 routing rule) — range assumed', affects: ['hover', 'energy', 'tw'],
+  },
+  {
+    id: 'placement.structureMass', label: 'Mass of new or changed structure (wing re-sizing of wing-mounted pods, pod beams, central tail boom, cross-shaft assembly, wing saddles and taller tilt posts)', category: 'design-specific installation', scope: 'placement', stage: 'params',
+    applies: (ctx) => hasP(ctx) && ctx.pinfo.structure.any, dist: D.uniform(0.8, 1.3),
+    apply: (p, v, ctx) => applyStructureFactor(p, v, ctx),
+    nominal: 'builder masses of the items: structure.wingFactor increment (F11), pod beams / tail boom by the boom rules, cross-shaft tube + fairing + cranks + bearings + coupling + servo up-size (E5), saddles (mass.extra) and post extension (structure.tiltExtra) relative to the reference', correlation: 'placement: independent per variant (different parts and load paths); the shared density method (mass.structureShared) still acts on all designs alike',
+    justification: 'Parts that do not exist on the reference carry an estimate without a design: the wing re-sizing factor comes from the preliminary E11 spar sizing, the pod beams and tail boom follow the boom rules but need end fittings and a wing / fuselage joint, the shaft assembly and the saddles are first estimates. First builds of new structure come out heavier more often than lighter: 0.8–1.3 (pre-registered, skewed high). Applied to the DIFFERENCE only (the item mass, or the wing-factor increment): the common structure is in mass.structureShared / mass.structureDesign. The F11 tube-wall delta (mass.tubeDelta) is not scaled: it is the difference of two re-sizings of existing tube stock by the same rule, so its method error is common to the variant and the reference.',
+    provenance: 'PLAN.md §4.5 (pre-registered 0.8–1.3); research 05 mass budget — range assumed', affects: ['hover', 'energy', 'tw'],
+  },
+  {
+    id: 'placement.standInDrag', label: 'Stand-in drag estimates (low-boom saddle fairings as a gear-CdA increment; collective-shaft fairing x and z CdA)', category: 'design-specific installation', scope: 'placement', stage: 'model',
+    applies: (ctx) => hasP(ctx) && (ctx.pinfo.gearIncrX > 0 || ctx.pinfo.shaftBodies > 0), dist: D.uniform(0.5, 2.0),
+    apply: (m, v, ctx) => {
+      const pi = ctx.pinfo;
+      if (pi.gearIncrX > 0) { const f = (pi.gearRefX + pi.gearIncrX * v) / (pi.gearRefX + pi.gearIncrX); for (const b of m.bodies) if (b.name === 'gear') b.CdA[0] *= f; }
+      for (const b of m.bodies) if (bodyKind(b) === 'shaft') { b.CdA[0] *= v; b.CdA[2] *= v; }
+    },
+    nominal: 'saddle fairings +0.0006 m² on the gear x-CdA (low-boom); cross-shaft fairing x-CdA = fairingCdA 0.0012 m², z-CdA = 1.2·chord·L (collective-shaft)', correlation: 'placement: independent per variant',
+    justification: 'Both are stand-in numbers for parts without a drawing: a faired saddle (two per side) and a faired shaft at the pivots, 0.15 m ahead of the nose. Faired vs poorly faired small excrescences differ by about a factor of 2 either way (Hoerner ch. 8, 13): 0.5–2.0 on the increment only (pre-registered).',
+    provenance: 'PLAN.md §4.5 (pre-registered 0.5–2.0); Hoerner, Fluid-Dynamic Drag ch. 8 / 13 — range assumed', affects: ['cruise', 'hover', 'energy'],
+  },
+  {
+    id: 'placement.pusherWake', label: 'Pusher propellers in the wing / boom wake: cruise propeller-efficiency loss', category: 'design-specific installation', scope: 'placement', stage: 'model',
+    applies: (ctx) => hasP(ctx) && ctx.pinfo.pusherIdx.length > 0, dist: D.uniform(0, 0.06),
+    apply: (m, L, ctx, acc) => { for (const i of ctx.pinfo.pusherIdx) acc.kC[i] *= 1 / (1 - L); },
+    nominal: '0 (the BEMT sees the free stream; no wake ingestion modelled)', correlation: 'placement: independent per variant (only the swap-pusher design flies pushers in cruise)',
+    justification: 'A pusher behind a wing / boom ingests a velocity deficit and periodic blade loading: installed efficiency losses of a few per cent are typical for small pusher UAVs and general-aviation pushers (Veldhuis 2005 thesis ch. 2; Sinnige et al. 2019). Modelled as η_p × (1 − L) at fixed thrust, i.e. the cruise torque coefficient × 1/(1 − L) faded in with the axial inflow (commitRotorFactors), L ∈ [0, 6 %] (pre-registered).',
+    provenance: 'PLAN.md §4.5 (pre-registered 0–6 %); Veldhuis, Propeller wing aerodynamic interference, TU Delft 2005; Sinnige et al., J. Aircraft 56(1) 2019 — range assumed', affects: ['cruise', 'energy', 'endurance'],
+  },
+  {
+    id: 'placement.cantError', label: 'Cant installation error of canted rotors (one jig error for every canted group of the design)', category: 'manufacturing', scope: 'placement', stage: 'params',
+    applies: (ctx) => hasP(ctx) && ctx.pinfo.cantGroups.length > 0, dist: { ...D.uniform(-DEG_U, DEG_U), text: 'U[−1°, +1°]' },
+    apply: (p, v, ctx) => { for (const g of ctx.pinfo.cantGroups) p.rotors[g].cant = numU(p.rotors[g].cant, 0) + v; },
+    nominal: 'rotors.<group>.cant as designed (canted-lift 10° rear; collective-shaft 15° rear, 6° front)', correlation: 'placement: independent per variant; one value per design for every canted group (a common jig / mount error, mirrored on both sides)',
+    justification: 'A printed or machined cant wedge and motor mount hold the angle to about ±1° as built (tolerance stack of wedge, mount face and boom clamp); assumed, pre-registered.',
+    provenance: 'PLAN.md §4.5 (pre-registered ±1°) — range assumed', affects: ['hover', 'tw', 'twBalanced'],
+  },
+];
+
+/**
+ * makePlan scope 'placement': attach the reference context (tilt-2p2@ref, from the presets or opts.reference) and each
+ * design's nominal placement items; the gear component key is the reference's (the same faired gear legs; the low-boom
+ * saddle increment is a stand-in entry of its own).
+ */
+function attachPlacementReference(designs, presets, env, opts) {
+  let ref = designs.find((d) => d.placement === 'ref');
+  if (!ref) {
+    if (!opts.reference) throw new Error("makePlan scope 'placement': include the reference design (tilt-2p2@ref) or pass opts.reference (its params)");
+    ref = prepareDesign(opts.reference, env);
+  }
+  for (const d of designs) { d.ref = ref; d.gearParams = ref.params; d.pinfo = placementInfo(d, ref); }
+}
+
+/** Placement pairs [variant, ref] for summarize (every design of the plan except the reference). */
+export function placementPairs(ids, ref = null) {
+  const r = ref ?? ids.find((id) => /@ref$/.test(id));
+  if (!r) return [];
+  return ids.filter((id) => id !== r).map((id) => [id, r]);
+}
+/** Markers of the generated placement section of docs/PARAMETER_REGISTRY.md (scripts/placement-campaign.js --registry). */
+export const PLACEMENT_REGISTRY_MARKERS = Object.freeze({ begin: '<!-- placement-registry:begin (generated by node scripts/placement-campaign.js --registry) -->', end: '<!-- placement-registry:end -->' });
+/**
+ * Markdown section of the placement scope (PLAN.md §4.5, E12) for docs/PARAMETER_REGISTRY.md: every PLACEMENT_REGISTRY entry
+ * with its range, the designs it applies to (from a scope-'placement' plan when given) and its justification, plus how the
+ * existing shared / design / component entries are paired across the 11 designs. Pure (no I/O).
+ */
+export function placementRegistryMarkdown(plan = null) {
+  const cell = (v) => String(v ?? '—').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const short = (id) => String(id).replace(/^tilt-2p2@/, '');
+  const rows = (plan ? registryTable(plan).filter((r) => PLACEMENT_REGISTRY.some((e) => e.id === r.id)) : PLACEMENT_REGISTRY.map((e) => ({ ...e, distributions: [{ key: e.scope, dist: (typeof e.dist === 'function' ? e.dist({}, null) : e.dist).text }] })));
+  const L = [PLACEMENT_REGISTRY_MARKERS.begin, '', '## Placement study scope (E12; docs/placement-study/PLAN.md §4.5)', ''];
+  L.push('Used only by the paired placement uncertainty run (`makePlan(…, { scope: \'placement\' })`, `node scripts/placement-campaign.js --uncertainty-run`: 512 draws, seed 26, the 11 designs `tilt-2p2@<placement>`). The tables above are unchanged and keep their meaning for the three-design study. In the placement run:', '');
+  L.push('- **shared and component entries** take one value per draw for all 11 designs (the same parts and methods);');
+  L.push('- **design-scope entries of tilt-2p2** also take one value per draw for all 11 designs: they are keyed by the airframe, because every placement is the same airframe (only the placement changes);');
+  L.push('- **placement-scope entries** (below) are drawn independently per variant: installation inputs that exist only in that variant. Each acts on the difference to the reference design (the nominal items of `placementInfo`), so the reference itself carries none;');
+  L.push('- **`drag.boomDownload`** (E1 segmented tube download, ±30 %) is a model-form input of the same cross-flow law on every boom, bar, pod beam, tail boom and shaft: ONE shared dimension for all 11 designs (review change 18). Its effect on each difference is reported as the Spearman correlation of the paired Δ with its draw, not as interval width;');
+  L.push('- **E10 swirl** is not an input of this run: it is a separate model-form sensitivity (on for the reference and every tractor design together, campaign group S).', '');
+  if (plan) {
+    const by = {};
+    for (const d of plan.dims) { const e = plan.registry.find((x) => x.id === d.entry); by[e.scope] = (by[e.scope] || 0) + 1; }
+    L.push(`Dimensions of the placement plan (${plan.ids.length} designs): ${plan.dims.length} (${Object.entries(by).map(([k, v]) => `${v} ${k}`).join(', ')}).`, '');
+  }
+  L.push('| Id | Input | Scope / stage | Nominal (model) | Distribution | Applies to | Correlation | Justification | Provenance | Moves |', '|---|---|---|---|---|---|---|---|---|---|');
+  for (const r of rows) {
+    const e = PLACEMENT_REGISTRY.find((x) => x.id === r.id) || r;
+    const dist = [...new Set((r.distributions || []).map((x) => x.dist))].join('<br>');
+    const designs = plan ? (e.scope === 'shared' ? `shared (${(r.distributions || []).length ? 'all designs with segmented tubes' : '—'})` : (r.distributions || []).map((x) => short(x.design ?? x.key)).join(', ') || 'none') : '—';
+    L.push(`| \`${e.id}\` | ${cell(e.label)} | ${e.scope} / ${e.stage} | ${cell(e.nominal)} | ${cell(dist)} | ${cell(designs)} | ${cell(e.correlation)} | ${cell(e.justification)} | ${cell(e.provenance)} | ${cell((e.affects || []).join(', '))} |`);
+  }
+  L.push('', 'Ranges are the pre-registered ones (PLAN.md §4.5); their widths are assumptions, justified per row. The #5 inverted-mount item was removed in review (not booked). Infeasible draws are counted, never dropped.', '', PLACEMENT_REGISTRY_MARKERS.end);
+  return L.join('\n');
+}
+/** Replace (or append) the generated placement section in the registry document text. */
+export function withPlacementRegistrySection(docText, section) {
+  const { begin, end } = PLACEMENT_REGISTRY_MARKERS;
+  const i = docText.indexOf(begin), j = docText.indexOf(end);
+  if (i >= 0 && j > i) return docText.slice(0, i) + section + docText.slice(j + end.length);
+  return `${docText.replace(/\s*$/, '')}\n\n${section}\n`;
+}
+export const PLACEMENT_PAIR_METRICS = Object.freeze(['missionEnergyWh', 'enduranceMin', 'enduranceColdMin', 'cruisePowerW', 'hoverPowerW', 'tw', 'twBalanced', 'twBalancedWorst', 'vStall', 'mtow']);
+
+/**
+ * Placement decision statistics (§4.5): summarize() over the [variant, ref] pairs plus, per pair and metric, the paired
+ * difference in % of the reference (per draw: v/ref − 1; central interval at opts.level, 95 % interval, nominal Δ %) and
+ * the Spearman correlation of the difference with the shared E1 download coefficient's quantile (reported, PLAN §4.5).
+ */
+export function summarizePlacement(plan, draws, nominal = {}, opts = {}) {
+  const level = opts.level ?? 0.9, a = (1 - level) / 2;
+  const pairs = opts.pairs || placementPairs(plan.ids, opts.ref);
+  const base = summarize(plan, draws, nominal, { ...opts, level, pairs, pairMetrics: opts.pairMetrics || PLACEMENT_PAIR_METRICS });
+  const kE1 = plan.index.get('drag.boomDownload|shared');
+  const rel = [];
+  for (const [A, B] of pairs) {
+    const out = { a: A, b: B, metrics: {} };
+    for (const k of opts.pairMetrics || PLACEMENT_PAIR_METRICS) {
+      const xs = [], us = [];
+      for (const d of draws) {
+        const va = valueOf(d.results[A], k), vb = valueOf(d.results[B], k);
+        if (!isFin(va) || !isFin(vb) || vb === 0) continue;
+        xs.push(100 * (va / vb - 1));
+        if (kE1 != null && d.u) us.push(d.u[kE1]);
+      }
+      const s = xs.slice().sort((x, y) => x - y);
+      const na = nominal[A]?.metrics?.[k], nb = nominal[B]?.metrics?.[k];
+      out.metrics[k] = {
+        n: xs.length, infeasibleOrMissing: draws.length - xs.length,
+        nominalPct: isFin(na) && isFin(nb) && nb !== 0 ? 100 * (na / nb - 1) : null,
+        medianPct: s.length ? quantileSorted(s, 0.5) : null,
+        intervalPct: s.length ? [quantileSorted(s, a), quantileSorted(s, 1 - a)] : null, level,
+        interval95Pct: s.length ? [quantileSorted(s, 0.025), quantileSorted(s, 0.975)] : null,
+        e1Rho: us.length === xs.length && xs.length >= 10 && new Set(xs.map((x) => x.toPrecision(9))).size > 2 ? spearman(us, xs) : null,
+      };
+    }
+    rel.push(out);
+  }
+  return { ...base, placement: { ref: pairs[0]?.[1] ?? null, level, pairs: rel, e1Dim: kE1 ?? null } };
+}
+
 // ================================================================================================ preparation
 
 /**
@@ -466,8 +720,11 @@ export function prepareDesign(params, env = {}) {
   const battMass = comp?.mass ?? model0.battery?.mass ?? 1.8;
   const rho = makeTrimContext(model0, env).rho;
   const rotorProp = model0.rotors.map((r) => propKey(params.rotors?.[r.group] || {}));
+  // placement study (E7/E12): 'tilt-2p2@<placement>' designs carry params.placement; the context id is the full design id,
+  // airframe the base preset (the key of the design-scope entries under makePlan scope 'placement'). Unchanged otherwise.
+  const placement = typeof params.placement === 'string' && params.placement ? params.placement : null;
   return {
-    id: params.id, params, model0, mass: model0.mass, battMass, rho,
+    id: placement ? `${params.id}@${placement}` : params.id, airframe: params.id, placement, params, model0, mass: model0.mass, battMass, rho,
     hAWK: packThermal(model0.battery).hAWK,
     wingCal: wingCalibration(params, model0, env),
     rotorProp,
@@ -482,7 +739,12 @@ export function prepareDesign(params, env = {}) {
  *   presets: array of params; opts.registry (default REGISTRY), opts.only / opts.exclude (entry ids).
  */
 export function makePlan(presets, env = {}, opts = {}) {
+  const placementScope = opts.scope === 'placement';
   let reg = opts.registry || REGISTRY;
+  // placement study (§4.5, E12): the placement entries (scope 'placement', one independent dimension per variant) and the
+  // shared E1 download coefficient are added; design-scope entries are keyed by the AIRFRAME (one value per draw for all
+  // tilt-2p2@<placement> designs: the same airframe). Without opts.scope nothing changes.
+  if (placementScope) reg = [...reg, ...(opts.placementRegistry || PLACEMENT_REGISTRY)];
   if (opts.only) reg = reg.filter((e) => opts.only.includes(e.id));
   if (opts.exclude) reg = reg.filter((e) => !opts.exclude.includes(e.id));
   reg = reg.filter((e) => e.enabled !== false);
@@ -491,6 +753,8 @@ export function makePlan(presets, env = {}, opts = {}) {
   const inc = opts.includeUnsampled;
   const unsampled = new Set(reg.filter((e) => e.sampled === false && !(opts.only && opts.only.includes(e.id)) && !(inc === true || (Array.isArray(inc) && inc.includes(e.id)))).map((e) => e.id));
   const designs = presets.map((p) => prepareDesign(p, env));
+  if (placementScope) attachPlacementReference(designs, presets, env, opts);
+  const designKey = (ctx) => (placementScope ? ctx.airframe : ctx.id);
   const dims = [];
   const index = new Map();
   const addDim = (entry, key, did) => {
@@ -504,11 +768,12 @@ export function makePlan(presets, env = {}, opts = {}) {
     for (const ctx of designs) {
       if (e.applies && !e.applies(ctx)) continue;
       if (e.scope === 'shared') addDim(e, 'shared', ctx.id);
-      else if (e.scope === 'design') addDim(e, ctx.id, ctx.id);
+      else if (e.scope === 'design') addDim(e, designKey(ctx), ctx.id);
+      else if (e.scope === 'placement') addDim(e, ctx.id, ctx.id);
       else for (const key of new Set(e.keys(ctx))) addDim(e, key, ctx.id);
     }
   }
-  return { env, designs, registry: reg, dims, index, unsampled, ids: designs.map((d) => d.id) };
+  return { env, designs, registry: reg, dims, index, unsampled, ids: designs.map((d) => d.id), scope: placementScope ? 'placement' : null, designKey };
 }
 
 // ================================================================================================ sampling
@@ -533,8 +798,8 @@ export function drawValues(plan, ctx, u) {
     if (e.applies && !e.applies(ctx)) continue;
     if (plan.unsampled && plan.unsampled.has(e.id)) continue;
     const distOf = (key) => (typeof e.dist === 'function' ? e.dist(ctx, key) : e.dist);
-    if (e.scope === 'shared' || e.scope === 'design') {
-      const k = plan.index.get(`${e.id}|${e.scope === 'shared' ? 'shared' : ctx.id}`);
+    if (e.scope === 'shared' || e.scope === 'design' || e.scope === 'placement') {
+      const k = plan.index.get(`${e.id}|${e.scope === 'shared' ? 'shared' : e.scope === 'design' && plan.designKey ? plan.designKey(ctx) : ctx.id}`);
       vals.set(e.id, distOf(null).inv(u ? u[k] : 0.5));
     } else {
       const m = new Map();
@@ -675,9 +940,10 @@ const BODY_SOURCE = {
   hub: 'builder: stopped-rotor motor hub 0.0012 m² axial (estimate)',
   gear: 'builder default skids 0.0025 m² axial (or preset gear.CdA)',
   misc: 'builder: antennas, payload window, cooling 0.0015 m² axial (estimate)',
+  shaft: 'builder (placement E5): faired cross-shaft, x = fairingCdA, z = 1.2·chord·L (stand-in estimate)',
   other: 'builder',
 };
-const BODY_REG = { fuselage: ['drag.buildup', 'drag.fuselageShape', 'drag.podExcrescence (x only)'], boom: ['drag.buildup', 'drag.booms', 'drag.interferenceQ'], nacelle: ['drag.buildup', 'drag.nacelles', 'drag.interferenceQ'], gear: ['drag.buildup', 'drag.gear'], misc: ['drag.buildup', 'drag.misc', 'drag.miscDesign'], other: ['drag.buildup'] };
+const BODY_REG = { fuselage: ['drag.buildup', 'drag.fuselageShape', 'drag.podExcrescence (x only)'], boom: ['drag.buildup', 'drag.booms', 'drag.interferenceQ'], nacelle: ['drag.buildup', 'drag.nacelles', 'drag.interferenceQ'], gear: ['drag.buildup', 'drag.gear'], misc: ['drag.buildup', 'drag.misc', 'drag.miscDesign'], shaft: ['drag.buildup', 'placement.standInDrag'], other: ['drag.buildup'] };
 
 /** Sample quantiles of a function of independent registry draws (u → value), seeded. */
 function mcRange(f, nDims, n = 4000, seed = 17) {
@@ -730,7 +996,7 @@ export function cruiseDragBudget(params, env = {}, opts = {}) {
     return t && t.feasible ? t.Pbus - PbusW : null;
   };
   const washAt = (p, sel, owner) => rotorWashVelocity(ev.rotorStates, p, resolveWashSelector(sel, model.rotors, owner));
-  const regDist = (id, key = null) => { const e = REGISTRY.find((x) => x.id === id); if (!e) return null; return typeof e.dist === 'function' ? e.dist(dctx, key) : e.dist; };
+  const regDist = (id, key = null) => { const e = REGISTRY.find((x) => x.id === id) || PLACEMENT_REGISTRY.find((x) => x.id === id); if (!e) return null; return typeof e.dist === 'function' ? e.dist(dctx, key) : e.dist; };
   // ---- bodies
   model.bodies.forEach((b, i) => {
     const kind = bodyKind(b);
@@ -1056,7 +1322,7 @@ export function registryTable(plan) {
     for (const ctx of plan.designs) {
       if (e.applies && !e.applies(ctx)) continue;
       if (e.scope === 'component') for (const key of new Set(e.keys(ctx))) dists.push({ design: ctx.id, key, dist: (typeof e.dist === 'function' ? e.dist(ctx, key) : e.dist).text });
-      else dists.push({ design: ctx.id, key: e.scope === 'shared' ? 'shared' : ctx.id, dist: (typeof e.dist === 'function' ? e.dist(ctx, null) : e.dist).text });
+      else dists.push({ design: ctx.id, key: e.scope === 'shared' ? 'shared' : e.scope === 'design' && plan.designKey ? plan.designKey(ctx) : ctx.id, dist: (typeof e.dist === 'function' ? e.dist(ctx, null) : e.dist).text });
     }
     const uniq = [];
     for (const d of dists) if (!uniq.some((x) => x.key === d.key && x.dist === d.dist)) uniq.push(d);

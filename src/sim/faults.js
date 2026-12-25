@@ -39,7 +39,10 @@
 // (sensor packet .servo = achieved position) and the IMU / air data.
 //   'servo-jam'   the output shaft freezes at its position at onset (stripped gear / seized linkage / servo electronics
 //                 holding the last pulse): plant min = max = that position, rate 0 — the achieved position no longer follows
-//                 the command at all.
+//                 the command at all. Optional offset (rad, default 0; placement-study E6): the jam position is the onset
+//                 position + offset, clamped to the servo travel (an off-trim jam, e.g. a servo hard-over by a few degrees
+//                 before it seizes); the step to it is instantaneous. A shared (collective) tilt servo drives every rotor
+//                 mapped to it, so its jam freezes all of their hinges.
 //   'servo-slow'  rate limit × rateFrac (k, 0 < k ≤ 1): low supply voltage, an overloaded or worn gear train, a servo running
 //                 into its current limit. Only the slew-rate limit is scaled; the small-signal lag τ and the travel are kept,
 //                 so small corrections are unaffected and large moves (a 90° nacelle tilt, a full-throw aileron) are slow.
@@ -155,6 +158,11 @@ export function normalizeFaults(faults, model) {
       const kind = f.kind ?? 'servo-jam';
       if (!SERVO_FAULT_KINDS.includes(kind)) throw new Error(`${where}: servo fault kind must be one of ${SERVO_FAULT_KINDS.join(', ')}`);
       const out = { servo, kind, at };
+      if (f.offset != null) {
+        if (kind !== 'servo-jam') throw new Error(`${where}: offset applies to 'servo-jam' only`);
+        if (!Number.isFinite(f.offset)) throw new Error(`${where}: 'servo-jam' offset must be a finite angle (rad)`);
+        if (f.offset !== 0) out.offset = f.offset;
+      }
       if (kind === 'servo-slow') {
         const k = f.rateFrac;
         if (!(Number.isFinite(k) && k > 0 && k <= 1)) throw new Error(`${where}: 'servo-slow' needs rateFrac in (0, 1]`);
@@ -229,11 +237,17 @@ export function faultedRotor(rotor, fault) {
 
 /**
  * New plant servo record with a servo fault applied (the record is not modified). `pos` = achieved position at onset (rad).
- * 'servo-jam': travel limits collapsed onto pos and rate 0 (stepServos clamps the output to [min, max]: frozen exactly);
- * 'servo-slow': rate × rateFrac; 'servo-float': unchanged record (the Simulator drives its command, see floatServoTarget).
+ * 'servo-jam': travel limits collapsed onto pos (+ fault.offset, clamped to the servo travel) and rate 0 (stepServos clamps
+ * the output to [min, max]: frozen exactly); 'servo-slow': rate × rateFrac; 'servo-float': unchanged record (the Simulator
+ * drives its command, see floatServoTarget).
  */
 export function faultedServo(servo, fault, pos) {
-  if (fault.kind === 'servo-jam') return { ...servo, min: pos, max: pos, rate: 0, faultState: 'jammed' };
+  if (fault.kind === 'servo-jam') {
+    if (!fault.offset) return { ...servo, min: pos, max: pos, rate: 0, faultState: 'jammed' };
+    const lo = Number.isFinite(servo.min) ? servo.min : -Infinity, hi = Number.isFinite(servo.max) ? servo.max : Infinity;
+    const q = Math.min(hi, Math.max(lo, pos + fault.offset));
+    return { ...servo, min: q, max: q, rate: 0, faultState: 'jammed', jamPos: q };
+  }
   if (fault.kind === 'servo-slow') return { ...servo, rate: (servo.rate ?? 5) * fault.rateFrac, faultState: `slow×${fault.rateFrac}` };
   return { ...servo, faultState: 'floating' };
 }

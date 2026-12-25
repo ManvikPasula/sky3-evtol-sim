@@ -27,6 +27,7 @@ import {
   unitConversion, decimalsForStep, roundToStep, getPath, setPath, humanizeKey, describeEvent, modeName,
 } from './format.js';
 import { createStripChart, phaseColor, PHASE_COLORS } from './plots.js';
+import { criterionInfo } from './placementUi.js';
 
 // ------------------------------------------------------------------------------------------
 // DOM helpers
@@ -138,7 +139,7 @@ export function presetCard(p, { current = false, onSelect } = {}) {
     onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect && onSelect(p.id); } } },
   h('header', {},
     h('div', { class: 'preset-title' }, h('span', { class: 'preset-name' }, p.name || p.id),
-      p.recommended ? h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null,
+      p.recommended ? h('span', { class: 'badge badge-rec', title: "Team's main design: the configuration with the lowest reference-mission energy in the configuration trade study (docs/TRADE_STUDY.md). Its motor-placement variants are compared separately (docs/MOTOR_PLACEMENT_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null,
       current ? h('span', { class: 'badge badge-cur' }, 'Loaded') : null),
     h('div', { class: 'preset-meta' }, `${p.vtolType || ''}${ACTUATOR_HINT[p.config || p.id] ? ' · ' + ACTUATOR_HINT[p.config || p.id] : ''}`)),
   p.summary ? h('p', { class: 'preset-summary' }, p.summary) : null,
@@ -148,27 +149,145 @@ export function presetCard(p, { current = false, onSelect } = {}) {
   p.examples && p.examples.length ? h('div', { class: 'preset-examples' }, h('span', { class: 'muted' }, 'Examples: '), p.examples.join(', ')) : null);
 }
 
+/** Criterion badge of a motor-placement design (P / M / P+M / — for the reference). */
+export function criterionBadge(c) {
+  const info = criterionInfo(c);
+  return h('span', { class: `badge badge-crit crit-${info.cls}`, title: info.title }, c === '—' ? 'ref' : c);
+}
+
+/**
+ * One placement card (gallery section "tilt-2p2 motor placements"): top-view thumbnail from the builder geometry,
+ * name, criterion badge, one-line why. card = placementUi card; thumb = SVG string or null; meta = short text.
+ */
+export function placementCard(card, { current = false, thumb = null, meta = '', onSelect } = {}) {
+  const pick = () => onSelect && onSelect(card.id);
+  return h('article', { class: `placement-card${current ? ' current' : ''}`, tabindex: 0, dataset: { placement: card.id },
+    onclick: pick, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } } },
+  h('div', { class: 'pl-thumb', 'aria-hidden': 'true', html: thumb || '' }),
+  h('div', { class: 'pl-body' },
+    h('div', { class: 'pl-title' }, h('span', { class: 'pl-name' }, card.name), criterionBadge(card.criterion), current ? h('span', { class: 'badge badge-cur' }, 'Loaded') : null),
+    h('p', { class: 'pl-why' }, card.why),
+    meta ? h('div', { class: 'pl-meta muted' }, meta) : null));
+}
+
 export function createPresetGallery(overlay, presets, { onSelect } = {}) {
   const grid = h('div', { class: 'gallery-grid' });
+  const plGrid = h('div', { class: 'placement-grid' });
+  const plHead = h('div', { class: 'gallery-sub' },
+    h('h3', {}, 'tilt-2p2 motor placements'),
+    h('p', { class: 'muted' }, 'The reference and the 10 variants of the motor-placement study (docs/placement-study/PLAN.md). Each loads its full parameter set as an editable starting point. P = chosen for flight / aerodynamic performance, M = for manufacturing, P+M = both. Top views are drawn from the builder geometry (hover pose; blue = tilting rotors, amber = fixed lift rotors, dashed = pusher).'));
+  const plSection = h('section', { class: 'gallery-placements', hidden: true }, plHead, plGrid);
+  let placements = null; // { cards, thumb(id), meta(id), onSelect(id) }
   const close = () => { overlay.hidden = true; };
   const panel = h('div', { class: 'gallery-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Configuration presets' },
     h('header', { class: 'gallery-head' },
       h('div', {}, h('h2', {}, 'Configuration presets'), h('p', { class: 'muted' }, 'Seven VTOL architectures sized for the Sky 3-1 requirements (2.4 m class, 1.5 kg payload, ≥ 45 min). Pick one to load it into the simulator; edit any parameter afterwards.')),
       h('button', { class: 'btn icon', title: 'Close (Esc)', 'aria-label': 'Close', onclick: close }, '✕')),
-    grid);
+    grid, plSection);
   overlay.replaceChildren(panel);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  function renderPlacements(currentPlacement) {
+    plSection.hidden = !placements || !placements.cards?.length;
+    if (plSection.hidden) { plGrid.replaceChildren(); return; }
+    plGrid.replaceChildren(...placements.cards.map((c) => {
+      let thumb = null, meta = '';
+      try { thumb = placements.thumb ? placements.thumb(c.id) : null; } catch { thumb = null; }
+      try { meta = placements.meta ? placements.meta(c.id) : ''; } catch { meta = ''; }
+      return placementCard(c, { current: c.id === currentPlacement, thumb, meta, onSelect: (id) => { close(); placements.onSelect && placements.onSelect(id); } });
+    }));
+  }
   return {
-    open(currentId) {
-      grid.replaceChildren(...presets.map((p) => presetCard(p, { current: p.id === currentId, onSelect: (id) => { close(); onSelect && onSelect(id); } })));
+    /** currentId: preset id; currentPlacement: placement id of the loaded tilt-2p2 design (or null). */
+    open(currentId, currentPlacement = null) {
+      grid.replaceChildren(...presets.map((p) => presetCard(p, { current: p.id === currentId && !currentPlacement, onSelect: (id) => { close(); onSelect && onSelect(id); } })));
+      renderPlacements(currentId === (placements?.base ?? 'tilt-2p2') ? currentPlacement : null);
       overlay.hidden = false;
       panel.scrollTop = 0;
-      (grid.querySelector('.current') || grid.firstChild)?.focus({ preventScroll: true });
+      (panel.querySelector('.current') || grid.firstChild)?.focus({ preventScroll: true });
     },
+    /** Scroll the placement section into view (opened from the placement panel). */
+    showPlacements() { plSection.scrollIntoView?.({ block: 'start' }); plSection.querySelector('.current, .placement-card')?.focus({ preventScroll: true }); },
     close,
     setPresets(list) { presets = list; },
+    setPlacements(p) { placements = p; },
   };
+}
+
+/**
+ * The "Motor placement" panel of the Vehicle tab (tilt-2p2 only, PLAN §6): selector, the design's criterion badge, its
+ * one-line why and summary, a top view of the CURRENT (possibly edited) model, the modified marker, "Reset to placement",
+ * the list of all designs and the study-settings note.
+ *   createPlacementPanel(el, { onSelect(id|null), onReset(), onCompare(), onBrowse() })
+ *   .update({ api, preset, placement, modified (count), thumb (SVG string) })
+ */
+export function createPlacementPanel(el, { onSelect, onReset, onCompare, onBrowse } = {}) {
+  const sel = h('select', { class: 'select placement-select-side', id: 'placement-select-side', 'aria-label': 'Motor placement' });
+  sel.addEventListener('change', () => onSelect && onSelect(sel.value || null));
+  const head = h('div', { class: 'pl-head' });
+  const thumb = h('div', { class: 'pl-thumb-cur', 'aria-hidden': 'true' });
+  const info = h('div', { class: 'pl-info' });
+  const modBadge = h('span', { class: 'badge badge-mod', hidden: true, title: 'Parameters differ from the loaded placement (see the highlighted rows in Parameters)' }, 'modified');
+  const resetBtn = h('button', { class: 'btn small', title: 'Restore every parameter of the loaded placement', onclick: () => onReset && onReset() }, '↺ Reset to placement');
+  const compareBtn = h('button', { class: 'btn small', title: 'Open the Analysis tab with the 11 placement designs in the trade study', onclick: () => onCompare && onCompare() }, 'Compare placements');
+  const browseBtn = h('button', { class: 'btn small', title: 'Placement cards with top views', onclick: () => onBrowse && onBrowse() }, 'Cards');
+  const list = h('div', { class: 'pl-list', role: 'listbox', 'aria-label': 'Motor placement designs' });
+  const more = h('details', { class: 'pl-more' }, h('summary', {}, 'All 11 designs'), list);
+  const note = h('p', { class: 'pl-note muted small' });
+  const facts = h('div', { class: 'pl-facts muted small' });
+  el.replaceChildren(
+    h('div', { class: 'panel-title' }, 'Motor placement', h('span', { class: 'grow' }), modBadge),
+    sel, h('div', { class: 'pl-cur' }, thumb, h('div', { class: 'pl-side' }, info, facts)), head,
+    h('div', { class: 'btn-row pl-actions' }, resetBtn, compareBtn, browseBtn), more, note);
+  let lastKey = null;
+  return {
+    update({ api, preset, placement = null, modified = 0, thumb: svg = null, facts: factText = '' } = {}) {
+      const show = !!api && preset === api.base;
+      el.hidden = !show;
+      if (!show) return;
+      const key = `${placement}`;
+      if (key !== lastKey || !sel.options.length) {
+        lastKey = key;
+        sel.replaceChildren(...placementOptions(api).map((o) => (o.group
+          ? h('optgroup', { label: o.group }, o.options.map((x) => h('option', { value: x.value, title: x.title || '' }, x.label)))
+          : h('option', { value: o.value, title: o.title || '' }, o.label))));
+        sel.value = placement || '';
+        const c = placement ? api.card(placement) : null;
+        if (c) {
+          info.replaceChildren(
+            h('div', { class: 'pl-title' }, h('span', { class: 'pl-name' }, c.id === 'ref' ? 'Reference' : c.name), criterionBadge(c.criterion), c.kind !== 'primary' ? h('span', { class: 'badge', title: `Sensitivity variant of '${c.of}'${c.trimOnly ? ' (trim-only in the study)' : ''}` }, 'sensitivity') : null));
+          head.replaceChildren(h('p', { class: 'pl-why' }, h('b', {}, 'Why: '), c.why), h('p', { class: 'pl-summary' }, h('b', {}, 'What changes: '), c.summary));
+          note.textContent = 'Study settings on every placement design: segmented boom drag (E1, 0.05 m segments), the F7 strike-free tilt-servo range and the frozen CG / tail-volume rules. Compare a variant with the Reference, not with the plain preset. Every parameter stays editable.';
+        } else {
+          info.replaceChildren(h('div', { class: 'pl-title' }, h('span', { class: 'pl-name' }, 'Preset')));
+          head.replaceChildren(h('p', { class: 'pl-summary muted' }, 'Plain tilt-2p2 preset, as in the configuration trade study. Pick a motor placement to load the study Reference or one of the 10 variants as an editable starting point.'));
+          note.textContent = '';
+        }
+        list.replaceChildren(...api.cards(false).map((cd) => {
+          const on = cd.id === placement;
+          return h('button', { class: `pl-row${on ? ' on' : ''}`, role: 'option', 'aria-selected': on ? 'true' : 'false', dataset: { placement: cd.id }, title: cd.summary, onclick: () => onSelect && onSelect(cd.id) },
+            h('span', { class: 'pl-row-top' }, h('span', { class: 'pl-name' }, cd.name), criterionBadge(cd.criterion)),
+            h('span', { class: 'pl-row-why muted' }, cd.why));
+        }));
+      }
+      facts.textContent = factText || '';
+      thumb.innerHTML = svg || '';
+      thumb.hidden = !svg;
+      modBadge.hidden = !(modified > 0);
+      modBadge.textContent = modified > 0 ? `modified · ${modified}` : 'modified';
+      resetBtn.disabled = !(modified > 0);
+      resetBtn.hidden = !placement; // the plain preset: the editor's "Reset to preset" does it
+    },
+  };
+}
+
+/** Options of the placement selectors: the plain preset, the 11 study designs, the sensitivity variants. */
+export function placementOptions(api) {
+  const label = (c) => `${c.id === 'ref' ? 'Reference (study baseline)' : c.name}${c.criterion && c.criterion !== '—' ? `  [${c.criterion}]` : ''}`;
+  const out = [{ value: '', label: 'Preset (trade-study settings)', title: 'The plain tilt-2p2 preset of the configuration trade study' }];
+  out.push({ group: 'Placement study (ref + 10 variants)', options: api.cards(false).map((c) => ({ value: c.id, label: label(c), title: c.why })) });
+  if (api.sensitivity.length) out.push({ group: 'Sensitivity variants', options: api.sensitivity.map((id) => api.card(id)).map((c) => ({ value: c.id, label: c.name, title: c.summary })) });
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------
@@ -197,7 +316,7 @@ function sameValue(a, b) {
  *   .setParams(params, presetParams)  render for a (deep-copied) params object; presetParams marks modified fields
  *   .getParams()                      current params (the editor mutates its own copy)
  */
-export function createParamEditor(el, { schema = [], onChange, onImport } = {}) {
+export function createParamEditor(el, { schema = [], onChange, onImport, onExport } = {}) {
   let params = {};
   let preset = {};
   const rows = new Map(); // key → { row, entry, refresh }
@@ -208,13 +327,14 @@ export function createParamEditor(el, { schema = [], onChange, onImport } = {}) 
 
   const search = h('input', { type: 'search', class: 'param-search', placeholder: 'Filter parameters…', 'aria-label': 'Filter parameters' });
   const modCount = h('span', { class: 'mod-count muted' });
+  const resetBtn = h('button', { class: 'btn small param-reset-all', title: 'Restore every parameter to the loaded preset', onclick: () => resetAll() }, '↺ Reset to preset');
   const body = h('div', { class: 'param-groups' });
   const toolbar = h('div', { class: 'param-toolbar' },
     search,
     h('div', { class: 'btn-row' },
-      h('button', { class: 'btn small', title: 'Restore every parameter to the loaded preset', onclick: () => resetAll() }, '↺ Reset to preset'),
-      h('button', { class: 'btn small', title: 'Load parameters from a JSON file', onclick: () => doImport() }, 'Import'),
-      h('button', { class: 'btn small', title: 'Download the current parameters as JSON', onclick: () => downloadText(`${params.id || 'design'}-params.json`, JSON.stringify(params, null, 2), 'application/json') }, 'Export'),
+      resetBtn,
+      h('button', { class: 'btn small', title: 'Load a design (JSON: preset, motor placement and parameters, or a parameters file)', onclick: () => doImport() }, 'Import'),
+      h('button', { class: 'btn small', title: 'Download the design as JSON: { preset, placement, params }', onclick: () => (onExport ? onExport(params) : downloadText(`${params.id || 'design'}-params.json`, JSON.stringify(params, null, 2), 'application/json')) }, 'Export'),
       modCount));
   el.replaceChildren(toolbar, body);
   search.addEventListener('input', () => applyFilter());
@@ -228,9 +348,9 @@ export function createParamEditor(el, { schema = [], onChange, onImport } = {}) 
   async function doImport() {
     try {
       const txt = await pickTextFile();
-      let obj = JSON.parse(txt);
-      if (obj && obj.params && typeof obj.params === 'object') obj = obj.params;
-      if (!obj || typeof obj !== 'object') throw new Error('not a params object');
+      const obj = JSON.parse(txt);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('not a design / params object');
+      // the whole object: a design document { preset, placement, params } carries the motor placement (main.js resolves it)
       onImport && onImport(obj);
     } catch (e) { if (e.message !== 'no file') toast(`Import failed: ${e.message}`, 'error'); }
   }
@@ -395,6 +515,8 @@ export function createParamEditor(el, { schema = [], onChange, onImport } = {}) 
     },
     setSchema(s) { schema = s || []; render(); },
     getParams: () => params,
+    /** Label / tooltip of the reset-all button ('Reset to placement' when a motor placement is loaded). */
+    setResetLabel(text, title) { resetBtn.textContent = text; if (title) resetBtn.title = title; },
     /** Apply a pending (debounced) edit now, so an action taken right after an edit (Run, Step) sees it. */
     flush() { if (timer) { clearTimeout(timer); timer = null; updateModified(); onChange && onChange(params, pendingKey); } },
     get modifiedCount() { let n = 0; for (const [k] of rows) if (!sameValue(getPath(params, k), getPath(preset, k))) n++; return n; },

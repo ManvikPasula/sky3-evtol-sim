@@ -214,6 +214,7 @@ const PALETTE = {
   fuselage: '#e9edf2', wing: '#f4f6f8', tail: '#edf0f3', flap: '#e3a857', boom: '#2a2e35',
   nacelle: '#3b4049', blade: '#1c1f24', gear: '#50565f', spinner: '#c9ced6', motor: '#8a929e',
   battery: '#ff9f1c', payload: '#2ec4b6', avionics: '#4cc9f0', box: '#b388ff',
+  fairing: '#59616e', saddle: '#3a3f47',
 };
 
 function boxColor(label = '') {
@@ -726,6 +727,10 @@ export function buildAircraftMesh(model, opts = {}) {
         }
         case 'boom': {
           if (!p.start || !p.end) break;
+          if (p.role === 'crossShaft' && p.chord > 0) { // faired collective-tilt cross-shaft (placement study E5)
+            addMesh(holder, fairingGeometry(p), mat(p.color ?? PALETTE.fairing, { roughness: 0.4, metalness: 0.15 }), id);
+            break;
+          }
           const d = vSub(p.end, p.start);
           const len = vNorm(d), r = p.radius ?? 0.012;
           const geom = new THREE.CapsuleGeometry(r, Math.max(len - 2 * r, 0.001), 6, 16);
@@ -766,7 +771,11 @@ export function buildAircraftMesh(model, opts = {}) {
           spin.scale.set(1, 1.5, 1);
           const motorR = Math.max(0.12 * R, 0.014), motorH = Math.max(0.085 * R, 0.012);
           const motor = addMesh(frame, new THREE.CylinderGeometry(motorR, motorR, motorH, 20), mat(PALETTE.motor, { roughness: 0.28, metalness: 0.75, airframe: false }), id);
-          motor.position.y = -motorH / 2 - 0.002;
+          // tractor: motor bell behind the disc (−â, downstream) and the spinner in front; pusher (incl. an inverted
+          // under-slung motor, rotor.pusher): motor upstream (+â, toward its nacelle), spinner on the downstream side
+          const pusher = !!(p.pusher ?? rotor.pusher);
+          motor.position.y = pusher ? motorH / 2 + 0.002 : -motorH / 2 - 0.002;
+          if (pusher) { spin.rotation.x = Math.PI; }
           // disc
           const discCol = s > 0 ? '#9adcff' : '#ffd29a';
           const discMat = track(new THREE.MeshBasicMaterial({ color: parseColor(discCol), map: discTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
@@ -863,6 +872,19 @@ export function buildAircraftMesh(model, opts = {}) {
       if (typeof console !== 'undefined') console.warn(`aircraftMesh: part ${id} (${p.type}) failed:`, err);
     }
   }
+
+  // ---- saddles: a boom that hangs below the wing (placement study 'low-boom') is clamped to it by a faired saddle
+  const saddles = [];
+  try { for (const sd of boomSaddles(parts, panels, panelFrames, surfacesM, panelAirfoil)) {
+    addMesh(body, sd.geometry, mat(PALETTE.saddle, { roughness: 0.35, metalness: 0.3 }), sd.id);
+    saddles.push(sd);
+  } } catch (err) { if (typeof console !== 'undefined') console.warn('aircraftMesh: saddles failed:', err); }
+  // ---- tilt posts: a tilting pod hinged clear of its boom ('low-boom': 80 mm above the tube axis) stands on a post
+  const posts = [];
+  try { for (const tp of tiltPosts(parts)) {
+    addMesh(body, tp.geometry, mat(PALETTE.saddle, { roughness: 0.35, metalness: 0.3 }), tp.id);
+    posts.push(tp);
+  } } catch (err) { if (typeof console !== 'undefined') console.warn('aircraftMesh: tilt posts failed:', err); }
 
   if (parts.length === 0) {
     // placeholder so the scene is never empty
@@ -1093,7 +1115,121 @@ export function buildAircraftMesh(model, opts = {}) {
     group.removeFromParent();
   }
 
-  return { group, body, update, setXray, setForcesVisible, setWashVisible, size, joints, props, boxes, dispose, get xray() { return xray; } };
+  return { group, body, update, setXray, setForcesVisible, setWashVisible, size, joints, props, boxes, saddles, posts, dispose, get xray() { return xray; } };
+}
+
+// ------------------------------------------------------------------------------------- placement-study parts
+/** Section frame of a straight extruded part: LE(e) = le0 + e·span, chord direction u, thickness direction w. */
+function straightFrame(le0, span, u, w, c) {
+  return {
+    span, span2: Math.max(vDot(span, span), 1e-12),
+    point(e, x, y) { return [le0[0] + span[0] * e + (u[0] * x + w[0] * y) * c, le0[1] + span[1] * e + (u[1] * x + w[1] * y) * c, le0[2] + span[2] * e + (u[2] * x + w[2] * y) * c]; },
+  };
+}
+
+/**
+ * Cross-shaft fairing (boom part, role 'crossShaft', chord > 0): a symmetric NACA 00xx section of the given chord and
+ * thickness (2·radius), streamwise, with the shaft at 30 % chord (the section's thickest point), from start to end.
+ */
+export function fairingGeometry(p) {
+  const c = p.chord, t = clamp((2 * (p.radius ?? 0.0075)) / c, 0.04, 0.5);
+  const span = vSub(p.end, p.start);
+  const fr = straightFrame(vAdd(p.start, [0.3 * c, 0, 0]), span, [-1, 0, 0], [0, 0, -1], c);
+  const gb = new GeoBuilder();
+  loftSegment(gb, fr, 0, 1, [0, 0], [1, 1], { t, m: 0, p: 0.4, n: 12 });
+  return gb.build();
+}
+
+/**
+ * Minimum vertical gap (m) between the boom-tube top and the wing's lower skin (at 30 % chord) that makes a boom count
+ * as hanging below the wing. The presets and every other placement design have their booms clamped under the skin with
+ * 5–11 mm clearance (drawn as before, no saddle); 'low-boom' hangs 56 mm below it and its tilt hinge 40 mm above the
+ * tube, so 20 mm separates the two cleanly.
+ */
+export const SADDLE_MIN_GAP = 0.02;
+
+/**
+ * Saddles between a plain boom (no role, outboard of the fuselage) and a main-wing panel it passes under: wherever
+ * the top of the boom tube lies more than SADDLE_MIN_GAP below the wing's lower surface at 30 % chord (the spar /
+ * clamp station), a faired vertical block (NACA 00xx plan section, thickness ≈ the tube diameter, chord 15–75 % of
+ * the local wing chord inside the boom's length) runs from the boom axis up to the wing chord line. Booms that touch
+ * the wing (every preset) get none. Returns [{ id, boom, panel, gap, geometry }].
+ */
+export function boomSaddles(parts, panels, panelFrames, surfaces, panelAirfoil) {
+  const out = [];
+  const fus = parts.find((q) => q.type === 'fuselage');
+  const fusHalf = fus ? (fus.width ?? 0.15) / 2 : 0.08;
+  const idOf = (q) => q.id ?? `part${parts.indexOf(q)}`;
+  for (const b of parts) {
+    if (b.type !== 'boom' || b.role || !b.start || !b.end) continue;
+    const y = 0.5 * (b.start[1] + b.end[1]);
+    if (Math.abs(b.start[1] - b.end[1]) > 1e-3 || Math.abs(y) <= fusHalf + 0.02) continue;
+    const r = b.radius ?? 0.0125;
+    const bx0 = Math.min(b.start[0], b.end[0]), bx1 = Math.max(b.start[0], b.end[0]);
+    for (const pn of panels) {
+      const sf = surfaces[pn.surface];
+      if (!sf || sf.group !== 'wing') continue;
+      const fr = panelFrames.get(idOf(pn));
+      const dy = pn.tipLE[1] - pn.rootLE[1];
+      if (Math.abs(dy) < 1e-6) continue;
+      const e = (y - pn.rootLE[1]) / dy;
+      if (!(e >= 0 && e <= 1)) continue;
+      const af = panelAirfoil(pn);
+      const lower = (xc) => fr.point(e, xc, nacaCamber(xc, af.m, af.p)[0] - nacaThickness(xc, af.t));
+      const chordLine = (xc) => fr.point(e, xc, nacaCamber(xc, af.m, af.p)[0]);
+      // boom axis z at a body x (straight boom)
+      const zAt = (x) => b.start[2] + (b.end[2] - b.start[2]) * ((x - b.start[0]) / ((b.end[0] - b.start[0]) || 1));
+      const p30 = lower(0.3);
+      if (p30[0] < bx0 || p30[0] > bx1) continue;
+      const gap = (zAt(p30[0]) - r) - p30[2]; // FRD: z down, boom top below the skin → gap > 0
+      if (!(gap > SADDLE_MIN_GAP)) continue;
+      const xa = chordLine(0.15)[0], xb = chordLine(0.75)[0];
+      const xFront = Math.min(Math.max(xa, xb), bx1), xBack = Math.max(Math.min(xa, xb), bx0);
+      const cS = xFront - xBack;
+      if (cS < 0.02) continue;
+      // a boom under a panel joint meets both panels at the same station: one saddle per boom per x-interval
+      if (out.some((o) => o.boom === idOf(b) && o.x0 < xFront && o.x1 > xBack)) continue;
+      const zTop = chordLine(0.45)[2], zBot = zAt(0.5 * (xFront + xBack));
+      const t = clamp((1.8 * r) / cS, 0.04, 0.35);
+      const fr2 = straightFrame([xFront, y, zBot], [0, 0, zTop - zBot], [-1, 0, 0], [0, 1, 0], cS);
+      const gb = new GeoBuilder();
+      loftSegment(gb, fr2, 0, 1, [0, 0], [1, 1], { t, m: 0, p: 0.4, n: 10 });
+      out.push({ id: `saddle:${idOf(b)}${out.some((o) => o.boom === idOf(b)) ? `:${idOf(pn)}` : ''}`, boom: idOf(b), panel: idOf(pn), gap, x0: xBack, x1: xFront, geometry: gb.build() });
+    }
+  }
+  return out;
+}
+
+/**
+ * Posts under tilting pods: a nacelle with a tilt servo and a hinge (pivot) above or below a straight boom whose
+ * swept body (radius about the hinge) clears the tube by more than SADDLE_MIN_GAP gets a faired vertical post from
+ * the boom axis to the hinge (it does not tilt). Pods hinged on their tube (every preset) get none.
+ * Returns [{ id, nacelle, boom, gap, geometry }].
+ */
+export function tiltPosts(parts) {
+  const out = [];
+  const idOf = (q) => q.id ?? `part${parts.indexOf(q)}`;
+  const booms = parts.filter((b) => b.type === 'boom' && b.role !== 'crossShaft' && b.start && b.end && Math.abs(b.start[1] - b.end[1]) <= 1e-3);
+  for (const n of parts) {
+    if (n.type !== 'nacelle' || !n.pivot || !(n.servo >= 0)) continue;
+    const R = n.radius ?? 0.025, [px, py, pz] = n.pivot;
+    for (const b of booms) {
+      const r = b.radius ?? 0.0125, y = 0.5 * (b.start[1] + b.end[1]);
+      const bx0 = Math.min(b.start[0], b.end[0]), bx1 = Math.max(b.start[0], b.end[0]);
+      if (Math.abs(py - y) > r || px < bx0 - r || px > bx1 + r) continue;
+      const xs = clamp(px, bx0, bx1);
+      const zb = b.start[2] + (b.end[2] - b.start[2]) * ((xs - b.start[0]) / ((b.end[0] - b.start[0]) || 1));
+      const gap = Math.abs(pz - zb) - r - R;
+      if (!(gap > SADDLE_MIN_GAP)) break;
+      const c = clamp(1.2 * R, 0.02, 0.06), t = clamp(r / c, 0.1, 0.4);
+      const fr = straightFrame([xs + 0.5 * c, y, zb], [0, 0, pz - zb], [-1, 0, 0], [0, 1, 0], c);
+      const gb = new GeoBuilder();
+      loftSegment(gb, fr, 0, 1, [0, 0], [1, 1], { t, m: 0, p: 0.4, n: 8 });
+      out.push({ id: `post:${idOf(n)}`, nacelle: idOf(n), boom: idOf(b), gap, geometry: gb.build() });
+      break;
+    }
+  }
+  return out;
 }
 
 function makeLabelSprite(text, color) {

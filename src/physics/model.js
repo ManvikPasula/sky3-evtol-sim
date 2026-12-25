@@ -77,7 +77,7 @@ import {
 } from '../core/math.js';
 import { rk4Workspace, rk4StepInto } from '../core/integrator.js';
 import { surfaceForces, bodyDragForces, DYN_STALL_DEFAULTS } from './aero.js';
-import { buildRotorTable, rotorAero, packRotorWash, rotorWashPackedInto, rotorAxisAndHub, resolveWashSelector } from './rotor.js';
+import { buildRotorTable, rotorAero, packRotorWash, rotorWashPackedInto, rotorAxisAndHub, resolveWashSelector, WASH_STRIDE } from './rotor.js';
 import { escPrepare, escAtBus } from './motor.js';
 import { solveBus } from './propulsion.js';
 import { EXHAUST_BAND } from './battery.js';
@@ -157,16 +157,20 @@ export function createPhysics(model) {
   // The packed field lives in one buffer of this physics instance (a fresh Float64Array per closure was a measurable
   // off-heap allocation): a closure whose pack was overwritten by a later closure (generation check) repacks its states,
   // so the result never depends on how closures interleave (they do not: each is used within the call that made it).
-  const washBuf = new Float64Array(14 * nR);
+  const washBuf = new Float64Array(WASH_STRIDE * nR);
   let washGen = 0;
   const washFn = (rotorStates) => {
     const out = [0, 0, 0], gen = ++washGen;
     const P = packRotorWash(rotorStates, washBuf);   // = washBuf unless the list has another length (own array then)
-    return (p, sel, owner) => {
+    return (p, sel, owner, swirl) => {
       if (P === washBuf && washGen !== gen) { washGen = gen; packRotorWash(rotorStates, washBuf); }
-      return rotorWashPackedInto(P, p, washMask(sel, owner), out);
+      return rotorWashPackedInto(P, p, washMask(sel, owner), out, swirl);
     };
   };
+  // placement-study E10 (default off): the plant's rotor states also carry torque, density, spin and the free-stream speed at
+  // the hub (V = |v_hub|, the V of the E10 normalisation U = V + 2v_i), so rotor.js adds the slipstream swirl seen by surface
+  // strips. Controller-side states (no Q) never get it.
+  const swirlOn = !!(model.aero && model.aero.slipstreamSwirl === true);
 
   // ---- moving assemblies (F07) and tilt-servo loads (F22)
   const asm = (model.assemblies || []).filter((a) => a && a.mass > 0 && a.servo >= 0 && a.servo < nS && a.hinge && a.pivot && a.cm && a.inertia)
@@ -414,10 +418,13 @@ export function createPhysics(model) {
         // tilt gyroscopics: −s J Ω ȧ, ȧ = δ̇ k × a
         vAccum(M, vCross(r.hinge || [0, -1, 0], axis), -sJO * tRate);
       }
-      if (details) rotorStates[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir, Vax: a.Vax, name: r.name };
-      else {
+      if (details) {
+        rotorStates[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir, Vax: a.Vax, name: r.name };
+        if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; rotorStates[i].V = vNorm(vHub); rotorStates[i].fold = a.foldFrac; }
+      } else {
         const rs = rsRec[i];
         rs.hub = hub; rs.axis = axis; rs.R = r.R; rs.vi = a.vi; rs.wakeDir = a.wakeDir; rs.Vax = a.Vax; rs.name = r.name;
+        if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; rs.V = vNorm(vHub); rs.fold = a.foldFrac; }
       }
     }
     // ---- electrical network: simultaneous pack/bus/ESC solve at this rotor state (propulsion.solveBus), then the motor

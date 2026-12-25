@@ -1,0 +1,1892 @@
+{
+ "generated": "2026-12-25T04:49:11.228Z",
+ "seeds": [
+  1,
+  6,
+  11
+ ],
+ "designs": [
+  "tilt-2p2@ref",
+  "tilt-2p2@cx-swap-under",
+  "tilt-2p2@cx-short-under"
+ ],
+ "filled": 1362,
+ "missing": 0,
+ "missingList": [],
+ "g6": {
+  "tilt-2p2@ref": {
+   "1": {
+    "totalWh": 187.93892896169802,
+    "outcome": "safe landing",
+    "status": "pass"
+   },
+   "6": {
+    "totalWh": 188.31041170443714,
+    "outcome": "safe landing",
+    "status": "pass"
+   },
+   "11": {
+    "totalWh": 188.0171512543599,
+    "outcome": "safe landing",
+    "status": "pass"
+   }
+  },
+  "tilt-2p2@cx-swap-under": {
+   "1": {
+    "totalWh": 183.94464842741854,
+    "outcome": "safe landing",
+    "status": "pass"
+   },
+   "6": {
+    "totalWh": 184.37512907704203,
+    "outcome": "safe landing",
+    "status": "pass"
+   },
+   "11": {
+    "totalWh": 184.09608944256294,
+    "outcome": "safe landing",
+    "status": "pass"
+   }
+  },
+  "tilt-2p2@cx-short-under": {
+   "1": {
+    "totalWh": 189.2092073389308,
+    "outcome": "safe landing",
+    "status": "pass"
+   },
+   "6": {
+    "totalWh": 189.58479624610405,
+    "outcome": "safe landing",
+    "status": "pass"
+   },
+   "11": {
+    "totalWh": 189.31417226786002,
+    "outcome": "safe landing",
+    "status": "pass"
+   }
+  }
+ },
+ "uncertainty": {
+  "draws": 512,
+  "seed": 26,
+  "dims": 50,
+  "dimsByScope": {
+   "shared": 21,
+   "component": 13,
+   "design": 12,
+   "placement": 4
+  },
+  "level": 0.9,
+  "generated": "2026-12-25T04:48:32.528Z",
+  "cpuSecondsPerDesignDraw": 1.5938109161793366
+ },
+ "variants": {
+  "tilt-2p2@cx-swap-under": {
+   "secondaryFull": [
+    {
+     "group": "G8",
+     "scenario": "0 m/s",
+     "label": "0 m/s, calm × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "3/3",
+     "var": "3/3",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [44 %, 100 %] vs [44 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "3 m/s",
+     "label": "3 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (11 if DOMAIN-only fail)",
+     "var": "15/15 (8 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "5 m/s",
+     "label": "5 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (2 if DOMAIN-only fail)",
+     "var": "15/15 (1 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s",
+     "label": "6.5 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (1 if DOMAIN-only fail)",
+     "var": "15/15 (2 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "8 m/s",
+     "label": "8 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (1 if DOMAIN-only fail)",
+     "var": "15/15 (3 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "10 m/s",
+     "label": "10 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "14/15 (7 if DOMAIN-only fail)",
+     "var": "13/15 (8 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "93 % vs 87 % (95 % CI [70 %, 99 %] vs [62 %, 96 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "12 m/s",
+     "label": "12 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "5/15 (4 if DOMAIN-only fail)",
+     "var": "1/15",
+     "verdict": "tie",
+     "text": "33 % vs 7 % (95 % CI [15 %, 58 %] vs [1 %, 30 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "envelope",
+     "label": "wind envelope (≥ 2/3 pass from every direction)",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "10 (3 if DOMAIN-only fail)",
+     "var": "8 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "10 vs 8 m/s (1 grid step)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s alt loss",
+     "label": "6.5 m/s: worst transition altitude loss (per run)",
+     "metric": "transition altitude loss",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.20 [0.02–0.50] (14 DOMAIN-flagged)",
+     "var": "0.24 [0.03–0.82] (13 DOMAIN-flagged)",
+     "verdict": "not established",
+     "text": "not established (model domain): DOMAIN-only runs as passes → tie (ref, cx-swap-under) (0.20 vs 0.24 (15 % better; spreads [0.02, 0.50] vs [0.03, 0.82] overlap)); as failures → cx-swap-under (0.09 vs 0.19 (53 % better; spreads [0.09, 0.09] vs [0.19, 0.19] disjoint))"
+    },
+    {
+     "group": "G8",
+     "scenario": "10 m/s alt loss",
+     "label": "10 m/s: worst transition altitude loss (per run)",
+     "metric": "transition altitude loss",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.42 [0.01–1.09] (7 DOMAIN-flagged)",
+     "var": "0.48 [0.00–1.04] (5 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.42 vs 0.48 (11 % better; spreads [0.01, 1.09] vs [0.00, 1.04] overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s touchdown",
+     "label": "6.5 m/s: worst touchdown speed",
+     "metric": "touchdown speed",
+     "unit": "m/s",
+     "rule": "continuous",
+     "ref": "0.59 [0.46–0.69] (14 DOMAIN-flagged)",
+     "var": "0.60 [0.46–0.71] (13 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.59 vs 0.60 (2 % better; spreads [0.46, 0.69] vs [0.46, 0.71] overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s energy",
+     "label": "6.5 m/s: mission energy (mean over the completed runs, directions × seeds; completed/flown in brackets)",
+     "metric": "transition-test energy",
+     "unit": "Wh",
+     "rule": "energy",
+     "ref": "23.2 (15/15) [25.6 w/o DOMAIN-flagged]",
+     "var": "22.6 (15/15) [25.0 w/o DOMAIN-flagged]",
+     "verdict": "pending",
+     "text": "Δ -2.56 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G9",
+     "scenario": "gust 0 envelope",
+     "label": "max wind for < 2 m controller hold, gust 0 m/s",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "8 (4 if DOMAIN-only fail)",
+     "var": "8 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "8 vs 8 m/s (0 grid steps)"
+    },
+    {
+     "group": "G9",
+     "scenario": "gust 3.5 envelope",
+     "label": "max wind for < 2 m controller hold, gust 3.5 m/s",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "8 (4 if DOMAIN-only fail)",
+     "var": "8 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "8 vs 8 m/s (0 grid steps)"
+    },
+    {
+     "group": "G9",
+     "scenario": "gust 6 envelope",
+     "label": "max wind for < 2 m controller hold, gust 6 m/s",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "6.5 (4 if DOMAIN-only fail)",
+     "var": "8 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "8 vs 6.5 m/s (1 grid step)"
+    },
+    {
+     "group": "G9",
+     "scenario": "6.5+3.5 hold",
+     "label": "6.5 m/s + 3.5 m/s gust: controller hold error (crashed runs excluded — see the hold-success row)",
+     "metric": "controller hold error (max)",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.49 [0.21–1.59] (6 DOMAIN-flagged)",
+     "var": "0.32 [0.20–0.59] (4 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.32 vs 0.49 (34 % better; spreads [0.20, 0.59] vs [0.21, 1.59] overlap)"
+    },
+    {
+     "group": "G9",
+     "scenario": "10+3.5 hold",
+     "label": "10 m/s + 3.5 m/s gust: controller hold error (crashed runs excluded — see the hold-success row)",
+     "metric": "controller hold error (max)",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "10.78 [0.29–24.34] (5 DOMAIN-flagged)",
+     "var": "5.06 [0.28–23.74] (3 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "5.06 vs 10.78 (53 % better; spreads [0.28, 23.74] vs [0.29, 24.34] overlap)"
+    },
+    {
+     "group": "G9",
+     "scenario": "6.5+6 hold",
+     "label": "6.5 m/s + 6 m/s gust: controller hold error (crashed runs excluded — see the hold-success row)",
+     "metric": "controller hold error (max)",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.51 [0.22–0.99] (6 DOMAIN-flagged)",
+     "var": "0.59 [0.21–1.94] (5 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.51 vs 0.59 (14 % better; spreads [0.22, 0.99] vs [0.21, 1.94] overlap)"
+    },
+    {
+     "group": "G9",
+     "scenario": "hold all",
+     "label": "hold < 2 m (controller), all conditions",
+     "metric": "hold success rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "112/156 (76 if DOMAIN-only fail)",
+     "var": "127/156 (87 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "81 % vs 72 % (95 % CI [75 %, 87 %] vs [64 %, 78 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail hover",
+     "label": "fail hover: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "3/24 (0 if DOMAIN-only fail)",
+     "var": "0/24",
+     "verdict": "tie",
+     "text": "13 % vs 0 % (95 % CI [4 %, 31 %] vs [0 %, 14 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail front",
+     "label": "fail front: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "6/24 (2 if DOMAIN-only fail)",
+     "var": "0/24",
+     "verdict": "tie",
+     "text": "25 % vs 0 % (95 % CI [12 %, 45 %] vs [0 %, 14 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail cruise",
+     "label": "fail cruise: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "8/24 (4 if DOMAIN-only fail)",
+     "var": "1/24 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "33 % vs 4 % (95 % CI [18 %, 53 %] vs [1 %, 20 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail back",
+     "label": "fail back: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "8/24 (4 if DOMAIN-only fail)",
+     "var": "4/24 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "33 % vs 17 % (95 % CI [18 %, 53 %] vs [7 %, 36 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "degrade 50% hover",
+     "label": "degrade 50% hover: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "24/24 (13 if DOMAIN-only fail)",
+     "var": "24/24 (14 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [86 %, 100 %] vs [86 %, 100 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "degrade 50% cruise",
+     "label": "degrade 50% cruise: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "24/24 (13 if DOMAIN-only fail)",
+     "var": "24/24 (13 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [86 %, 100 %] vs [86 %, 100 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "all motor failures",
+     "label": "motor failure, all phases pooled",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "25/96 (10 if DOMAIN-only fail)",
+     "var": "5/96 (0 if DOMAIN-only fail)",
+     "verdict": "worse",
+     "text": "26 % vs 5 % (95 % CI [18 %, 36 %] vs [2 %, 12 %], disjoint)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo faults pooled",
+     "label": "all placement G14 cases pooled",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "44/45 (4 if DOMAIN-only fail)",
+     "var": "41/45 (7 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "98 % vs 91 % (95 % CI [88 %, 100 %] vs [79 %, 96 %], overlap)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo surface",
+     "label": "surface cases",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "26/27 (1 if DOMAIN-only fail)",
+     "var": "24/27 (7 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "96 % vs 89 % (95 % CI [82 %, 99 %] vs [72 %, 96 %], overlap)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo tilt-jam",
+     "label": "tilt-jam cases",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "12/12 (3 if DOMAIN-only fail)",
+     "var": "11/12 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 92 % (95 % CI [76 %, 100 %] vs [65 %, 99 %], overlap)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo tilt-slow",
+     "label": "tilt-slow cases",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "6/6 (0 if DOMAIN-only fail)",
+     "var": "6/6 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [61 %, 100 %] vs [61 %, 100 %], overlap)"
+    }
+   ],
+   "primary": [
+    {
+     "id": "mission",
+     "ref": 188.34116378442633,
+     "var": 184.20202699020462,
+     "deltaPct": -2.1976803748326224,
+     "verdict": "tie",
+     "text": "Δ -2.20 %, interval [-1.97 %, +1.84 %], nominal -2.20 %: interval includes 0",
+     "counts": null,
+     "source": "trim (reference plan not flown for both designs)",
+     "exposure": null
+    },
+    {
+     "id": "endurance",
+     "ref": 65.34266351686007,
+     "var": 67.4981057370516,
+     "deltaPct": 3.298675175117971,
+     "verdict": "tie",
+     "text": "Δ +3.30 %, interval [-1.38 %, +3.14 %], nominal +3.30 %: interval includes 0",
+     "counts": null,
+     "source": "trim",
+     "exposure": null
+    },
+    {
+     "id": "whkm",
+     "ref": 3.621540979397633,
+     "var": 3.5554159340305254,
+     "deltaPct": -1.8258814616010997,
+     "verdict": "tie",
+     "text": "Δ -1.83 %, interval [-1.57 %, +2.72 %], nominal -1.81 %: interval includes 0",
+     "counts": null,
+     "source": "flown (G5 17 m/s, 3 paired seeds; spread of Δ -0.067…-0.065 Wh/km; 6 flights: 0 invalid, 0 limit-violation, 0 model-domain, all in the mean)",
+     "exposure": null
+    },
+    {
+     "id": "hover",
+     "ref": 1149.6615226937117,
+     "var": 1096.153073700549,
+     "deltaPct": -4.654278493011576,
+     "verdict": "better",
+     "text": "Δ -4.65 %, interval [-5.85 %, -3.32 %], nominal -4.65 %: > 3 % and the interval excludes 0",
+     "counts": null,
+     "source": "trim",
+     "exposure": null
+    },
+    {
+     "id": "g8",
+     "ref": 10,
+     "var": 8,
+     "verdict": "tie",
+     "text": "10 vs 8 m/s (1 grid step)",
+     "counts": null,
+     "source": "flown (0/3/5/6.5/8/10/12 m/s × 5 dir × 3 seeds)",
+     "exposure": null
+    },
+    {
+     "id": "g9",
+     "ref": 8,
+     "var": 8,
+     "verdict": "tie",
+     "text": "8 vs 8 m/s (0 grid steps)",
+     "counts": null,
+     "source": "flown (0/4/6.5/8/10/12 m/s × 3 dir × 3 seeds)",
+     "exposure": null
+    },
+    {
+     "id": "g12h",
+     "ref": 0.125,
+     "var": 0,
+     "verdict": "tie",
+     "text": "0/24 vs 3/24: 13 % vs 0 % (95 % CI [4 %, 31 %] vs [0 %, 14 %], overlap)",
+     "counts": {
+      "ref": {
+       "k": 3,
+       "n": 24,
+       "missing": 0
+      },
+      "var": {
+       "k": 0,
+       "n": 24,
+       "missing": 0
+      }
+     },
+     "source": "flown",
+     "exposure": null
+    },
+    {
+     "id": "g12c",
+     "ref": 0.3333333333333333,
+     "var": 0.041666666666666664,
+     "verdict": "tie",
+     "text": "1/24 vs 8/24: 33 % vs 4 % (95 % CI [18 %, 53 %] vs [1 %, 20 %], overlap)",
+     "counts": {
+      "ref": {
+       "k": 8,
+       "n": 24,
+       "missing": 0
+      },
+      "var": {
+       "k": 1,
+       "n": 24,
+       "missing": 0
+      }
+     },
+     "source": "flown",
+     "exposure": null
+    },
+    {
+     "id": "g14",
+     "ref": 0.9777777777777777,
+     "var": 0.9111111111111111,
+     "verdict": "tie",
+     "text": "41/45 vs 44/45: 98 % vs 91 % (95 % CI [88 %, 100 %] vs [79 %, 96 %], overlap); tilt exposure 0.17 vs 0.00 (N_tilt 2 vs 2; tie)",
+     "counts": {
+      "ref": {
+       "k": 44,
+       "n": 45,
+       "missing": 0
+      },
+      "var": {
+       "k": 41,
+       "n": 45,
+       "missing": 0
+      }
+     },
+     "source": "flown",
+     "exposure": {
+      "ref": {
+       "nTilt": 2,
+       "k": 12,
+       "n": 12,
+       "w": {
+        "k": 12,
+        "n": 12,
+        "p": 1,
+        "lo": 0.7574992425007574,
+        "hi": 1
+       },
+       "exposure": 0,
+       "lo": 0,
+       "hi": 0.4850015149984852
+      },
+      "var": {
+       "nTilt": 2,
+       "k": 11,
+       "n": 12,
+       "w": {
+        "k": 11,
+        "n": 12,
+        "p": 0.9166666666666666,
+        "lo": 0.6461140782014047,
+        "hi": 0.9851352905492264
+       },
+       "exposure": 0.16666666666666674,
+       "lo": 0.029729418901547122,
+       "hi": 0.7077718435971907
+      },
+      "verdict": "tie"
+     }
+    }
+   ],
+   "secondaryDecided": [
+    {
+     "group": "G5",
+     "label": "13 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -2.99 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "14 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -2.59 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "15 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -2.26 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "16 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.99 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "17 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.81 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "18 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.69 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "19 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.66 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "20 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.63 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "21 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.62 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "22 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.62 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "23 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.64 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "24 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.66 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "maximum range at V_br (trim)",
+     "verdict": "pending",
+     "text": "Δ +3.80 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: better)"
+    },
+    {
+     "group": "G6",
+     "label": "reference: 45 min cruise at design speed",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "short hop: 2 × 5 km with a landing",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "delivery: 3 legs × 4 km, landing at each stop",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "inspection: 3 stations × 120 s hover, 2 km legs, cruise home",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "survey: 60 min loiter (r 120 m) at V_be, ≥ the controller's turn floor",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "high-speed dash: 30 min at 22 m/s",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "go-around: reference + one aborted landing",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "max range: cruise at V_br (≥ the controller's floor) to the 20 % reserve (15 °C)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "max range: cruise at V_br (≥ the controller's floor) to the 20 % reserve (−10 °C cold-soaked)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "hover-only: hover to the 20 % reserve (15 °C)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "hover-only: hover to the 20 % reserve (−10 °C cold-soaked)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G8",
+     "label": "6.5 m/s: worst transition altitude loss (per run)",
+     "verdict": "not established",
+     "text": "not established (model domain): DOMAIN-only runs as passes → tie (ref, cx-swap-under) (0.20 vs 0.24 (15 % better; spreads [0.02, 0.50] vs [0.03, 0.82] overlap)); as failures → cx-swap-under (0.09 vs 0.19 (53 % better; spreads [0.09, 0.09] vs [0.19, 0.19] disjoint))"
+    },
+    {
+     "group": "G8",
+     "label": "6.5 m/s: mission energy (mean over the completed runs, directions × seeds; completed/flown in brackets)",
+     "verdict": "pending",
+     "text": "Δ -2.56 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G12",
+     "label": "motor failure, all phases pooled",
+     "verdict": "worse",
+     "text": "26 % vs 5 % (95 % CI [18 %, 36 %] vs [2 %, 12 %], disjoint)"
+    }
+   ],
+   "secondaryCounts": {
+    "pending": 14,
+    "tie": 32,
+    "n/a": 11,
+    "not established": 1,
+    "worse": 1
+   },
+   "g6": {
+    "refMeanWh": 188.088830640165,
+    "varMeanWh": 184.13862231567452,
+    "pairedDeltaPct": [
+     -2.125307703064283,
+     -2.0897849416694703,
+     -2.0854809179043143
+    ],
+    "meanDeltaPct": -2.1001911875460224
+   },
+   "strike": {
+    "runs": 450,
+    "withLog": 450,
+    "exposureRuns": 0,
+    "contactRuns": 0,
+    "timeBeyondStrikeS": 0,
+    "timeBeyondContactS": 0,
+    "minTiltDeg": -10,
+    "strikeBackDeg": null,
+    "worst": [],
+    "designStrikeBackDeg": -10.5,
+    "designContactBackDeg": -13.5,
+    "tiltRangeDeg": [
+     -10,
+     100
+    ]
+   },
+   "scorecard": {
+    "counts": {
+     "better": 1,
+     "small better": 0,
+     "tie": 8,
+     "small worse": 0,
+     "worse": 0,
+     "inconclusive": 0,
+     "pending": 0,
+     "not established": 0,
+     "n/a": 0
+    },
+    "flags": [],
+    "structures": null,
+    "short": "cx-swap-under"
+   },
+   "energyOrientation": [
+    {
+     "id": "mission",
+     "basis": "flown G6 reference plan, mean of 3 paired seeds",
+     "deltaPct": -2.1001911875460224,
+     "uc": "missionEnergyWh",
+     "better": "low",
+     "intervalPct": [
+      -1.9747389942880946,
+      1.843186406622901
+     ],
+     "interval95Pct": [
+      -2.181229661972271,
+      2.0360318949139398
+     ],
+     "nominalPct": -2.197713511435617,
+     "medianPct": -0.13585932055515948,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "tie",
+     "text": "Δ -2.10 %, interval [-1.97 %, +1.84 %], nominal -2.20 %: interval includes 0"
+    },
+    {
+     "id": "endurance",
+     "basis": "trim (P0)",
+     "deltaPct": 3.298675175117971,
+     "uc": "enduranceMin",
+     "better": "high",
+     "intervalPct": [
+      -1.3811470488353161,
+      3.1419142742069877
+     ],
+     "interval95Pct": [
+      -1.6033311996577453,
+      3.5046682311333544
+     ],
+     "nominalPct": 3.2986872588290694,
+     "medianPct": 0.8545441362180384,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "tie",
+     "text": "Δ +3.30 %, interval [-1.38 %, +3.14 %], nominal +3.30 %: interval includes 0"
+    },
+    {
+     "id": "whkm",
+     "basis": "flown G5 17 m/s, 3 paired seeds",
+     "deltaPct": -1.8258814616010997,
+     "uc": "cruisePowerW",
+     "better": "low",
+     "intervalPct": [
+      -1.5703652553453213,
+      2.718635044793801
+     ],
+     "interval95Pct": [
+      -1.767978892717042,
+      2.9171937602700426
+     ],
+     "nominalPct": -1.8090717821893643,
+     "medianPct": 0.49385886399105905,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "tie",
+     "text": "Δ -1.83 %, interval [-1.57 %, +2.72 %], nominal -1.81 %: interval includes 0"
+    },
+    {
+     "id": "hover",
+     "basis": "trim (P0)",
+     "deltaPct": -4.654278493011576,
+     "uc": "hoverPowerW",
+     "better": "low",
+     "intervalPct": [
+      -5.851176041547797,
+      -3.322058576046914
+     ],
+     "interval95Pct": [
+      -5.990342066115151,
+      -3.1341382986018083
+     ],
+     "nominalPct": -4.654324488414852,
+     "medianPct": -4.558189161454928,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "better",
+     "text": "Δ -4.65 %, interval [-5.85 %, -3.32 %], nominal -4.65 %: > 3 % and the interval excludes 0"
+    }
+   ],
+   "extraUc": {
+    "tw": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": 1.8143120494228837,
+     "medianPct": 1.7362096999060883,
+     "intervalPct": [
+      1.314385116076363,
+      2.1296054237524076
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      1.2729795517770188,
+      2.168249549447052
+     ],
+     "e1Rho": 0.002974312922717753
+    },
+    "twBalanced": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": 3.2293626830373734,
+     "medianPct": 3.0513324709792955,
+     "intervalPct": [
+      -2.2577601281725146,
+      8.51009445357396
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      -3.183934608459808,
+      9.06122432169676
+     ],
+     "e1Rho": -0.014986989448507113
+    },
+    "twBalancedWorst": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": 3.2293463606975603,
+     "medianPct": 3.05133860512663,
+     "intervalPct": [
+      -2.2577514504088807,
+      8.510145964539147
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      -3.1839325073685907,
+      9.061210755347558
+     ],
+     "e1Rho": -0.014986989448507113
+    },
+    "mtow": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": -1.7819945931169423,
+     "medianPct": -1.706577305676532,
+     "intervalPct": [
+      -2.0851749576322347,
+      -1.2973596473944593
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      -2.122209386077354,
+      -1.2569970805495543
+     ],
+     "e1Rho": -0.002996664749773978
+    }
+   }
+  },
+  "tilt-2p2@cx-short-under": {
+   "secondaryFull": [
+    {
+     "group": "G8",
+     "scenario": "0 m/s",
+     "label": "0 m/s, calm × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "3/3",
+     "var": "3/3",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [44 %, 100 %] vs [44 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "3 m/s",
+     "label": "3 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (11 if DOMAIN-only fail)",
+     "var": "15/15 (11 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "5 m/s",
+     "label": "5 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (2 if DOMAIN-only fail)",
+     "var": "15/15 (1 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s",
+     "label": "6.5 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (1 if DOMAIN-only fail)",
+     "var": "15/15 (1 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "8 m/s",
+     "label": "8 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "15/15 (1 if DOMAIN-only fail)",
+     "var": "15/15 (3 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [80 %, 100 %] vs [80 %, 100 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "10 m/s",
+     "label": "10 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "14/15 (7 if DOMAIN-only fail)",
+     "var": "13/15 (9 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "93 % vs 87 % (95 % CI [70 %, 99 %] vs [62 %, 96 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "12 m/s",
+     "label": "12 m/s, 5 directions × 3 seeds",
+     "metric": "pass rate (D-G1: mission criteria, no operational-limit violation)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "5/15 (4 if DOMAIN-only fail)",
+     "var": "9/15 (8 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "60 % vs 33 % (95 % CI [36 %, 80 %] vs [15 %, 58 %], overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "envelope",
+     "label": "wind envelope (≥ 2/3 pass from every direction)",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "10 (3 if DOMAIN-only fail)",
+     "var": "10 (3 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "10 vs 10 m/s (0 grid steps)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s alt loss",
+     "label": "6.5 m/s: worst transition altitude loss (per run)",
+     "metric": "transition altitude loss",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.20 [0.02–0.50] (14 DOMAIN-flagged)",
+     "var": "0.17 [0.03–0.34] (14 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.17 vs 0.20 (14 % better; spreads [0.03, 0.34] vs [0.02, 0.50] overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "10 m/s alt loss",
+     "label": "10 m/s: worst transition altitude loss (per run)",
+     "metric": "transition altitude loss",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.42 [0.01–1.09] (7 DOMAIN-flagged)",
+     "var": "0.44 [0.01–1.03] (5 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.42 vs 0.44 (4 % better; spreads [0.01, 1.09] vs [0.01, 1.03] overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s touchdown",
+     "label": "6.5 m/s: worst touchdown speed",
+     "metric": "touchdown speed",
+     "unit": "m/s",
+     "rule": "continuous",
+     "ref": "0.59 [0.46–0.69] (14 DOMAIN-flagged)",
+     "var": "0.57 [0.42–0.70] (14 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.57 vs 0.59 (3 % better; spreads [0.42, 0.70] vs [0.46, 0.69] overlap)"
+    },
+    {
+     "group": "G8",
+     "scenario": "6.5 m/s energy",
+     "label": "6.5 m/s: mission energy (mean over the completed runs, directions × seeds; completed/flown in brackets)",
+     "metric": "transition-test energy",
+     "unit": "Wh",
+     "rule": "energy",
+     "ref": "23.2 (15/15) [25.6 w/o DOMAIN-flagged]",
+     "var": "22.0 (15/15) [24.7 w/o DOMAIN-flagged]",
+     "verdict": "pending",
+     "text": "Δ -5.00 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: better)"
+    },
+    {
+     "group": "G9",
+     "scenario": "gust 0 envelope",
+     "label": "max wind for < 2 m controller hold, gust 0 m/s",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "8 (4 if DOMAIN-only fail)",
+     "var": "6.5 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "8 vs 6.5 m/s (1 grid step)"
+    },
+    {
+     "group": "G9",
+     "scenario": "gust 3.5 envelope",
+     "label": "max wind for < 2 m controller hold, gust 3.5 m/s",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "8 (4 if DOMAIN-only fail)",
+     "var": "6.5 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "8 vs 6.5 m/s (1 grid step)"
+    },
+    {
+     "group": "G9",
+     "scenario": "gust 6 envelope",
+     "label": "max wind for < 2 m controller hold, gust 6 m/s",
+     "metric": "max mean wind",
+     "unit": "m/s",
+     "rule": "envelope",
+     "ref": "6.5 (4 if DOMAIN-only fail)",
+     "var": "6.5 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "6.5 vs 6.5 m/s (0 grid steps)"
+    },
+    {
+     "group": "G9",
+     "scenario": "6.5+3.5 hold",
+     "label": "6.5 m/s + 3.5 m/s gust: controller hold error (crashed runs excluded — see the hold-success row)",
+     "metric": "controller hold error (max)",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.49 [0.21–1.59] (6 DOMAIN-flagged)",
+     "var": "0.47 [0.21–1.52] (6 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.47 vs 0.49 (3 % better; spreads [0.21, 1.52] vs [0.21, 1.59] overlap)"
+    },
+    {
+     "group": "G9",
+     "scenario": "10+3.5 hold",
+     "label": "10 m/s + 3.5 m/s gust: controller hold error (crashed runs excluded — see the hold-success row)",
+     "metric": "controller hold error (max)",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "10.78 [0.29–24.34] (5 DOMAIN-flagged)",
+     "var": "9.18 [0.29–33.64] (4 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "9.18 vs 10.78 (15 % better; spreads [0.29, 33.64] vs [0.29, 24.34] overlap)"
+    },
+    {
+     "group": "G9",
+     "scenario": "6.5+6 hold",
+     "label": "6.5 m/s + 6 m/s gust: controller hold error (crashed runs excluded — see the hold-success row)",
+     "metric": "controller hold error (max)",
+     "unit": "m",
+     "rule": "continuous",
+     "ref": "0.51 [0.22–0.99] (6 DOMAIN-flagged)",
+     "var": "0.70 [0.22–2.75] (6 DOMAIN-flagged)",
+     "verdict": "tie",
+     "text": "0.51 vs 0.70 (28 % better; spreads [0.22, 0.99] vs [0.22, 2.75] overlap)"
+    },
+    {
+     "group": "G9",
+     "scenario": "hold all",
+     "label": "hold < 2 m (controller), all conditions",
+     "metric": "hold success rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "112/156 (76 if DOMAIN-only fail)",
+     "var": "112/156 (68 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "72 % vs 72 % (95 % CI [64 %, 78 %] vs [64 %, 78 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail hover",
+     "label": "fail hover: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "3/24 (0 if DOMAIN-only fail)",
+     "var": "0/24",
+     "verdict": "tie",
+     "text": "13 % vs 0 % (95 % CI [4 %, 31 %] vs [0 %, 14 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail front",
+     "label": "fail front: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "6/24 (2 if DOMAIN-only fail)",
+     "var": "1/24",
+     "verdict": "tie",
+     "text": "25 % vs 4 % (95 % CI [12 %, 45 %] vs [1 %, 20 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail cruise",
+     "label": "fail cruise: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "8/24 (4 if DOMAIN-only fail)",
+     "var": "1/24 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "33 % vs 4 % (95 % CI [18 %, 53 %] vs [1 %, 20 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "fail back",
+     "label": "fail back: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "8/24 (4 if DOMAIN-only fail)",
+     "var": "1/24 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "33 % vs 4 % (95 % CI [18 %, 53 %] vs [1 %, 20 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "degrade 50% hover",
+     "label": "degrade 50% hover: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "24/24 (13 if DOMAIN-only fail)",
+     "var": "24/24 (14 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [86 %, 100 %] vs [86 %, 100 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "degrade 50% cruise",
+     "label": "degrade 50% cruise: every rotor × 2 env × 3 seeds",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "24/24 (13 if DOMAIN-only fail)",
+     "var": "24/24 (13 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [86 %, 100 %] vs [86 %, 100 %], overlap)"
+    },
+    {
+     "group": "G12",
+     "scenario": "all motor failures",
+     "label": "motor failure, all phases pooled",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "25/96 (10 if DOMAIN-only fail)",
+     "var": "3/96 (1 if DOMAIN-only fail)",
+     "verdict": "worse",
+     "text": "26 % vs 3 % (95 % CI [18 %, 36 %] vs [1 %, 9 %], disjoint)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo faults pooled",
+     "label": "all placement G14 cases pooled",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "44/45 (4 if DOMAIN-only fail)",
+     "var": "44/45 (3 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "98 % vs 98 % (95 % CI [88 %, 100 %] vs [88 %, 100 %], overlap)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo surface",
+     "label": "surface cases",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "26/27 (1 if DOMAIN-only fail)",
+     "var": "27/27 (2 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 96 % (95 % CI [88 %, 100 %] vs [82 %, 99 %], overlap)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo tilt-jam",
+     "label": "tilt-jam cases",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "12/12 (3 if DOMAIN-only fail)",
+     "var": "11/12 (1 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 92 % (95 % CI [76 %, 100 %] vs [65 %, 99 %], overlap)"
+    },
+    {
+     "group": "G14",
+     "scenario": "servo tilt-slow",
+     "label": "tilt-slow cases",
+     "metric": "safe-landing rate (D-G1)",
+     "unit": "",
+     "rule": "rate",
+     "ref": "6/6 (0 if DOMAIN-only fail)",
+     "var": "6/6 (0 if DOMAIN-only fail)",
+     "verdict": "tie",
+     "text": "100 % vs 100 % (95 % CI [61 %, 100 %] vs [61 %, 100 %], overlap)"
+    }
+   ],
+   "primary": [
+    {
+     "id": "mission",
+     "ref": 188.34116378442633,
+     "var": 189.61057904729557,
+     "deltaPct": 0.6739977800722441,
+     "verdict": "tie",
+     "text": "Δ +0.67 %, interval [-5.34 %, +6.33 %], nominal +0.67 %: |Δ| < 1 % (floor)",
+     "counts": null,
+     "source": "trim (reference plan not flown for both designs)",
+     "exposure": null
+    },
+    {
+     "id": "endurance",
+     "ref": 65.34266351686007,
+     "var": 65.48006928117415,
+     "deltaPct": 0.2102849148146957,
+     "verdict": "tie",
+     "text": "Δ +0.21 %, interval [-6.11 %, +7.68 %], nominal +0.21 %: |Δ| < 1 % (floor)",
+     "counts": null,
+     "source": "trim",
+     "exposure": null
+    },
+    {
+     "id": "whkm",
+     "ref": 3.621540979397633,
+     "var": 3.6742693825342365,
+     "deltaPct": 1.4559659392663598,
+     "verdict": "tie",
+     "text": "Δ +1.46 %, interval [-5.29 %, +8.06 %], nominal +1.51 %: interval includes 0",
+     "counts": null,
+     "source": "flown (G5 17 m/s, 3 paired seeds; spread of Δ 0.049…0.056 Wh/km; 6 flights: 0 invalid, 0 limit-violation, 0 model-domain, all in the mean)",
+     "exposure": null
+    },
+    {
+     "id": "hover",
+     "ref": 1149.6615226937117,
+     "var": 1078.7261001100962,
+     "deltaPct": -6.17011365374831,
+     "verdict": "better",
+     "text": "Δ -6.17 %, interval [-9.22 %, -3.08 %], nominal -6.17 %: > 3 % and the interval excludes 0",
+     "counts": null,
+     "source": "trim",
+     "exposure": null
+    },
+    {
+     "id": "g8",
+     "ref": 10,
+     "var": 10,
+     "verdict": "tie",
+     "text": "10 vs 10 m/s (0 grid steps)",
+     "counts": null,
+     "source": "flown (0/3/5/6.5/8/10/12 m/s × 5 dir × 3 seeds)",
+     "exposure": null
+    },
+    {
+     "id": "g9",
+     "ref": 8,
+     "var": 6.5,
+     "verdict": "tie",
+     "text": "8 vs 6.5 m/s (1 grid step)",
+     "counts": null,
+     "source": "flown (0/4/6.5/8/10/12 m/s × 3 dir × 3 seeds)",
+     "exposure": null
+    },
+    {
+     "id": "g12h",
+     "ref": 0.125,
+     "var": 0,
+     "verdict": "tie",
+     "text": "0/24 vs 3/24: 13 % vs 0 % (95 % CI [4 %, 31 %] vs [0 %, 14 %], overlap)",
+     "counts": {
+      "ref": {
+       "k": 3,
+       "n": 24,
+       "missing": 0
+      },
+      "var": {
+       "k": 0,
+       "n": 24,
+       "missing": 0
+      }
+     },
+     "source": "flown",
+     "exposure": null
+    },
+    {
+     "id": "g12c",
+     "ref": 0.3333333333333333,
+     "var": 0.041666666666666664,
+     "verdict": "tie",
+     "text": "1/24 vs 8/24: 33 % vs 4 % (95 % CI [18 %, 53 %] vs [1 %, 20 %], overlap)",
+     "counts": {
+      "ref": {
+       "k": 8,
+       "n": 24,
+       "missing": 0
+      },
+      "var": {
+       "k": 1,
+       "n": 24,
+       "missing": 0
+      }
+     },
+     "source": "flown",
+     "exposure": null
+    },
+    {
+     "id": "g14",
+     "ref": 0.9777777777777777,
+     "var": 0.9777777777777777,
+     "verdict": "tie",
+     "text": "44/45 vs 44/45: 98 % vs 98 % (95 % CI [88 %, 100 %] vs [88 %, 100 %], overlap); tilt exposure 0.17 vs 0.00 (N_tilt 2 vs 2; tie)",
+     "counts": {
+      "ref": {
+       "k": 44,
+       "n": 45,
+       "missing": 0
+      },
+      "var": {
+       "k": 44,
+       "n": 45,
+       "missing": 0
+      }
+     },
+     "source": "flown",
+     "exposure": {
+      "ref": {
+       "nTilt": 2,
+       "k": 12,
+       "n": 12,
+       "w": {
+        "k": 12,
+        "n": 12,
+        "p": 1,
+        "lo": 0.7574992425007574,
+        "hi": 1
+       },
+       "exposure": 0,
+       "lo": 0,
+       "hi": 0.4850015149984852
+      },
+      "var": {
+       "nTilt": 2,
+       "k": 11,
+       "n": 12,
+       "w": {
+        "k": 11,
+        "n": 12,
+        "p": 0.9166666666666666,
+        "lo": 0.6461140782014047,
+        "hi": 0.9851352905492264
+       },
+       "exposure": 0.16666666666666674,
+       "lo": 0.029729418901547122,
+       "hi": 0.7077718435971907
+      },
+      "verdict": "tie"
+     }
+    }
+   ],
+   "secondaryDecided": [
+    {
+     "group": "G5",
+     "label": "13 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ -1.56 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "17 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +1.51 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small worse)"
+    },
+    {
+     "group": "G5",
+     "label": "18 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +1.93 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small worse)"
+    },
+    {
+     "group": "G5",
+     "label": "19 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +2.29 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small worse)"
+    },
+    {
+     "group": "G5",
+     "label": "20 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +2.69 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small worse)"
+    },
+    {
+     "group": "G5",
+     "label": "21 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +3.05 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: worse)"
+    },
+    {
+     "group": "G5",
+     "label": "22 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +3.36 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: worse)"
+    },
+    {
+     "group": "G5",
+     "label": "23 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +3.65 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: worse)"
+    },
+    {
+     "group": "G5",
+     "label": "24 m/s (trim)",
+     "verdict": "pending",
+     "text": "Δ +3.90 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: worse)"
+    },
+    {
+     "group": "G5",
+     "label": "maximum endurance at V_be (trim)",
+     "verdict": "pending",
+     "text": "Δ +1.62 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G5",
+     "label": "maximum range at V_br (trim)",
+     "verdict": "pending",
+     "text": "Δ +1.61 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: small better)"
+    },
+    {
+     "group": "G6",
+     "label": "reference: 45 min cruise at design speed",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "short hop: 2 × 5 km with a landing",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "delivery: 3 legs × 4 km, landing at each stop",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "inspection: 3 stations × 120 s hover, 2 km legs, cruise home",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "survey: 60 min loiter (r 120 m) at V_be, ≥ the controller's turn floor",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "high-speed dash: 30 min at 22 m/s",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "go-around: reference + one aborted landing",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "max range: cruise at V_br (≥ the controller's floor) to the 20 % reserve (15 °C)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "max range: cruise at V_br (≥ the controller's floor) to the 20 % reserve (−10 °C cold-soaked)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "hover-only: hover to the 20 % reserve (15 °C)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G6",
+     "label": "hover-only: hover to the 20 % reserve (−10 °C cold-soaked)",
+     "verdict": "n/a",
+     "text": "no value"
+    },
+    {
+     "group": "G8",
+     "label": "6.5 m/s: mission energy (mean over the completed runs, directions × seeds; completed/flown in brackets)",
+     "verdict": "pending",
+     "text": "Δ -5.00 %, interval no interval: no paired uncertainty interval yet (tier if it excludes 0: better)"
+    },
+    {
+     "group": "G12",
+     "label": "motor failure, all phases pooled",
+     "verdict": "worse",
+     "text": "26 % vs 3 % (95 % CI [18 %, 36 %] vs [1 %, 9 %], disjoint)"
+    }
+   ],
+   "secondaryCounts": {
+    "pending": 12,
+    "tie": 35,
+    "n/a": 11,
+    "worse": 1
+   },
+   "g6": {
+    "refMeanWh": 188.088830640165,
+    "varMeanWh": 189.36939195096497,
+    "pairedDeltaPct": [
+     0.6758995511205068,
+     0.6767467237377867,
+     0.6898418600893574
+    ],
+    "meanDeltaPct": 0.6808293783158836
+   },
+   "strike": {
+    "runs": 450,
+    "withLog": 450,
+    "exposureRuns": 0,
+    "contactRuns": 0,
+    "timeBeyondStrikeS": 0,
+    "timeBeyondContactS": 0,
+    "minTiltDeg": -14,
+    "strikeBackDeg": null,
+    "worst": [],
+    "designStrikeBackDeg": -14.5,
+    "designContactBackDeg": -17,
+    "tiltRangeDeg": [
+     -14,
+     100
+    ]
+   },
+   "scorecard": {
+    "counts": {
+     "better": 1,
+     "small better": 0,
+     "tie": 8,
+     "small worse": 0,
+     "worse": 0,
+     "inconclusive": 0,
+     "pending": 0,
+     "not established": 0,
+     "n/a": 0
+    },
+    "flags": [],
+    "structures": null,
+    "short": "cx-short-under"
+   },
+   "energyOrientation": [
+    {
+     "id": "mission",
+     "basis": "flown G6 reference plan, mean of 3 paired seeds",
+     "deltaPct": 0.6808293783158836,
+     "uc": "missionEnergyWh",
+     "better": "low",
+     "intervalPct": [
+      -5.33517076034266,
+      6.333222438889125
+     ],
+     "interval95Pct": [
+      -6.283033666792872,
+      7.685673166864141
+     ],
+     "nominalPct": 0.6739895466313373,
+     "medianPct": 0.669322693264196,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "tie",
+     "text": "Δ +0.68 %, interval [-5.34 %, +6.33 %], nominal +0.67 %: |Δ| < 1 % (floor)"
+    },
+    {
+     "id": "endurance",
+     "basis": "trim (P0)",
+     "deltaPct": 0.2102849148146957,
+     "uc": "enduranceMin",
+     "better": "high",
+     "intervalPct": [
+      -6.109877902823429,
+      7.679606286803293
+     ],
+     "interval95Pct": [
+      -7.336282140094912,
+      9.062224981218808
+     ],
+     "nominalPct": 0.21029140839996519,
+     "medianPct": 0.3821445897820408,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "tie",
+     "text": "Δ +0.21 %, interval [-6.11 %, +7.68 %], nominal +0.21 %: |Δ| < 1 % (floor)"
+    },
+    {
+     "id": "whkm",
+     "basis": "flown G5 17 m/s, 3 paired seeds",
+     "deltaPct": 1.4559659392663598,
+     "uc": "cruisePowerW",
+     "better": "low",
+     "intervalPct": [
+      -5.288749418253814,
+      8.061145215115083
+     ],
+     "interval95Pct": [
+      -6.329022531240918,
+      9.567161626401393
+     ],
+     "nominalPct": 1.5137792670443684,
+     "medianPct": 1.525090428846465,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "tie",
+     "text": "Δ +1.46 %, interval [-5.29 %, +8.06 %], nominal +1.51 %: interval includes 0"
+    },
+    {
+     "id": "hover",
+     "basis": "trim (P0)",
+     "deltaPct": -6.17011365374831,
+     "uc": "hoverPowerW",
+     "better": "low",
+     "intervalPct": [
+      -9.220660725063432,
+      -3.0798028326269224
+     ],
+     "interval95Pct": [
+      -9.748929281964848,
+      -2.6525160742681906
+     ],
+     "nominalPct": -6.170161316978373,
+     "medianPct": -6.203455095818539,
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "orientationClass": "better",
+     "text": "Δ -6.17 %, interval [-9.22 %, -3.08 %], nominal -6.17 %: > 3 % and the interval excludes 0"
+    }
+   ],
+   "extraUc": {
+    "tw": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": 8.923908484343723,
+     "medianPct": 8.288287766385794,
+     "intervalPct": [
+      5.852052812795233,
+      10.237469248945693
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      5.297496129221922,
+      10.617714755838815
+     ],
+     "e1Rho": -0.06241917579336469
+    },
+    "twBalanced": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": 12.910355293812703,
+     "medianPct": 12.407497493595898,
+     "intervalPct": [
+      6.206526216393791,
+      18.832784699865286
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      4.5903088426738305,
+      19.772575931034183
+     ],
+     "e1Rho": -0.10062703133404287
+    },
+    "twBalancedWorst": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": 7.184523723236147,
+     "medianPct": 9.021690922823865,
+     "intervalPct": [
+      2.968801744469208,
+      15.161324344514583
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      1.9877807787130455,
+      16.23376833996322
+     ],
+     "e1Rho": -0.07306356287408018
+    },
+    "mtow": {
+     "n": 512,
+     "infeasibleOrMissing": 0,
+     "nominalPct": -0.6349415703441275,
+     "medianPct": -0.6350815888018668,
+     "intervalPct": [
+      -0.7217657050679266,
+      -0.5506796544037129
+     ],
+     "level": 0.9,
+     "interval95Pct": [
+      -0.7283611102870859,
+      -0.541079586212625
+     ],
+     "e1Rho": 0.05100087905265447
+    }
+   }
+  }
+ },
+ "refStrike": {
+  "runs": 450,
+  "withLog": 450,
+  "exposureRuns": 0,
+  "contactRuns": 0,
+  "timeBeyondStrikeS": 0,
+  "timeBeyondContactS": 0,
+  "minTiltDeg": -14.999999999999998,
+  "strikeBackDeg": null,
+  "worst": [],
+  "designStrikeBackDeg": -16,
+  "designContactBackDeg": -19,
+  "tiltRangeDeg": [
+   -15,
+   100
+  ]
+ },
+ "refFresh": {
+  "g6MeanWh": 188.088830640165,
+  "g6Wh": [
+   187.93892896169802,
+   188.31041170443714,
+   188.0171512543599
+  ],
+  "whkm": 3.621540979397633,
+  "g8": 10,
+  "g9": 8,
+  "g12h": {
+   "k": 3,
+   "n": 24,
+   "missing": 0
+  },
+  "g12c": {
+   "k": 8,
+   "n": 24,
+   "missing": 0
+  },
+  "g14": {
+   "k": 44,
+   "n": 45,
+   "missing": 0
+  },
+  "g12pooled": "25/96 (10 if DOMAIN-only fail)"
+ }
+}

@@ -1,0 +1,9412 @@
+{
+ "meta": {
+  "generated": "2026-12-24T23:05:55.043Z",
+  "source": "docs/placement-study/campaign/uncertainty.json",
+  "draws": 512,
+  "dims": 65,
+  "seed": 26,
+  "storedDims": 65,
+  "storedDimsByScope": {
+   "shared": 21,
+   "component": 13,
+   "design": 12,
+   "placement": 19
+  }
+ },
+ "findings": [
+  {
+   "severity": "low",
+   "text": "one LHS dimension maps to different values on different designs — the same quantile of a per-design distribution (comonotone pairing, still paired): wing.e [shared] (11 values over 11 designs, relative spread 1.4e-4 at u = 0.877)"
+  }
+ ],
+ "lhs": {
+  "perfectlyStratified": true,
+  "dimsChecked": 65,
+  "maxColumnSpearman": 0.1663,
+  "maxColumnPair": [
+   31,
+   53
+  ],
+  "expectedNoiseRho": 0.0442
+ },
+ "pairing": {
+  "dimsByScope": {
+   "shared": 21,
+   "component": 13,
+   "design": 12,
+   "placement": 19
+  },
+  "dims": [
+   {
+    "i": 0,
+    "entry": "drag.buildup",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 1,
+    "entry": "drag.podExcrescence",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 2,
+    "entry": "drag.fuselageShape",
+    "scope": "component",
+    "key": "fuselage 1×0.22×0.18",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 3,
+    "entry": "drag.booms",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 4,
+    "entry": "drag.nacelles",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 5,
+    "entry": "drag.interferenceQ",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 6,
+    "entry": "drag.gear",
+    "scope": "component",
+    "key": "default skids",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 7,
+    "entry": "drag.misc",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 8,
+    "entry": "drag.miscDesign",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 9,
+    "entry": "rotor.stoppedModel",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 10,
+    "entry": "rotor.stoppedIndexing",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 11,
+    "entry": "aero.finish",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 12,
+    "entry": "aero.airfoilCd0",
+    "scope": "component",
+    "key": "SD7062 (14 %)",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 13,
+    "entry": "aero.airfoilCd0",
+    "scope": "component",
+    "key": "NACA 0009",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 14,
+    "entry": "wing.e",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 11,
+    "relSpread": 0.0001
+   },
+   {
+    "i": 15,
+    "entry": "wing.eInstall",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 16,
+    "entry": "wing.clmax",
+    "scope": "component",
+    "key": "SD7062 (14 %) b2.5 c0.31/0.22 Λ0.000 tw0.000",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 17,
+    "entry": "prop.bemtHover",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 18,
+    "entry": "prop.bemtCruise",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 19,
+    "entry": "prop.typeHover",
+    "scope": "component",
+    "key": "16×10 carbon folding (cruise-biased tilt)",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 20,
+    "entry": "prop.typeHover",
+    "scope": "component",
+    "key": "20×6.5 carbon (lift)",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 21,
+    "entry": "prop.typeHover",
+    "scope": "component",
+    "key": "18×11 carbon folding (cruise-biased)",
+    "usedBy": [
+     "short-pods"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 22,
+    "entry": "prop.typeCruise",
+    "scope": "component",
+    "key": "16×10 carbon folding (cruise-biased tilt)",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 23,
+    "entry": "prop.typeCruise",
+    "scope": "component",
+    "key": "20×6.5 carbon (lift)",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 24,
+    "entry": "prop.typeCruise",
+    "scope": "component",
+    "key": "18×11 carbon folding (cruise-biased)",
+    "usedBy": [
+     "short-pods"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 25,
+    "entry": "hover.installation",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 26,
+    "entry": "motor.Rm",
+    "scope": "component",
+    "key": "T-Motor MN501-S KV360",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 27,
+    "entry": "motor.I0",
+    "scope": "component",
+    "key": "T-Motor MN501-S KV360",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 28,
+    "entry": "esc.eff",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 29,
+    "entry": "avionics.power",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 30,
+    "entry": "mass.structureShared",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 31,
+    "entry": "mass.structureDesign",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 32,
+    "entry": "mass.tiltHardware",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 33,
+    "entry": "mass.avionics",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 34,
+    "entry": "mass.wiringFrac",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 35,
+    "entry": "mass.miscFrac",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 36,
+    "entry": "mass.batteryOverhead",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 37,
+    "entry": "cg.x",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 38,
+    "entry": "battery.cellAh",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 39,
+    "entry": "battery.cellR0",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 40,
+    "entry": "battery.arrheniusB",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 41,
+    "entry": "battery.coldCapacity",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 42,
+    "entry": "battery.wiringR",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 43,
+    "entry": "battery.packHA",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 44,
+    "entry": "transition.energy",
+    "scope": "design",
+    "key": "tilt-2p2",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 45,
+    "entry": "drag.boomDownload",
+    "scope": "shared",
+    "key": "shared",
+    "usedBy": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 46,
+    "entry": "placement.nacelleDrag",
+    "scope": "placement",
+    "key": "tilt-2p2@wingtip-tilt",
+    "usedBy": [
+     "wingtip-tilt"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 47,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@wingtip-tilt",
+    "usedBy": [
+     "wingtip-tilt"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 48,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@wide-booms",
+    "usedBy": [
+     "wide-booms"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 49,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@long-front-arm",
+    "usedBy": [
+     "long-front-arm"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 50,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@short-pods",
+    "usedBy": [
+     "short-pods"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 51,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@low-boom",
+    "usedBy": [
+     "low-boom"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 52,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@swap-pusher",
+    "usedBy": [
+     "swap-pusher"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 53,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@tailboom-bars",
+    "usedBy": [
+     "tailboom-bars"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 54,
+    "entry": "placement.harnessMass",
+    "scope": "placement",
+    "key": "tilt-2p2@collective-shaft",
+    "usedBy": [
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 55,
+    "entry": "placement.structureMass",
+    "scope": "placement",
+    "key": "tilt-2p2@wingtip-tilt",
+    "usedBy": [
+     "wingtip-tilt"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 56,
+    "entry": "placement.structureMass",
+    "scope": "placement",
+    "key": "tilt-2p2@low-boom",
+    "usedBy": [
+     "low-boom"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 57,
+    "entry": "placement.structureMass",
+    "scope": "placement",
+    "key": "tilt-2p2@swap-pusher",
+    "usedBy": [
+     "swap-pusher"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 58,
+    "entry": "placement.structureMass",
+    "scope": "placement",
+    "key": "tilt-2p2@tailboom-bars",
+    "usedBy": [
+     "tailboom-bars"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 59,
+    "entry": "placement.structureMass",
+    "scope": "placement",
+    "key": "tilt-2p2@collective-shaft",
+    "usedBy": [
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 60,
+    "entry": "placement.standInDrag",
+    "scope": "placement",
+    "key": "tilt-2p2@low-boom",
+    "usedBy": [
+     "low-boom"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 61,
+    "entry": "placement.standInDrag",
+    "scope": "placement",
+    "key": "tilt-2p2@collective-shaft",
+    "usedBy": [
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 62,
+    "entry": "placement.pusherWake",
+    "scope": "placement",
+    "key": "tilt-2p2@swap-pusher",
+    "usedBy": [
+     "swap-pusher"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 63,
+    "entry": "placement.cantError",
+    "scope": "placement",
+    "key": "tilt-2p2@canted-lift",
+    "usedBy": [
+     "canted-lift"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   },
+   {
+    "i": 64,
+    "entry": "placement.cantError",
+    "scope": "placement",
+    "key": "tilt-2p2@collective-shaft",
+    "usedBy": [
+     "collective-shaft"
+    ],
+    "distinctValues": 1,
+    "relSpread": 0
+   }
+  ],
+  "checks": {
+   "sharedOrDesignNotOnAll": [],
+   "placementDimsOnRef": [],
+   "placementDimsOnSeveralDesigns": [],
+   "componentDims": [
+    "drag.fuselageShape [fuselage 1×0.22×0.18]: all 11",
+    "drag.gear [default skids]: all 11",
+    "aero.airfoilCd0 [SD7062 (14 %)]: all 11",
+    "aero.airfoilCd0 [NACA 0009]: all 11",
+    "wing.clmax [SD7062 (14 %) b2.5 c0.31/0.22 Λ0.000 tw0.000]: all 11",
+    "prop.typeHover [16×10 carbon folding (cruise-biased tilt)]: ref, wingtip-tilt, wide-booms, long-front-arm, underslung-lift, canted-lift, low-boom, swap-pusher, tailboom-bars, collective-shaft",
+    "prop.typeHover [20×6.5 carbon (lift)]: all 11",
+    "prop.typeHover [18×11 carbon folding (cruise-biased)]: short-pods",
+    "prop.typeCruise [16×10 carbon folding (cruise-biased tilt)]: ref, wingtip-tilt, wide-booms, long-front-arm, underslung-lift, canted-lift, low-boom, swap-pusher, tailboom-bars, collective-shaft",
+    "prop.typeCruise [20×6.5 carbon (lift)]: all 11",
+    "prop.typeCruise [18×11 carbon folding (cruise-biased)]: short-pods",
+    "motor.Rm [T-Motor MN501-S KV360]: all 11",
+    "motor.I0 [T-Motor MN501-S KV360]: all 11"
+   ],
+   "sameValueOnEveryUser": false,
+   "dimsActingOnNoDesign": [],
+   "e1": [
+    {
+     "scope": "shared",
+     "usedBy": [
+      "ref",
+      "wingtip-tilt",
+      "wide-booms",
+      "long-front-arm",
+      "short-pods",
+      "underslung-lift",
+      "canted-lift",
+      "low-boom",
+      "swap-pusher",
+      "tailboom-bars",
+      "collective-shaft"
+     ]
+    }
+   ],
+   "shortPodsPropDims": [
+    "prop.bemtHover [shared] shared: all",
+    "prop.bemtCruise [shared] shared: all",
+    "prop.typeHover [20×6.5 carbon (lift)] component: all",
+    "prop.typeHover [18×11 carbon folding (cruise-biased)] component: short-pods",
+    "prop.typeCruise [20×6.5 carbon (lift)] component: all",
+    "prop.typeCruise [18×11 carbon folding (cruise-biased)] component: short-pods"
+   ]
+  }
+ },
+ "intervals": [
+  {
+   "variant": "wingtip-tilt",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 3.407,
+   "medianPct": 5.0012,
+   "interval90": [
+    0.7435,
+    9.5148
+   ],
+   "interval95": [
+    0.5012,
+    10.1722
+   ],
+   "stored90": [
+    0.7435,
+    9.5148
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.7283,
+    9.5223
+   ],
+   "convergence": {
+    "128": [
+     1.5423,
+     9.5058
+    ],
+    "256": [
+     0.8299,
+     9.5281
+    ],
+    "384": [
+     0.8558,
+     9.4854
+    ],
+    "512": [
+     0.7435,
+     9.5148
+    ]
+   },
+   "bootstrapSE90": [
+    0.1359,
+    0.151
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0156,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": -4.9417,
+   "medianPct": -6.8081,
+   "interval90": [
+    -11.6241,
+    -2.0197
+   ],
+   "interval95": [
+    -12.2276,
+    -1.509
+   ],
+   "stored90": [
+    -11.6241,
+    -2.0197
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -11.6278,
+    -1.9977
+   ],
+   "convergence": {
+    "128": [
+     -11.5176,
+     -2.8538
+    ],
+    "256": [
+     -11.4451,
+     -2.1349
+    ],
+    "384": [
+     -11.4302,
+     -2.1249
+    ],
+    "512": [
+     -11.6241,
+     -2.0197
+    ]
+   },
+   "bootstrapSE90": [
+    0.1524,
+    0.1721
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0039,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 2.9188,
+   "medianPct": 4.5763,
+   "interval90": [
+    0.0536,
+    9.5131
+   ],
+   "interval95": [
+    -0.2313,
+    10.192
+   ],
+   "stored90": [
+    0.0536,
+    9.5131
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.0449,
+    9.523
+   ],
+   "convergence": {
+    "128": [
+     0.7911,
+     9.3716
+    ],
+    "256": [
+     0.246,
+     9.425
+    ],
+    "384": [
+     0.2527,
+     9.38
+    ],
+    "512": [
+     0.0536,
+     9.5131
+    ]
+   },
+   "bootstrapSE90": [
+    0.1656,
+    0.1831
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0469,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": 7.392,
+   "medianPct": 8.1037,
+   "interval90": [
+    5.9812,
+    10.1686
+   ],
+   "interval95": [
+    5.5417,
+    10.6063
+   ],
+   "stored90": [
+    5.9812,
+    10.1686
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    5.9686,
+    10.1712
+   ],
+   "convergence": {
+    "128": [
+     6.0524,
+     10.4697
+    ],
+    "256": [
+     5.9134,
+     10.0727
+    ],
+    "384": [
+     5.9721,
+     10.0949
+    ],
+    "512": [
+     5.9812,
+     10.1686
+    ]
+   },
+   "bootstrapSE90": [
+    0.0942,
+    0.1094
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": -4.791,
+   "medianPct": -4.952,
+   "interval90": [
+    -6.0754,
+    -3.9352
+   ],
+   "interval95": [
+    -6.2155,
+    -3.8394
+   ],
+   "stored90": [
+    -6.0754,
+    -3.9352
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -6.0812,
+    -3.9349
+   ],
+   "convergence": {
+    "128": [
+     -6.0794,
+     -3.9288
+    ],
+    "256": [
+     -6.0739,
+     -3.9021
+    ],
+    "384": [
+     -6.0821,
+     -3.9059
+    ],
+    "512": [
+     -6.0754,
+     -3.9352
+    ]
+   },
+   "bootstrapSE90": [
+    0.0521,
+    0.0383
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": -4.818,
+   "medianPct": -5.1115,
+   "interval90": [
+    -6.7188,
+    -3.6226
+   ],
+   "interval95": [
+    -6.8837,
+    -3.5123
+   ],
+   "stored90": [
+    -6.7188,
+    -3.6226
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -6.7397,
+    -3.6202
+   ],
+   "convergence": {
+    "128": [
+     -6.6386,
+     -3.6345
+    ],
+    "256": [
+     -6.6501,
+     -3.6188
+    ],
+    "384": [
+     -6.6843,
+     -3.6201
+    ],
+    "512": [
+     -6.7188,
+     -3.6226
+    ]
+   },
+   "bootstrapSE90": [
+    0.0848,
+    0.0446
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": -4.8179,
+   "medianPct": -5.1115,
+   "interval90": [
+    -6.7188,
+    -3.6225
+   ],
+   "interval95": [
+    -6.8837,
+    -3.5123
+   ],
+   "stored90": [
+    -6.7188,
+    -3.6225
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -6.7397,
+    -3.6202
+   ],
+   "convergence": {
+    "128": [
+     -6.6386,
+     -3.6345
+    ],
+    "256": [
+     -6.6501,
+     -3.6188
+    ],
+    "384": [
+     -6.6843,
+     -3.6201
+    ],
+    "512": [
+     -6.7188,
+     -3.6225
+    ]
+   },
+   "bootstrapSE90": [
+    0.0848,
+    0.0446
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 5.5249,
+   "medianPct": 5.2632,
+   "interval90": [
+    4.2129,
+    6.4139
+   ],
+   "interval95": [
+    3.9722,
+    6.6298
+   ],
+   "stored90": [
+    4.2129,
+    6.4139
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    4.1885,
+    6.4516
+   ],
+   "convergence": {
+    "128": [
+     3.9852,
+     6.3712
+    ],
+    "256": [
+     4.2395,
+     6.4865
+    ],
+    "384": [
+     4.2587,
+     6.383
+    ],
+    "512": [
+     4.2129,
+     6.4139
+    ]
+   },
+   "bootstrapSE90": [
+    0.1207,
+    0.0706
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 5.032,
+   "medianPct": 5.21,
+   "interval90": [
+    4.0964,
+    6.4683
+   ],
+   "interval95": [
+    3.9927,
+    6.6275
+   ],
+   "stored90": [
+    4.0964,
+    6.4683
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    4.0961,
+    6.4749
+   ],
+   "convergence": {
+    "128": [
+     4.0895,
+     6.4729
+    ],
+    "256": [
+     4.0605,
+     6.4667
+    ],
+    "384": [
+     4.0647,
+     6.4759
+    ],
+    "512": [
+     4.0964,
+     6.4683
+    ]
+   },
+   "bootstrapSE90": [
+    0.0421,
+    0.0569
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": -4.7433,
+   "medianPct": -7.765,
+   "interval90": [
+    -16.6908,
+    -2.1447
+   ],
+   "interval95": [
+    -19.0859,
+    -1.3937
+   ],
+   "stored90": [
+    -16.6908,
+    -2.1447
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -16.7209,
+    -2.1357
+   ],
+   "convergence": {
+    "128": [
+     -17.4897,
+     -2.5879
+    ],
+    "256": [
+     -16.344,
+     -2.2206
+    ],
+    "384": [
+     -16.7127,
+     -2.2841
+    ],
+    "512": [
+     -16.6908,
+     -2.1447
+    ]
+   },
+   "bootstrapSE90": [
+    0.7338,
+    0.1969
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0059,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 0.1568,
+   "medianPct": 0.1515,
+   "interval90": [
+    0.0425,
+    0.2651
+   ],
+   "interval95": [
+    0.0164,
+    0.2847
+   ],
+   "stored90": [
+    0.0425,
+    0.2651
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.0423,
+    0.2657
+   ],
+   "convergence": {
+    "128": [
+     0.0437,
+     0.2741
+    ],
+    "256": [
+     0.0427,
+     0.2648
+    ],
+    "384": [
+     0.0429,
+     0.2636
+    ],
+    "512": [
+     0.0425,
+     0.2651
+    ]
+   },
+   "bootstrapSE90": [
+    0.0061,
+    0.0041
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0156,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": -0.2938,
+   "medianPct": -0.2825,
+   "interval90": [
+    -0.4553,
+    -0.1368
+   ],
+   "interval95": [
+    -0.4804,
+    -0.1086
+   ],
+   "stored90": [
+    -0.4553,
+    -0.1368
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.4564,
+    -0.1358
+   ],
+   "convergence": {
+    "128": [
+     -0.4773,
+     -0.1394
+    ],
+    "256": [
+     -0.4506,
+     -0.1396
+    ],
+    "384": [
+     -0.4434,
+     -0.1394
+    ],
+    "512": [
+     -0.4553,
+     -0.1368
+    ]
+   },
+   "bootstrapSE90": [
+    0.0084,
+    0.0078
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0039,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 0.1016,
+   "medianPct": 0.0941,
+   "interval90": [
+    -0.0168,
+    0.2011
+   ],
+   "interval95": [
+    -0.0384,
+    0.2166
+   ],
+   "stored90": [
+    -0.0168,
+    0.2011
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.0183,
+    0.2013
+   ],
+   "convergence": {
+    "128": [
+     -0.0145,
+     0.2114
+    ],
+    "256": [
+     -0.0151,
+     0.2007
+    ],
+    "384": [
+     -0.0156,
+     0.2
+    ],
+    "512": [
+     -0.0168,
+     0.2011
+    ]
+   },
+   "bootstrapSE90": [
+    0.0057,
+    0.0038
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0879,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": 0.6885,
+   "medianPct": 0.6877,
+   "interval90": [
+    0.4775,
+    0.8992
+   ],
+   "interval95": [
+    0.4594,
+    0.9176
+   ],
+   "stored90": [
+    0.4775,
+    0.8992
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.477,
+    0.8994
+   ],
+   "convergence": {
+    "128": [
+     0.4715,
+     0.8839
+    ],
+    "256": [
+     0.4804,
+     0.8987
+    ],
+    "384": [
+     0.4792,
+     0.8976
+    ],
+    "512": [
+     0.4775,
+     0.8992
+    ]
+   },
+   "bootstrapSE90": [
+    0.0038,
+    0.0045
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": -0.4711,
+   "medianPct": -0.4754,
+   "interval90": [
+    -0.6204,
+    -0.326
+   ],
+   "interval95": [
+    -0.6317,
+    -0.3129
+   ],
+   "stored90": [
+    -0.6204,
+    -0.326
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.6206,
+    -0.3258
+   ],
+   "convergence": {
+    "128": [
+     -0.61,
+     -0.3204
+    ],
+    "256": [
+     -0.6206,
+     -0.3285
+    ],
+    "384": [
+     -0.6202,
+     -0.3277
+    ],
+    "512": [
+     -0.6204,
+     -0.326
+    ]
+   },
+   "bootstrapSE90": [
+    0.0044,
+    0.0034
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": -0.4754,
+   "medianPct": -0.4739,
+   "interval90": [
+    -0.5992,
+    -0.3469
+   ],
+   "interval95": [
+    -0.6114,
+    -0.3369
+   ],
+   "stored90": [
+    -0.5992,
+    -0.3469
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5992,
+    -0.3464
+   ],
+   "convergence": {
+    "128": [
+     -0.5977,
+     -0.3431
+    ],
+    "256": [
+     -0.6016,
+     -0.3492
+    ],
+    "384": [
+     -0.5987,
+     -0.3483
+    ],
+    "512": [
+     -0.5992,
+     -0.3469
+    ]
+   },
+   "bootstrapSE90": [
+    0.0041,
+    0.0027
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": -0.4754,
+   "medianPct": -0.4739,
+   "interval90": [
+    -0.5992,
+    -0.3469
+   ],
+   "interval95": [
+    -0.6115,
+    -0.3369
+   ],
+   "stored90": [
+    -0.5992,
+    -0.3469
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5992,
+    -0.3464
+   ],
+   "convergence": {
+    "128": [
+     -0.5978,
+     -0.3431
+    ],
+    "256": [
+     -0.6016,
+     -0.3493
+    ],
+    "384": [
+     -0.5988,
+     -0.3483
+    ],
+    "512": [
+     -0.5992,
+     -0.3469
+    ]
+   },
+   "bootstrapSE90": [
+    0.0041,
+    0.0027
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 1.105,
+   "medianPct": 0.5405,
+   "interval90": [
+    -0.5495,
+    1.1236
+   ],
+   "interval95": [
+    -0.5657,
+    1.1443
+   ],
+   "stored90": [
+    -0.5495,
+    1.1236
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5495,
+    1.1236
+   ],
+   "convergence": {
+    "128": [
+     -0.5587,
+     1.1111
+    ],
+    "256": [
+     -0.5587,
+     1.1299
+    ],
+    "384": [
+     -0.5577,
+     1.1236
+    ],
+    "512": [
+     -0.5495,
+     1.1236
+    ]
+   },
+   "bootstrapSE90": [
+    0.0041,
+    0.0078
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.1113,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 0.4733,
+   "medianPct": 0.4776,
+   "interval90": [
+    0.327,
+    0.6243
+   ],
+   "interval95": [
+    0.3138,
+    0.6357
+   ],
+   "stored90": [
+    0.327,
+    0.6243
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.3268,
+    0.6244
+   ],
+   "convergence": {
+    "128": [
+     0.3214,
+     0.6137
+    ],
+    "256": [
+     0.3296,
+     0.6245
+    ],
+    "384": [
+     0.3288,
+     0.6241
+    ],
+    "512": [
+     0.327,
+     0.6243
+    ]
+   },
+   "bootstrapSE90": [
+    0.0036,
+    0.0045
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": -0.2409,
+   "medianPct": -0.2705,
+   "interval90": [
+    -1.2924,
+    -0.0925
+   ],
+   "interval95": [
+    -1.5826,
+    -0.0698
+   ],
+   "stored90": [
+    -1.2924,
+    -0.0925
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.3201,
+    -0.0923
+   ],
+   "convergence": {
+    "128": [
+     -1.4064,
+     -0.0976
+    ],
+    "256": [
+     -1.3338,
+     -0.0938
+    ],
+    "384": [
+     -1.3125,
+     -0.0997
+    ],
+    "512": [
+     -1.2924,
+     -0.0925
+    ]
+   },
+   "bootstrapSE90": [
+    0.1073,
+    0.0084
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0039,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 0.3083,
+   "medianPct": 0.3042,
+   "interval90": [
+    0.1779,
+    0.4346
+   ],
+   "interval95": [
+    0.1614,
+    0.4628
+   ],
+   "stored90": [
+    0.1779,
+    0.4346
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.1777,
+    0.4351
+   ],
+   "convergence": {
+    "128": [
+     0.1721,
+     0.4548
+    ],
+    "256": [
+     0.1759,
+     0.4477
+    ],
+    "384": [
+     0.1774,
+     0.4367
+    ],
+    "512": [
+     0.1779,
+     0.4346
+    ]
+   },
+   "bootstrapSE90": [
+    0.0046,
+    0.0074
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": -0.4257,
+   "medianPct": -0.42,
+   "interval90": [
+    -0.6273,
+    -0.237
+   ],
+   "interval95": [
+    -0.6673,
+    -0.2139
+   ],
+   "stored90": [
+    -0.6273,
+    -0.237
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.6283,
+    -0.236
+   ],
+   "convergence": {
+    "128": [
+     -0.6255,
+     -0.2372
+    ],
+    "256": [
+     -0.6431,
+     -0.2268
+    ],
+    "384": [
+     -0.6311,
+     -0.2303
+    ],
+    "512": [
+     -0.6273,
+     -0.237
+    ]
+   },
+   "bootstrapSE90": [
+    0.0132,
+    0.0085
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 0.2826,
+   "medianPct": 0.2831,
+   "interval90": [
+    0.1595,
+    0.4071
+   ],
+   "interval95": [
+    0.143,
+    0.4243
+   ],
+   "stored90": [
+    0.1595,
+    0.4071
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.1583,
+    0.4075
+   ],
+   "convergence": {
+    "128": [
+     0.1484,
+     0.4086
+    ],
+    "256": [
+     0.1498,
+     0.4085
+    ],
+    "384": [
+     0.1575,
+     0.4074
+    ],
+    "512": [
+     0.1595,
+     0.4071
+    ]
+   },
+   "bootstrapSE90": [
+    0.0066,
+    0.006
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": 0.4666,
+   "medianPct": 0.4638,
+   "interval90": [
+    0.0526,
+    0.8787
+   ],
+   "interval95": [
+    -0.004,
+    0.9665
+   ],
+   "stored90": [
+    0.0526,
+    0.8787
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.0488,
+    0.8788
+   ],
+   "convergence": {
+    "128": [
+     0.0372,
+     0.8376
+    ],
+    "256": [
+     0.0473,
+     0.8799
+    ],
+    "384": [
+     0.072,
+     0.864
+    ],
+    "512": [
+     0.0526,
+     0.8787
+    ]
+   },
+   "bootstrapSE90": [
+    0.0245,
+    0.0277
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0332,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": -0.7683,
+   "medianPct": -0.7684,
+   "interval90": [
+    -0.8656,
+    -0.6725
+   ],
+   "interval95": [
+    -0.8701,
+    -0.6629
+   ],
+   "stored90": [
+    -0.8656,
+    -0.6725
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.8658,
+    -0.6723
+   ],
+   "convergence": {
+    "128": [
+     -0.8617,
+     -0.6747
+    ],
+    "256": [
+     -0.8659,
+     -0.6726
+    ],
+    "384": [
+     -0.8661,
+     -0.6717
+    ],
+    "512": [
+     -0.8656,
+     -0.6725
+    ]
+   },
+   "bootstrapSE90": [
+    0.0021,
+    0.0029
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": 5.8776,
+   "medianPct": 5.3709,
+   "interval90": [
+    -0.5211,
+    7.3324
+   ],
+   "interval95": [
+    -1.8575,
+    7.4459
+   ],
+   "stored90": [
+    -0.5211,
+    7.3324
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5294,
+    7.338
+   ],
+   "convergence": {
+    "128": [
+     -1.708,
+     7.3513
+    ],
+    "256": [
+     -0.997,
+     7.3684
+    ],
+    "384": [
+     -0.5271,
+     7.358
+    ],
+    "512": [
+     -0.5211,
+     7.3324
+    ]
+   },
+   "bootstrapSE90": [
+    0.3928,
+    0.0375
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0664,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": 5.8776,
+   "medianPct": 5.3709,
+   "interval90": [
+    -0.5211,
+    7.3324
+   ],
+   "interval95": [
+    -1.8574,
+    7.446
+   ],
+   "stored90": [
+    -0.5211,
+    7.3324
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5293,
+    7.338
+   ],
+   "convergence": {
+    "128": [
+     -1.708,
+     7.3514
+    ],
+    "256": [
+     -0.9969,
+     7.3685
+    ],
+    "384": [
+     -0.5271,
+     7.358
+    ],
+    "512": [
+     -0.5211,
+     7.3324
+    ]
+   },
+   "bootstrapSE90": [
+    0.3928,
+    0.0375
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0664,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 1.6575,
+   "medianPct": 1.1173,
+   "interval90": [
+    0.5291,
+    2.2278
+   ],
+   "interval95": [
+    0.3995,
+    2.2857
+   ],
+   "stored90": [
+    0.5291,
+    2.2278
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.5291,
+    2.2346
+   ],
+   "convergence": {
+    "128": [
+     0.5208,
+     2.1932
+    ],
+    "256": [
+     0.5312,
+     2.2222
+    ],
+    "384": [
+     0.5291,
+     2.2204
+    ],
+    "512": [
+     0.5291,
+     2.2278
+    ]
+   },
+   "bootstrapSE90": [
+    0.0174,
+    0.0178
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0039,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 0.7742,
+   "medianPct": 0.7743,
+   "interval90": [
+    0.6771,
+    0.8732
+   ],
+   "interval95": [
+    0.6673,
+    0.8777
+   ],
+   "stored90": [
+    0.6771,
+    0.8732
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.6768,
+    0.8733
+   ],
+   "convergence": {
+    "128": [
+     0.6793,
+     0.8692
+    ],
+    "256": [
+     0.6772,
+     0.8735
+    ],
+    "384": [
+     0.6763,
+     0.8737
+    ],
+    "512": [
+     0.6771,
+     0.8732
+    ]
+   },
+   "bootstrapSE90": [
+    0.003,
+    0.0021
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": -0.3767,
+   "medianPct": -0.3999,
+   "interval90": [
+    -1.1692,
+    -0.1979
+   ],
+   "interval95": [
+    -1.5181,
+    -0.1745
+   ],
+   "stored90": [
+    -1.1692,
+    -0.1979
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.1706,
+    -0.1977
+   ],
+   "convergence": {
+    "128": [
+     -1.2308,
+     -0.2036
+    ],
+    "256": [
+     -1.2516,
+     -0.1976
+    ],
+    "384": [
+     -1.1648,
+     -0.1978
+    ],
+    "512": [
+     -1.1692,
+     -0.1979
+    ]
+   },
+   "bootstrapSE90": [
+    0.0713,
+    0.007
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 0.731,
+   "medianPct": 0.7281,
+   "interval90": [
+    -5.2582,
+    6.3882
+   ],
+   "interval95": [
+    -6.1662,
+    7.7237
+   ],
+   "stored90": [
+    -5.2582,
+    6.3882
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -5.3001,
+    6.4216
+   ],
+   "convergence": {
+    "128": [
+     -5.3841,
+     7.9516
+    ],
+    "256": [
+     -5.6452,
+     7.7285
+    ],
+    "384": [
+     -5.3982,
+     6.9698
+    ],
+    "512": [
+     -5.2582,
+     6.3882
+    ]
+   },
+   "bootstrapSE90": [
+    0.2712,
+    0.379
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.4297,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": 0.0064,
+   "medianPct": 0.1583,
+   "interval90": [
+    -6.2399,
+    7.3655
+   ],
+   "interval95": [
+    -7.5824,
+    8.6842
+   ],
+   "stored90": [
+    -6.2399,
+    7.3655
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -6.2512,
+    7.4159
+   ],
+   "convergence": {
+    "128": [
+     -7.8282,
+     7.4937
+    ],
+    "256": [
+     -7.5909,
+     7.6702
+    ],
+    "384": [
+     -6.56,
+     7.5957
+    ],
+    "512": [
+     -6.2399,
+     7.3655
+    ]
+   },
+   "bootstrapSE90": [
+    0.3491,
+    0.3566
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.4902,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 1.4753,
+   "medianPct": 1.5103,
+   "interval90": [
+    -5.3365,
+    7.9831
+   ],
+   "interval95": [
+    -6.3406,
+    9.4651
+   ],
+   "stored90": [
+    -5.3365,
+    7.9831
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -5.3561,
+    8.0043
+   ],
+   "convergence": {
+    "128": [
+     -5.6013,
+     9.6899
+    ],
+    "256": [
+     -5.7203,
+     9.4681
+    ],
+    "384": [
+     -5.3944,
+     8.5086
+    ],
+    "512": [
+     -5.3365,
+     7.9831
+    ]
+   },
+   "bootstrapSE90": [
+    0.2729,
+    0.4408
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.3613,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": -5.2662,
+   "medianPct": -5.2538,
+   "interval90": [
+    -8.2135,
+    -2.3301
+   ],
+   "interval95": [
+    -8.9555,
+    -1.7715
+   ],
+   "stored90": [
+    -8.2135,
+    -2.3301
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -8.2199,
+    -2.3274
+   ],
+   "convergence": {
+    "128": [
+     -7.8999,
+     -2.4051
+    ],
+    "256": [
+     -7.9819,
+     -2.2818
+    ],
+    "384": [
+     -8.2182,
+     -2.3375
+    ],
+    "512": [
+     -8.2135,
+     -2.3301
+    ]
+   },
+   "bootstrapSE90": [
+    0.1716,
+    0.1668
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.002,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": 8.9239,
+   "medianPct": 8.2896,
+   "interval90": [
+    5.888,
+    10.279
+   ],
+   "interval95": [
+    5.3063,
+    10.7065
+   ],
+   "stored90": [
+    5.888,
+    10.279
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    5.887,
+    10.2848
+   ],
+   "convergence": {
+    "128": [
+     5.647,
+     10.1962
+    ],
+    "256": [
+     5.8884,
+     10.2769
+    ],
+    "384": [
+     5.8912,
+     10.273
+    ],
+    "512": [
+     5.888,
+     10.279
+    ]
+   },
+   "bootstrapSE90": [
+    0.1372,
+    0.126
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": 12.9104,
+   "medianPct": 12.393,
+   "interval90": [
+    6.2399,
+    18.7841
+   ],
+   "interval95": [
+    4.6302,
+    19.7384
+   ],
+   "stored90": [
+    6.2399,
+    18.7841
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    6.2275,
+    18.808
+   ],
+   "convergence": {
+    "128": [
+     4.8454,
+     17.3913
+    ],
+    "256": [
+     6.2009,
+     18.1991
+    ],
+    "384": [
+     6.2309,
+     18.7271
+    ],
+    "512": [
+     6.2399,
+     18.7841
+    ]
+   },
+   "bootstrapSE90": [
+    0.4471,
+    0.2973
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.002,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": 7.1845,
+   "medianPct": 9.0032,
+   "interval90": [
+    3.001,
+    15.196
+   ],
+   "interval95": [
+    1.7744,
+    16.2544
+   ],
+   "stored90": [
+    3.001,
+    15.196
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    2.9957,
+    15.2621
+   ],
+   "convergence": {
+    "128": [
+     1.4447,
+     14.4537
+    ],
+    "256": [
+     2.2223,
+     14.849
+    ],
+    "384": [
+     2.8753,
+     15.0394
+    ],
+    "512": [
+     3.001,
+     15.196
+    ]
+   },
+   "bootstrapSE90": [
+    0.2848,
+    0.3115
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0059,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    -0.578,
+    0.5587
+   ],
+   "interval95": [
+    -1.1111,
+    0.5682
+   ],
+   "stored90": [
+    -0.578,
+    0.5587
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.578,
+    0.5587
+   ],
+   "convergence": {
+    "128": [
+     -0.5736,
+     0.5545
+    ],
+    "256": [
+     -0.5755,
+     0.5587
+    ],
+    "384": [
+     -0.5838,
+     0.5613
+    ],
+    "512": [
+     -0.578,
+     0.5587
+    ]
+   },
+   "bootstrapSE90": [
+    0.214,
+    0.0023
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": -0.6349,
+   "medianPct": -0.6349,
+   "interval90": [
+    -0.721,
+    -0.5485
+   ],
+   "interval95": [
+    -0.7279,
+    -0.5421
+   ],
+   "stored90": [
+    -0.721,
+    -0.5485
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.7211,
+    -0.5485
+   ],
+   "convergence": {
+    "128": [
+     -0.7231,
+     -0.5521
+    ],
+    "256": [
+     -0.7213,
+     -0.5457
+    ],
+    "384": [
+     -0.7226,
+     -0.5457
+    ],
+    "512": [
+     -0.721,
+     -0.5485
+    ]
+   },
+   "bootstrapSE90": [
+    0.0023,
+    0.0033
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "short-pods",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": -0.2477,
+   "medianPct": 0.7341,
+   "interval90": [
+    -6.0017,
+    9.1805
+   ],
+   "interval95": [
+    -6.7765,
+    11.6773
+   ],
+   "stored90": [
+    -6.0017,
+    9.1805
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -6.0454,
+    9.2201
+   ],
+   "convergence": {
+    "128": [
+     -6.6448,
+     8.2702
+    ],
+    "256": [
+     -6.6265,
+     8.921
+    ],
+    "384": [
+     -6.2433,
+     8.9549
+    ],
+    "512": [
+     -6.0017,
+     9.1805
+    ]
+   },
+   "bootstrapSE90": [
+    0.3232,
+    0.461
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.5605,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": -0.0687,
+   "medianPct": -0.0625,
+   "interval90": [
+    -0.1305,
+    -0.0147
+   ],
+   "interval95": [
+    -0.1417,
+    -0.0055
+   ],
+   "stored90": [
+    -0.1305,
+    -0.0147
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.1317,
+    -0.0145
+   ],
+   "convergence": {
+    "128": [
+     -0.1376,
+     -0.0156
+    ],
+    "256": [
+     -0.1326,
+     -0.014
+    ],
+    "384": [
+     -0.1267,
+     -0.0129
+    ],
+    "512": [
+     -0.1305,
+     -0.0147
+    ]
+   },
+   "bootstrapSE90": [
+    0.0043,
+    0.0024
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0117,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": 0.2464,
+   "medianPct": 0.2338,
+   "interval90": [
+    0.1215,
+    0.426
+   ],
+   "interval95": [
+    0.1007,
+    0.4691
+   ],
+   "stored90": [
+    0.1215,
+    0.426
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.1213,
+    0.4278
+   ],
+   "convergence": {
+    "128": [
+     0.1298,
+     0.4397
+    ],
+    "256": [
+     0.1271,
+     0.4355
+    ],
+    "384": [
+     0.1218,
+     0.4273
+    ],
+    "512": [
+     0.1215,
+     0.426
+    ]
+   },
+   "bootstrapSE90": [
+    0.006,
+    0.0119
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 0.0397,
+   "medianPct": 0.0396,
+   "interval90": [
+    0.0244,
+    0.0644
+   ],
+   "interval95": [
+    0.023,
+    0.0701
+   ],
+   "stored90": [
+    0.0244,
+    0.0644
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.0244,
+    0.0647
+   ],
+   "convergence": {
+    "128": [
+     0.0232,
+     0.0657
+    ],
+    "256": [
+     0.0243,
+     0.0645
+    ],
+    "384": [
+     0.0247,
+     0.0656
+    ],
+    "512": [
+     0.0244,
+     0.0644
+    ]
+   },
+   "bootstrapSE90": [
+    0.0006,
+    0.0019
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": -1.0158,
+   "medianPct": -0.9885,
+   "interval90": [
+    -1.5615,
+    -0.6134
+   ],
+   "interval95": [
+    -1.633,
+    -0.547
+   ],
+   "stored90": [
+    -1.5615,
+    -0.6134
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.5657,
+    -0.6093
+   ],
+   "convergence": {
+    "128": [
+     -1.5993,
+     -0.6279
+    ],
+    "256": [
+     -1.5937,
+     -0.6218
+    ],
+    "384": [
+     -1.5645,
+     -0.6168
+    ],
+    "512": [
+     -1.5615,
+     -0.6134
+    ]
+   },
+   "bootstrapSE90": [
+    0.0321,
+    0.0144
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    0,
+    0
+   ],
+   "interval95": [
+    0,
+    0
+   ],
+   "stored90": [
+    0,
+    0
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0,
+    0
+   ],
+   "convergence": {
+    "128": [
+     0,
+     0
+    ],
+    "256": [
+     0,
+     0
+    ],
+    "384": [
+     0,
+     0
+    ],
+    "512": [
+     0,
+     0
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    0,
+    0
+   ],
+   "interval95": [
+    0,
+    0
+   ],
+   "stored90": [
+    0,
+    0
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0,
+    0
+   ],
+   "convergence": {
+    "128": [
+     0,
+     0
+    ],
+    "256": [
+     0,
+     0
+    ],
+    "384": [
+     0,
+     0
+    ],
+    "512": [
+     0,
+     0
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    0,
+    0
+   ],
+   "interval95": [
+    0,
+    0
+   ],
+   "stored90": [
+    0,
+    0
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0,
+    0
+   ],
+   "convergence": {
+    "128": [
+     0,
+     0
+    ],
+    "256": [
+     0,
+     0
+    ],
+    "384": [
+     0,
+     0
+    ],
+    "512": [
+     0,
+     0
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 0.5525,
+   "medianPct": 0,
+   "interval90": [
+    -0.5632,
+    0.5682
+   ],
+   "interval95": [
+    -0.5714,
+    0.6913
+   ],
+   "stored90": [
+    -0.5632,
+    0.5682
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.565,
+    0.5682
+   ],
+   "convergence": {
+    "128": [
+     -0.5587,
+     0.5639
+    ],
+    "256": [
+     -0.5682,
+     0.5682
+    ],
+    "384": [
+     -0.565,
+     0.5682
+    ],
+    "512": [
+     -0.5632,
+     0.5682
+    ]
+   },
+   "bootstrapSE90": [
+    0.004,
+    0.0164
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.1348,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    0,
+    0
+   ],
+   "interval95": [
+    0,
+    0
+   ],
+   "stored90": [
+    0,
+    0
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0,
+    0
+   ],
+   "convergence": {
+    "128": [
+     0,
+     0
+    ],
+    "256": [
+     0,
+     0
+    ],
+    "384": [
+     0,
+     0
+    ],
+    "512": [
+     0,
+     0
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": 0.2551,
+   "medianPct": 0.2782,
+   "interval90": [
+    0.1241,
+    1.874
+   ],
+   "interval95": [
+    0.1041,
+    2.473
+   ],
+   "stored90": [
+    0.1241,
+    1.874
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.124,
+    1.942
+   ],
+   "convergence": {
+    "128": [
+     0.1301,
+     1.676
+    ],
+    "256": [
+     0.1289,
+     1.7682
+    ],
+    "384": [
+     0.1244,
+     1.7256
+    ],
+    "512": [
+     0.1241,
+     1.874
+    ]
+   },
+   "bootstrapSE90": [
+    0.0058,
+    0.2127
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 0.1251,
+   "medianPct": 0.1259,
+   "interval90": [
+    0.0966,
+    0.16
+   ],
+   "interval95": [
+    0.0915,
+    0.1653
+   ],
+   "stored90": [
+    0.0966,
+    0.16
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.0964,
+    0.1606
+   ],
+   "convergence": {
+    "128": [
+     0.0985,
+     0.1593
+    ],
+    "256": [
+     0.098,
+     0.159
+    ],
+    "384": [
+     0.0968,
+     0.1592
+    ],
+    "512": [
+     0.0966,
+     0.16
+    ]
+   },
+   "bootstrapSE90": [
+    0.001,
+    0.0016
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": -0.3274,
+   "medianPct": -0.3253,
+   "interval90": [
+    -0.4468,
+    -0.2491
+   ],
+   "interval95": [
+    -0.4773,
+    -0.2375
+   ],
+   "stored90": [
+    -0.4468,
+    -0.2491
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.4474,
+    -0.2486
+   ],
+   "convergence": {
+    "128": [
+     -0.4334,
+     -0.2534
+    ],
+    "256": [
+     -0.4367,
+     -0.2514
+    ],
+    "384": [
+     -0.4436,
+     -0.2516
+    ],
+    "512": [
+     -0.4468,
+     -0.2491
+    ]
+   },
+   "bootstrapSE90": [
+    0.008,
+    0.0035
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 0.0022,
+   "medianPct": 0.0022,
+   "interval90": [
+    0.0011,
+    0.0033
+   ],
+   "interval95": [
+    0.001,
+    0.0035
+   ],
+   "stored90": [
+    0.0011,
+    0.0033
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.0011,
+    0.0033
+   ],
+   "convergence": {
+    "128": [
+     0.0012,
+     0.0032
+    ],
+    "256": [
+     0.0011,
+     0.0033
+    ],
+    "384": [
+     0.0011,
+     0.0033
+    ],
+    "512": [
+     0.0011,
+     0.0033
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": 1.133,
+   "medianPct": 1.133,
+   "interval90": [
+    0.9159,
+    1.3717
+   ],
+   "interval95": [
+    0.8971,
+    1.3918
+   ],
+   "stored90": [
+    0.9159,
+    1.3717
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.9159,
+    1.3719
+   ],
+   "convergence": {
+    "128": [
+     0.9314,
+     1.3473
+    ],
+    "256": [
+     0.9283,
+     1.3591
+    ],
+    "384": [
+     0.9167,
+     1.3692
+    ],
+    "512": [
+     0.9159,
+     1.3717
+    ]
+   },
+   "bootstrapSE90": [
+    0.0076,
+    0.0081
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    0,
+    0
+   ],
+   "interval95": [
+    0,
+    0
+   ],
+   "stored90": [
+    0,
+    0
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0,
+    0
+   ],
+   "convergence": {
+    "128": [
+     0,
+     0
+    ],
+    "256": [
+     0,
+     0
+    ],
+    "384": [
+     0,
+     0
+    ],
+    "512": [
+     0,
+     0
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": -0.0001,
+   "medianPct": 0,
+   "interval90": [
+    -0.0001,
+    0.0001
+   ],
+   "interval95": [
+    -0.0002,
+    0.0001
+   ],
+   "stored90": [
+    -0.0001,
+    0.0001
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.0001,
+    0.0001
+   ],
+   "convergence": {
+    "128": [
+     -0.0002,
+     0.0001
+    ],
+    "256": [
+     -0.0002,
+     0.0001
+    ],
+    "384": [
+     -0.0001,
+     0.0001
+    ],
+    "512": [
+     -0.0001,
+     0.0001
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.3027,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    -0.0001,
+    0.0001
+   ],
+   "interval95": [
+    -0.0002,
+    0.0002
+   ],
+   "stored90": [
+    -0.0001,
+    0.0001
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.0001,
+    0.0001
+   ],
+   "convergence": {
+    "128": [
+     -0.0002,
+     0.0001
+    ],
+    "256": [
+     -0.0001,
+     0.0001
+    ],
+    "384": [
+     -0.0001,
+     0.0001
+    ],
+    "512": [
+     -0.0001,
+     0.0001
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    -0.5345,
+    0.5525
+   ],
+   "interval95": [
+    -0.5594,
+    0.5618
+   ],
+   "stored90": [
+    -0.5345,
+    0.5525
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5376,
+    0.5525
+   ],
+   "convergence": {
+    "128": [
+     -0.3533,
+     0.5483
+    ],
+    "256": [
+     -0.1351,
+     0.5525
+    ],
+    "384": [
+     -0.457,
+     0.5525
+    ],
+    "512": [
+     -0.5345,
+     0.5525
+    ]
+   },
+   "bootstrapSE90": [
+    0.2495,
+    0.0026
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    0,
+    0
+   ],
+   "interval95": [
+    0,
+    0
+   ],
+   "stored90": [
+    0,
+    0
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0,
+    0
+   ],
+   "convergence": {
+    "128": [
+     0,
+     0
+    ],
+    "256": [
+     0,
+     0
+    ],
+    "384": [
+     0,
+     0
+    ],
+    "512": [
+     0,
+     0
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": -0.3358,
+   "medianPct": -0.3532,
+   "interval90": [
+    -2.1302,
+    -0.2453
+   ],
+   "interval95": [
+    -2.4584,
+    -0.2298
+   ],
+   "stored90": [
+    -2.1302,
+    -0.2453
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -2.146,
+    -0.2449
+   ],
+   "convergence": {
+    "128": [
+     -2.1299,
+     -0.2487
+    ],
+    "256": [
+     -2.1009,
+     -0.248
+    ],
+    "384": [
+     -2.1028,
+     -0.2469
+    ],
+    "512": [
+     -2.1302,
+     -0.2453
+    ]
+   },
+   "bootstrapSE90": [
+    0.1097,
+    0.0037
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 1.7246,
+   "medianPct": 1.8703,
+   "interval90": [
+    1.1243,
+    3.2872
+   ],
+   "interval95": [
+    1.0277,
+    3.5181
+   ],
+   "stored90": [
+    1.1243,
+    3.2872
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    1.1175,
+    3.3042
+   ],
+   "convergence": {
+    "128": [
+     1.1085,
+     3.0796
+    ],
+    "256": [
+     1.1311,
+     3.0965
+    ],
+    "384": [
+     1.1172,
+     3.1229
+    ],
+    "512": [
+     1.1243,
+     3.2872
+    ]
+   },
+   "bootstrapSE90": [
+    0.0281,
+    0.0721
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": -2.2364,
+   "medianPct": -2.4186,
+   "interval90": [
+    -3.9298,
+    -1.5674
+   ],
+   "interval95": [
+    -4.1503,
+    -1.4623
+   ],
+   "stored90": [
+    -3.9298,
+    -1.5674
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -3.9359,
+    -1.5661
+   ],
+   "convergence": {
+    "128": [
+     -3.8612,
+     -1.5414
+    ],
+    "256": [
+     -3.6804,
+     -1.5682
+    ],
+    "384": [
+     -3.7767,
+     -1.5577
+    ],
+    "512": [
+     -3.9298,
+     -1.5674
+    ]
+   },
+   "bootstrapSE90": [
+    0.0688,
+    0.035
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 1.6978,
+   "medianPct": 1.8418,
+   "interval90": [
+    1.0257,
+    3.4361
+   ],
+   "interval95": [
+    0.9305,
+    3.7053
+   ],
+   "stored90": [
+    1.0257,
+    3.4361
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    1.0235,
+    3.4472
+   ],
+   "convergence": {
+    "128": [
+     1.0038,
+     3.2161
+    ],
+    "256": [
+     1.0215,
+     3.2311
+    ],
+    "384": [
+     1.0238,
+     3.2911
+    ],
+    "512": [
+     1.0257,
+     3.4361
+    ]
+   },
+   "bootstrapSE90": [
+    0.0295,
+    0.0776
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": 1.8744,
+   "medianPct": 1.9404,
+   "interval90": [
+    1.5795,
+    2.3326
+   ],
+   "interval95": [
+    1.5404,
+    2.3729
+   ],
+   "stored90": [
+    1.5795,
+    2.3326
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    1.5793,
+    2.3329
+   ],
+   "convergence": {
+    "128": [
+     1.5467,
+     2.3708
+    ],
+    "256": [
+     1.5609,
+     2.3411
+    ],
+    "384": [
+     1.564,
+     2.3454
+    ],
+    "512": [
+     1.5795,
+     2.3326
+    ]
+   },
+   "bootstrapSE90": [
+    0.0117,
+    0.0126
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": -1.1785,
+   "medianPct": -1.2288,
+   "interval90": [
+    -1.4715,
+    -0.9946
+   ],
+   "interval95": [
+    -1.5016,
+    -0.9745
+   ],
+   "stored90": [
+    -1.4715,
+    -0.9946
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.4717,
+    -0.9933
+   ],
+   "convergence": {
+    "128": [
+     -1.4847,
+     -0.987
+    ],
+    "256": [
+     -1.4777,
+     -0.9856
+    ],
+    "384": [
+     -1.4791,
+     -0.9915
+    ],
+    "512": [
+     -1.4715,
+     -0.9946
+    ]
+   },
+   "bootstrapSE90": [
+    0.0076,
+    0.007
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": -1.185,
+   "medianPct": -1.2605,
+   "interval90": [
+    -1.6228,
+    -0.9192
+   ],
+   "interval95": [
+    -1.6712,
+    -0.8777
+   ],
+   "stored90": [
+    -1.6228,
+    -0.9192
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.6244,
+    -0.9188
+   ],
+   "convergence": {
+    "128": [
+     -1.6448,
+     -0.9071
+    ],
+    "256": [
+     -1.6383,
+     -0.8849
+    ],
+    "384": [
+     -1.6364,
+     -0.9014
+    ],
+    "512": [
+     -1.6228,
+     -0.9192
+    ]
+   },
+   "bootstrapSE90": [
+    0.0128,
+    0.0107
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": -1.185,
+   "medianPct": -1.2605,
+   "interval90": [
+    -1.6228,
+    -0.9192
+   ],
+   "interval95": [
+    -1.6712,
+    -0.8777
+   ],
+   "stored90": [
+    -1.6228,
+    -0.9192
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.6244,
+    -0.9188
+   ],
+   "convergence": {
+    "128": [
+     -1.6448,
+     -0.9072
+    ],
+    "256": [
+     -1.6383,
+     -0.8849
+    ],
+    "384": [
+     -1.6363,
+     -0.9014
+    ],
+    "512": [
+     -1.6228,
+     -0.9192
+    ]
+   },
+   "bootstrapSE90": [
+    0.0128,
+    0.0107
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 1.105,
+   "medianPct": 0.5587,
+   "interval90": [
+    0,
+    1.1561
+   ],
+   "interval95": [
+    0,
+    1.6256
+   ],
+   "stored90": [
+    0,
+    1.1561
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0,
+    1.1561
+   ],
+   "convergence": {
+    "128": [
+     0,
+     1.1494
+    ],
+    "256": [
+     0,
+     1.1494
+    ],
+    "384": [
+     0,
+     1.1551
+    ],
+    "512": [
+     0,
+     1.1561
+    ]
+   },
+   "bootstrapSE90": [
+    0,
+    0.094
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0078,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 1.1925,
+   "medianPct": 1.2441,
+   "interval90": [
+    1.0046,
+    1.4935
+   ],
+   "interval95": [
+    0.9841,
+    1.5245
+   ],
+   "stored90": [
+    1.0046,
+    1.4935
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    1.0034,
+    1.4937
+   ],
+   "convergence": {
+    "128": [
+     0.9968,
+     1.5071
+    ],
+    "256": [
+     0.9954,
+     1.4998
+    ],
+    "384": [
+     1.0014,
+     1.5013
+    ],
+    "512": [
+     1.0046,
+     1.4935
+    ]
+   },
+   "bootstrapSE90": [
+    0.007,
+    0.007
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "low-boom",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": -2.1237,
+   "medianPct": -2.6748,
+   "interval90": [
+    -4.5138,
+    -1.5695
+   ],
+   "interval95": [
+    -5.003,
+    -1.4227
+   ],
+   "stored90": [
+    -4.5138,
+    -1.5695
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -4.5524,
+    -1.566
+   ],
+   "convergence": {
+    "128": [
+     -4.204,
+     -1.4785
+    ],
+    "256": [
+     -4.2872,
+     -1.5176
+    ],
+    "384": [
+     -4.2785,
+     -1.5464
+    ],
+    "512": [
+     -4.5138,
+     -1.5695
+    ]
+   },
+   "bootstrapSE90": [
+    0.1554,
+    0.0383
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": -2.1435,
+   "medianPct": -0.0838,
+   "interval90": [
+    -1.9068,
+    1.9534
+   ],
+   "interval95": [
+    -2.0676,
+    2.1653
+   ],
+   "stored90": [
+    -1.9068,
+    1.9534
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.9075,
+    1.9585
+   ],
+   "convergence": {
+    "128": [
+     -1.8707,
+     2.0333
+    ],
+    "256": [
+     -1.9065,
+     2.016
+    ],
+    "384": [
+     -1.9073,
+     1.9342
+    ],
+    "512": [
+     -1.9068,
+     1.9534
+    ]
+   },
+   "bootstrapSE90": [
+    0.0479,
+    0.0639
+   ],
+   "nominalInsideInterval90": false,
+   "shareOppositeSignToNominal": 0.4746,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": 3.1577,
+   "medianPct": 0.6997,
+   "interval90": [
+    -1.5645,
+    2.9993
+   ],
+   "interval95": [
+    -1.8123,
+    3.2389
+   ],
+   "stored90": [
+    -1.5645,
+    2.9993
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.5647,
+    3.0091
+   ],
+   "convergence": {
+    "128": [
+     -1.6111,
+     2.9043
+    ],
+    "256": [
+     -1.5698,
+     3.0886
+    ],
+    "384": [
+     -1.5583,
+     3.0065
+    ],
+    "512": [
+     -1.5645,
+     2.9993
+    ]
+   },
+   "bootstrapSE90": [
+    0.0846,
+    0.0816
+   ],
+   "nominalInsideInterval90": false,
+   "shareOppositeSignToNominal": 0.3594,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": -1.8331,
+   "medianPct": 0.4689,
+   "interval90": [
+    -1.5486,
+    2.7177
+   ],
+   "interval95": [
+    -1.7627,
+    2.8998
+   ],
+   "stored90": [
+    -1.5486,
+    2.7177
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.5675,
+    2.738
+   ],
+   "convergence": {
+    "128": [
+     -1.4611,
+     2.8269
+    ],
+    "256": [
+     -1.5676,
+     2.7699
+    ],
+    "384": [
+     -1.5624,
+     2.6968
+    ],
+    "512": [
+     -1.5486,
+     2.7177
+    ]
+   },
+   "bootstrapSE90": [
+    0.0624,
+    0.0624
+   ],
+   "nominalInsideInterval90": false,
+   "shareOppositeSignToNominal": 0.6152,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": -4.1157,
+   "medianPct": -4.004,
+   "interval90": [
+    -5.0706,
+    -2.9346
+   ],
+   "interval95": [
+    -5.3217,
+    -2.7268
+   ],
+   "stored90": [
+    -5.0706,
+    -2.9346
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -5.0719,
+    -2.9312
+   ],
+   "convergence": {
+    "128": [
+     -5.0971,
+     -3.0147
+    ],
+    "256": [
+     -5.0767,
+     -3.0319
+    ],
+    "384": [
+     -5.0954,
+     -2.9293
+    ],
+    "512": [
+     -5.0706,
+     -2.9346
+    ]
+   },
+   "bootstrapSE90": [
+    0.054,
+    0.0485
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": 1.8143,
+   "medianPct": 1.7293,
+   "interval90": [
+    1.3187,
+    2.1311
+   ],
+   "interval95": [
+    1.282,
+    2.1829
+   ],
+   "stored90": [
+    1.3187,
+    2.1311
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    1.3164,
+    2.1326
+   ],
+   "convergence": {
+    "128": [
+     1.3504,
+     2.1321
+    ],
+    "256": [
+     1.3235,
+     2.13
+    ],
+    "384": [
+     1.3212,
+     2.1352
+    ],
+    "512": [
+     1.3187,
+     2.1311
+    ]
+   },
+   "bootstrapSE90": [
+    0.0148,
+    0.0157
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": 3.2294,
+   "medianPct": 2.9211,
+   "interval90": [
+    -2.107,
+    8.4079
+   ],
+   "interval95": [
+    -3.0371,
+    9.198
+   ],
+   "stored90": [
+    -2.107,
+    8.4079
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -2.1402,
+    8.4358
+   ],
+   "convergence": {
+    "128": [
+     -2.3731,
+     8.8317
+    ],
+    "256": [
+     -1.6671,
+     8.6959
+    ],
+    "384": [
+     -2.0309,
+     8.4282
+    ],
+    "512": [
+     -2.107,
+     8.4079
+    ]
+   },
+   "bootstrapSE90": [
+    0.2691,
+    0.2629
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.1816,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": 3.2293,
+   "medianPct": 2.9211,
+   "interval90": [
+    -2.107,
+    8.4078
+   ],
+   "interval95": [
+    -3.0371,
+    9.198
+   ],
+   "stored90": [
+    -2.107,
+    8.4078
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -2.1402,
+    8.4357
+   ],
+   "convergence": {
+    "128": [
+     -2.3731,
+     8.8317
+    ],
+    "256": [
+     -1.6671,
+     8.696
+    ],
+    "384": [
+     -2.0308,
+     8.4281
+    ],
+    "512": [
+     -2.107,
+     8.4078
+    ]
+   },
+   "bootstrapSE90": [
+    0.2691,
+    0.2629
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.1816,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 3.3149,
+   "medianPct": 3.2432,
+   "interval90": [
+    2.1739,
+    4
+   ],
+   "interval95": [
+    2.139,
+    4.3243
+   ],
+   "stored90": [
+    2.1739,
+    4
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    2.1739,
+    4
+   ],
+   "convergence": {
+    "128": [
+     2.1663,
+     4.0149
+    ],
+    "256": [
+     2.1918,
+     4.0288
+    ],
+    "384": [
+     2.1639,
+     3.9966
+    ],
+    "512": [
+     2.1739,
+     4
+    ]
+   },
+   "bootstrapSE90": [
+    0.0213,
+    0.0397
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": -1.782,
+   "medianPct": -1.6999,
+   "interval90": [
+    -2.0867,
+    -1.3016
+   ],
+   "interval95": [
+    -2.1363,
+    -1.2658
+   ],
+   "stored90": [
+    -2.0867,
+    -1.3016
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -2.088,
+    -1.2993
+   ],
+   "convergence": {
+    "128": [
+     -2.0876,
+     -1.3323
+    ],
+    "256": [
+     -2.0855,
+     -1.3062
+    ],
+    "384": [
+     -2.0905,
+     -1.304
+    ],
+    "512": [
+     -2.0867,
+     -1.3016
+    ]
+   },
+   "bootstrapSE90": [
+    0.0163,
+    0.0131
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": 2.9348,
+   "medianPct": 1.0514,
+   "interval90": [
+    -1.5296,
+    7.0399
+   ],
+   "interval95": [
+    -1.7592,
+    8.9877
+   ],
+   "stored90": [
+    -1.5296,
+    7.0399
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.534,
+    7.071
+   ],
+   "convergence": {
+    "128": [
+     -1.5977,
+     6.2921
+    ],
+    "256": [
+     -1.56,
+     6.6577
+    ],
+    "384": [
+     -1.5532,
+     6.9783
+    ],
+    "512": [
+     -1.5296,
+     7.0399
+    ]
+   },
+   "bootstrapSE90": [
+    0.0642,
+    0.6071
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.2988,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 0.0059,
+   "medianPct": 0.0353,
+   "interval90": [
+    -0.1117,
+    0.1992
+   ],
+   "interval95": [
+    -0.1233,
+    0.2214
+   ],
+   "stored90": [
+    -0.1117,
+    0.1992
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.1121,
+    0.2006
+   ],
+   "convergence": {
+    "128": [
+     -0.1156,
+     0.206
+    ],
+    "256": [
+     -0.1149,
+     0.1871
+    ],
+    "384": [
+     -0.1152,
+     0.1866
+    ],
+    "512": [
+     -0.1117,
+     0.1992
+    ]
+   },
+   "bootstrapSE90": [
+    0.005,
+    0.0095
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.3809,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": 0.115,
+   "medianPct": 0.0626,
+   "interval90": [
+    -0.1885,
+    0.3161
+   ],
+   "interval95": [
+    -0.2363,
+    0.3548
+   ],
+   "stored90": [
+    -0.1885,
+    0.3161
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.1937,
+    0.3163
+   ],
+   "convergence": {
+    "128": [
+     -0.1917,
+     0.3472
+    ],
+    "256": [
+     -0.1837,
+     0.3417
+    ],
+    "384": [
+     -0.178,
+     0.3336
+    ],
+    "512": [
+     -0.1885,
+     0.3161
+    ]
+   },
+   "bootstrapSE90": [
+    0.0147,
+    0.0125
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.3672,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 0.1048,
+   "medianPct": 0.1202,
+   "interval90": [
+    0.0112,
+    0.2634
+   ],
+   "interval95": [
+    -0.0042,
+    0.2908
+   ],
+   "stored90": [
+    0.0112,
+    0.2634
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    0.0106,
+    0.2644
+   ],
+   "convergence": {
+    "128": [
+     0.0039,
+     0.2541
+    ],
+    "256": [
+     0.0039,
+     0.25
+    ],
+    "384": [
+     0.0048,
+     0.2529
+    ],
+    "512": [
+     0.0112,
+     0.2634
+    ]
+   },
+   "bootstrapSE90": [
+    0.0044,
+    0.0088
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0332,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": -0.7568,
+   "medianPct": -0.671,
+   "interval90": [
+    -1.2862,
+    -0.0853
+   ],
+   "interval95": [
+    -1.372,
+    -0.0153
+   ],
+   "stored90": [
+    -1.2862,
+    -0.0853
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -1.2864,
+    -0.0838
+   ],
+   "convergence": {
+    "128": [
+     -1.2995,
+     -0.0691
+    ],
+    "256": [
+     -1.3403,
+     -0.0739
+    ],
+    "384": [
+     -1.3244,
+     -0.0842
+    ],
+    "512": [
+     -1.2862,
+     -0.0853
+    ]
+   },
+   "bootstrapSE90": [
+    0.0321,
+    0.0186
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.0195,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": -0.0128,
+   "medianPct": -0.0866,
+   "interval90": [
+    -0.4361,
+    0.2641
+   ],
+   "interval95": [
+    -0.4806,
+    0.2918
+   ],
+   "stored90": [
+    -0.4361,
+    0.2641
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.4362,
+    0.265
+   ],
+   "convergence": {
+    "128": [
+     -0.4311,
+     0.2709
+    ],
+    "256": [
+     -0.4209,
+     0.2715
+    ],
+    "384": [
+     -0.4293,
+     0.2691
+    ],
+    "512": [
+     -0.4361,
+     0.2641
+    ]
+   },
+   "bootstrapSE90": [
+    0.0125,
+    0.0085
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.3691,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": -0.0139,
+   "medianPct": 0.017,
+   "interval90": [
+    -0.1752,
+    0.193
+   ],
+   "interval95": [
+    -0.2092,
+    0.2082
+   ],
+   "stored90": [
+    -0.1752,
+    0.193
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.1786,
+    0.1932
+   ],
+   "convergence": {
+    "128": [
+     -0.1789,
+     0.2073
+    ],
+    "256": [
+     -0.1831,
+     0.1979
+    ],
+    "384": [
+     -0.1848,
+     0.1954
+    ],
+    "512": [
+     -0.1752,
+     0.193
+    ]
+   },
+   "bootstrapSE90": [
+    0.0107,
+    0.0059
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.5508,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": -0.0138,
+   "medianPct": 0.017,
+   "interval90": [
+    -0.1752,
+    0.193
+   ],
+   "interval95": [
+    -0.2092,
+    0.2082
+   ],
+   "stored90": [
+    -0.1752,
+    0.193
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.1786,
+    0.1932
+   ],
+   "convergence": {
+    "128": [
+     -0.1789,
+     0.2073
+    ],
+    "256": [
+     -0.1831,
+     0.1979
+    ],
+    "384": [
+     -0.1848,
+     0.1954
+    ],
+    "512": [
+     -0.1752,
+     0.193
+    ]
+   },
+   "bootstrapSE90": [
+    0.0107,
+    0.0059
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.5508,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 0,
+   "medianPct": 0,
+   "interval90": [
+    -0.5587,
+    0.5762
+   ],
+   "interval95": [
+    -0.565,
+    1.1003
+   ],
+   "stored90": [
+    -0.5587,
+    0.5762
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5587,
+    0.578
+   ],
+   "convergence": {
+    "128": [
+     -0.5587,
+     0.5714
+    ],
+    "256": [
+     -0.5587,
+     0.5722
+    ],
+    "384": [
+     -0.5587,
+     0.5775
+    ],
+    "512": [
+     -0.5587,
+     0.5762
+    ]
+   },
+   "bootstrapSE90": [
+    0.0035,
+    0.1618
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": null,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 0.0128,
+   "medianPct": 0.0867,
+   "interval90": [
+    -0.2634,
+    0.4381
+   ],
+   "interval95": [
+    -0.2909,
+    0.4829
+   ],
+   "stored90": [
+    -0.2634,
+    0.4381
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.2643,
+    0.4382
+   ],
+   "convergence": {
+    "128": [
+     -0.2702,
+     0.433
+    ],
+    "256": [
+     -0.2708,
+     0.4227
+    ],
+    "384": [
+     -0.2684,
+     0.4312
+    ],
+    "512": [
+     -0.2634,
+     0.4381
+    ]
+   },
+   "bootstrapSE90": [
+    0.0085,
+    0.0115
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.3691,
+   "infeasible": 0
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": 0.1191,
+   "medianPct": 0.1312,
+   "interval90": [
+    -0.1396,
+    1.1142
+   ],
+   "interval95": [
+    -0.1789,
+    1.6575
+   ],
+   "stored90": [
+    -0.1396,
+    1.1142
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.1421,
+    1.1307
+   ],
+   "convergence": {
+    "128": [
+     -0.1518,
+     0.9878
+    ],
+    "256": [
+     -0.1446,
+     1.1363
+    ],
+    "384": [
+     -0.1376,
+     1.0742
+    ],
+    "512": [
+     -0.1396,
+     1.1142
+    ]
+   },
+   "bootstrapSE90": [
+    0.0126,
+    0.1645
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.2754,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "missionEnergyWh",
+   "n": 512,
+   "nominalPct": 4.8992,
+   "medianPct": 5.7323,
+   "interval90": [
+    3.5806,
+    8.0823
+   ],
+   "interval95": [
+    3.3793,
+    8.5621
+   ],
+   "stored90": [
+    3.5806,
+    8.0823
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    3.5727,
+    8.089
+   ],
+   "convergence": {
+    "128": [
+     3.5939,
+     8.1959
+    ],
+    "256": [
+     3.5666,
+     8.0944
+    ],
+    "384": [
+     3.5748,
+     8.0765
+    ],
+    "512": [
+     3.5806,
+     8.0823
+    ]
+   },
+   "bootstrapSE90": [
+    0.0582,
+    0.0722
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "enduranceMin",
+   "n": 512,
+   "nominalPct": -6.8636,
+   "medianPct": -7.9413,
+   "interval90": [
+    -11.1727,
+    -5.1368
+   ],
+   "interval95": [
+    -11.8641,
+    -4.9053
+   ],
+   "stored90": [
+    -11.1727,
+    -5.1368
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -11.1752,
+    -5.1125
+   ],
+   "convergence": {
+    "128": [
+     -11.8467,
+     -5.0346
+    ],
+    "256": [
+     -11.2175,
+     -4.9906
+    ],
+    "384": [
+     -11.1683,
+     -5.1098
+    ],
+    "512": [
+     -11.1727,
+     -5.1368
+    ]
+   },
+   "bootstrapSE90": [
+    0.2489,
+    0.0898
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "cruisePowerW",
+   "n": 512,
+   "nominalPct": 4.311,
+   "medianPct": 5.1714,
+   "interval90": [
+    2.9635,
+    7.6038
+   ],
+   "interval95": [
+    2.8125,
+    7.7778
+   ],
+   "stored90": [
+    2.9635,
+    7.6038
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    2.9499,
+    7.6121
+   ],
+   "convergence": {
+    "128": [
+     2.9986,
+     7.6861
+    ],
+    "256": [
+     2.919,
+     7.616
+    ],
+    "384": [
+     2.9424,
+     7.6124
+    ],
+    "512": [
+     2.9635,
+     7.6038
+    ]
+   },
+   "bootstrapSE90": [
+    0.0549,
+    0.0872
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "hoverPowerW",
+   "n": 512,
+   "nominalPct": 9.6971,
+   "medianPct": 10.545,
+   "interval90": [
+    8.0735,
+    14.0811
+   ],
+   "interval95": [
+    7.7749,
+    14.423
+   ],
+   "stored90": [
+    8.0735,
+    14.0811
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    8.0545,
+    14.0938
+   ],
+   "convergence": {
+    "128": [
+     7.9936,
+     14.2488
+    ],
+    "256": [
+     8.0192,
+     14.1554
+    ],
+    "384": [
+     8.0067,
+     14.0903
+    ],
+    "512": [
+     8.0735,
+     14.0811
+    ]
+   },
+   "bootstrapSE90": [
+    0.1439,
+    0.2268
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "tw",
+   "n": 512,
+   "nominalPct": -2.7488,
+   "medianPct": -2.9049,
+   "interval90": [
+    -3.7902,
+    -2.0443
+   ],
+   "interval95": [
+    -3.9274,
+    -1.9239
+   ],
+   "stored90": [
+    -3.7902,
+    -2.0443
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -3.7969,
+    -2.0439
+   ],
+   "convergence": {
+    "128": [
+     -3.852,
+     -2.0698
+    ],
+    "256": [
+     -3.8014,
+     -2.0595
+    ],
+    "384": [
+     -3.77,
+     -2.044
+    ],
+    "512": [
+     -3.7902,
+     -2.0443
+    ]
+   },
+   "bootstrapSE90": [
+    0.0351,
+    0.0349
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "twBalanced",
+   "n": 512,
+   "nominalPct": -3.2953,
+   "medianPct": -3.6988,
+   "interval90": [
+    -5.8151,
+    -1.6451
+   ],
+   "interval95": [
+    -6.1657,
+    -1.3805
+   ],
+   "stored90": [
+    -5.8151,
+    -1.6451
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -5.8176,
+    -1.6295
+   ],
+   "convergence": {
+    "128": [
+     -5.9203,
+     -1.7106
+    ],
+    "256": [
+     -5.8786,
+     -1.5992
+    ],
+    "384": [
+     -5.8107,
+     -1.6338
+    ],
+    "512": [
+     -5.8151,
+     -1.6451
+    ]
+   },
+   "bootstrapSE90": [
+    0.0946,
+    0.1304
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "twBalancedWorst",
+   "n": 512,
+   "nominalPct": -3.2953,
+   "medianPct": -3.6988,
+   "interval90": [
+    -5.8151,
+    -1.6451
+   ],
+   "interval95": [
+    -6.1657,
+    -1.3805
+   ],
+   "stored90": [
+    -5.8151,
+    -1.6451
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -5.8176,
+    -1.6295
+   ],
+   "convergence": {
+    "128": [
+     -5.9203,
+     -1.7106
+    ],
+    "256": [
+     -5.8786,
+     -1.5992
+    ],
+    "384": [
+     -5.8107,
+     -1.6337
+    ],
+    "512": [
+     -5.8151,
+     -1.6451
+    ]
+   },
+   "bootstrapSE90": [
+    0.0946,
+    0.1304
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "vStall",
+   "n": 512,
+   "nominalPct": 1.105,
+   "medianPct": 0.5464,
+   "interval90": [
+    -0.5618,
+    1.6484
+   ],
+   "interval95": [
+    -1.0929,
+    1.7067
+   ],
+   "stored90": [
+    -0.5618,
+    1.6484
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -0.5618,
+    1.6484
+   ],
+   "convergence": {
+    "128": [
+     -0.5713,
+     1.6274
+    ],
+    "256": [
+     -0.5563,
+     1.6484
+    ],
+    "384": [
+     -0.5556,
+     1.6484
+    ],
+    "512": [
+     -0.5618,
+     1.6484
+    ]
+   },
+   "bootstrapSE90": [
+    0.0785,
+    0.0192
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0.1367,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "mtow",
+   "n": 512,
+   "nominalPct": 2.8264,
+   "medianPct": 2.9918,
+   "interval90": [
+    2.0869,
+    3.9395
+   ],
+   "interval95": [
+    1.9617,
+    4.088
+   ],
+   "stored90": [
+    2.0869,
+    3.9395
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    2.0865,
+    3.9468
+   ],
+   "convergence": {
+    "128": [
+     2.1135,
+     4.0063
+    ],
+    "256": [
+     2.1029,
+     3.9516
+    ],
+    "384": [
+     2.0866,
+     3.9178
+    ],
+    "512": [
+     2.0869,
+     3.9395
+    ]
+   },
+   "bootstrapSE90": [
+    0.0404,
+    0.0353
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "enduranceColdMin",
+   "n": 512,
+   "nominalPct": -6.9538,
+   "medianPct": -8.7768,
+   "interval90": [
+    -21.4422,
+    -5.1585
+   ],
+   "interval95": [
+    -23.4169,
+    -4.8015
+   ],
+   "stored90": [
+    -21.4422,
+    -5.1585
+   ],
+   "maxAbsDiffToStoredPt": 0,
+   "nearestRank90": [
+    -21.4528,
+    -5.149
+   ],
+   "convergence": {
+    "128": [
+     -21.8009,
+     -4.9849
+    ],
+    "256": [
+     -21.4261,
+     -4.9141
+    ],
+    "384": [
+     -21.2959,
+     -5.1692
+    ],
+    "512": [
+     -21.4422,
+     -5.1585
+    ]
+   },
+   "bootstrapSE90": [
+    0.481,
+    0.1634
+   ],
+   "nominalInsideInterval90": true,
+   "shareOppositeSignToNominal": 0,
+   "infeasible": 0
+  }
+ ],
+ "reachable": [
+  {
+   "variant": "wingtip-tilt",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    0.7435,
+    9.5148
+   ],
+   "nominalPct": 3.407,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "enduranceMin",
+   "interval90": [
+    -11.6241,
+    -2.0197
+   ],
+   "nominalPct": -4.9417,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "cruisePowerW",
+   "interval90": [
+    0.0536,
+    9.5131
+   ],
+   "nominalPct": 2.9188,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "hoverPowerW",
+   "interval90": [
+    5.9812,
+    10.1686
+   ],
+   "nominalPct": 7.392,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "tw",
+   "interval90": [
+    -6.0754,
+    -3.9352
+   ],
+   "nominalPct": -4.791,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "twBalanced",
+   "interval90": [
+    -6.7188,
+    -3.6226
+   ],
+   "nominalPct": -4.818,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -6.7188,
+    -3.6225
+   ],
+   "nominalPct": -4.8179,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    0.0425,
+    0.2651
+   ],
+   "nominalPct": 0.1568,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "enduranceMin",
+   "interval90": [
+    -0.4553,
+    -0.1368
+   ],
+   "nominalPct": -0.2938,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "cruisePowerW",
+   "interval90": [
+    -0.0168,
+    0.2011
+   ],
+   "nominalPct": 0.1016,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "hoverPowerW",
+   "interval90": [
+    0.4775,
+    0.8992
+   ],
+   "nominalPct": 0.6885,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "tw",
+   "interval90": [
+    -0.6204,
+    -0.326
+   ],
+   "nominalPct": -0.4711,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "twBalanced",
+   "interval90": [
+    -0.5992,
+    -0.3469
+   ],
+   "nominalPct": -0.4754,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -0.5992,
+    -0.3469
+   ],
+   "nominalPct": -0.4754,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    0.1779,
+    0.4346
+   ],
+   "nominalPct": 0.3083,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "enduranceMin",
+   "interval90": [
+    -0.6273,
+    -0.237
+   ],
+   "nominalPct": -0.4257,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "cruisePowerW",
+   "interval90": [
+    0.1595,
+    0.4071
+   ],
+   "nominalPct": 0.2826,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "hoverPowerW",
+   "interval90": [
+    0.0526,
+    0.8787
+   ],
+   "nominalPct": 0.4666,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "tw",
+   "interval90": [
+    -0.8656,
+    -0.6725
+   ],
+   "nominalPct": -0.7683,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "twBalanced",
+   "interval90": [
+    -0.5211,
+    7.3324
+   ],
+   "nominalPct": 5.8776,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -0.5211,
+    7.3324
+   ],
+   "nominalPct": 5.8776,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "short-pods",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    -5.2582,
+    6.3882
+   ],
+   "nominalPct": 0.731,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "short-pods",
+   "metric": "enduranceMin",
+   "interval90": [
+    -6.2399,
+    7.3655
+   ],
+   "nominalPct": 0.0064,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "short-pods",
+   "metric": "cruisePowerW",
+   "interval90": [
+    -5.3365,
+    7.9831
+   ],
+   "nominalPct": 1.4753,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "short-pods",
+   "metric": "hoverPowerW",
+   "interval90": [
+    -8.2135,
+    -2.3301
+   ],
+   "nominalPct": -5.2662,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "short-pods",
+   "metric": "tw",
+   "interval90": [
+    5.888,
+    10.279
+   ],
+   "nominalPct": 8.9239,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "short-pods",
+   "metric": "twBalanced",
+   "interval90": [
+    6.2399,
+    18.7841
+   ],
+   "nominalPct": 12.9104,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "short-pods",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    3.001,
+    15.196
+   ],
+   "nominalPct": 7.1845,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    -0.1305,
+    -0.0147
+   ],
+   "nominalPct": -0.0687,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "enduranceMin",
+   "interval90": [
+    0.1215,
+    0.426
+   ],
+   "nominalPct": 0.2464,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "cruisePowerW",
+   "interval90": [
+    0.0244,
+    0.0644
+   ],
+   "nominalPct": 0.0397,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "hoverPowerW",
+   "interval90": [
+    -1.5615,
+    -0.6134
+   ],
+   "nominalPct": -1.0158,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "tw",
+   "interval90": [
+    0,
+    0
+   ],
+   "nominalPct": 0,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "twBalanced",
+   "interval90": [
+    0,
+    0
+   ],
+   "nominalPct": 0,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    0,
+    0
+   ],
+   "nominalPct": 0,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    0.0966,
+    0.16
+   ],
+   "nominalPct": 0.1251,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "enduranceMin",
+   "interval90": [
+    -0.4468,
+    -0.2491
+   ],
+   "nominalPct": -0.3274,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "cruisePowerW",
+   "interval90": [
+    0.0011,
+    0.0033
+   ],
+   "nominalPct": 0.0022,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "hoverPowerW",
+   "interval90": [
+    0.9159,
+    1.3717
+   ],
+   "nominalPct": 1.133,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "tw",
+   "interval90": [
+    0,
+    0
+   ],
+   "nominalPct": 0,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "twBalanced",
+   "interval90": [
+    -0.0001,
+    0.0001
+   ],
+   "nominalPct": -0.0001,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -0.0001,
+    0.0001
+   ],
+   "nominalPct": 0,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "low-boom",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    1.1243,
+    3.2872
+   ],
+   "nominalPct": 1.7246,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "low-boom",
+   "metric": "enduranceMin",
+   "interval90": [
+    -3.9298,
+    -1.5674
+   ],
+   "nominalPct": -2.2364,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "low-boom",
+   "metric": "cruisePowerW",
+   "interval90": [
+    1.0257,
+    3.4361
+   ],
+   "nominalPct": 1.6978,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "low-boom",
+   "metric": "hoverPowerW",
+   "interval90": [
+    1.5795,
+    2.3326
+   ],
+   "nominalPct": 1.8744,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "low-boom",
+   "metric": "tw",
+   "interval90": [
+    -1.4715,
+    -0.9946
+   ],
+   "nominalPct": -1.1785,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "low-boom",
+   "metric": "twBalanced",
+   "interval90": [
+    -1.6228,
+    -0.9192
+   ],
+   "nominalPct": -1.185,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "low-boom",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -1.6228,
+    -0.9192
+   ],
+   "nominalPct": -1.185,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    -1.9068,
+    1.9534
+   ],
+   "nominalPct": -2.1435,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "enduranceMin",
+   "interval90": [
+    -1.5645,
+    2.9993
+   ],
+   "nominalPct": 3.1577,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "cruisePowerW",
+   "interval90": [
+    -1.5486,
+    2.7177
+   ],
+   "nominalPct": -1.8331,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "hoverPowerW",
+   "interval90": [
+    -5.0706,
+    -2.9346
+   ],
+   "nominalPct": -4.1157,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "tw",
+   "interval90": [
+    1.3187,
+    2.1311
+   ],
+   "nominalPct": 1.8143,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "twBalanced",
+   "interval90": [
+    -2.107,
+    8.4079
+   ],
+   "nominalPct": 3.2294,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -2.107,
+    8.4078
+   ],
+   "nominalPct": 3.2293,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    -0.1117,
+    0.1992
+   ],
+   "nominalPct": 0.0059,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "enduranceMin",
+   "interval90": [
+    -0.1885,
+    0.3161
+   ],
+   "nominalPct": 0.115,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "cruisePowerW",
+   "interval90": [
+    0.0112,
+    0.2634
+   ],
+   "nominalPct": 0.1048,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "hoverPowerW",
+   "interval90": [
+    -1.2862,
+    -0.0853
+   ],
+   "nominalPct": -0.7568,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small better (1–3 %), better (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "tw",
+   "interval90": [
+    -0.4361,
+    0.2641
+   ],
+   "nominalPct": -0.0128,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "twBalanced",
+   "interval90": [
+    -0.1752,
+    0.193
+   ],
+   "nominalPct": -0.0139,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -0.1752,
+    0.193
+   ],
+   "nominalPct": -0.0138,
+   "includesZero": true,
+   "reachable": "tie or inconclusive only (the interval includes 0)"
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "missionEnergyWh",
+   "interval90": [
+    3.5806,
+    8.0823
+   ],
+   "nominalPct": 4.8992,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "enduranceMin",
+   "interval90": [
+    -11.1727,
+    -5.1368
+   ],
+   "nominalPct": -6.8636,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "cruisePowerW",
+   "interval90": [
+    2.9635,
+    7.6038
+   ],
+   "nominalPct": 4.311,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "hoverPowerW",
+   "interval90": [
+    8.0735,
+    14.0811
+   ],
+   "nominalPct": 9.6971,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "tw",
+   "interval90": [
+    -3.7902,
+    -2.0443
+   ],
+   "nominalPct": -2.7488,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "twBalanced",
+   "interval90": [
+    -5.8151,
+    -1.6451
+   ],
+   "nominalPct": -3.2953,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "twBalancedWorst",
+   "interval90": [
+    -5.8151,
+    -1.6451
+   ],
+   "nominalPct": -3.2953,
+   "includesZero": false,
+   "reachable": "tie (|Δ| < 1 %), small worse (1–3 %), worse (> 3 %), or inconclusive; a Δ of the other sign is inconclusive (nominal) or flagged"
+  }
+ ],
+ "intervalCheck": {
+  "maxAbsDiffToStoredPt": 0,
+  "infeasibleDrawDesigns": 0
+ },
+ "drivers": [
+  {
+   "variant": "wingtip-tilt",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "placement.nacelleDrag",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": 0.9628
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": 0.1908
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1295
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": -0.1132
+    },
+    {
+     "entry": "hover.installation",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.1024
+    }
+   ]
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "placement.nacelleDrag",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": 0.9696
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": 0.1564
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1326
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": -0.1142
+    },
+    {
+     "entry": "battery.arrheniusB",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1
+    }
+   ]
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": 0.7678
+    },
+    {
+     "entry": "placement.nacelleDrag",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": 0.4931
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": 0.2304
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2237
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.1788
+    }
+   ]
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.nacelleDrag",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": -0.9427
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": -0.2355
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1316
+    },
+    {
+     "entry": "hover.installation",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.1298
+    },
+    {
+     "entry": "battery.arrheniusB",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.118
+    }
+   ]
+  },
+  {
+   "variant": "wingtip-tilt",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": -0.9162
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2716
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": -0.204
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.2022
+    },
+    {
+     "entry": "drag.miscDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.1316
+    }
+   ]
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wide-booms",
+     "scope": "placement",
+     "rho": 0.7353
+    },
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.3796
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.322
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.2841
+    },
+    {
+     "entry": "mass.avionics",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.175
+    }
+   ]
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wide-booms",
+     "scope": "placement",
+     "rho": 0.59
+    },
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.4831
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.3663
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.3646
+    },
+    {
+     "entry": "mass.avionics",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2008
+    }
+   ]
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wide-booms",
+     "scope": "placement",
+     "rho": 0.9824
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.1558
+    },
+    {
+     "entry": "esc.eff",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.124
+    },
+    {
+     "entry": "mass.miscFrac",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.0916
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": 0.0826
+    }
+   ]
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wide-booms",
+     "scope": "placement",
+     "rho": -0.8097
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3102
+    },
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.2843
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.2107
+    },
+    {
+     "entry": "mass.avionics",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1432
+    }
+   ]
+  },
+  {
+   "variant": "wide-booms",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wide-booms",
+     "scope": "placement",
+     "rho": -0.9889
+    },
+    {
+     "entry": "esc.eff",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1235
+    },
+    {
+     "entry": "mass.miscFrac",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1038
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": -0.1013
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.0943
+    }
+   ]
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "drag.nacelles",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.5791
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@long-front-arm",
+     "scope": "placement",
+     "rho": 0.567
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2893
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.2117
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": -0.2109
+    }
+   ]
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "drag.nacelles",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.6674
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@long-front-arm",
+     "scope": "placement",
+     "rho": 0.5035
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2533
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.2427
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2116
+    }
+   ]
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "prop.typeHover",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": -0.5877
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "20×6.5 carbon (lift)",
+     "scope": "component",
+     "rho": 0.5614
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@long-front-arm",
+     "scope": "placement",
+     "rho": 0.393
+    },
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.2233
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.2106
+    }
+   ]
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@long-front-arm",
+     "scope": "placement",
+     "rho": -0.5542
+    },
+    {
+     "entry": "drag.nacelles",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.4424
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "20×6.5 carbon (lift)",
+     "scope": "component",
+     "rho": -0.3564
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": 0.3392
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3203
+    }
+   ]
+  },
+  {
+   "variant": "long-front-arm",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.565
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.4213
+    },
+    {
+     "entry": "mass.avionics",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2638
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2416
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": 0.1743
+    }
+   ]
+  },
+  {
+   "variant": "short-pods",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "prop.typeCruise",
+     "key": "18×11 carbon folding (cruise-biased)",
+     "scope": "component",
+     "rho": 0.6916
+    },
+    {
+     "entry": "prop.typeCruise",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": -0.6511
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1602
+    },
+    {
+     "entry": "drag.fuselageShape",
+     "key": "fuselage 1×0.22×0.18",
+     "scope": "component",
+     "rho": -0.1223
+    },
+    {
+     "entry": "drag.misc",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1205
+    }
+   ]
+  },
+  {
+   "variant": "short-pods",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "prop.typeCruise",
+     "key": "18×11 carbon folding (cruise-biased)",
+     "scope": "component",
+     "rho": 0.6904
+    },
+    {
+     "entry": "prop.typeCruise",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": -0.6543
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.162
+    },
+    {
+     "entry": "drag.fuselageShape",
+     "key": "fuselage 1×0.22×0.18",
+     "scope": "component",
+     "rho": -0.1274
+    },
+    {
+     "entry": "drag.misc",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1225
+    }
+   ]
+  },
+  {
+   "variant": "short-pods",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "prop.typeHover",
+     "key": "18×11 carbon folding (cruise-biased)",
+     "scope": "component",
+     "rho": 0.7378
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": -0.6581
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.0729
+    },
+    {
+     "entry": "aero.finish",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.0728
+    },
+    {
+     "entry": "mass.wiringFrac",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.0714
+    }
+   ]
+  },
+  {
+   "variant": "short-pods",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "prop.typeCruise",
+     "key": "18×11 carbon folding (cruise-biased)",
+     "scope": "component",
+     "rho": -0.6799
+    },
+    {
+     "entry": "prop.typeCruise",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": 0.651
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1627
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "18×11 carbon folding (cruise-biased)",
+     "scope": "component",
+     "rho": -0.1281
+    },
+    {
+     "entry": "drag.misc",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1239
+    }
+   ]
+  },
+  {
+   "variant": "short-pods",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.457
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.3849
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": 0.2525
+    },
+    {
+     "entry": "mass.avionics",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2157
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "18×11 carbon folding (cruise-biased)",
+     "scope": "component",
+     "rho": -0.2083
+    }
+   ]
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.561
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.5379
+    },
+    {
+     "entry": "drag.interferenceQ",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.2328
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.223
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.2057
+    }
+   ]
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.4766
+    },
+    {
+     "entry": "drag.nacelles",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.4343
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.4211
+    },
+    {
+     "entry": "rotor.stoppedIndexing",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.413
+    },
+    {
+     "entry": "rotor.stoppedModel",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2956
+    }
+   ]
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.6106
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.5896
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3495
+    },
+    {
+     "entry": "drag.interferenceQ",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.3266
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.1018
+    }
+   ]
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.5711
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.5328
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.322
+    },
+    {
+     "entry": "drag.interferenceQ",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.2822
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2045
+    }
+   ]
+  },
+  {
+   "variant": "underslung-lift",
+   "metric": "twBalanced",
+   "top": [],
+   "note": "constant Δ (no spread)"
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "placement.cantError",
+     "key": "tilt-2p2@canted-lift",
+     "scope": "placement",
+     "rho": 0.7612
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "20×6.5 carbon (lift)",
+     "scope": "component",
+     "rho": 0.2887
+    },
+    {
+     "entry": "prop.bemtHover",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.25
+    },
+    {
+     "entry": "prop.bemtCruise",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.197
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.194
+    }
+   ]
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.6273
+    },
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.5789
+    },
+    {
+     "entry": "placement.cantError",
+     "key": "tilt-2p2@canted-lift",
+     "scope": "placement",
+     "rho": 0.3953
+    },
+    {
+     "entry": "mass.avionics",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2355
+    },
+    {
+     "entry": "mass.wiringFrac",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.1765
+    }
+   ]
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "placement.cantError",
+     "key": "tilt-2p2@canted-lift",
+     "scope": "placement",
+     "rho": 0.943
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "20×6.5 carbon (lift)",
+     "scope": "component",
+     "rho": 0.2321
+    },
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.1524
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.132
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": -0.1308
+    }
+   ]
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.cantError",
+     "key": "tilt-2p2@canted-lift",
+     "scope": "placement",
+     "rho": -0.6982
+    },
+    {
+     "entry": "battery.cellR0",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3994
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.293
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "20×6.5 carbon (lift)",
+     "scope": "component",
+     "rho": -0.2777
+    },
+    {
+     "entry": "prop.bemtHover",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2768
+    }
+   ]
+  },
+  {
+   "variant": "canted-lift",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "mass.batteryOverhead",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.0803
+    },
+    {
+     "entry": "drag.podExcrescence",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.0779
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@wingtip-tilt",
+     "scope": "placement",
+     "rho": -0.0775
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": -0.0774
+    },
+    {
+     "entry": "prop.typeCruise",
+     "key": "16×10 carbon folding (cruise-biased tilt)",
+     "scope": "component",
+     "rho": -0.0765
+    }
+   ]
+  },
+  {
+   "variant": "low-boom",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": 0.6944
+    },
+    {
+     "entry": "drag.gear",
+     "key": "default skids",
+     "scope": "component",
+     "rho": 0.6682
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": 0.2452
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": -0.1264
+    },
+    {
+     "entry": "motor.Rm",
+     "key": "T-Motor MN501-S KV360",
+     "scope": "component",
+     "rho": 0.1231
+    }
+   ]
+  },
+  {
+   "variant": "low-boom",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": 0.6966
+    },
+    {
+     "entry": "drag.gear",
+     "key": "default skids",
+     "scope": "component",
+     "rho": 0.6759
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": 0.2046
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": -0.1292
+    },
+    {
+     "entry": "motor.Rm",
+     "key": "T-Motor MN501-S KV360",
+     "scope": "component",
+     "rho": 0.1244
+    }
+   ]
+  },
+  {
+   "variant": "low-boom",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": 0.9521
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1787
+    },
+    {
+     "entry": "placement.cantError",
+     "key": "tilt-2p2@canted-lift",
+     "scope": "placement",
+     "rho": -0.124
+    },
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": 0.1144
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1045
+    }
+   ]
+  },
+  {
+   "variant": "low-boom",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": -0.6842
+    },
+    {
+     "entry": "drag.gear",
+     "key": "default skids",
+     "scope": "component",
+     "rho": -0.6523
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": -0.2882
+    },
+    {
+     "entry": "motor.Rm",
+     "key": "T-Motor MN501-S KV360",
+     "scope": "component",
+     "rho": -0.1303
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.1148
+    }
+   ]
+  },
+  {
+   "variant": "low-boom",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": -0.9704
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1312
+    },
+    {
+     "entry": "placement.cantError",
+     "key": "tilt-2p2@canted-lift",
+     "scope": "placement",
+     "rho": 0.1197
+    },
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": -0.1139
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@low-boom",
+     "scope": "placement",
+     "rho": -0.1063
+    }
+   ]
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "placement.pusherWake",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": 0.9772
+    },
+    {
+     "entry": "prop.bemtHover",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1571
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1142
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.1022
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.0931
+    }
+   ]
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "placement.pusherWake",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": 0.9831
+    },
+    {
+     "entry": "prop.bemtHover",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1374
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.1039
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.0973
+    },
+    {
+     "entry": "mass.miscFrac",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.0968
+    }
+   ]
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": 0.6017
+    },
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.4244
+    },
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3733
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3281
+    },
+    {
+     "entry": "drag.interferenceQ",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.2602
+    }
+   ]
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.pusherWake",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": -0.9605
+    },
+    {
+     "entry": "prop.bemtHover",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1803
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1385
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": -0.1176
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.0973
+    }
+   ]
+  },
+  {
+   "variant": "swap-pusher",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "cg.x",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.8273
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3677
+    },
+    {
+     "entry": "mass.avionics",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.297
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@swap-pusher",
+     "scope": "placement",
+     "rho": -0.2499
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.176
+    }
+   ]
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": 0.9339
+    },
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1912
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": -0.1596
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1367
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1046
+    }
+   ]
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": 0.8138
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.3993
+    },
+    {
+     "entry": "drag.interferenceQ",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.1865
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.165
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": -0.1401
+    }
+   ]
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": 0.7976
+    },
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3749
+    },
+    {
+     "entry": "drag.booms",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.3352
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2922
+    },
+    {
+     "entry": "drag.interferenceQ",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.1711
+    }
+   ]
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": -0.931
+    },
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2726
+    },
+    {
+     "entry": "placement.harnessMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": 0.1612
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1466
+    },
+    {
+     "entry": "prop.bemtHover",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.1008
+    }
+   ]
+  },
+  {
+   "variant": "tailboom-bars",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@tailboom-bars",
+     "scope": "placement",
+     "rho": 0.745
+    },
+    {
+     "entry": "mass.structureShared",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.5673
+    },
+    {
+     "entry": "mass.structureDesign",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.2678
+    },
+    {
+     "entry": "mass.batteryOverhead",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2217
+    },
+    {
+     "entry": "placement.cantError",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.1236
+    }
+   ]
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "missionEnergyWh",
+   "top": [
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.9275
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.2491
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.219
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.1149
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "20×6.5 carbon (lift)",
+     "scope": "component",
+     "rho": -0.1137
+    }
+   ]
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "cruisePowerW",
+   "top": [
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.9426
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2238
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.1971
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "20×6.5 carbon (lift)",
+     "scope": "component",
+     "rho": -0.1203
+    },
+    {
+     "entry": "avionics.power",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.1066
+    }
+   ]
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "hoverPowerW",
+   "top": [
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.6474
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": 0.548
+    },
+    {
+     "entry": "drag.boomDownload",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.3119
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.2175
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.2124
+    }
+   ]
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "enduranceMin",
+   "top": [
+    {
+     "entry": "placement.standInDrag",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": -0.8751
+    },
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": -0.2936
+    },
+    {
+     "entry": "battery.cellR0",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2267
+    },
+    {
+     "entry": "drag.buildup",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.2246
+    },
+    {
+     "entry": "prop.bemtHover",
+     "key": "shared",
+     "scope": "shared",
+     "rho": -0.165
+    }
+   ]
+  },
+  {
+   "variant": "collective-shaft",
+   "metric": "twBalanced",
+   "top": [
+    {
+     "entry": "placement.structureMass",
+     "key": "tilt-2p2@collective-shaft",
+     "scope": "placement",
+     "rho": -0.8748
+    },
+    {
+     "entry": "mass.tiltHardware",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": 0.3495
+    },
+    {
+     "entry": "mass.miscFrac",
+     "key": "shared",
+     "scope": "shared",
+     "rho": 0.107
+    },
+    {
+     "entry": "hover.installation",
+     "key": "tilt-2p2",
+     "scope": "design",
+     "rho": -0.0965
+    },
+    {
+     "entry": "prop.typeHover",
+     "key": "18×11 carbon folding (cruise-biased)",
+     "scope": "component",
+     "rho": -0.0918
+    }
+   ]
+  }
+ ],
+ "pairingStrength": [
+  {
+   "variant": "wingtip-tilt",
+   "missionEnergyWh": 0.9455,
+   "hoverPowerW": 0.9856,
+   "cruisePowerW": 0.9456
+  },
+  {
+   "variant": "wide-booms",
+   "missionEnergyWh": 1,
+   "hoverPowerW": 0.9998,
+   "cruisePowerW": 1
+  },
+  {
+   "variant": "long-front-arm",
+   "missionEnergyWh": 0.9999,
+   "hoverPowerW": 0.9994,
+   "cruisePowerW": 1
+  },
+  {
+   "variant": "short-pods",
+   "missionEnergyWh": 0.8764,
+   "hoverPowerW": 0.9599,
+   "cruisePowerW": 0.8694
+  },
+  {
+   "variant": "underslung-lift",
+   "missionEnergyWh": 1,
+   "hoverPowerW": 0.9991,
+   "cruisePowerW": 1
+  },
+  {
+   "variant": "canted-lift",
+   "missionEnergyWh": 1,
+   "hoverPowerW": 0.9998,
+   "cruisePowerW": 1
+  },
+  {
+   "variant": "low-boom",
+   "missionEnergyWh": 0.9963,
+   "hoverPowerW": 0.9994,
+   "cruisePowerW": 0.9961
+  },
+  {
+   "variant": "swap-pusher",
+   "missionEnergyWh": 0.9861,
+   "hoverPowerW": 0.9951,
+   "cruisePowerW": 0.9857
+  },
+  {
+   "variant": "tailboom-bars",
+   "missionEnergyWh": 0.9999,
+   "hoverPowerW": 0.9985,
+   "cruisePowerW": 1
+  },
+  {
+   "variant": "collective-shaft",
+   "missionEnergyWh": 0.9843,
+   "hoverPowerW": 0.9747,
+   "cruisePowerW": 0.9865
+  }
+ ],
+ "referenceVsPlacementDims": {
+  "maxAbsRho": 0.1324,
+  "expectedNoise95": 0.0867,
+  "rows": [
+   {
+    "entry": "placement.nacelleDrag",
+    "key": "wingtip-tilt",
+    "metric": "missionEnergyWh",
+    "rho": 0.0315
+   },
+   {
+    "entry": "placement.nacelleDrag",
+    "key": "wingtip-tilt",
+    "metric": "hoverPowerW",
+    "rho": -0.0027
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "wingtip-tilt",
+    "metric": "missionEnergyWh",
+    "rho": -0.0675
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "wingtip-tilt",
+    "metric": "hoverPowerW",
+    "rho": -0.0381
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "wide-booms",
+    "metric": "missionEnergyWh",
+    "rho": -0.0293
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "wide-booms",
+    "metric": "hoverPowerW",
+    "rho": 0.0535
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "long-front-arm",
+    "metric": "missionEnergyWh",
+    "rho": -0.0685
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "long-front-arm",
+    "metric": "hoverPowerW",
+    "rho": 0.0382
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "short-pods",
+    "metric": "missionEnergyWh",
+    "rho": -0.0542
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "short-pods",
+    "metric": "hoverPowerW",
+    "rho": -0.034
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "low-boom",
+    "metric": "missionEnergyWh",
+    "rho": 0.1215
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "low-boom",
+    "metric": "hoverPowerW",
+    "rho": 0.0733
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "swap-pusher",
+    "metric": "missionEnergyWh",
+    "rho": 0.0078
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "swap-pusher",
+    "metric": "hoverPowerW",
+    "rho": 0.0628
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "tailboom-bars",
+    "metric": "missionEnergyWh",
+    "rho": 0.027
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "tailboom-bars",
+    "metric": "hoverPowerW",
+    "rho": -0.0704
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "collective-shaft",
+    "metric": "missionEnergyWh",
+    "rho": 0.0143
+   },
+   {
+    "entry": "placement.harnessMass",
+    "key": "collective-shaft",
+    "metric": "hoverPowerW",
+    "rho": 0.0038
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "wingtip-tilt",
+    "metric": "missionEnergyWh",
+    "rho": -0.0006
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "wingtip-tilt",
+    "metric": "hoverPowerW",
+    "rho": 0.0122
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "low-boom",
+    "metric": "missionEnergyWh",
+    "rho": -0.028
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "low-boom",
+    "metric": "hoverPowerW",
+    "rho": -0.0532
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "swap-pusher",
+    "metric": "missionEnergyWh",
+    "rho": 0.0596
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "swap-pusher",
+    "metric": "hoverPowerW",
+    "rho": 0.0123
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "tailboom-bars",
+    "metric": "missionEnergyWh",
+    "rho": 0.013
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "tailboom-bars",
+    "metric": "hoverPowerW",
+    "rho": -0.0289
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "collective-shaft",
+    "metric": "missionEnergyWh",
+    "rho": 0.0008
+   },
+   {
+    "entry": "placement.structureMass",
+    "key": "collective-shaft",
+    "metric": "hoverPowerW",
+    "rho": 0.0256
+   },
+   {
+    "entry": "placement.standInDrag",
+    "key": "low-boom",
+    "metric": "missionEnergyWh",
+    "rho": -0.0813
+   },
+   {
+    "entry": "placement.standInDrag",
+    "key": "low-boom",
+    "metric": "hoverPowerW",
+    "rho": -0.1001
+   },
+   {
+    "entry": "placement.standInDrag",
+    "key": "collective-shaft",
+    "metric": "missionEnergyWh",
+    "rho": -0.003
+   },
+   {
+    "entry": "placement.standInDrag",
+    "key": "collective-shaft",
+    "metric": "hoverPowerW",
+    "rho": -0.0187
+   },
+   {
+    "entry": "placement.pusherWake",
+    "key": "swap-pusher",
+    "metric": "missionEnergyWh",
+    "rho": -0.0631
+   },
+   {
+    "entry": "placement.pusherWake",
+    "key": "swap-pusher",
+    "metric": "hoverPowerW",
+    "rho": -0.1324
+   },
+   {
+    "entry": "placement.cantError",
+    "key": "canted-lift",
+    "metric": "missionEnergyWh",
+    "rho": 0.0433
+   },
+   {
+    "entry": "placement.cantError",
+    "key": "canted-lift",
+    "metric": "hoverPowerW",
+    "rho": 0.0336
+   },
+   {
+    "entry": "placement.cantError",
+    "key": "collective-shaft",
+    "metric": "missionEnergyWh",
+    "rho": 0.0188
+   },
+   {
+    "entry": "placement.cantError",
+    "key": "collective-shaft",
+    "metric": "hoverPowerW",
+    "rho": -0.0351
+   }
+  ]
+ },
+ "recheck": {
+  "draws": [
+   42,
+   128,
+   213,
+   298,
+   384,
+   469
+  ],
+  "designs": 11,
+  "evaluations": 66,
+  "maxRelDiff": 4.4899238527129626e-7,
+  "allFeasibilityMatch": true,
+  "rows": [
+   {
+    "draw": 42,
+    "design": "ref",
+    "maxRelDiff": 3.6112979906466336e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "wingtip-tilt",
+    "maxRelDiff": 2.241748040532343e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "wide-booms",
+    "maxRelDiff": 1.793956522222473e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "long-front-arm",
+    "maxRelDiff": 3.7526212381955304e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "short-pods",
+    "maxRelDiff": 1.362204157251412e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "underslung-lift",
+    "maxRelDiff": 4.079928677125366e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "canted-lift",
+    "maxRelDiff": 1.374788213270861e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "low-boom",
+    "maxRelDiff": 2.019770349859229e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "swap-pusher",
+    "maxRelDiff": 1.9369208348329892e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "tailboom-bars",
+    "maxRelDiff": 3.0881585511011167e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 42,
+    "design": "collective-shaft",
+    "maxRelDiff": 2.657334816635881e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "ref",
+    "maxRelDiff": 2.3203208243671725e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "wingtip-tilt",
+    "maxRelDiff": 2.932904793473412e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "wide-booms",
+    "maxRelDiff": 2.968263128622084e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "long-front-arm",
+    "maxRelDiff": 2.775858356507399e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "short-pods",
+    "maxRelDiff": 2.0334471595440107e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "underslung-lift",
+    "maxRelDiff": 2.676681816193849e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "canted-lift",
+    "maxRelDiff": 3.6238677414424103e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "low-boom",
+    "maxRelDiff": 2.392560262132193e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "swap-pusher",
+    "maxRelDiff": 2.6658753138342206e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "tailboom-bars",
+    "maxRelDiff": 2.808662005193696e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 128,
+    "design": "collective-shaft",
+    "maxRelDiff": 3.5376726481572973e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "ref",
+    "maxRelDiff": 2.5395414438023067e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "wingtip-tilt",
+    "maxRelDiff": 2.7169132255089323e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "wide-booms",
+    "maxRelDiff": 2.8934559148652284e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "long-front-arm",
+    "maxRelDiff": 2.0111495380170652e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "short-pods",
+    "maxRelDiff": 9.327671102177248e-8,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "underslung-lift",
+    "maxRelDiff": 2.467562412178381e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "canted-lift",
+    "maxRelDiff": 2.699239962655753e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "low-boom",
+    "maxRelDiff": 3.2614848199941093e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "swap-pusher",
+    "maxRelDiff": 2.725660277480557e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "tailboom-bars",
+    "maxRelDiff": 3.1273342271376237e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 213,
+    "design": "collective-shaft",
+    "maxRelDiff": 3.764642562131826e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "ref",
+    "maxRelDiff": 2.0151038437887792e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "wingtip-tilt",
+    "maxRelDiff": 1.976869306030693e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "wide-booms",
+    "maxRelDiff": 2.2435309909862866e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "long-front-arm",
+    "maxRelDiff": 2.6347200987597574e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "short-pods",
+    "maxRelDiff": 2.755420558386845e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "underslung-lift",
+    "maxRelDiff": 3.021271754999333e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "canted-lift",
+    "maxRelDiff": 8.447929644717078e-8,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "low-boom",
+    "maxRelDiff": 3.845171969718564e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "swap-pusher",
+    "maxRelDiff": 2.768890112747613e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "tailboom-bars",
+    "maxRelDiff": 1.5761260874214145e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 298,
+    "design": "collective-shaft",
+    "maxRelDiff": 3.1245670806256953e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "ref",
+    "maxRelDiff": 3.582343532926302e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "wingtip-tilt",
+    "maxRelDiff": 2.580991307343794e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "wide-booms",
+    "maxRelDiff": 1.3169404144974806e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "long-front-arm",
+    "maxRelDiff": 2.024778920084458e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "short-pods",
+    "maxRelDiff": 4.2467251970546016e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "underslung-lift",
+    "maxRelDiff": 3.8002078817100937e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "canted-lift",
+    "maxRelDiff": 4.0153263836106845e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "low-boom",
+    "maxRelDiff": 1.855747607804048e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "swap-pusher",
+    "maxRelDiff": 2.08429605574878e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "tailboom-bars",
+    "maxRelDiff": 2.2246489350674636e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 384,
+    "design": "collective-shaft",
+    "maxRelDiff": 3.603135296792459e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "ref",
+    "maxRelDiff": 4.4899238527129626e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "wingtip-tilt",
+    "maxRelDiff": 2.5205380937975974e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "wide-booms",
+    "maxRelDiff": 1.2057016762767603e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "long-front-arm",
+    "maxRelDiff": 8.084604063984813e-8,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "short-pods",
+    "maxRelDiff": 2.2925131371032137e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "underslung-lift",
+    "maxRelDiff": 2.0720445548239041e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "canted-lift",
+    "maxRelDiff": 2.0720445548239041e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "low-boom",
+    "maxRelDiff": 4.291219070085006e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "swap-pusher",
+    "maxRelDiff": 2.972287096447701e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "tailboom-bars",
+    "maxRelDiff": 4.361162635468929e-7,
+    "feasibleMatch": true
+   },
+   {
+    "draw": 469,
+    "design": "collective-shaft",
+    "maxRelDiff": 2.083265642216503e-7,
+    "feasibleMatch": true
+   }
+  ]
+ },
+ "notes": [
+  "nominal Δ outside its own 90 % interval: swap-pusher missionEnergyWh (nominal -2.1435, 90 % [-1.9068,1.9534]); swap-pusher enduranceMin (nominal 3.1577, 90 % [-1.5645,2.9993]); swap-pusher cruisePowerW (nominal -1.8331, 90 % [-1.5486,2.7177]) — the 'inconclusive' test compares the flown Δ with this nominal Δ, so a skewed input distribution (median ≠ nominal) matters there.",
+  "decision-relevant 90 % endpoint (the one nearer zero) crossing zero or moving by > 0.25 pt between 256 and 512 draws: long-front-arm twBalanced ([-0.997,7.3684] → [-0.5211,7.3324]); long-front-arm twBalancedWorst ([-0.9969,7.3685] → [-0.5211,7.3324]); short-pods missionEnergyWh ([-5.6452,7.7285] → [-5.2582,6.3882]); short-pods enduranceMin ([-7.5909,7.6702] → [-6.2399,7.3655]); short-pods cruisePowerW ([-5.7203,9.4681] → [-5.3365,7.9831]); short-pods twBalancedWorst ([2.2223,14.849] → [3.001,15.196]); swap-pusher twBalanced ([-1.6671,8.6959] → [-2.107,8.4079]); swap-pusher twBalancedWorst ([-1.6671,8.696] → [-2.107,8.4078])",
+  "interval end within 2 bootstrap SE of zero for a quantity with |nominal Δ| ≥ 1 % (whether \"the interval excludes zero\" is marginal there): wingtip-tilt cruisePowerW ([0.0536,9.5131], SE 0.1656 / 0.1831); long-front-arm twBalanced ([-0.5211,7.3324], SE 0.3928 / 0.0375); long-front-arm twBalancedWorst ([-0.5211,7.3324], SE 0.3928 / 0.0375)",
+  "paired Δ dominated by a component draw the reference does not share (D3 item 1: the variant's own component has its own draw): short-pods missionEnergyWh (prop.typeCruise [18×11 carbon folding (cruise-biased)] ρ 0.6916); short-pods cruisePowerW (prop.typeCruise [18×11 carbon folding (cruise-biased)] ρ 0.6904); short-pods hoverPowerW (prop.typeHover [18×11 carbon folding (cruise-biased)] ρ 0.7378); short-pods enduranceMin (prop.typeCruise [18×11 carbon folding (cruise-biased)] ρ -0.6799)",
+  "top-5 \"drivers\" that act on neither the variant nor the reference (spurious: random LHS column correlation, no correlation control in latinHypercube; largest |ρ| 0.131): 17 entries, e.g. wingtip-tilt missionEnergyWh: placement.structureMass [swap-pusher] -0.1132; wingtip-tilt cruisePowerW: placement.structureMass [swap-pusher] -0.1142; wide-booms hoverPowerW: placement.structureMass [swap-pusher] 0.0826; wide-booms twBalanced: placement.structureMass [swap-pusher] -0.1013. Drivers with |ρ| below ≈ 0.17 are not interpretable.",
+  "The nominal Δ is the unperturbed model (evaluateDraw with u = null → applyValues(null)), i.e. every placement input at its model value — pusher-wake loss 0 of U(0, 6 %), nacelle / stand-in drag ×1.0 of U(×0.5, ×2.0), structure mass ×1.0 of U(×0.8, ×1.3) — not at its median. For one-sided inputs the nominal therefore sits in a tail of the paired distribution (swap-pusher: at the no-loss end; wingtip-tilt, collective-shaft, low-boom: below the median). The flown campaign uses the same model values, so the inconclusive test (flown vs nominal) compares like with like; the interval carries the input ranges.",
+  "summarizePlacement (src/analysis/uncertainty.js) drops non-finite draw values before taking quantiles, which differs from \"infeasible draws are counted, never dropped\" (§4.5); it has no effect here because no draw of any design is infeasible or missing (n = 512 everywhere; this audit re-derives every interval with infeasible draws counted on the worse side and gets identical numbers).",
+  "more than 5 % of the draws on the other side of zero from a nominal |Δ| > 1 %: wide-booms vStall (11.1 %); long-front-arm twBalanced (6.6 %); long-front-arm twBalancedWorst (6.6 %); short-pods cruisePowerW (36.1 %); swap-pusher missionEnergyWh (47.5 %); swap-pusher enduranceMin (35.9 %); swap-pusher cruisePowerW (61.5 %); swap-pusher twBalanced (18.2 %); swap-pusher twBalancedWorst (18.2 %); swap-pusher enduranceColdMin (29.9 %); collective-shaft vStall (13.7 %)",
+  "identically zero Δ (the placement cannot move the quantity in this model): underslung-lift tw, underslung-lift twBalanced, underslung-lift twBalancedWorst, underslung-lift mtow, canted-lift tw, canted-lift mtow"
+ ]
+}

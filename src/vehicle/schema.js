@@ -39,6 +39,12 @@ add(
   num('mass.miscFrac', 'Misc. hardware mass fraction', '', 0, 0.1, 0.005, MM, { help: 'Fasteners, connectors, paint, fraction of summed mass.' }),
   num('mass.extra', 'Extra ballast mass', 'kg', 0, 2, 0.05, MM, { help: 'Added trim ballast / experiment mass at mass.extraX.' }),
   num('mass.extraX', 'Extra ballast station', 'm', -1.2, 1.0, 0.01, MM, { help: 'Forward-positive x of the ballast, in the design frame.' }),
+  // placement study F9 hook (builder: added to the wiring mass at mass.harnessX; signed): shown when present (placements)
+  num('mass.harnessDelta', 'Rotor-harness mass vs reference', 'kg', -0.3, 0.3, 0.001, MM, { help: 'Signed harness mass difference to the tilt-2p2 reference (0.06 kg per harness metre, placement study F9), booked with the wiring at mass.harnessX.' }),
+  num('mass.harnessX', 'Rotor-harness mass station', 'm', -1.2, 1.0, 0.01, MM, { help: 'Forward-positive x of the harness-mass centroid, in the design frame.' }),
+  // placement study F11 hook (builder: folded into the boom tubes at mass.tubeX; signed): shown when present (placements)
+  num('mass.tubeDelta', 'Tube-wall re-sizing mass vs reference', 'kg', -0.3, 0.3, 0.001, MM, { help: 'Signed F11 tube-wall re-sizing mass of this design minus that of the tilt-2p2 reference re-sized by the same rule (placement study, src/analysis/structures.js), folded into the boom tubes at mass.tubeX.' }),
+  num('mass.tubeX', 'Tube-wall re-sizing mass station', 'm', -1.2, 1.0, 0.01, MM, { help: 'Forward-positive x of the tube-wall mass delta, in the design frame.' }),
   num('avionics.powerW', 'Avionics power draw', 'W', 5, 150, 1, MM),
   num('control.cruiseSpeed', 'Cruise speed', 'm/s', 10, 30, 0.5, MM, { help: 'Wing-borne cruise airspeed set-point (requirement: >= 45 min cruise).' }),
 );
@@ -67,7 +73,7 @@ function wingEntries(root, label, cfgs) {
     num(`${root}.span`, `${label} span`, 'm', 1.2, 3.2, 0.01, W, { ...c, help: 'Every wing piece must fit the 995x515 mm trunk opening: see panels.' }),
     num(`${root}.rootChord`, `${label} root chord`, 'm', 0.12, 0.6, 0.005, W, c),
     num(`${root}.tipChord`, `${label} tip chord`, 'm', 0.08, 0.5, 0.005, W, { ...c, help: 'Taper = tip / root chord (outer panels).' }),
-    num(`${root}.centerSpan`, `${label} constant-chord centre span`, 'm', 0, 1.0, 0.01, W, c),
+    num(`${root}.centerSpan`, `${label} constant-chord centre span`, 'm', 0, 1.2, 0.01, W, { ...c, help: 'Above about 1.0 m the centre section no longer fits the trunk with the other pieces: see the transport check.' }),
     num(`${root}.sweepC4`, `${label} quarter-chord sweep`, 'rad', -0.1, 0.5, 0.5 * DEG, W, c),
     num(`${root}.dihedral`, `${label} dihedral`, 'rad', -0.05, 0.15, 0.25 * DEG, W, c),
     num(`${root}.incidence`, `${label} incidence`, 'rad', -0.05, 0.12, 0.25 * DEG, W, c),
@@ -114,16 +120,20 @@ add(
   num('aero.dsT1', 'Separation relaxation time T1', 'c/V', 0, 8, 0.1, 'Wing', { help: 'Separation-point relaxation time in convective times (chord / local airspeed). Published 1.5–4.5; default 3.' }),
   num('aero.dsT2', 'Separation input lag T2', 'c/V', 0, 4, 0.1, 'Wing', { help: 'Boundary-layer (pressure) lag of the separation onset in convective times. Published 0.5–2; default 1.' }),
   num('aero.dsMaxDelay', 'Maximum dynamic-stall delay', 'rad', 0, 40 * DEG, 1 * DEG, 'Wing', { help: 'Bound of the stall-angle delay the separation state can produce (very high pitch rates). Default 15°.' }),
+  { key: 'aero.slipstreamSwirl', label: 'Rotor slipstream swirl on surfaces (sensitivity)', unit: '', group: 'Wing', type: 'bool', help: 'Placement study E10, model-form sensitivity (default off): the rotor wake seen by wing / tail strips also rotates with the rotor torque (v_θ = N_b Γ_b(r)/(2πr), Γ_b ∝ (r/R − 0.2)(1 − r/R), torque-scaled; downstream only). Switch on for compared designs together.' },
 );
 
 // ------------------------------------------------------------------------------------------ Tail
 const T = 'Tail';
 const HT = ['tilt-2p2', 'osprey', 'quadplane', 'tilt-tri', 'tilt-quad'];
 add(
+  { key: 'tail.type', label: 'Tail type', unit: '', group: T, type: 'select', options: ['H', 'conventional'], configs: ['tilt-2p2'], help: "'H': twin fins on the boom ends with the horizontal tail between them (span = 2 x booms.y). 'conventional': horizontal tail + central fin on a tail boom (switch the tail boom on; the booms then end at the rear rotors). Placement study E8." },
+);
+add(
   num('tail.x', 'Tail x (aerodynamic centre)', 'm', -1.6, -0.3, 0.01, T, { configs: HT, help: 'Tail arm = wing quarter-chord x minus this.' }),
   num('tail.z', 'Tail z', 'm', -0.2, 0.2, 0.005, T, { configs: HT }),
   num('tail.area', 'Horizontal tail area', 'm²', 0.03, 0.3, 0.005, T, { configs: HT, help: 'Tail volume coefficient drives the static margin (target 5-25 % MAC).' }),
-  num('tail.span', 'Horizontal tail span', 'm', 0.3, 1.2, 0.01, T, { configs: ['osprey', 'tilt-tri', 'tilt-quad'] }),
+  num('tail.span', 'Horizontal tail span', 'm', 0.3, 1.2, 0.01, T, { configs: ['osprey', 'tilt-tri', 'tilt-quad', 'tilt-2p2'], help: 'tilt-2p2: used by the conventional tail only (the H-tail span is 2 x booms.y).' }),
   num('tail.dihedral', 'Tail dihedral', 'rad', -45 * DEG, 45 * DEG, 1 * DEG, T, { configs: HT }),
   num('tail.incidence', 'Tail incidence', 'rad', -4 * DEG, 4 * DEG, 0.25 * DEG, T, { configs: HT }),
   num('tail.eta', 'Tail dynamic-pressure ratio', '', 0.6, 1.0, 0.01, T, { configs: HT }),
@@ -160,6 +170,8 @@ add(
   num('booms.y', 'Boom lateral position', 'm', 0.3, 0.9, 0.01, L, { configs: ['tilt-2p2', 'quadplane', 'tilt-quad'], help: 'Rotors, fins and the H-tail ride on the booms, so they move with this.' }),
   num('booms.diameter', 'Boom diameter', 'm', 0.015, 0.05, 0.001, L, { configs: ['tilt-2p2', 'quadplane', 'tilt-quad'] }),
   num('booms.z', 'Boom height', 'm', -0.1, 0.1, 0.005, L, { configs: ['tilt-2p2', 'quadplane', 'tilt-quad'] }),
+  num('booms.xFront', 'Boom front end (at least)', 'm', 0.0, 0.9, 0.01, L, { configs: ['tilt-2p2', 'quadplane', 'tilt-quad'], help: 'Extends the booms forward to this station (e.g. front gear stubs when the front rotors leave the booms); never shortens them below the rotors / wing. Placement study E3.' }),
+  { key: 'tailBoom.enabled', label: 'Central tail boom', unit: '', group: L, type: 'bool', help: 'Tail boom from the fuselage to the tail (conventional / V tails). Off removes it. Placement study E8.' },
   num('tailBoom.diameter', 'Tail boom diameter', 'm', 0.015, 0.05, 0.001, L),
   num('tailBoom.z', 'Tail boom height', 'm', -0.1, 0.1, 0.005, L),
   num('battery.x', 'Battery x position', 'm', -0.9, 0.5, 0.005, L, { help: 'Move the battery to trim the CG.' }),
@@ -197,7 +209,19 @@ for (const [rk, role] of Object.entries(ROTOR_KEYS)) {
   t(num(`${R}.x`, `${sub}: x position`, 'm', -1.2, 1.2, 0.005, G));
   t(num(`${R}.y`, `${sub}: lateral position`, 'm', 0, 1.6, 0.01, G, { help: 'Boom-mounted groups take their lateral position from booms.y.' }));
   t(num(`${R}.z`, `${sub}: z position`, 'm', -0.6, 0.6, 0.005, G));
-  t(num(`${R}.cant`, `${sub}: outward cant`, 'rad', 0, 15 * DEG, 0.5 * DEG, G, { help: 'Cants the hover axis for vectored yaw.' }));
+  t(num(`${R}.cant`, `${sub}: cant (torque-aiding +)`, 'rad', -15 * DEG, 15 * DEG, 0.5 * DEG, G, { help: 'Cants the hover axis for vectored yaw; positive = the torque-aiding sense, negative = the opposite sense.' }));
+  t({ key: `${R}.mount`, label: `${sub}: mount`, unit: '', group: G, type: 'select', options: ['boom', 'wing', 'wingtip'], configs: ['tilt-2p2'], help: "Where the group sits: 'boom' (y = booms.y), 'wing' (y below), 'wingtip' (y = span/2). Wing / wingtip pods need a pod beam (podBeam). Placement study E8." });
+  t({ key: `${R}.pusher`, label: `${sub}: pusher / inverted motor`, unit: '', group: G, type: 'bool', configs: ['tilt-2p2'], help: 'Prop behind the motor along the thrust axis (rear pusher pod; an inverted under-slung lift motor). Geometry only (nacelle side).' });
+  t(num(`${R}.podBeam.diameter`, `${sub}: pod beam diameter`, 'm', 0.015, 0.05, 0.001, G, { help: 'Wing / wingtip pods: tube from the pivot to the local wing quarter-chord (mass, drag, clearance like a boom). Placement study E2.' }));
+  t(num(`${R}.podBeam.dz`, `${sub}: pod beam axis below the pivot`, 'm', -0.05, 0.12, 0.005, G));
+  t({ key: `${R}.tilt.allocate`, label: `${sub}: tilt used for hover control`, unit: '', group: 'Transition', type: 'bool', configs: ['tilt-2p2'], help: 'Hover allocation uses the tilt servo(s) for pitch / yaw (vectored thrust). Off: the tilt follows the transition schedule only.' });
+  t({ key: `${R}.tilt.shared`, label: `${sub}: one shared (collective) tilt servo`, unit: '', group: 'Transition', type: 'bool', configs: ['tilt-2p2'], help: 'Both pods on one servo through a cross-shaft: one tilt actuator fewer, no differential tilt. Placement study E5 (crossShaft fields below).' });
+  t(num(`${R}.crossShaft.diameter`, `${sub}: cross-shaft diameter`, 'm', 0.006, 0.03, 0.001, 'Transition'));
+  t(num(`${R}.crossShaft.wall`, `${sub}: cross-shaft wall`, 'm', 0.0005, 0.004, 0.0005, 'Transition'));
+  t(num(`${R}.crossShaft.bearings`, `${sub}: cross-shaft bearings`, '', 0, 8, 1, 'Transition'));
+  t(num(`${R}.crossShaft.fairingChord`, `${sub}: cross-shaft fairing chord`, 'm', 0, 0.12, 0.005, 'Transition', { help: '0 = bare shaft.' }));
+  t(num(`${R}.crossShaft.fairingThickness`, `${sub}: cross-shaft fairing thickness`, 'm', 0, 0.04, 0.001, 'Transition'));
+  t(num(`${R}.crossShaft.fairingCdA`, `${sub}: cross-shaft fairing drag area (axial)`, 'm²', 0, 0.005, 0.0001, 'Transition', { help: 'Cruise (x) drag area of the faired shaft; 0 = from the thickness.' }));
   t(sel(`${R}.spinRight`, `${sub}: spin direction (+1 = CCW from above)`, [-1, 1], G));
   t({ key: `${R}.fwMode`, label: `${sub}: cruise behaviour`, unit: '', group: G, type: 'select', options: ['thrust', 'off'], help: "'thrust' keeps the rotor running in cruise, 'off' stops (and folds/indexes) it." });
   t(num(`${R}.escEff`, `${sub}: ESC efficiency`, '', 0.85, 0.99, 0.005, G));
@@ -338,6 +362,7 @@ add(
   num('structure.tiltServo', 'Tilt servo mass (each)', 'kg', 0.03, 0.2, 0.005, S),
   num('structure.tiltHardware', 'Tilt hardware mass (each)', 'kg', 0, 0.2, 0.005, S),
   num('structure.tiltExtra', 'Tilt extra mass (each)', 'kg', 0, 0.2, 0.005, S),
+  num('structure.boomDragSegment', 'Boom drag-body segment length', 'm', 0, 0.2, 0.01, S, { help: 'Splits boom, pod-beam, tail-boom and cross-shaft drag bodies into segments this long so only the parts in a rotor wash see it (0 = one lumped body per tube, the preset default). Placement study E1: 0.05.' }),
 );
 
 export const PARAM_SCHEMA = E;

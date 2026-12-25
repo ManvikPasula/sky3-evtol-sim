@@ -187,9 +187,14 @@ export function renderMarkdown(md, opts = {}) {
         const rows = [];
         while (i < ls.length && /^\s*\|/.test(ls[i])) rows.push(splitRow(ls[i++]));
         const al = (k) => (aligns[k] ? ` style="text-align:${aligns[k]}"` : '');
+        // A short cell without spaces (an id such as "WT-1", a design name such as `long-front-arm`) is kept on one
+        // line instead of breaking at its hyphens.
+        // Short code spans (design names) inside a cell do not break either; the cell can still wrap between them.
+        const nw = (c) => (c && c.length <= 22 && !/\s/.test(c.replace(/`/g, '')) ? ' class="nw"' : '');
+        const cell = (c) => inline(c).replace(/<code>([^<]{1,20})<\/code>/g, '<code class="nw">$1</code>');
         let h = '<table><thead><tr>' + head.map((c, k) => `<th${al(k)}>${inline(c)}</th>`).join('') + '</tr></thead><tbody>';
         for (const r of rows) {
-          h += '<tr>' + head.map((_, k) => `<td${al(k)}>${inline(r[k] ?? '')}</td>`).join('') + '</tr>';
+          h += '<tr>' + head.map((_, k) => `<td${al(k)}${nw(r[k])}>${cell(r[k] ?? '')}</td>`).join('') + '</tr>';
         }
         out.push(h + '</tbody></table>');
         continue;
@@ -232,7 +237,10 @@ export function renderMarkdown(md, opts = {}) {
           let k = 0;
           while (k < it.length && it[k].trim() !== '' && !(k > 0 && isBlockStart(it[k]))) firstPara.push(it[k++].trim());
           const rest = it.slice(k);
-          return `<li>${inline(firstPara.join(' '))}${rest.some((x) => x.trim()) ? parseBlocks(rest) : ''}</li>`;
+          const nested = rest.some((x) => x.trim());
+          // An item whose text ends with ':' is a lead-in to its sub-list: keep the item on one page.
+          const keep = nested && /:[*_]*\s*$/.test(firstPara.join(' ')) ? ' class="keep"' : '';
+          return `<li${keep}>${inline(firstPara.join(' '))}${nested ? parseBlocks(rest) : ''}</li>`;
         });
         out.push(`<${tag}${startAttr}>${lis.join('')}</${tag}>`);
         continue;
@@ -244,9 +252,24 @@ export function renderMarkdown(md, opts = {}) {
       const text = para.join(' ');
       const imgs = text.match(/^(!\[[^\]]*\]\([^)]+\)\s*)+$/);
       if (imgs) {
-        for (const im of text.match(/!\[[^\]]*\]\([^)]+\)/g)) {
+        const list = text.match(/!\[[^\]]*\]\([^)]+\)/g);
+        // A caption paragraph right after a single image ("*Figure N: ...*") becomes that figure's caption, so the
+        // two stay on one page; the alt text is then used only as the image's alt attribute.
+        let caption = null;
+        if (list.length === 1) {
+          let j = i;
+          while (j < ls.length && /^\s*$/.test(ls[j])) j++;
+          if (j < ls.length && /^\s*\*Figure\b/.test(ls[j])) {
+            const cap = [];
+            while (j < ls.length && !/^\s*$/.test(ls[j]) && !(cap.length && isBlockStart(ls[j]))) cap.push(ls[j++].trim());
+            caption = cap.join(' ');
+            i = j;
+          }
+        }
+        for (const im of list) {
           const alt = im.match(/^!\[([^\]]*)\]/)[1];
-          out.push(`<figure>${inline(im)}${alt ? `<figcaption>${inline(alt)}</figcaption>` : ''}</figure>`);
+          const fc = caption ? `<figcaption class="caption">${inline(caption)}</figcaption>` : alt ? `<figcaption>${inline(alt)}</figcaption>` : '';
+          out.push(`<figure>${inline(im)}${fc}</figure>`);
         }
       } else {
         // A paragraph that is only bold text (a run-in heading) or that ends with ':' (a lead-in to a list or
@@ -298,8 +321,11 @@ th { background: var(--head); font-weight: 650; }
 tbody tr:nth-child(even) td { background: #fbfbfb; }
 td code, th code { font-size: 0.92em; }
 figure { margin: 6pt 0 10pt; break-inside: avoid; text-align: center; }
-figure img { max-width: 100%; max-height: 228mm; height: auto; }
+figure img { max-width: 100%; max-height: 212mm; height: auto; }
 figcaption { font-size: 8.2pt; color: var(--muted); margin-top: 3pt; }
+figcaption.caption { font-size: 8.8pt; color: var(--ink); text-align: left; margin-top: 5pt; }
+li.keep { break-inside: avoid; }
+td.nw, td code.nw { white-space: nowrap; }
 img { max-width: 100%; }
 .doc-meta { color: var(--muted); font-size: 8.4pt; margin: -4pt 0 12pt; }
 `;
