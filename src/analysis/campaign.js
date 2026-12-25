@@ -1288,11 +1288,15 @@ function envelopeRow(ctx, scenario, label, runs, winds, crit, metric = 'max mean
   }
   const lab = (v) => (v == null ? `< ${winds[0]}` : `${v}`);
   const rd = robustDecision(decideEnvelope(envs, winds, pooled), decideEnvelope(envsS, winds, pooledS));
+  // designs whose grid is incomplete (placement PLAN D4 item 5; informational here, added only when it happens: the
+  // placement pairwise rows read it as "n/a (incomplete)")
+  const incomplete = ctx.designs.filter((d) => !envelopeCompleteness(ctx, runs, d, winds).complete);
   return {
     row: {
       scenario, label, metric, unit: 'm/s', better: 'high', rule: 'envelope', values: envs,
       display: Object.fromEntries(ctx.designs.map((d) => [d, lab(envs[d]) + (envsS[d] !== envs[d] ? ` (${lab(envsS[d])} if DOMAIN-only fail)` : '')])),
       n: Object.fromEntries(ctx.designs.map((d) => [d, runs.filter((s) => s.design === d && M(ctx, s)).length])), decision: rd.decision, robust: rd.robust,
+      ...(incomplete.length ? { incomplete } : {}),
     },
     envs, envsStrict: envsS, pooled, worst,
   };
@@ -2709,9 +2713,9 @@ const sgn = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
  * Energy / power / endurance / range class (§4.4): deltaPct = Δ in % of the reference (flown CRN mean difference, or the trim
  * value for a metric without a flown value); intervalPct = the uncertainty study's paired interval (% of ref, 90 %);
  * nominalPct = the study's nominal Δ (%). Order: n/a → inconclusive (flown and nominal Δ of opposite sign or > 1 pt apart;
- * not applied when BOTH are inside the 1 % floor, where a sign carries no information) → tie (|Δ| < 1 %, the floor alone) →
- * pending (no interval) → tie (interval includes 0) → inconclusive (interval excludes 0 on the other side of Δ) → small
- * (1–3 %) → better / worse.
+ * not applied when BOTH are inside the 1 % floor, where a sign carries no information: PLAN D4 item 2, flagged floorExemption)
+ * → tie (|Δ| < 1 %, the floor alone) → pending (no interval) → tie (interval includes 0) → inconclusive (interval excludes 0
+ * on the other side of Δ: PLAN D4 item 3) → small (1–3 %) → better / worse.
  * better: 'low' (energy, power, Wh/km) or 'high' (endurance, range).
  */
 export function decidePlacementEnergy({ deltaPct, intervalPct = null, nominalPct = null, better = 'low' } = {}, rules = PLACEMENT_RULES) {
@@ -2723,11 +2727,16 @@ export function decidePlacementEnergy({ deltaPct, intervalPct = null, nominalPct
   const ivTxt = Array.isArray(intervalPct) && intervalPct.every(Number.isFinite) ? `[${fmtP(intervalPct[0])}, ${fmtP(intervalPct[1])}]` : 'no interval';
   const base = { deltaPct, intervalPct: Array.isArray(intervalPct) ? intervalPct : null, nominalPct: Number.isFinite(nominalPct) ? nominalPct : null };
   const txt = (v, why) => ({ ...base, verdict: v, text: `Δ ${fmtP(deltaPct)}, interval ${ivTxt}${Number.isFinite(nominalPct) ? `, nominal ${fmtP(nominalPct)}` : ''}: ${why}` });
+  // PLAN D4 item 2: "inconclusive" takes precedence over "tie", except when BOTH |Δ| and |nominal Δ| are below the 1 % floor
+  // (a tie; the row is flagged floorExemption so the literal reading can be listed)
+  let floorExemption = false;
   if (Number.isFinite(nominalPct)) {
     const bothTiny = Math.abs(deltaPct) < floor && Math.abs(nominalPct) < floor;
-    if (!bothTiny && (sgn(deltaPct) * sgn(nominalPct) < 0 || Math.abs(deltaPct - nominalPct) > rules.inconclusivePts)) return txt('inconclusive', `flown Δ and the uncertainty study's nominal Δ ${sgn(deltaPct) * sgn(nominalPct) < 0 ? 'disagree in sign' : `differ by ${Math.abs(deltaPct - nominalPct).toFixed(2)} pt (> ${rules.inconclusivePts})`}`);
+    const disagree = sgn(deltaPct) * sgn(nominalPct) < 0 || Math.abs(deltaPct - nominalPct) > rules.inconclusivePts;
+    if (!bothTiny && disagree) return txt('inconclusive', `flown Δ and the uncertainty study's nominal Δ ${sgn(deltaPct) * sgn(nominalPct) < 0 ? 'disagree in sign' : `differ by ${Math.abs(deltaPct - nominalPct).toFixed(2)} pt (> ${rules.inconclusivePts})`}`);
+    floorExemption = bothTiny && disagree;
   }
-  if (Math.abs(deltaPct) < floor) return txt('tie', `|Δ| < ${floor} % (floor)`);
+  if (Math.abs(deltaPct) < floor) return { ...txt('tie', `|Δ| < ${floor} % (floor)${floorExemption ? `; floor exemption (D4 item 2): |Δ| and |nominal Δ| both < ${floor} %, literal reading inconclusive` : ''}`), ...(floorExemption ? { floorExemption: true } : {}) };
   if (!(Array.isArray(intervalPct) && intervalPct.every(Number.isFinite))) {
     const tier = Math.abs(deltaPct) < floor ? 'tie' : Math.abs(deltaPct) <= small ? `small ${dir}` : dir;
     return { ...txt('pending', `no paired uncertainty interval yet (tier if it excludes 0: ${tier})`), tierIfResolved: tier };
@@ -3035,6 +3044,18 @@ export function expandPlacement(ctx) {
   }
   return [...byKey.values()];
 }
+/**
+ * Every placement run listed under EACH group it belongs to (a run key shared by two groups, e.g. the calm G8 cell that G2 also
+ * lists, appears under both). For group-filtered selections only: expandPlacement keeps a shared key once, under its first group,
+ * so filtering it by group silently drops cells (the G8 envelope lost its calm and 6.5 m/s 90° cells). Never count runs over it.
+ */
+export function expandPlacementByGroup(ctx, groups = ctx.groups) {
+  return groups.flatMap((id) => {
+    const g = P_GROUPS[id];
+    if (!g) throw new Error(`unknown placement group ${id} (have ${PLACEMENT_GROUP_IDS.join(', ')})`);
+    return g.expand(ctx);
+  });
+}
 
 // ---- cost, calibration, cuts (§4.7)
 /** Runs a cut removes from a spec list (by group and tags). */
@@ -3149,6 +3170,47 @@ export function strikeCounts(ctx, specs, d) {
   return out;
 }
 /**
+ * D-G1 flags of the flights behind a flown energy Δ (PLAN D4 item 7: every completed flown run stays in the energy mean —
+ * invalid, operational-limit and model-domain runs included, as in the three-design campaign — and the counts of each kind
+ * are reported next to the row). runs: specs (duplicates by key counted once).
+ */
+export function energyRunFlags(ctx, runs) {
+  const o = { runs: 0, invalid: 0, limitViolation: 0, modelDomain: 0 };
+  const seen = new Set();
+  for (const s of runs) {
+    if (!s || seen.has(s.key)) continue;
+    seen.add(s.key);
+    const m = M(ctx, s);
+    if (!m) continue;
+    o.runs++;
+    const x = scoreRun(m);
+    if (x?.invalid) o.invalid++;
+    if (x?.limitViolation) o.limitViolation++;
+    if (x?.modelDomain) o.modelDomain++;
+  }
+  return o;
+}
+const runFlagsText = (f) => `${f.runs} flight${f.runs === 1 ? '' : 's'}: ${f.invalid} invalid, ${f.limitViolation} limit-violation, ${f.modelDomain} model-domain, all in the mean`;
+/**
+ * PLAN D4 item 5: an envelope is read only off a complete grid. Incomplete when a grid wind has no run of the design, a run
+ * of it has no result, or a non-calm wind lacks a direction that the design's other non-calm winds have. Returns
+ * { complete, missingWinds, missingDirs (['w/dir']), missingRuns (count) }.
+ */
+export function envelopeCompleteness(ctx, runs, design, winds) {
+  const rd = runs.filter((s) => s.design === design);
+  const dirs = [...new Set(rd.filter((s) => s.tags.w > 0).map((s) => s.tags.dir))];
+  const missingWinds = [], missingDirs = [];
+  let missingRuns = 0;
+  for (const w of winds) {
+    const rw = rd.filter((s) => s.tags.w === w);
+    if (!rw.length) { missingWinds.push(w); continue; }
+    for (const s of rw) if (!M(ctx, s)) missingRuns++;
+    if (w > 0) for (const d of dirs) if (!rw.some((s) => s.tags.dir === d)) missingDirs.push(`${w}/${d}`);
+  }
+  return { complete: !missingWinds.length && !missingDirs.length && !missingRuns, missingWinds, missingDirs, missingRuns };
+}
+const incompleteText = (cs) => cs.filter(([, c]) => !c.complete).map(([d, c]) => `${DESIGN_SHORT[d] || d}: ${[c.missingWinds.length ? `no run at ${c.missingWinds.join('/')} m/s` : null, c.missingDirs.length ? `direction(s) missing at ${c.missingDirs.join(', ')}` : null, c.missingRuns ? `${c.missingRuns} run(s) without a result` : null].filter(Boolean).join('; ')}`).join(' · ');
+/**
  * Primary metrics of one variant against the reference (§4.3 / §4.4). Each entry: { id, label, unit, better, rule, ref, var,
  * delta, verdict, text, source, detail }.
  */
@@ -3160,13 +3222,14 @@ function placementPrimary(ctx, specs, v) {
     const uc = ucOf(ctx, v, def.uc);
     const deltaPct = extra.deltaPct ?? (Number.isFinite(refVal) && Number.isFinite(varVal) && refVal ? 100 * (varVal / refVal - 1) : null);
     const dec = decidePlacementEnergy({ deltaPct, intervalPct: uc?.intervalPct ?? null, nominalPct: uc?.nominalPct ?? null, better: def.better });
-    out.push({ ...def, ref: fin(refVal), var: fin(varVal), deltaPct: fin(deltaPct), verdict: dec.verdict, text: dec.text, source, uncertainty: uc ? { intervalPct: uc.intervalPct, nominalPct: uc.nominalPct, e1Rho: uc.e1Rho, n: uc.n } : null, ...extra });
+    out.push({ ...def, ref: fin(refVal), var: fin(varVal), deltaPct: fin(deltaPct), verdict: dec.verdict, text: dec.text, source, uncertainty: uc ? { intervalPct: uc.intervalPct, nominalPct: uc.nominalPct, e1Rho: uc.e1Rho, n: uc.n } : null, ...(dec.floorExemption ? { floorExemption: true } : {}), ...extra });
   };
   // 1. reference-mission energy: flown 45-min reference plan (G6 verify, seed 0); trim estimate when not flown (quick)
   {
-    const pick = (d) => M(ctx, specs.find((s) => s.group === 'G6' && s.design === d && s.tags.part === 'verify' && s.tags.plan === 'reference') || {});
+    const run = (d) => specs.find((s) => s.group === 'G6' && s.design === d && s.tags.part === 'verify' && s.tags.plan === 'reference');
+    const pick = (d) => M(ctx, run(d) || {});
     const a = doneWh(pick(ref)), b = doneWh(pick(v));
-    if (Number.isFinite(a) && Number.isFinite(b)) energy(PRIMARY[0], a, b, 'flown (G6 reference plan, seed 0)');
+    if (Number.isFinite(a) && Number.isFinite(b)) { const rf = energyRunFlags(ctx, [run(ref), run(v)]); energy(PRIMARY[0], a, b, `flown (G6 reference plan, seed 0; ${runFlagsText(rf)})`, { runFlags: rf }); }
     else energy(PRIMARY[0], tr?.missionEnergyWh, tv?.missionEnergyWh, 'trim (reference plan not flown for both designs)');
   }
   // 2. endurance 15 °C (trim)
@@ -3174,8 +3237,10 @@ function placementPrimary(ctx, specs, v) {
   // 3. cruise Wh/km at the design speed: G5 flown, paired seeds; trim sweep when not flown at V_d
   {
     const Vd = designSpeed(ref);
-    const pd = pairedDeltas(ctx, runsOf(specs, 'G5', ref, (t) => t.part === 'flown' && t.V === Vd), runsOf(specs, 'G5', v, (t) => t.part === 'flown' && t.V === Vd), (m) => (doneWh(m) != null && Number.isFinite(m.cruiseW) ? m.cruiseW / (3.6 * Vd) : null));
-    if (pd.n) energy(PRIMARY[2], pd.meanRef, pd.meanVar, `flown (G5 ${Vd} m/s, ${pd.n} paired seed${pd.n === 1 ? '' : 's'}; spread of Δ ${fmt(pd.min, 3)}…${fmt(pd.max, 3)} Wh/km)`, { deltaPct: pd.deltaPct, paired: { n: pd.n, min: pd.min, max: pd.max, unpaired: pd.unpaired } });
+    const g5R = runsOf(specs, 'G5', ref, (t) => t.part === 'flown' && t.V === Vd), g5V = runsOf(specs, 'G5', v, (t) => t.part === 'flown' && t.V === Vd);
+    const pd = pairedDeltas(ctx, g5R, g5V, (m) => (doneWh(m) != null && Number.isFinite(m.cruiseW) ? m.cruiseW / (3.6 * Vd) : null));
+    const rf = energyRunFlags(ctx, [...g5R, ...g5V]);
+    if (pd.n) energy(PRIMARY[2], pd.meanRef, pd.meanVar, `flown (G5 ${Vd} m/s, ${pd.n} paired seed${pd.n === 1 ? '' : 's'}; spread of Δ ${fmt(pd.min, 3)}…${fmt(pd.max, 3)} Wh/km; ${runFlagsText(rf)})`, { deltaPct: pd.deltaPct, paired: { n: pd.n, min: pd.min, max: pd.max, unpaired: pd.unpaired }, runFlags: rf });
     else {
       const t = (d) => M(ctx, specs.find((s) => s.group === 'G5' && s.design === d && s.tags.part === 'trim') || {})?.rows?.find((r) => r.V === Vd)?.whPerKm;
       const p0 = (d) => { const m = nomTrim(d); return Number.isFinite(m?.cruiseW) ? m.cruiseW / (3.6 * Vd) : null; };
@@ -3188,18 +3253,28 @@ function placementPrimary(ctx, specs, v) {
   // 5. G8 envelope
   {
     const g = P_GROUPS.G8.grid(ctx), rr = specs.filter((s) => s.group === 'G8');
-    const e = (d, strict) => windEnvelope(ctx, rr, d, g.winds, dg1Ok(missionOk, strict));
-    const a = e(ref, false), b = e(v, false), as = e(ref, true), bs = e(v, true);
-    const dec = decidePlacementEnvelope(a.env, b.env, g.winds, a.pooled, b.pooled), decS = decidePlacementEnvelope(as.env, bs.env, g.winds, as.pooled, bs.pooled);
-    out.push({ ...PRIMARY[4], ref: a.env, var: b.env, verdict: dec.verdict === decS.verdict ? dec.verdict : 'not established', text: dec.verdict === decS.verdict ? dec.text : `not established (model domain): ${dec.text} vs ${decS.text} with DOMAIN-only runs as failures`, source: `flown (${g.winds.join('/')} m/s × ${g.dirs.length} dir × ${g.seeds.length} seeds)` });
+    const source = `flown (${g.winds.join('/')} m/s × ${g.dirs.length} dir × ${g.seeds.length} seeds)`;
+    const cs = [ref, v].map((d) => [d, envelopeCompleteness(ctx, rr, d, g.winds)]);
+    if (cs.some(([, c]) => !c.complete)) out.push({ ...PRIMARY[4], ref: null, var: null, complete: false, verdict: 'n/a', text: `n/a (incomplete): ${incompleteText(cs)} (D4 item 5: not read off a truncated grid)`, source });
+    else {
+      const e = (d, strict) => windEnvelope(ctx, rr, d, g.winds, dg1Ok(missionOk, strict));
+      const a = e(ref, false), b = e(v, false), as = e(ref, true), bs = e(v, true);
+      const dec = decidePlacementEnvelope(a.env, b.env, g.winds, a.pooled, b.pooled), decS = decidePlacementEnvelope(as.env, bs.env, g.winds, as.pooled, bs.pooled);
+      out.push({ ...PRIMARY[4], ref: a.env, var: b.env, complete: true, verdict: dec.verdict === decS.verdict ? dec.verdict : 'not established', text: dec.verdict === decS.verdict ? dec.text : `not established (model domain): ${dec.text} vs ${decS.text} with DOMAIN-only runs as failures`, source });
+    }
   }
   // 6. G9 hold limiting wind (gust 3.5 m/s, controller hold < 2 m)
   {
     const g = P_GROUPS.G9.grid(ctx), A = g.gusts.includes(3.5) ? 3.5 : g.gusts[0], rr = specs.filter((s) => s.group === 'G9' && s.tags.A === A);
-    const a = windEnvelope(ctx, rr, ref, g.winds, dg1Ok(holdOk('gustCtrlMaxM'))), b = windEnvelope(ctx, rr, v, g.winds, dg1Ok(holdOk('gustCtrlMaxM')));
-    const as = windEnvelope(ctx, rr, ref, g.winds, dg1Ok(holdOk('gustCtrlMaxM'), true)), bs = windEnvelope(ctx, rr, v, g.winds, dg1Ok(holdOk('gustCtrlMaxM'), true));
-    const dec = decidePlacementEnvelope(a.env, b.env, g.winds, a.pooled, b.pooled), decS = decidePlacementEnvelope(as.env, bs.env, g.winds, as.pooled, bs.pooled);
-    out.push({ ...PRIMARY[5], label: `G9 hover-hold limiting wind (< 2 m controller hold, ${A} m/s gust; SKY3-009b)`, ref: a.env, var: b.env, verdict: dec.verdict === decS.verdict ? dec.verdict : 'not established', text: dec.verdict === decS.verdict ? dec.text : `not established (model domain): ${dec.text} vs ${decS.text}`, source: `flown (${g.winds.join('/')} m/s × ${g.dirs.length} dir × ${g.seeds.length} seeds)` });
+    const label = `G9 hover-hold limiting wind (< 2 m controller hold, ${A} m/s gust; SKY3-009b)`, source = `flown (${g.winds.join('/')} m/s × ${g.dirs.length} dir × ${g.seeds.length} seeds)`;
+    const cs = [ref, v].map((d) => [d, envelopeCompleteness(ctx, rr, d, g.winds)]);
+    if (cs.some(([, c]) => !c.complete)) out.push({ ...PRIMARY[5], label, ref: null, var: null, complete: false, verdict: 'n/a', text: `n/a (incomplete): ${incompleteText(cs)} (D4 item 5: not read off a truncated grid)`, source });
+    else {
+      const a = windEnvelope(ctx, rr, ref, g.winds, dg1Ok(holdOk('gustCtrlMaxM'))), b = windEnvelope(ctx, rr, v, g.winds, dg1Ok(holdOk('gustCtrlMaxM')));
+      const as = windEnvelope(ctx, rr, ref, g.winds, dg1Ok(holdOk('gustCtrlMaxM'), true)), bs = windEnvelope(ctx, rr, v, g.winds, dg1Ok(holdOk('gustCtrlMaxM'), true));
+      const dec = decidePlacementEnvelope(a.env, b.env, g.winds, a.pooled, b.pooled), decS = decidePlacementEnvelope(as.env, bs.env, g.winds, as.pooled, bs.pooled);
+      out.push({ ...PRIMARY[5], label, ref: a.env, var: b.env, complete: true, verdict: dec.verdict === decS.verdict ? dec.verdict : 'not established', text: dec.verdict === decS.verdict ? dec.text : `not established (model domain): ${dec.text} vs ${decS.text}`, source });
+    }
   }
   // 7. G12 hover / cruise motor failure
   const rate = (def, pick, crit) => {
@@ -3212,18 +3287,33 @@ function placementPrimary(ctx, specs, v) {
   const safe = (m) => m.outcome === 'safe landing';
   rate(PRIMARY[6], (s) => s.group === 'G12' && s.tags.cond === 'fail hover', safe);
   rate(PRIMARY[7], (s) => s.group === 'G12' && s.tags.cond === 'fail cruise', safe);
-  // 8. G14 pooled safe rate + rate-weighted tilt exposure (both must agree when the tilt-servo counts differ)
+  // 8. G14 pooled safe rate + rate-weighted tilt exposure. §4.3: "A 'better' on G14 for #10 needs both rows to agree" —
+  // PLAN D4 item 4: the agreement condition applies to a "better" only (a "worse" is never downgraded: downgrading a
+  // penalty is not conservative); the exposure row is always shown next to the rate row.
   {
     const row = rate(PRIMARY[8], (s) => s.group === 'G14', safe);
     const fired = firedOnly(ctx, specs.filter((s) => s.group === 'G14')).runs;
     const eR = g14Exposure(ctx, fired, ref), eV = g14Exposure(ctx, fired, v);
-    let ev = 'n/a';
-    if (eR.n && eV.n) ev = eV.hi < eR.lo ? 'better' : eV.lo > eR.hi ? 'worse' : 'tie';
+    const ev = g14ExposureVerdict(eR, eV);
     row.exposure = { ref: eR, var: eV, verdict: ev };
-    if (eR.nTilt !== eV.nTilt && ['better', 'worse'].includes(row.verdict) && ev !== row.verdict) { row.text += `; rate-weighted tilt exposure says ${ev} (N_tilt ${eV.nTilt} vs ${eR.nTilt}): the two rows disagree → tie`; row.verdict = 'tie'; }
-    else row.text += `; tilt exposure ${fmt(eV.exposure, 2)} vs ${fmt(eR.exposure, 2)} (${ev})`;
+    const c = combineG14Verdict(row.verdict, ev, eR.nTilt, eV.nTilt);
+    row.text += `; tilt exposure ${fmt(eV.exposure, 2)} vs ${fmt(eR.exposure, 2)} (N_tilt ${eV.nTilt} vs ${eR.nTilt}; ${ev})${c.downgraded ? `: a "better" needs both rows to agree (§4.3, D4 item 4) → tie` : ''}`;
+    if (c.downgraded) { row.verdict = c.verdict; row.g14Downgraded = true; }
   }
   return out;
+}
+/** Rate-weighted tilt-exposure verdict of the variant (lower exposure is better): disjoint intervals → better / worse, else tie. */
+export function g14ExposureVerdict(eR, eV) {
+  if (!eR?.n || !eV?.n) return 'n/a';
+  return eV.hi < eR.lo ? 'better' : eV.lo > eR.hi ? 'worse' : 'tie';
+}
+/**
+ * §4.3 G14 two-row agreement with PLAN D4 item 4: when the tilt-servo counts differ, a "better" on the pooled rate stands
+ * only if the rate-weighted exposure also says "better" (else tie); a "worse" (or anything else) is never downgraded.
+ */
+export function combineG14Verdict(rateVerdict, exposureVerdict, nTiltRef, nTiltVar) {
+  if (rateVerdict === 'better' && nTiltRef !== nTiltVar && exposureVerdict !== 'better') return { verdict: 'tie', downgraded: true };
+  return { verdict: rateVerdict, downgraded: false };
 }
 /** Pairwise secondary rows: every campaign row of the group re-decided on { ref, variant } (energy rows with the §4.4 energy rule). */
 function placementPairRows(ctx, v) {
@@ -3242,8 +3332,12 @@ function placementPairRows(ctx, v) {
         const uc = r.ucMetric && r.ucExact ? ucOf(ctx, v, r.ucMetric) : null;
         const dec = decidePlacementEnergy({ deltaPct: Number.isFinite(a) && Number.isFinite(b) && a ? 100 * (b / a - 1) : null, intervalPct: uc?.intervalPct ?? null, nominalPct: null, better: r.better === 'high' ? 'high' : 'low' });
         verdict = dec.verdict; text = dec.text;
+      } else if (r.rule === 'envelope' && (r.incomplete || []).some((d) => d === ctx.ref || d === v)) {
+        // PLAN D4 item 5: an envelope with a missing grid wind or direction is not read off the truncated grid
+        verdict = 'n/a'; text = `n/a (incomplete): ${r.incomplete.filter((d) => d === ctx.ref || d === v).map((d) => DESIGN_SHORT[d] || d).join(', ')} missing grid runs`;
       } else { verdict = verdictOf(r.decision, v); text = r.decision?.text ?? ''; }
-      out.push({ group: id, scenario: r.scenario, label: r.label, metric: r.metric, unit: r.unit, rule: r.rule, ref: r.display?.[ctx.ref] ?? null, var: r.display?.[v] ?? null, verdict, text });
+      const inc = r.rule === 'envelope' && verdict === 'n/a' && r.incomplete;
+      out.push({ group: id, scenario: r.scenario, label: r.label, metric: r.metric, unit: r.unit, rule: r.rule, ref: inc && r.incomplete.includes(ctx.ref) ? 'incomplete' : r.display?.[ctx.ref] ?? null, var: inc && r.incomplete.includes(v) ? 'incomplete' : r.display?.[v] ?? null, verdict, text, ...(inc ? { complete: false } : {}) });
     }
   }
   return out;
@@ -3254,26 +3348,32 @@ const dg1NoStrike = (crit) => (m) => { const x = m ? scoreRun(m) : null; if (!x 
 function placementSensitivities(ctx, grp) {
   const specs = grp.expand(ctx), sub = grp.subs(ctx), tables = [], notes = [], res = {};
   const all = expandPlacement({ ...ctx, groups: ctx.groups.filter((x) => x !== 'S') });
+  const allG = expandPlacementByGroup(ctx, ctx.groups.filter((x) => x !== 'S'));   // for the group filters below
   // ref-asbuilt vs ref
   if (sub.asbuilt) {
     const ab = sub.asbuilt, ref = ctx.ref, rows = [];
     const g8 = P_GROUPS.G8.grid(ctx), g9 = P_GROUPS.G9.grid(ctx);
-    const env8 = (d, rr, ok = dg1Ok(missionOk)) => windEnvelope(ctx, rr.filter((s) => s.design === d), d, g8.winds, ok).env;
-    const s8 = specs.filter((s) => s.tags.base === 'G8'), p8 = all.filter((s) => s.group === 'G8');
-    rows.push(['G8 envelope m/s (D-G1: a prop strike fails the run)', fmt(env8(ref, p8), 1), fmt(env8(ab, s8), 1)]);
-    rows.push(['G8 envelope m/s (prop-strike limit not counted)', fmt(env8(ref, p8, dg1NoStrike(missionOk)), 1), fmt(env8(ab, s8, dg1NoStrike(missionOk)), 1)]);
+    // envelope text: the grid value, '< first wind', or 'n/a (incomplete)' when a grid wind / direction / result is missing (D4 item 5)
+    const envTxt = (d, rr, winds, ok) => {
+      if (!envelopeCompleteness(ctx, rr, d, winds).complete) return 'n/a (incomplete)';
+      const e = windEnvelope(ctx, rr, d, winds, ok).env;
+      return e == null ? `< ${winds[0]}` : fmt(e, 1);
+    };
+    const env8 = (d, rr, ok = dg1Ok(missionOk)) => envTxt(d, rr.filter((s) => s.design === d), g8.winds, ok);
+    const s8 = specs.filter((s) => s.tags.base === 'G8'), p8 = allG.filter((s) => s.group === 'G8');
+    rows.push(['G8 envelope m/s (D-G1: a prop strike fails the run)', env8(ref, p8), env8(ab, s8)]);
+    rows.push(['G8 envelope m/s (prop-strike limit not counted)', env8(ref, p8, dg1NoStrike(missionOk)), env8(ab, s8, dg1NoStrike(missionOk))]);
     const A = g9.gusts.includes(3.5) ? 3.5 : g9.gusts[0];
-    const env9 = (d, rr) => windEnvelope(ctx, rr.filter((s) => s.design === d && s.tags.A === A), d, g9.winds, dg1Ok(holdOk('gustCtrlMaxM'))).env;
-    rows.push([`G9 hold envelope (gust ${A}) m/s`, fmt(env9(ref, all.filter((s) => s.group === 'G9')), 1), fmt(env9(ab, specs.filter((s) => s.tags.base === 'G9')), 1)]);
-    const env9n = (d, rr) => windEnvelope(ctx, rr.filter((s) => s.design === d && s.tags.A === A), d, g9.winds, dg1NoStrike(holdOk('gustCtrlMaxM'))).env;
-    rows.push([`G9 hold envelope (gust ${A}) m/s, prop-strike limit not counted`, fmt(env9n(ref, all.filter((s) => s.group === 'G9')), 1), fmt(env9n(ab, specs.filter((s) => s.tags.base === 'G9')), 1)]);
+    const env9 = (d, rr, ok = dg1Ok(holdOk('gustCtrlMaxM'))) => envTxt(d, rr.filter((s) => s.design === d && s.tags.A === A), g9.winds, ok);
+    rows.push([`G9 hold envelope (gust ${A}) m/s`, env9(ref, allG.filter((s) => s.group === 'G9')), env9(ab, specs.filter((s) => s.tags.base === 'G9'))]);
+    rows.push([`G9 hold envelope (gust ${A}) m/s, prop-strike limit not counted`, env9(ref, allG.filter((s) => s.group === 'G9'), dg1NoStrike(holdOk('gustCtrlMaxM'))), env9(ab, specs.filter((s) => s.tags.base === 'G9'), dg1NoStrike(holdOk('gustCtrlMaxM')))]);
     for (const cond of ['fail hover', 'degrade 50% hover']) {
       const c = (d, rr) => passCounts({ ...ctx, designs: [d] }, firedOnly(ctx, rr.filter((s) => s.design === d && s.tags.cond === cond)).runs, dg1Ok((m) => m.outcome === 'safe landing'))[d];
-      const a = c(ref, all.filter((s) => s.group === 'G12')), b = c(ab, specs.filter((s) => s.tags.base === 'G12'));
+      const a = c(ref, allG.filter((s) => s.group === 'G12')), b = c(ab, specs.filter((s) => s.tags.base === 'G12'));
       rows.push([`G12 ${cond} safe`, a.n ? `${a.k}/${a.n}` : '—', b.n ? `${b.k}/${b.n}` : '—']);
     }
     const g6 = (d, rr) => doneWh(M(ctx, rr.find((s) => s.design === d && s.tags.part === 'verify') || {}));
-    rows.push(['G6 reference plan Wh (flown)', fmt(g6(ref, all.filter((s) => s.group === 'G6')), 1), fmt(g6(ab, specs.filter((s) => s.tags.base === 'G6')), 1)]);
+    rows.push(['G6 reference plan Wh (flown)', fmt(g6(ref, allG.filter((s) => s.group === 'G6')), 1), fmt(g6(ab, specs.filter((s) => s.tags.base === 'G6')), 1)]);
     const sR = strikeCounts(ctx, all, ref), sA = strikeCounts(ctx, specs, ab);
     rows.push(['strike-exposure runs (time beyond the 10 mm strike angle)', `${sR.exposureRuns}/${sR.runs} (${fmt(sR.timeBeyondStrikeS, 2)} s)`, `${sA.exposureRuns}/${sA.runs} (${fmt(sA.timeBeyondStrikeS, 2)} s)`]);
     rows.push(['contact runs (time beyond the contact angle)', `${sR.contactRuns}/${sR.runs} (${fmt(sR.timeBeyondContactS, 2)} s)`, `${sA.contactRuns}/${sA.runs} (${fmt(sA.timeBeyondContactS, 2)} s)`]);
@@ -3304,8 +3404,8 @@ function placementSensitivities(ctx, grp) {
     const rows = trims.map(({ L, m }) => [`${100 * L} %`, fmt(m?.cruisePowerW, 1), fmt(m?.missionEnergyWh, 1), fmt(m?.enduranceMin, 1), t0 && m ? fmt(100 * (m.cruisePowerW / t0.cruisePowerW - 1), 2) : '—']);
     const L = PLACEMENT_PUSHER_WAKE.flownLevel, Vd = designSpeed(d);
     const wakeG5 = (pred = () => true) => asPaired(specs.filter((s) => s.tags.sens === 'pusher-wake' && s.tags.part === 'G5' && pred(s.tags)), { group: 'G5', tags: (t) => ({ part: 'flown', V: t.V }), modelMod: undefined });
-    const fl = pairedDeltas(ctx, all.filter((s) => s.group === 'G5' && s.design === d && s.tags.part === 'flown'), wakeG5(), (m) => (doneWh(m) != null ? m.cruiseW : null));
-    const refG5 = pairedDeltas(ctx, all.filter((s) => s.group === 'G5' && s.design === ref && s.tags.part === 'flown' && s.tags.V === Vd), wakeG5((t) => t.V === Vd), (m) => (doneWh(m) != null ? m.cruiseW / (3.6 * Vd) : null));
+    const fl = pairedDeltas(ctx, allG.filter((s) => s.group === 'G5' && s.design === d && s.tags.part === 'flown'), wakeG5(), (m) => (doneWh(m) != null ? m.cruiseW : null));
+    const refG5 = pairedDeltas(ctx, allG.filter((s) => s.group === 'G5' && s.design === ref && s.tags.part === 'flown' && s.tags.V === Vd), wakeG5((t) => t.V === Vd), (m) => (doneWh(m) != null ? m.cruiseW / (3.6 * Vd) : null));
     tables.push(tbl(`Sensitivity pusher-wake loss on swap-pusher (η_p × (1 − L)); flown at L = ${100 * L} %`, ['L', 'cruise W (trim)', 'ref. mission Wh', 'endurance min', 'cruise W Δ %'], rows,
       `Flown G5 steady cruise power with the loss vs without (paired seeds, all speeds): ${fmt(fl.deltaPct, 2)} % (${fl.n} pairs). Δ to ref at ${Vd} m/s with the loss: ${fmt(refG5.deltaPct, 2)} % (${refG5.n} pairs).`));
   }
@@ -3353,6 +3453,7 @@ function placementSensitivities(ctx, grp) {
  */
 export function aggregatePlacement(ctx, extra = {}) {
   const specs = expandPlacement(ctx);
+  const byGroup = expandPlacementByGroup(ctx);   // group-filtered selections (primary metrics); specs stays the unique-run list
   const ref = ctx.ref, variants = ctx.designs.filter((d) => d !== ref);
   const groups = {};
   for (const id of ctx.groups) {
@@ -3379,7 +3480,7 @@ export function aggregatePlacement(ctx, extra = {}) {
   const reqRef = new Set(trimOf(ref)?.reqFail || []);
   const pairs = {}, scorecard = {};
   for (const v of variants) {
-    const primary = ctx.groups.includes('P0') || ctx.groups.includes('G6') ? placementPrimary(ctx, specs, v) : [];
+    const primary = ctx.groups.includes('P0') || ctx.groups.includes('G6') ? placementPrimary(ctx, byGroup, v) : [];
     const secondary = placementPairRows(ctx, v);
     const newFails = (trimOf(v)?.reqFail || []).filter((id) => !reqRef.has(id));
     const counts = Object.fromEntries(VERDICT_CLASSES.map((k) => [k, 0]));
@@ -3435,7 +3536,7 @@ export function renderPlacementSummaryMd(sum) {
   }
   out.push('## Primary metrics', '');
   const defs = sum.primaryDefinitions || PRIMARY;
-  out.push(mdTable(['metric', ...Object.keys(sum.pairs).map(S)], defs.map((def) => [def.label, ...Object.values(sum.pairs).map((p) => { const x = p.primary.find((q) => q.id === def.id); if (!x) return '—'; const d = Number.isFinite(x.deltaPct) ? ` ${x.deltaPct >= 0 ? '+' : ''}${x.deltaPct.toFixed(2)} %` : x.rule === 'envelope' ? ` ${x.var ?? '<'} vs ${x.ref ?? '<'}` : x.rule === 'rate' && Number.isFinite(x.var) ? ` ${(100 * x.var).toFixed(0)} vs ${(100 * x.ref).toFixed(0)} %` : ''; return `${VERDICT_MARK[x.verdict] || x.verdict}${d}`; })])), '');
+  out.push(mdTable(['metric', ...Object.keys(sum.pairs).map(S)], defs.map((def) => [def.label, ...Object.values(sum.pairs).map((p) => { const x = p.primary.find((q) => q.id === def.id); if (!x) return '—'; const d = Number.isFinite(x.deltaPct) ? ` ${x.deltaPct >= 0 ? '+' : ''}${x.deltaPct.toFixed(2)} %` : x.rule === 'envelope' ? (x.complete === false ? ' (incomplete)' : ` ${x.var ?? '<'} vs ${x.ref ?? '<'}`) : x.rule === 'rate' && Number.isFinite(x.var) ? ` ${(100 * x.var).toFixed(0)} vs ${(100 * x.ref).toFixed(0)} %` : ''; return `${VERDICT_MARK[x.verdict] || x.verdict}${d}`; })])), '');
   for (const [v, p] of Object.entries(sum.pairs)) {
     out.push(`### ${S(v)} vs ${S(sum.ref)}`, '');
     out.push(mdTable(['metric', 'ref', 'variant', 'Δ', 'verdict', 'basis'], p.primary.map((x) => [x.label, x.unit === '' && Number.isFinite(x.ref) ? `${(100 * x.ref).toFixed(0)} %` : fmt(x.ref, x.unit === 'Wh/km' ? 3 : 1), x.unit === '' && Number.isFinite(x.var) ? `${(100 * x.var).toFixed(0)} %` : fmt(x.var, x.unit === 'Wh/km' ? 3 : 1), Number.isFinite(x.deltaPct) ? `${x.deltaPct >= 0 ? '+' : ''}${x.deltaPct.toFixed(2)} %` : '—', x.verdict, `${x.source}; ${x.text}`])), '');

@@ -10,9 +10,12 @@
 // re-sizing → structure.wingFactor, tube walls, harness routing → harness mass), the one-at-a-time perturbations
 // (±20 % per material class, ±50 % servo stiffness, ±50 % D-box GJ), the BOM / part graph and the fixed rubric with
 // its 22 weight perturbations, and a fixed-point check with the proposed hooks applied.
-// Hinge moments (LC6, sim side): --campaign F reads every run with servoLoads from a campaign results JSON (the
-// 99.9th percentile over all flown runs, PLAN §5.1); otherwise one calm transition-test flight per primary design
-// (--flights re-flies them; by default the flights stored in the previous structures.json are reused).
+// Hinge moments (LC6, sim side): --campaign F reads every run with servoLoads from a campaign results JSON: the deciding
+// basis is the 99.9th percentile over all flown runs (PLAN §5.1, D4 item 11: group S kept); the basis without group S
+// is carried beside it for information (post-hoc), and both are checked against the hinge-referred and the bare rated
+// torque (D4 item 10). It also compares the flown loads with the limit cases (scripts/placement-flown-loads.js). The
+// pre-campaign calm transition flights of the previous structures.json are kept for comparison. Without --campaign:
+// one calm transition-test flight per primary design (--flights re-flies them; by default the stored ones are reused).
 // Writes docs/placement-study/structures.json and structures.md. Cost ≈ 1 s per design + ≈ 20 s per flight.
 
 import fs from 'node:fs';
@@ -27,7 +30,7 @@ import {
   structuresInputs, analyzeStructures, harnessHook, buildBOM, rubricProxies, scoreRubric, rubricWeightSensitivity, landingFactor, tubeSection,
 } from '../src/analysis/structures.js';
 import { provenance, provenanceLine } from './validate.js';
-import { readResults, campaignHingeSamples, EXCLUDED_GROUPS } from './placement-flown-loads.js';
+import { readResults, campaignHingeSamples, campaignHingeBases, analyzeFlownLoads, EXCLUDED_GROUPS } from './placement-flown-loads.js';
 import { svgDoc, niceTicks } from './campaign-report.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,22 +66,26 @@ for (const id of IDS) {
 log(`inputs for ${IDS.length} designs`);
 
 // ---------------------------------------------------------------------------------------------- hinge moments (sim side)
-let hingeSource, hingeFlights = {};
-const hingeSim = {};
+let hingeSource, hingeFlights = {}, hingeBasis = null, campaignRecords = null;
+const hingeSim = {}, hingeSimInfo = {};
 function flyHinge(id) {
   const m = buildVehicle(getPreset(`tilt-2p2@${id}`));
   const ts = Date.now();
   const { summary } = runMission(m, { env: { tempC: 15, wind: { meanSpeed: 0, meanDirDeg: 0, turbulence: 'none', gusts: [] } }, missionType: 'transition-test', maxTime: 300 });
   return { wallS: (Date.now() - ts) / 1000, simTime: summary.simTime, finished: summary.finished, crashed: summary.crashed, status: summary.resultStatus?.status ?? null, servoLoads: summary.servoLoads || [] };
 }
-if (arg('--campaign')) {
-  // the campaign results (results.jsonl lines: resultLine, metrics.servoLoads; or cache records); the sensitivity group S
-  // is left out (model-form runs; scripts/placement-flown-loads.js EXCLUDED_GROUPS). Fallback for other JSON layouts:
-  // every object carrying servoLoads and a design id.
+const FLOWN = !!arg('--campaign');
+if (FLOWN) {
+  // the campaign results (results.jsonl lines: resultLine, metrics.servoLoads; or cache records). PLAN D4 item 11: the
+  // deciding basis keeps every flown run (§5.1 "over all flown runs", group S included); the basis without group S
+  // (scripts/placement-flown-loads.js EXCLUDED_GROUPS) is post-hoc and carried for information. Fallback for other
+  // JSON layouts: every object carrying servoLoads and a design id (one basis).
   const recs = readResults(arg('--campaign'));
-  const cs = campaignHingeSamples(recs, IDS);
-  for (const [id, v] of Object.entries(cs.samples)) hingeSim[id] = v;
-  if (!cs.runs) {
+  campaignRecords = recs;
+  const hb = campaignHingeBases(recs, IDS);
+  for (const [id, v] of Object.entries(hb.deciding.samples)) hingeSim[id] = v;
+  for (const [id, v] of Object.entries(hb.info.samples)) hingeSimInfo[id] = v;
+  if (!hb.deciding.runs) {
     let j = null;
     try { j = JSON.parse(fs.readFileSync(arg('--campaign'), 'utf8')); } catch { j = recs; }
     const walk = (o, design) => {
@@ -93,7 +100,10 @@ if (arg('--campaign')) {
     };
     walk(j, null);
   }
-  hingeSource = `campaign file ${path.relative(ROOT, arg('--campaign'))}: 99.9th percentile of the per-run peak hinge moment over all flown runs${cs.runs ? ` (${cs.runs} runs; sensitivity group ${EXCLUDED_GROUPS.join(', ')} excluded, ${cs.excludedRuns} runs)` : ''}`;
+  hingeBasis = { deciding: { runs: hb.deciding.runs, groups: 'all flown runs (group S kept)', rule: 'PLAN §5.1 LC6, D4 item 11 (deciding)' }, info: { runs: hb.info.runs, excludedGroups: [...EXCLUDED_GROUPS], excludedRuns: hb.info.excludedRuns, rule: 'D4 item 11 (post-hoc, information)' } };
+  hingeSource = `campaign file ${path.relative(ROOT, arg('--campaign'))}: 99.9th percentile of the per-run peak hinge moment over all flown runs${hb.deciding.runs ? ` (${hb.deciding.runs} runs, group ${EXCLUDED_GROUPS.join(', ')} kept: deciding, PLAN §5.1 / D4 item 11; information basis without group ${EXCLUDED_GROUPS.join(', ')}: ${hb.info.runs} runs, post-hoc)` : ''}`;
+  // the pre-campaign calm transition flights stay in structures.json for comparison (not re-flown)
+  if (prev?.hingeFlights) hingeFlights = prev.hingeFlights;
 } else {
   const file = arg('--flights-file');
   if (file) hingeFlights = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -104,13 +114,17 @@ if (arg('--campaign')) {
   }
   hingeSource = 'PRELIMINARY: one calm transition-test flight per primary design (takeoff, hover, front transition, cruise, back transition, landing); replaced by the 99.9th percentile over the study campaign (--campaign)';
 }
+// [flown] marks every report item the campaign data change (structures.md §0.4 lists them)
+const FL = FLOWN ? ' **[flown]**' : '', FLB = FLOWN ? ' [flown]' : '';   // FLB inside bold text
+const preFlight = (id, name) => { const q = (hingeFlights[id]?.servoLoads || []).find((s) => s.name === name); return q && Number.isFinite(q.peakHingeNm) ? Math.abs(q.peakHingeNm) : null; };
 
 // ---------------------------------------------------------------------------------------------- analysis
 // a sensitivity design without its own flights uses its primary design's sim hinge moments
 const hs = (id) => hingeSim[id] || hingeSim[PLACEMENTS[id]?.of] || [];
+const hsInfo = (id) => hingeSimInfo[id] || hingeSimInfo[PLACEMENTS[id]?.of] || [];
 const res = {};
-res.ref = analyzeStructures(models.ref, inputs.ref, { hingeSim: hs('ref') });
-for (const id of IDS) if (id !== 'ref') res[id] = analyzeStructures(models[id], inputs[id], { ref: res.ref, hingeSim: hs(id) });
+res.ref = analyzeStructures(models.ref, inputs.ref, { hingeSim: hs('ref'), hingeSimInfo: hsInfo('ref') });
+for (const id of IDS) if (id !== 'ref') res[id] = analyzeStructures(models[id], inputs[id], { ref: res.ref, hingeSim: hs(id), hingeSimInfo: hsInfo(id) });
 log('nominal analysis done');
 
 // ---------------------------------------------------------------------------------------------- perturbations
@@ -248,8 +262,15 @@ for (const id of PRIMARY) {
   const servos = r.hinge.filter((h) => { if (seen.has(h.servoName)) return false; seen.add(h.servoName); return true; }).map((h) => {
     const rated = servoRated(id, h.servoName), eff = h.stallNm / rated;
     const need = (M) => (M != null ? (FACTORS.fos * M) / eff : null);
+    const needR = (M) => (M != null ? FACTORS.fos * M : null);
     return { servo: h.servoName, shared: h.shared, ratedNm: rated, stallNm: h.stallNm, simPeakNm: h.simPeakNm, simRuns: h.simRuns, analyticNm: h.analyticServoNm, planNm: h.analyticServoPlanNm,
-      simMoS: h.simMoS, analyticMoS: h.analyticMoS, planMoS: h.analyticPlanMoS, ratedNeededSim: need(h.simPeakNm), ratedNeededAnalytic: need(h.analyticServoNm), ratedNeededPlan: need(h.analyticServoPlanNm) };
+      simMoS: h.simMoS, analyticMoS: h.analyticMoS, planMoS: h.analyticPlanMoS, ratedNeededSim: need(h.simPeakNm), ratedNeededAnalytic: need(h.analyticServoNm), ratedNeededPlan: need(h.analyticServoPlanNm),
+      // e11-3 (D4 items 10–11): the sim MoS against the bare rated torque, the information basis (without group S) on both
+      // torques, the rated torque each needs (to pass against the hinge-referred / against the rated torque), the verdict
+      simMoSRated: h.simMoSRated ?? null, simPeakInfoNm: h.simPeakInfoNm ?? null, simRunsInfo: h.simRunsInfo ?? 0, simMoSInfo: h.simMoSInfo ?? null, simMoSInfoRated: h.simMoSInfoRated ?? null,
+      ratedNeededSimRated: needR(h.simPeakNm), ratedNeededSimInfo: need(h.simPeakInfoNm), ratedNeededSimInfoRated: needR(h.simPeakInfoNm),
+      preCampaignSimNm: FLOWN ? preFlight(id, h.servoName) : h.simPeakNm,
+      biggerServo: { deciding: { hingeReferred: h.simMoS != null ? h.simMoS < 0 : null, rated: h.simMoSRated != null ? h.simMoSRated < 0 : null }, info: { hingeReferred: h.simMoSInfo != null ? h.simMoSInfo < 0 : null, rated: h.simMoSInfoRated != null ? h.simMoSInfoRated < 0 : null } } };
   });
   const whirl = r.whirl.filter((w) => !w.rotor.endsWith('-L')).map((w) => ({ rotor: w.rotor, Vwf: w.Vwf, VD: w.VD, ratio15: w.Vwf / (1.5 * w.VD), flagAbs: w.flagAbs, flagRel: w.flagRel, VwfServo: w.VwfServo }));
   decision[id] = {
@@ -327,8 +348,35 @@ const openRisks = {};
   }
   // (e) tilt-servo sizing for the hinge moments (FoS 1.5): rated stall torque needed under each hinge-moment basis
   openRisks.servoSizing = Object.fromEntries(PRIMARY.map((id) => [id, decision[id].servos]));
+  // (f) [flown] cross-shaft wind-up and torsion with the flown hinge moment of the shared servo (information): the
+  //     campaign logs only the servo's sum over both pods, not the differential moment the E5 check uses, so the bound
+  //     puts the whole flown 99.9th percentile on one shaft half
+  if (FLOWN && openRisks.crossShaft && decision['collective-shaft']) {
+    const c = openRisks.crossShaft, sv = decision['collective-shaft'].servos[0], sec = tubeSection(c.built.D, c.built.wall), Gs = MATERIALS.rollWrapped.G, half = c.span / 2;
+    const at = (M) => (M != null ? { MNm: M, windupDeg: (M * half) / (Gs * sec.J) / DEG, torsionMoS: MATERIALS.rollWrapped.tau / (FACTORS.fos * FACTORS.fitting * M * sec.ro / sec.J) - 1 } : null);
+    c.flownBound = { basis: 'whole flown 99.9th-percentile servo moment (sum over both pods) on one shaft half: an upper bound of the differential moment, information', info: at(sv.simPeakInfoNm), deciding: at(sv.simPeakNm), analytic: at(c.MdiffNm), limitDeg: ASSUMPTIONS.windupMaxDeg };
+  }
 }
 log('decision rule and open risks done');
+
+// ---------------------------------------------------------------------------------------------- [flown] loads vs limit cases
+// PLAN §5.1 defines LC1–LC5 analytically (LC3 at the 1.5 m/s SKY3-020 sink rate; V_D from V_max,level) and LC6 from the
+// flown hinge moments; the flown load factors, touchdowns, gusts and rotor speeds are compared with them for information
+// (scripts/placement-flown-loads.js, same functions as results/flown-loads.md)
+let flownLoads = null;
+if (FLOWN && campaignRecords) {
+  const Smin = { version: STRUCTURES_VERSION, hingeSource, hingeFlights, decision, openRisks, designs: Object.fromEntries(IDS.map((id) => [id, { inputs: inputs[id], result: res[id] }])) };
+  const FLR = analyzeFlownLoads(campaignRecords, Smin, { source: path.relative(ROOT, arg('--campaign')) });
+  flownLoads = { source: FLR.source, coverage: FLR.coverage, designs: Object.fromEntries(Object.entries(FLR.designs).filter(([id]) => PRIMARY.includes(id)).map(([id, d]) => [id, {
+    runs: d.runs, crashed: d.crashed, servoVerdict: d.servoVerdict,
+    hinge: d.hinge.map((h) => ({ servo: h.servo, deciding: { q999Nm: h.deciding.q999Nm, runs: h.deciding.runs, drivers: h.deciding.drivers.slice(0, 2) }, info: { q999Nm: h.info.q999Nm, runs: h.info.runs, medianNm: h.all.median, maxNm: h.all.max, q99Nm: h.all.q99, drivers: h.info.drivers.slice(0, 2) } })),
+    loadFactor: { n1: d.loadFactor.n1, n2: d.loadFactor.n2, n2Ult: d.loadFactor.n2Ult, nGustC: d.loadFactor.nGustC, max: d.loadFactor.noCrash.max, q999: d.loadFactor.noCrash.q999, maxOverN2: d.loadFactor.maxOverN2, runsAboveN2: d.loadFactor.runsAboveN2, runsAboveN2Ult: d.loadFactor.runsAboveN2Ult, worst: d.loadFactor.worst, capacity: d.loadFactor.capacity },
+    touchdown: { sinkQ999: d.touchdown.sinkRate.q999, sinkMax: d.touchdown.sinkRate.max, nAtMax: d.touchdown.nAtMax, nL: d.touchdown.nL, vUlt: d.touchdown.vUlt, runsAboveVDesign: d.touchdown.runsAboveVDesign, runsAboveVUlt: d.touchdown.runsAboveVUlt, aboveVDesign: d.touchdown.aboveVDesign, capacity: d.touchdown.capacity },
+    gusts: Object.fromEntries(Object.entries(d.gusts).map(([g, q]) => [g, { runs: q.runs, max: q.loadFactor.max, overNGustC: q.overNGustC }])),
+    strikeMoment: d.strikeMoment, tilt: d.tilt, cruise: d.cruise, hoverPower: d.rotorSpeeds.hoverPower, rpmLoggedPerPhase: d.rotorSpeeds.loggedPerPhase,
+  }])) };
+  log('flown loads compared with the limit cases');
+}
 
 // ---------------------------------------------------------------------------------------------- JSON
 const prov = provenance({ structuresVersion: STRUCTURES_VERSION, designs: IDS, hingeSource }, { entries: ['scripts/structures.js'] });
@@ -336,7 +384,7 @@ const slim = (r) => ({ ...r, wing: { ...r.wing, stations: r.wing.stations.filter
 const out = {
   label: STRUCTURES_LABEL, version: STRUCTURES_VERSION, generated: new Date().toISOString(), provenance: prov,
   method: { materials: MATERIALS, factors: FACTORS, loads: { ...LOADS, nL: landingFactor() }, assumptions: ASSUMPTIONS, rubric: RUBRIC, prices: PRICES, assemblyTimes: ASSEMBLY_TIMES, mustMeasure: MUST_MEASURE },
-  hingeSource, hingeFlights, hooks, fixedPoint, decision, openRisks,
+  hingeSource, hingeBasis, hingeFlights, flownLoads, hooks, fixedPoint, decision, openRisks,
   designs: Object.fromEntries(IDS.map((id) => [id, { inputs: inputs[id], result: slim(res[id]), bom: boms[id].items, proxies: proxies[id], rubric: scored[id] }])),
   perturbations: { list: PERTS.map(({ key, group, perturb }) => ({ key, group, perturb })), metrics: pert, ordering },
   rubricWeightSensitivity: wsens,
@@ -353,6 +401,15 @@ if (!has('--no-write')) {
 }
 
 // ---------------------------------------------------------------------------------------------- markdown
+// [flown] Deciding-basis class per design (reporting only, no rule): 'same' = deciding 99.9th percentile within 0.5 % of the
+// basis without group S on every servo; 'near' = set by group S but at most 2 x the largest peak without S; 'far' = more than
+// 2 x it on some servo (the E10 swirl-on model form, structures.md §8).
+function hingeClassOf(id) {
+  const hs = flownLoads?.designs?.[id]?.hinge || [];
+  if (!hs.length) return null;
+  if (hs.every((h) => Math.abs(h.deciding.q999Nm - h.info.q999Nm) <= 0.005 * h.info.q999Nm)) return 'same';
+  return hs.some((h) => h.deciding.q999Nm > 2 * h.info.maxNm) ? 'far' : 'near';
+}
 function renderMarkdown() {
   const f = (x, d = 2) => (x == null || !Number.isFinite(x) ? '—' : (+x).toFixed(d));
   const sgn = (x, d = 2) => (x == null || !Number.isFinite(x) ? '—' : Math.abs(x) < 0.5 * 10 ** -d ? (0).toFixed(d) : `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(d)}`);
@@ -364,9 +421,12 @@ function renderMarkdown() {
   const name = (id) => (id === 'ref' ? 'ref' : `\`${id}\``);
   const L = [];
   const R = res.ref;
+  const FD = () => flownLoads?.designs || {};
+  const hingeClass = hingeClassOf;
   L.push('# Placement study: E11 preliminary structures and manufacturability rubric', '');
   L.push(`> **${STRUCTURES_LABEL}.** Beam / thin-wall screening of the builder geometry with fixed materials and assumptions (PLAN.md §5). No number below clears the aircraft; §1 lists what must be measured and tested first.`, '');
-  L.push(`Generated by \`node scripts/structures.js\` (${new Date().toISOString().slice(0, 10)}, ${((Date.now() - t0) / 1000).toFixed(0)} s). ${provenanceLine(prov)}`, '');
+  L.push(`Generated by \`node scripts/structures.js${argv.length ? ` ${argv.join(' ')}` : ''}\` (${new Date().toISOString().slice(0, 10)}, ${((Date.now() - t0) / 1000).toFixed(0)} s). ${provenanceLine(prov)}`, '');
+  if (FLOWN) L.push(`> **Final flown data${FLB}.** This run reads the final campaign results (${hingeSource.split(':')[0].replace('campaign file ', '')}). The flown data change only the LC6 sim hinge side (the SKY3-003 servo check, PLAN D4 items 10–11) and add the comparison of the flown loads with the limit cases; every item they change is marked **[flown]** and listed in §0.4. Load cases LC1–LC5, the sizing, the §4.4 orderings, the flags and the rubric do not use flown data and are unchanged.`, '');
   L.push(`Designs: the 11 primary designs of PLAN §2.2 and the trim / E11 sensitivities (${PLACEMENT_SENSITIVITY_IDS.filter((x) => IDS.includes(x)).map((x) => `\`${x}\``).join(', ')}). Every design is the registry design (\`getPreset('tilt-2p2@<id>')\`, current best-estimate parameter set, frozen R-CG / R-TAIL, F7 clip). Machine-readable results: \`docs/placement-study/structures.json\`.`, '');
 
   // ---------------------------------------------------------------- 0 summary
@@ -390,8 +450,21 @@ function renderMarkdown() {
     const sv = PRIMARY.flatMap((id) => decision[id].servos), mm = (g) => { const v = sv.map(g).filter(Number.isFinite); return [Math.min(...v), Math.max(...v)]; };
     const [simLo] = mm((q) => q.simMoS), [plLo, plHi] = mm((q) => q.planMoS), [reLo, reHi] = mm((q) => q.analyticMoS), [prLo, prHi] = mm((q) => q.ratedNm / (FACTORS.fos * q.planNm) - 1);
     const single = sv.find((q) => !q.shared), shared = sv.find((q) => q.shared);
+    const listNeed = (b, k) => PRIMARY.filter((id) => decision[id].servos.some((q) => q.biggerServo?.[b]?.[k])).map(name).join(', ') || 'none';
+    const listPass = (b, k) => PRIMARY.filter((id) => decision[id].servos.every((q) => q.biggerServo?.[b]?.[k] === false)).map(name).join(', ') || 'none';
     const ratedFail = PRIMARY.filter((id) => decision[id].servos.some((q) => q.ratedNm / (FACTORS.fos * q.planNm) - 1 < 0)).map(name);
     const allNeg = sv.every((q) => q.planMoS < 0);
+    if (FLOWN) {
+      const dec = FD();
+      const byClass = (c) => PRIMARY.filter((id) => hingeClass(id) === c);
+      const cSame = byClass('same'), cNear = byClass('near'), cFar = byClass('far');
+      const podQ = (ids) => ids.flatMap((id) => decision[id].servos.filter((q) => !q.shared).map((q) => q.simPeakNm)).filter(Number.isFinite);
+      const sTop = (ids) => ids.flatMap((id) => (dec[id]?.hinge || []).map((h) => h.deciding.drivers.find((q) => q.group === 'S')).filter(Boolean));
+      const nearPk = sTop(cNear).map((q) => q.peakNm), farG = sTop(cFar).map((q) => q.maxLoadGStep).filter(Number.isFinite);
+      const farShared = cFar.flatMap((id) => decision[id].servos.filter((q) => q.shared).map((q) => q.simPeakNm));
+      const [dLo, dHi] = mm((q) => q.simMoS), [iLo, iHi] = mm((q) => q.simMoSInfo), [qLo, qHi] = mm((q) => q.simPeakInfoNm);
+      L.push(`- **Tilt-servo hinge moments (SKY3-003, FoS 1.5)${FLB}:** PLAN §5.1 LC6 with D4 items 10–11: the flown 99.9th percentile of the per-run peak hinge moment over all flown runs (deciding, group S kept), against the hinge-referred torque (rated × the linkage efficiency 0.9 of the sim servo model: ${f(single?.ratedNm)} → ${f(single?.stallNm)} N·m${shared ? `; ${f(shared.ratedNm)} → ${f(shared.stallNm)} N·m for the shared servo of \`collective-shaft\`` : ''}) and against the bare rated torque. **Deciding: a bigger tilt servo is needed for ${listNeed('deciding', 'hingeReferred')} against the hinge-referred torque (passes: ${listPass('deciding', 'hingeReferred')}; MoS ${sgn(dLo)} … ${sgn(dHi)}), and for ${listNeed('deciding', 'rated')} against the bare rated torque (passes: ${listPass('deciding', 'rated')}).** The deciding value has three origins (§8): for ${cSame.map(name).join(', ') || 'none'} it equals the value without group S (within 0.5 %); for ${cNear.map(name).join(', ') || 'none'} it is set by calm, fault-free swirl-on runs of group S whose peaks (${nearPk.length ? `${f(Math.min(...nearPk))}–${f(Math.max(...nearPk))} N·m` : '—'}) are of the same order as the largest peaks without S, so it sizes a servo (rated ${cNear.map((id) => f(Math.max(...decision[id].servos.map((q) => q.ratedNeededSim)))).join(', ')} N·m); for the other ${cFar.length} designs (${cFar.map(name).join(', ') || 'none'}) it is ${podQ(cFar).length ? `${f(Math.min(...podQ(cFar)))}–${f(Math.max(...podQ(cFar)))} N·m per pod` : '—'}${farShared.length ? ` (${farShared.map((v) => f(v)).join(', ')} N·m for the shared servo)` : ''}, more than twice the largest peak without S, set by calm, fault-free E10 swirl-on runs whose static hinge torque equals the peak and whose physics-step load factor reaches ${farG.length ? `${f(Math.min(...farG), 0)}–${f(Math.max(...farG), 0)} g` : '—'}: non-physical, and no servo size. Without group S (post-hoc, information) the 99.9th percentile is ${f(qLo)}–${f(qHi)} N·m (MoS ${sgn(iLo)} … ${sgn(iHi)}): a bigger servo is still needed for ${listNeed('info', 'hingeReferred')} against the hinge-referred torque and for ${listNeed('info', 'rated')} against the rated torque. The analytic LC6 sum stays the plan's comparison, not the SKY3-003 basis (D-E11-6, D4 item 10): with the 90°/s tilt-rate gyroscopic term it gives MoS ${sgn(plLo)} … ${sgn(plHi)} against the hinge-referred torque; the physically resolved hinge component gives ${sgn(reLo)} … ${sgn(reHi)} (§8).`);
+    } else
     L.push(`- **Tilt-servo hinge moments (SKY3-003, FoS 1.5):** PLAN §5.1 LC6 checks the flown hinge moment (the campaign 99.9th percentile of the sim servo loads)${hingeSource.startsWith('PRELIMINARY') ? '; until the campaign is in, the sim side is one calm transition per design' : ''}: minimum MoS ${sgn(simLo)} over the primary designs. The analytic LC6 sum is the plan's comparison, not the SKY3-003 basis (D-E11-6). With the 90°/s tilt-rate gyroscopic term it gives MoS ${sgn(plLo)} … ${sgn(plHi)} against the available hinge torque (rated torque × the linkage efficiency of the sim servo model: ${f(single?.ratedNm)} → ${f(single?.stallNm)} N·m${shared ? `; ${f(shared.ratedNm)} → ${f(shared.stallNm)} N·m for the shared servo of \`collective-shaft\`` : ''})${allNeg ? ', i.e. below FoS 1.5 for every primary design' : ''}; against the bare rated torque it gives ${sgn(prLo)} … ${sgn(prHi)} (below FoS 1.5: ${ratedFail.join(', ') || 'none'}). The physically resolved hinge component gives ${sgn(reLo)} … ${sgn(reHi)} (§8).`);
   }
   const rb = PRIMARY.filter((id) => id !== 'ref').map((id) => `${name(id)} ${f(scored[id].total, 1)} (${wsens.byDesign[id].verdict})`).join(', ');
@@ -400,15 +473,17 @@ function renderMarkdown() {
   // ---------------------------------------------------------------- 0.1 per-variant read-out (decision rule)
   L.push('## 0.1 Per-variant structural read-out (PLAN §4.4 structures rule, §5.5 summary)', '');
   L.push(`Decision rule (pre-registered, §4.4): a "better / worse" claim needs the ordering of the governing MoS (or frequency, or whirl speed) against the reference to hold under every one of the ${PERTS.length} one-at-a-time perturbations (±20 % per material class, ±50 % servo / hinge stiffness, ±50 % D-box GJ). The rule has no tolerance band: "equal" means the same value as the reference (the same member or mode governs with the same section), so there is no ordering; "|Δ| < 2 %" marks a robust or non-robust ordering that is small, for information only (a practical floor would be a deviation from §4.4). Flags are reported when the nominal value triggers them and marked "robust" only if they trigger at both ends of every perturbation. "As built" is before the F11 re-sizing; every member is then re-sized to MoS ≥ 0, so a negative as-built margin is a mass cost (last column), not a flight restriction. Tip deflection is the largest LC1 rotor-station deflection of a rotor-carrying member.`, '');
-  L.push(table(['design', 'governing member, LC (as built)', 'MoS as built → sized', 'governing MoS vs ref', 'tilt-arm MoS vs ref', 'max LC1 tip defl. mm (member) / ratio', 'disc misalign ° / wing twist °', 'tilt-arm f1 Hz vs ref', 'closest member mode to a pre-registered band', 'V_wf m/s (V_D; 1.5 V_D) vs ref', 'servo need (FoS 1.5): rated N·m, sim / resolved / plan sum (fitted)', 'added mass kg: wing Δref / tubes Δref (+ shaft)', 'flags (robustness)'],
+  L.push(table(['design', 'governing member, LC (as built)', 'MoS as built → sized', 'governing MoS vs ref', 'tilt-arm MoS vs ref', 'max LC1 tip defl. mm (member) / ratio', 'disc misalign ° / wing twist °', 'tilt-arm f1 Hz vs ref', 'closest member mode to a pre-registered band', 'V_wf m/s (V_D; 1.5 V_D) vs ref', FLOWN ? `servo need (FoS 1.5): rated N·m, sim all flown runs (deciding) / sim without S / resolved / plan sum (fitted)${FL}` : 'servo need (FoS 1.5): rated N·m, sim / resolved / plan sum (fitted)', 'added mass kg: wing Δref / tubes Δref (+ shaft)', 'flags (robustness)'],
     PRIMARY.map((id) => {
       const d = decision[id], o = d.ordering, c = d.closestMode, w = d.whirl.reduce((a, q) => (!a || q.Vwf < a.Vwf ? q : a), null), sv = d.servos[0];
       const fl = Object.entries(d.flags).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join('; ') || 'none';
       const cm = c ? `${c.member} ${c.kind} ${f(c.f, 1)} Hz: ${c.dist < 0 ? `**inside** (${(c.resonance || []).join(', ')})` : `${f(100 * c.dist, 1)} % outside`}` : '—';
-      return [name(id), `${d.governing}, ${d.governingLC}`, `${sgn(d.minMoSBuilt)} → ${sgn(d.minMoSSized)}`, o ? o.minMoS : '(reference)', o ? o.tiltArmMoS : '(reference)', `${f(d.maxTipDeflMm, 1)} (${d.maxTipDeflMember}) / ${f(d.maxDeflRatio)}`, `${f(d.maxMisalignDeg)} / ${f(d.tipTwistLC1Deg)}`, `${f(d.tiltArmF1, 1)}${o ? ` (${o.frontF1})` : ''}`, cm, `${f(w?.Vwf, 1)} (${f(d.VD, 1)}; ${f(1.5 * d.VD, 1)})${w?.flagAbs || w?.flagRel ? ' **flag**' : ''}${o ? ` ${o.Vwf}` : ''}`, sv ? `${f(sv.ratedNm)} fitted: ${f(sv.ratedNeededSim)} / ${f(sv.ratedNeededAnalytic)} / ${f(sv.ratedNeededPlan)}` : '—', `${sgn(d.addedMass.wingVsRefKg, 3)} / ${sgn(d.addedMass.tubesVsRefKg, 3)}${d.addedMass.shaftKg ? ` (+ ${f(d.addedMass.shaftKg, 3)})` : ''}`, fl];
+      return [name(id), `${d.governing}, ${d.governingLC}`, `${sgn(d.minMoSBuilt)} → ${sgn(d.minMoSSized)}`, o ? o.minMoS : '(reference)', o ? o.tiltArmMoS : '(reference)', `${f(d.maxTipDeflMm, 1)} (${d.maxTipDeflMember}) / ${f(d.maxDeflRatio)}`, `${f(d.maxMisalignDeg)} / ${f(d.tipTwistLC1Deg)}`, `${f(d.tiltArmF1, 1)}${o ? ` (${o.frontF1})` : ''}`, cm, `${f(w?.Vwf, 1)} (${f(d.VD, 1)}; ${f(1.5 * d.VD, 1)})${w?.flagAbs || w?.flagRel ? ' **flag**' : ''}${o ? ` ${o.Vwf}` : ''}`, sv ? (FLOWN ? `${f(sv.ratedNm)} fitted: ${f(Math.max(...d.servos.map((q) => q.ratedNeededSim)), d.servos.some((q) => q.ratedNeededSim >= 100) ? 0 : 2)} / ${f(Math.max(...d.servos.map((q) => q.ratedNeededSimInfo)))} / ${f(sv.ratedNeededAnalytic)} / ${f(sv.ratedNeededPlan)}` : `${f(sv.ratedNm)} fitted: ${f(sv.ratedNeededSim)} / ${f(sv.ratedNeededAnalytic)} / ${f(sv.ratedNeededPlan)}`) : '—', `${sgn(d.addedMass.wingVsRefKg, 3)} / ${sgn(d.addedMass.tubesVsRefKg, 3)}${d.addedMass.shaftKg ? ` (+ ${f(d.addedMass.shaftKg, 3)})` : ''}`, fl];
     })));
   L.push('');
-  L.push(`Servo need = FoS ${FACTORS.fos} × hinge moment / (efficiency × linkage) as a catalogue stall torque, for the sim peak (${hingeSource.startsWith('PRELIMINARY') ? 'one calm transition flight per design; the campaign 99.9th percentile replaces it' : 'campaign 99.9th percentile'}), the resolved analytic hinge moment and the plan's analytic sum (which adds the 90°/s tilt-rate gyroscopic term about the pod roll axis, §8). A shared servo (#10) carries both pods.`, '');
+  L.push(FLOWN
+    ? `Servo need${FL} = FoS ${FACTORS.fos} × hinge moment / (efficiency × linkage) as a catalogue rated (stall) torque, i.e. the rating at which the hinge-referred MoS is 0, for the flown 99.9th percentile over all flown runs (deciding, D4 item 11; the larger of the two pods), the same without group S (information), the resolved analytic hinge moment and the plan's analytic sum (which adds the 90°/s tilt-rate gyroscopic term about the pod roll axis, §8). Against the bare rated torque the need is 0.9 × these values. A shared servo (#10) carries both pods. The deciding values of ${PRIMARY.filter((id) => hingeClass(id) === 'far').length} of ${PRIMARY.length} designs come from the non-physical swirl-on runs (more than twice the largest peak without S, §8) and are not a servo size; the per-design verdict is in §0.2 (5).`
+    : `Servo need = FoS ${FACTORS.fos} × hinge moment / (efficiency × linkage) as a catalogue stall torque, for the sim peak (${hingeSource.startsWith('PRELIMINARY') ? 'one calm transition flight per design; the campaign 99.9th percentile replaces it' : 'campaign 99.9th percentile'}), the resolved analytic hinge moment and the plan's analytic sum (which adds the 90°/s tilt-rate gyroscopic term about the pod roll axis, §8). A shared servo (#10) carries both pods.`, '');
 
   L.push('![Structural margins per placement: governing MoS as built, tilt-arm f1 and whirl speed with the range over the 12 perturbations](figures/structures-margins.svg)', '');
 
@@ -423,6 +498,12 @@ function renderMarkdown() {
     L.push('');
     const gaps = PRIMARY.filter((id) => st[id]?.marginToContactDeg != null).map((id) => st[id].marginToContactDeg), cms = PRIMARY.filter((id) => st[id]?.closingMomentNm != null).map((id) => st[id].closingMomentNm);
     L.push(`Every design's margin to contact is ${f(Math.min(...gaps), 2)}–${f(Math.max(...gaps), 2)}°, and with the pre-registered servo holding stiffness (${ASSUMPTIONS.servoK} N·m/rad, no mechanical stop) a hinge moment of ${f(Math.min(...cms))}–${f(Math.max(...cms))} N·m closes it, the same order as the resolved analytic hinge moment (§8). This is a **common** risk, not a \`swap-pusher\` one: its ${f(s8?.marginToContactDeg, 2)}° lies between \`short-pods\` (${f(st['short-pods']?.marginToContactDeg, 2)}°) and the reference (${f(st.ref?.marginToContactDeg, 2)}°). Mitigation for every design: a mechanical tilt stop at the flown servo minimum and a bench measurement of the servo holding stiffness. CG fallback: the F2 closest-feasible CG is ${f(sp.cgShiftMm, 2)} mm aft of the reference station (${f(sp.cgPercentMAC, 2)} % vs ${f(sp.refCgPercentMAC, 2)} % MAC), static margin ${f(100 * sp.staticMargin, 1)} % (reference ${f(100 * sp.refStaticMargin, 1)} %). That equals moving the ${f(sp.batteryKg, 2)} kg battery ${f(sp.batteryShiftEquivMm, 1)} mm, inside any build CG tolerance, and has no structural consequence. Resolved: no action beyond weighing the built aircraft.`, '');
+    if (FLOWN) {
+      const rows = PRIMARY.flatMap((id) => Object.entries(FD()[id]?.strikeMoment?.byServo || {}).map(([nm, q]) => ({ id, nm, q, shared: decision[id].servos.find((v) => v.servo === nm)?.shared, med: FD()[id].hinge.find((h) => h.servo === nm)?.info.medianNm }))).filter((r) => r.q.runs);
+      const pod = rows.filter((r) => !r.shared), pc = (r, k) => r.q[k] / r.q.runs;
+      const cs = rows.find((r) => r.shared);
+      L.push(`**Flown hinge moments against the closing moment${FLB}.** The flown per-run peak hinge moments without group S have a median of ${f(Math.min(...pod.map((r) => r.med)))}–${f(Math.max(...pod.map((r) => r.med)))} N·m and a 99.9th percentile of ${f(Math.min(...pod.map((r) => r.q.q999Nm)))}–${f(Math.max(...pod.map((r) => r.q.q999Nm)))} N·m per pod, against closing moments of ${f(Math.min(...cms))}–${f(Math.max(...cms))} N·m: ${f(100 * Math.min(...pod.map((r) => pc(r, 'aboveClosing'))), 0)}–${f(100 * Math.max(...pod.map((r) => pc(r, 'aboveClosing'))), 0)} % of the runs per servo reach a peak above the closing moment at the pre-registered stiffness, ${f(100 * Math.min(...pod.map((r) => pc(r, 'aboveClosingSoft'))), 0)}–${f(100 * Math.max(...pod.map((r) => pc(r, 'aboveClosingSoft'))), 0)} % at half of it (the highest share: ${name(pod.reduce((a, r) => (pc(r, 'aboveClosing') > pc(a, 'aboveClosing') ? r : a)).id)}, the smallest angular margin)${cs ? `; the shared servo of \`collective-shaft\` logs the sum over both pods (${f(100 * pc(cs, 'aboveClosing'), 0)} %, an overstatement per pod)` : ''}. The flown tilt minimum equals the clip in every run and no run went beyond contact, but that is no evidence here: the sim assembly is rigid and the servo step clamps the angle to its travel even when a load beyond stall back-drives it. The tilt angle at the moment of the peak is not logged, so this is a bound, not a strike count (results/flown-loads.md §4). **The flown moments strengthen the mitigation above:** with the pre-registered holding stiffness alone, the moments the servo holds in flight would close the margin to contact on every design, so the mechanical tilt stop at the flown servo minimum is required, and the bench holding stiffness decides how close the disc comes before the stop takes the load.`, '');
+    }
   }
   if (openRisks.crossShaft) {
     const c = openRisks.crossShaft, wp = c.windupByPerturbation;
@@ -430,6 +511,10 @@ function renderMarkdown() {
     L.push(table(['shaft', 'wind-up °', 'wind-up ° (G −20 %)', 'mass kg', 'fits fairing', 'K shaft half N·m/rad'], c.options.map((q) => [`Ø${f(1000 * q.D, 0)} × ${f(1000 * q.wall, 1)}`, f(q.windupDeg, 3), `${f(q.windupDegG08, 3)}${q.windupDegG08 > ASSUMPTIONS.windupMaxDeg ? ' (fail)' : ''}`, f(q.massKg, 3), q.fitsFairing ? 'yes' : 'no', f(q.kShaft, 0)])));
     L.push('');
     L.push(`No Ø16 shaft passes with G −20 % (even solid); Ø20 × 1.5 mm passes robustly and is lighter than the frozen Ø16 × 3, but needs a fairing about 23 mm thick (CdA grows). The study flies the frozen Ø16 × 3 (D2); for hardware the team should measure the shaft GJ and the crank / coupling backlash, or go to Ø20. **Whirl:** the shaft half is the softest spring (K shaft ${f(c.whirl.kShaft, 0)} vs arm ${f(c.whirl.kArm, 0)} and post ${f(c.whirl.kPost, 0)} N·m/rad), V_wf ${f(c.whirl.Vwf, 1)} m/s is below V_D ${f(c.whirl.VD, 1)} m/s itself (1.5 V_D ${f(1.5 * c.whirl.VD, 1)}). Clearing 1.5 V_D needs K ≥ ${f(c.whirl.Kneeded15VD, 0)} N·m/rad, i.e. a shaft half of ${c.whirl.kShaftNeeded ? `${f(c.whirl.kShaftNeeded, 0)} N·m/rad (GJ ≈ ${f(c.whirl.GJneeded, 0)} N·m², about ${f(c.whirl.GJneeded / (c.whirl.kShaft * c.span / 2), 1)} × the frozen shaft)` : 'more than the arm and post allow (not reachable by the shaft alone)'}. The flag is robust (§10). The antisymmetric pod mode twists the shaft without loading the shared servo, so the servo-in-series caveat does not soften that mode, but the symmetric mode goes through the servo as for every design.`, '');
+    if (FLOWN && c.flownBound) {
+      const b = c.flownBound;
+      L.push(`**Wind-up on the flown data${FLB}.** The campaign logs the shared servo's moment only as the sum over both pods (the differential moment that twists the shaft is not logged, nor are body rates), so the pre-registered E5 check keeps the analytic M_diff ${f(c.MdiffNm, 3)} N·m (${f(c.built.windupDeg, 3)}°, unchanged). Information bound (post-hoc, not the check): the whole flown 99.9th percentile without group S, ${f(b.info?.MNm)} N·m, on one shaft half would twist it ${f(b.info?.windupDeg)}° (limit ${b.limitDeg}°; torsion MoS ${sgn(b.info?.torsionMoS)} with FoS 1.5 and the fitting factor); the deciding basis, ${f(b.deciding?.MNm, 1)} N·m from a swirl-on run, would give ${f(b.deciding?.windupDeg, 0)}° (torsion MoS ${sgn(b.deciding?.torsionMoS)}), which is not physical. ${b.info?.windupDeg > b.limitDeg ? 'The bound exceeds the limit because it treats a common-mode moment as differential; it says only that the flown data cannot clear the wind-up check, which stays as measured-GJ-and-backlash work.' : 'Even this bound passes the limit.'}`, '');
+    }
   }
   if (openRisks.wingtipWhirl) {
     const w = openRisks.wingtipWhirl;
@@ -444,8 +529,44 @@ function renderMarkdown() {
     if (o20) L.push(`A Ø20 × 1.5 mm stub clears the band by only ${f(100 * o20.dist, 1)} % (a +20 % tube modulus moves it ≈ 9.5 % up, back inside) with LC5b MoS ${sgn(o20.mosLC5b)}; Ø20 × 1.0 clears it by ${f(100 * (t.options.find((q) => Math.abs(q.D - 0.020) < 1e-9 && Math.abs(q.wall - 0.001) < 1e-9)?.dist ?? NaN), 1)} % but fails LC5b.`, '');
     L.push('Softening the stub to clear the band costs LC5b margin (the hand load governs the stub); the practical route is to build it as drawn, tap-test the stub with motor and prop fitted, and detune (tip mass, or a Ø20 stub with a doubler at the clamp) only if the measured mode sits within ±15 % of the hover 1P. The lift rotors also spin down through every lower frequency in each transition (all designs); that crossing is brief and is not a flag.', '');
   }
+  if (FLOWN) {
+    const w = (id, k) => Math.min(...decision[id].servos.map((q) => q[k]).filter(Number.isFinite));
+    const wq = (id, k) => Math.max(...decision[id].servos.map((q) => q[k]).filter(Number.isFinite));
+    const yn = (v) => (v ? '**yes**' : 'no');
+    const big = (id, b, k) => decision[id].servos.some((q) => q.biggerServo?.[b]?.[k]);
+    L.push(`**(5) Hinge-moment margins (SKY3-003)${FLB}.** The SKY3-003 basis is now the flown 99.9th-percentile hinge moment (PLAN §5.1 LC6, D4 item 10) over all flown runs (deciding, D4 item 11; group S kept), checked with FoS 1.5 against the hinge-referred torque (rated × η 0.9) and the bare rated torque; the same without group S is post-hoc and for information. Worst servo of each design ("rated needed" = the catalogue rating at which the hinge-referred MoS is 0; × 0.9 for the bare rated torque):`, '');
+    L.push(table(['design', 'deciding 99.9th N·m (runs)', 'MoS hinge-ref. / rated', 'bigger servo: hinge-ref. / rated', 'set by (largest run)', 'without S 99.9th N·m (runs)', 'MoS hinge-ref. / rated', 'bigger servo: hinge-ref. / rated', 'rated needed N·m: deciding / without S', 'pre-campaign calm flight N·m'],
+      PRIMARY.map((id) => { const top = (FD()[id]?.hinge || []).map((h) => h.deciding.drivers[0]).filter(Boolean).reduce((a, q) => (!a || q.peakNm > a.peakNm ? q : a), null); const rn = wq(id, 'ratedNeededSim'); return [name(id), `${f(wq(id, 'simPeakNm'))} (${decision[id].servos[0].simRuns})`, `${sgn(w(id, 'simMoS'))} / ${sgn(w(id, 'simMoSRated'))}`, `${yn(big(id, 'deciding', 'hingeReferred'))} / ${yn(big(id, 'deciding', 'rated'))}`, top ? `${top.group}, ${top.scenario}${top.status ? ` (${top.status})` : ''}` : '—', `${f(wq(id, 'simPeakInfoNm'))} (${decision[id].servos[0].simRunsInfo})`, `${sgn(w(id, 'simMoSInfo'))} / ${sgn(w(id, 'simMoSInfoRated'))}`, `${yn(big(id, 'info', 'hingeReferred'))} / ${yn(big(id, 'info', 'rated'))}`, `${f(rn, rn >= 100 ? 0 : 2)} / ${f(wq(id, 'ratedNeededSimInfo'))}`, f(wq(id, 'preCampaignSimNm'))]; })));
+    L.push('');
+    const need = (b, k) => PRIMARY.filter((id) => big(id, b, k)), pass = (b, k) => PRIMARY.filter((id) => !big(id, b, k));
+    const cls = (c) => PRIMARY.filter((id) => hingeClass(id) === c);
+    const phys = [...cls('same'), ...cls('near')], far = cls('far');
+    const sDrv = (id) => (FD()[id]?.hinge || []).map((h) => h.deciding.drivers.find((q) => q.group === 'S')).filter(Boolean);
+    L.push(`**Verdict (deciding basis).** A bigger tilt servo is needed for ${need('deciding', 'hingeReferred').map(name).join(', ') || 'none'} against the hinge-referred torque (passes: ${pass('deciding', 'hingeReferred').map(name).join(', ') || 'none'}), and for ${need('deciding', 'rated').map(name).join(', ') || 'none'} against the bare rated torque (passes: ${pass('deciding', 'rated').map(name).join(', ') || 'none'}). Where the deciding 99.9th percentile is a physical servo load, it is the same as without group S for ${cls('same').map(name).join(', ') || 'none'} (within 0.5 %), and set by swirl-on runs of group S of the same order as the largest peaks without S for ${cls('near').map(name).join(', ') || 'none'} (${cls('near').flatMap((id) => sDrv(id).map((q) => f(q.peakNm))).join(' / ') || '—'} N·m against at most ${cls('near').map((id) => f(Math.max(...(FD()[id]?.hinge || []).map((h) => h.info.maxNm)))).join(', ')} N·m without S; calm, fault-free, physics-step load factor ${cls('near').flatMap((id) => sDrv(id).map((q) => f(q.maxLoadGStep, 1))).filter((v, k, a) => a.indexOf(v) === k).join(' / ')} g); the rating that covers it is ${phys.map((id) => `${name(id)} ${f(wq(id, 'ratedNeededSim'))} N·m`).join(', ') || '—'} (fitted ${f(servoRated('ref', decision.ref.servos[0].servo))} N·m). For the other ${far.length} designs (${far.map(name).join(', ') || 'none'}) the deciding value (${f(Math.min(...far.map((id) => wq(id, 'simPeakNm'))), 1)}–${f(Math.max(...far.map((id) => wq(id, 'simPeakNm'))), 0)} N·m) is more than twice the largest peak without S and is set by the swirl-on runs of group S, calm and fault-free flights whose static hinge torque equals the peak and whose physics-step load factor reaches ${f(Math.min(...far.flatMap((id) => sDrv(id).map((q) => q.maxLoadGStep)).filter(Number.isFinite)), 0)}–${f(Math.max(...far.flatMap((id) => sDrv(id).map((q) => q.maxLoadGStep)).filter(Number.isFinite)), 0)} g (§8): no servo covers it, and it measures the E10 swirl model form rather than the design.`, '');
+    L.push(`**Information basis (without group S, post-hoc).** A bigger servo is needed for ${need('info', 'hingeReferred').map(name).join(', ') || 'none'} against the hinge-referred torque (passes: ${pass('info', 'hingeReferred').map(name).join(', ') || 'none'}) and for ${need('info', 'rated').map(name).join(', ') || 'none'} against the rated torque (passes: ${pass('info', 'rated').map(name).join(', ') || 'none'}); a rating of ${f(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.filter((q) => !q.shared).map((q) => q.ratedNeededSimInfo))))} N·m per pod (${f(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.filter((q) => q.shared).map((q) => q.ratedNeededSimInfo))))} N·m for the #10 shared servo) covers every design on it. The largest peaks there come from motor-failure (G12) and tilt-jam (G14) runs, most of them crashed; without the crashed runs the 99.9th percentile is lower (results/flown-loads.md §1.2). The analytic plan sum is a comparison only (D4 item 10): MoS ${sgn(Math.min(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.planMoS))))} … ${sgn(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.planMoS))))} against the hinge-referred torque; the resolved hinge component ${sgn(Math.min(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.analyticMoS))))} … ${sgn(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.analyticMoS))))}; the flown 99.9th percentile without S is ${f(Math.min(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.simPeakInfoNm / q.analyticNm))))}–${f(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.simPeakInfoNm / q.analyticNm))))} × the resolved analytic moment. Still open: the servo holding stiffness (bench), and the choice of servo, which the deciding basis cannot size for most designs.`, '');
+  } else
   L.push(`**(5) Hinge-moment margins (SKY3-003).** The plan's analytic sum, a comparison bound and not the §5.1 basis (D-E11-6), falls below FoS 1.5 for every design against the available hinge torque (rated × linkage efficiency 0.9; §8, MoS ${sgn(Math.min(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.planMoS))))} … ${sgn(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.planMoS))))}); the resolved hinge component passes (MoS ${sgn(Math.min(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.analyticMoS))))} … ${sgn(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.map((q) => q.analyticMoS))))}); the sim side ${hingeSource.startsWith('PRELIMINARY') ? 'is one calm flight per design and is not yet the §5.1 basis' : 'is the campaign 99.9th percentile'}. A servo rated ≥ ${f(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.filter((q) => !q.shared).map((q) => q.ratedNeededPlan))))} N·m (single pod) and ≥ ${f(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.filter((q) => q.shared).map((q) => q.ratedNeededPlan))))} N·m (the #10 shared servo) covers even the plan sum; the fitted servos (${f(servoRated('ref', decision.ref.servos[0].servo))} N·m per pod, ${f(Math.max(...PRIMARY.flatMap((id) => decision[id].servos.filter((q) => q.shared).map((q) => q.ratedNm))))} N·m for the #10 shared servo) cover the resolved moment. Open until the campaign hinge moments are run through \`node scripts/structures.js --campaign docs/placement-study/campaign/results.jsonl\` (or \`scripts/placement-flown-loads.js\`) and the servo holding stiffness is measured.`, '');
   L.push('**(6) Landing-gear legs.** The skid-gear CdA of 0.0025 m² used by every design is a faired-leg budget (the drawn legs are ≈ 0.0121 m² unfaired; four bare 10 mm legs ≈ 0.005 m²). It cancels in the paired deltas, but the built aircraft needs leg fairings to meet it (a part to make and repair, counted under the gear in the BOM); the gear stubs themselves are not checked here (D-E11-11), only their reactions in LC3.', '');
+  if (FLOWN && flownLoads) {
+    const D = FD(), ids = PRIMARY.filter((id) => D[id]);
+    const lf = (id) => D[id].loadFactor, td = (id) => D[id].touchdown;
+    const over2 = ids.filter((id) => lf(id).runsAboveN2 > 0), rest = ids.filter((id) => !over2.includes(id));
+    const hard = ids.reduce((a, id) => a + td(id).runsAboveVDesign, 0), hardFF = ids.reduce((a, id) => a + td(id).aboveVDesign.faultFree, 0);
+    const byG = {}; for (const id of ids) for (const [g, n] of Object.entries(td(id).aboveVDesign.byGroup)) byG[g] = (byG[g] || 0) + n;
+    const capU3 = ids.filter((id) => td(id).capacity?.runsAboveUltCapacity > 0);
+    const vmaxId = ids.reduce((a, id) => (!a || td(id).sinkMax > td(a).sinkMax ? id : a), null);
+    const gC = (g) => ids.filter((id) => D[id].gusts[g]?.overNGustC > 1).length;
+    const hp = ids.map((id) => D[id].hoverPower?.rpmRatioEst).filter(Number.isFinite);
+    L.push(`**(7) Flown loads against the limit cases${FLB}.** PLAN §5.1 defines LC1–LC5 analytically (LC3 is pinned to the 1.5 m/s SKY3-020 sink rate; V_D = 1.25 V_max,level), and §5 has no rule that re-sizes a member from a flown load: the only flown-data case is LC6 (item 5). No member is re-sized, the F11 sizing, the §4.4 orderings and the flags stand, and the comparison below is information (as the flown requirement checks are, D4 item 6). Flown runs without group S, crashed runs left out; the as-built capacity scales the weakest member's MoS with n (all LC2 and LC3 loads are proportional to n; results/flown-loads.md §2).`, '');
+    L.push(table(['design', 'max flown n (no crash) ÷ LC2', 'weakest LC2 member as built: MoS at LC2 → at the flown max', 'touchdowns > 1.5 m/s: fault-free / faulted (max m/s)', 'weakest LC3 member as built: MoS at the max sink', 'G10 max n ÷ gust n at V_C', 'Ω_flown ÷ Ω_trim (hover power)'],
+      ids.map((id) => { const l = lf(id), t = td(id), c = l.capacity, c3 = t.capacity; return [name(id), `${f(l.max)} g ÷ ${f(l.n2)} = ${f(l.maxOverN2)}${l.runsAboveN2 ? ' **> LC2**' : ''}`, c ? `${c.member} ${sgn(c.mos)} → ${sgn(c.mosAtFlownMax)}` : '—', `${t.aboveVDesign.faultFree} / ${t.aboveVDesign.faulted} (${f(t.sinkMax)})`, c3 ? `${c3.member} ${c3.lc} ${sgn(c3.mosAtMax)}` : '—', f(D[id].gusts.G10?.overNGustC), f(D[id].hoverPower?.rpmRatioEst, 3)]; })));
+    L.push('');
+    L.push(`- **LC2 exceeded${FLB}:** ${over2.length ? over2.map((id) => { const l = lf(id), c = l.capacity; return `${name(id)}, ${f(l.max)} g = ${f(l.maxOverN2)} × LC2 in ${l.runsAboveN2} run (${l.worst?.group}, ${l.worst?.scenario}; status ${l.worst?.status}${l.worst?.quadChutes ? `, ${l.worst.quadChutes} quad-chute` : ''}, max attitude ${f(l.worst?.maxAttitudeDeg, 0)}°). It stays below the LC2 ultimate ${f(l.n2Ult)} g, i.e. a member sized to MoS 0 at LC2 (the F11 re-sizing) keeps ${pct(l.n2Ult / l.max - 1, 0)} reserve on its allowable; as built, the ${c?.member ?? '—'} (MoS ${sgn(c?.mos)} at LC2) reaches its allowable at ${f(c?.nUltCapacity)} g, so that run takes it to its allowable`; }).join('; ') : 'none'}. Every other design's maximum is ${f(Math.min(...rest.map((id) => lf(id).maxOverN2)))}–${f(Math.max(...rest.map((id) => lf(id).maxOverN2)))} × LC2. The phase and load path of the peak are not logged.`);
+    L.push(`- **Gust factor at V_C (an LC2 input):** exceeded in G10 (severe / moderate turbulence) by ${gC('G10')} of ${ids.length} designs, in G8 by ${gC('G8')}, in G9 by ${gC('G9')}; LC2 takes the larger V_D gust factor (n ${f(Math.min(...ids.map((id) => lf(id).n2)))}–${f(Math.max(...ids.map((id) => lf(id).n2)))}), which covers them except as stated above.`);
+    L.push(`- **LC3 (1.5 m/s touchdown) exceeded${FLB}:** ${hard} no-crash runs touched down faster (${hardFF} fault-free, ${hard - hardFF} with a fault; by group ${Object.entries(byG).sort().map(([g, n]) => `${g} ${n}`).join(', ')}), the fastest ${f(td(vmaxId).sinkMax)} m/s (${name(vmaxId)}). With the E11 static equivalent (s_eff ${LOADS.sEff} m) a sink above ${f(td(ids[0]).vUlt)} m/s exceeds the LC3 ultimate, and the weakest as-built LC3 / LC3b member reaches its allowable in at least one run of ${capU3.length} of ${ids.length} designs (${capU3.map(name).join(', ') || 'none'}). Every such run is a wind / gust / turbulence case beyond the hover envelope or a motor failure, outside the SKY3-020 design touchdown; the consequence is a hard-landing inspection rule for the built aircraft, not a re-size (the gear-contact load itself is not logged).`);
+    L.push(`- **V_D:** the G5 trim power curve still trims at its top grid speed (vMaxFw ${f(Math.max(...ids.map((id) => D[id].cruise.g5TrimVMaxFw ?? NaN)), 0)} m/s), so G5 does not bound V_max,level and E11 keeps the trim V_max (${f(Math.min(...ids.map((id) => D[id].cruise.vMaxLevelTrim)), 1)}–${f(Math.max(...ids.map((id) => D[id].cruise.vMaxLevelTrim)), 1)} m/s, V_D ${f(Math.min(...ids.map((id) => D[id].cruise.VD)), 1)}–${f(Math.max(...ids.map((id) => D[id].cruise.VD)), 1)} m/s); the campaign flew cruise up to ${f(Math.max(...ids.map((id) => D[id].cruise.maxCruiseSpeedFlown ?? NaN)), 1)} m/s. LC2 is unchanged.`);
+    L.push(`- **Rotor speeds and modes:** rpm per phase and body rates are not logged; the flown steady hover (calm, fault-free, nominal mass) draws the trim hover power (Ω_flown ÷ Ω_trim ${hp.length ? (f(Math.min(...hp), 3) === f(Math.max(...hp), 3) ? `${f(hp[0], 3)} for every design` : `${f(Math.min(...hp), 3)}–${f(Math.max(...hp), 3)}`) : '—'}), so the hover end of the trim rpm bands holds and the mode placement against 1P / 2P (§6) and its flags are unchanged. The tilt range flown stays inside the contact angle by construction (item 1).`, '');
+  }
 
   // ---------------------------------------------------------------- 0.3 design-specific measurements
   L.push('## 0.3 What must be measured on the real aircraft, by design', '');
@@ -465,6 +586,21 @@ function renderMarkdown() {
   };
   L.push(table(['design', 'design-specific measurement'], PRIMARY.map((id) => [name(id), mm[id] || '—'])));
   L.push('');
+  if (FLOWN) {
+    L.push('## 0.4 Changes on the final flown data', '');
+    L.push(`This run reads the final campaign results (${hingeBasis?.deciding?.runs ?? '—'} flown runs with servo loads in the deciding basis, ${hingeBasis?.info?.runs ?? '—'} without group S). What the flown data change, each marked **[flown]** where it appears; everything else is as in the pre-flight E11 run (same inputs, same sections, same flags):`, '');
+    const chg = [
+      ['§0, §0.1, §0.2 (5), §3 LC6, §4, §8, §10', `LC6 sim hinge moment: from one calm transition flight per design to the flown 99.9th percentile over all flown runs (deciding, D4 item 11), with the basis without group S beside it (post-hoc, information); MoS against the hinge-referred and the bare rated torque (D4 item 10). SKY3-003 servo verdict: a bigger servo is needed for ${PRIMARY.filter((id) => decision[id].servos.some((q) => q.biggerServo?.deciding?.hingeReferred)).length} of ${PRIMARY.length} designs against the hinge-referred torque and ${PRIMARY.filter((id) => decision[id].servos.some((q) => q.biggerServo?.deciding?.rated)).length} against the rated torque (pre-flight: none on the one-flight sim value).`],
+      ['§0.2 (1)', 'tilt-strike risk: the flown hinge moments exceed the moment that closes the margin to contact through the pre-registered holding stiffness; the mechanical tilt stop becomes required (risk strengthened, not a §4.4 flag).'],
+      ['§0.2 (2)', 'cross-shaft wind-up: the check keeps the analytic M_diff (the flown data log only the shared servo\'s sum); an information bound on the flown moment is added.'],
+      ['§0.2 (7)', 'new: flown load factors, touchdowns, gusts, V_D and rotor speeds against the limit cases; no re-size (PLAN §5 has no such rule), information.'],
+      ['§8 figure', 'new figure figures/structures-hinge.svg (flown hinge moments against the servo).'],
+      ['D-E11-12, D-E11-19, §14', 'the LC6 sim-side record and the limitation text.'],
+      ['not changed', 'LC1–LC5, the sizing and wingFactor / tube hooks, member MoS, modes, whirl, deflections, the §4.4 orderings and flags, the rubric (no criterion uses flown data); summary.json fields read by the campaign aggregation (minMoSBuilt, governing, flags, rubric total).'],
+    ];
+    L.push(table(['where', 'change'], chg));
+    L.push('');
+  }
 
   // ---------------------------------------------------------------- 1 scope
   L.push('## 1. Scope, label and what must be measured (audit F27)', '');
@@ -493,7 +629,7 @@ function renderMarkdown() {
     ['LC3', 'touchdown 1.5 m/s', `n_L = 1 + v²/(2 g s_eff) = ${f(landingFactor())} on every mass, rotors idle, gear reactions at the leg attachments (rigid-plane share by the CG station); LC3b one side first: 1.25 × LC3 with a 5° roll component`],
     ['LC4', 'motor-out', 'hover: each rotor at zero in turn, the others at maximum static thrust (bound of the allocator\'s trimmed values, D-E11-7); cruise: one tilt rotor out, the other at maximum thrust, full rudder (fin force by thin-airfoil flap effectiveness at V_C)'],
     ['LC5', 'transport / handling', `LC5a 3 g on each transport piece held at its joint (boom pieces; outer wing panels with what stays on them); LC5b ${LOADS.handV} N vertical + ${LOADS.handLat} N lateral at each motor mount, one at a time, member cantilevered from its clamp, the wing cantilevered from the centreline (D-E11-8)`],
-    ['LC6', 'tilt hinge', `sim: per-run peak tilt-servo hinge moment (${hingeSource.startsWith('PRELIMINARY') ? 'one calm transition per design' : '99.9th percentile over the campaign'}); analytic: pod weight × n2 × pivot offset + H-force (${LOADS.hForceFrac} T_max) × offset + gyroscopic I_p Ω_max q + prop normal force (C_Nα ${LOADS.propCNalpha}/rad, α ${LOADS.cruiseAlphaDeg}°, V_C) × offset; checked against the servo rated torque with FoS 1.5 (SKY3-003), referred to the hinge through the modelled linkage (efficiency 0.9, ratio 1: 3.43 → 3.09 N·m)`],
+    ['LC6', `tilt hinge${FL}`, `sim: per-run peak tilt-servo hinge moment (${hingeSource.startsWith('PRELIMINARY') ? 'one calm transition per design' : '99.9th percentile over all flown runs, group S kept: deciding, D4 item 11; without group S for information'}); analytic (comparison, D4 item 10): pod weight × n2 × pivot offset + H-force (${LOADS.hForceFrac} T_max) × offset + gyroscopic I_p Ω_max q + prop normal force (C_Nα ${LOADS.propCNalpha}/rad, α ${LOADS.cruiseAlphaDeg}°, V_C) × offset; checked against the servo rated torque with FoS 1.5 (SKY3-003), referred to the hinge through the modelled linkage (efficiency 0.9, ratio 1: 3.43 → 3.09 N·m)${FLOWN ? ' and against the bare rated torque (D4 item 10)' : ''}`],
   ]));
   L.push('');
   L.push(table(['design', 'MTOW kg', 'W/S Pa', 'a /rad', 'V_max m/s', 'V_D m/s', 'n gust V_C', 'n gust V_D', '**n (LC2)**', 'n (LC1) = T/W full SOC', 'n_L'],
@@ -503,13 +639,13 @@ function renderMarkdown() {
   // ---------------------------------------------------------------- 4 per-design table
   L.push('## 4. Per-design structural table', '');
   L.push('"As built" = builder sections (Ø25 × 23 mm tubes; the wing with the reference-sized spar and joints). "Sized" = after the F11 re-sizing (spar caps, web, D-box skin and joints to MoS ≥ 0; tube walls in 0.5 mm steps). Frequencies are of the sized structure (as built in brackets). Deflection ratio = max of (tip deflection / 1 % of length) and (tip deflection / 25 % of the prop-to-structure clearance) under LC1; ≤ 1 passes.', '');
-  L.push(table(['design', 'governing (as built)', 'MoS as built', 'fails', 'MoS sized', 'defl. ratio', 'disc misalign °', 'wing tip twist LC1 °', 'tilt arm f1 Hz', 'tilt 1P / 2P band Hz', 'wing f bend / tors Hz', 'V_wf m/s (1.5 V_D)', 'hinge N·m sim / resolved analytic (available)', 'added mass kg (wing / tubes)'],
+  L.push(table(['design', 'governing (as built)', 'MoS as built', 'fails', 'MoS sized', 'defl. ratio', 'disc misalign °', 'wing tip twist LC1 °', 'tilt arm f1 Hz', 'tilt 1P / 2P band Hz', 'wing f bend / tors Hz', 'V_wf m/s (1.5 V_D)', FLOWN ? `hinge N·m sim deciding / sim without S / resolved analytic (available)${FL}` : 'hinge N·m sim / resolved analytic (available)', 'added mass kg (wing / tubes)'],
     IDS.map((id) => {
       const r = res[id], s = r.summary;
       const ti = models[id].rotors.findIndex((q) => q.tiltServo >= 0);
       const b = ti >= 0 ? [inputs[id].rpmHover[ti] / 60, inputs[id].rpmMax[ti] / 60] : null;
       const h = r.hinge[0];
-      return [name(id), `${s.governing}, ${s.governingLC}`, sgn(s.minMoSBuilt), fails(s), sgn(s.minMoSSized), f(s.maxDeflRatio), f(s.maxMisalignDeg), `${f(s.tipTwistLC1Deg)}${s.twistFlag ? ' **flag**' : ''}`, `${f(s.frontF1, 1)} (${f(s.frontF1Built, 1)})`, b ? `${f(b[0], 0)}–${f(b[1], 0)} / ${f(2 * b[0], 0)}–${f(2 * b[1], 0)}` : '—', `${f(r.wing.fBend, 1)} / ${f(r.wing.fTors, 1)}`, `${f(s.VwfMin, 0)} (${f(1.5 * r.conditions.VD, 0)})${s.whirlFlags ? ' **flag**' : ''}`, h ? `${f(h.simPeakNm)} / ${f(h.analyticServoNm)} (${f(h.stallNm)})` : '—', `${sgn(s.dWingKg, 3)} / ${sgn(s.dTubeKg, 3)}${r.shaft ? ` (+ shaft ${sgn(r.shaft.dMassKg, 3)})` : ''}`];
+      return [name(id), `${s.governing}, ${s.governingLC}`, sgn(s.minMoSBuilt), fails(s), sgn(s.minMoSSized), f(s.maxDeflRatio), f(s.maxMisalignDeg), `${f(s.tipTwistLC1Deg)}${s.twistFlag ? ' **flag**' : ''}`, `${f(s.frontF1, 1)} (${f(s.frontF1Built, 1)})`, b ? `${f(b[0], 0)}–${f(b[1], 0)} / ${f(2 * b[0], 0)}–${f(2 * b[1], 0)}` : '—', `${f(r.wing.fBend, 1)} / ${f(r.wing.fTors, 1)}`, `${f(s.VwfMin, 0)} (${f(1.5 * r.conditions.VD, 0)})${s.whirlFlags ? ' **flag**' : ''}`, h ? (FLOWN ? `${f(h.simPeakNm, h.simPeakNm >= 100 ? 0 : 2)} / ${f(h.simPeakInfoNm)} / ${f(h.analyticServoNm)} (${f(h.stallNm)})` : `${f(h.simPeakNm)} / ${f(h.analyticServoNm)} (${f(h.stallNm)})`) : '—', `${sgn(s.dWingKg, 3)} / ${sgn(s.dTubeKg, 3)}${r.shaft ? ` (+ shaft ${sgn(r.shaft.dMassKg, 3)})` : ''}`];
     })));
   L.push('');
   L.push('### 4.1 Members (right side; left mirrors it), primary designs', '');
@@ -564,11 +700,31 @@ function renderMarkdown() {
   L.push(`**Common caveat, every design (not used to rank):** with the tilt-servo + hinge holding stiffness in series (pre-registered ${ASSUMPTIONS.servoK} N·m/rad) every design falls to ${f(Math.min(...PRIMARY.map((id) => Math.min(...res[id].whirl.map((w) => w.VwfServo)))), 1)}–${f(Math.max(...PRIMARY.map((id) => Math.max(...res[id].whirl.map((w) => w.VwfServo)))), 1)} m/s (servo K ×0.5: ${f(sv(0.5), 1)}–${f(svHi(0.5), 1)} m/s; ×1.5: ${f(sv(1.5), 1)}–${f(svHi(1.5), 1)} m/s), far below 1.5 V_D: the servo dominates K. **The tilt-servo holding stiffness must be measured on the bench** before high-speed flight. The "wing torsion for every pod" column is an additional sensitivity (not in the fixed formula): it puts the wing D-box torsion in series for boom-mounted pods too, to show whether a #1 flag depends on leaving it out for the boom designs.`, '');
 
   // ---------------------------------------------------------------- 8 hinges
-  L.push('## 8. Tilt hinges (LC6) and SKY3-003', '');
+  L.push(`## 8. Tilt hinges (LC6) and SKY3-003${FL}`, '');
   L.push(`Sim side: ${hingeSource}. Analytic: weight = m_pod n2 g e; H = ${LOADS.hForceFrac} T_max e; gyro (plan) = I_p Ω_max (90°/s + 2 rad/s); gyro (hinge) = I_p Ω_max × 2 rad/s, the only part about the hinge axis (the tilt-rate precession acts about the pod's roll axis and loads the post and boom in torsion); aero = q_C A C_Nα α e. For the shared servo (#10) the common-mode terms of the two pods add and the body-rate gyro terms of the counter-rotating pods cancel at the servo (they wind up the shaft instead, §9). "Available" is the rated (catalogue stall) torque referred to the hinge through the linkage of the sim servo model (efficiency 0.9, ratio 1): 3.43 → 3.09 N·m, and 6.86 → 6.17 N·m for the #10 shared servo; the servo MoS here are taken against it. PLAN §5.1 says "servo rated torque"; against the bare rated torque the plan sum's MoS are about 0.10 higher (§0). The SKY3-003 basis is the sim column (§5.1); the analytic columns are the plan's comparison (D-E11-6).`, '');
-  L.push(table(['design', 'servo', 'e m', 'weight', 'H', 'gyro plan / hinge', 'aero', 'analytic servo N·m (plan sum)', 'sim peak N·m (runs)', 'available N·m (rated × η)', 'MoS sim', 'MoS analytic (plan)', 'post / pin MoS'],
-    IDS.flatMap((id) => { const seen = new Set(); return res[id].hinge.filter((h) => { if (seen.has(h.servoName)) return false; seen.add(h.servoName); return !h.servoName?.endsWith('-L'); }).map((h) => [name(id), h.servoName, f(h.e, 3), f(h.weight), f(h.hForce), `${f(h.gyroPlan)} / ${f(h.gyroHinge)}`, f(h.aero, 3), `${f(h.analyticServoNm)} (${f(h.analyticServoPlanNm)})`, `${f(h.simPeakNm, 3)} (${h.simRuns})`, f(h.stallNm), sgn(h.simMoS), `${sgn(h.analyticMoS)} (${sgn(h.analyticPlanMoS)})`, `${f(h.postMoS, 1)} / ${f(h.pinMoS, 1)}`]); })));
-  L.push('');
+  if (FLOWN) {
+    L.push(`**Flown hinge moments${FLB}** (both pods; a sensitivity design without flights of its own uses its primary design's${(() => { const own = IDS.filter((id) => !PRIMARY.includes(id) && hingeSim[id]?.length && !hingeSimInfo[id]?.length); return own.length ? `; ${own.map((id) => `${name(id)} has ${Math.round(hingeSim[id].length / new Set(hingeSim[id].map((q) => q.name)).size)} runs of its own, all in group S, so its deciding column is its own and its column without S is its primary design's`).join('; ')}` : ''; })()}; available = rated × η → hinge-referred). The deciding column is PLAN §5.1's "all flown runs" (D4 item 11); the column without group S is post-hoc, for information; the pre-campaign column is the calm transition flight the pre-flight E11 run used.`, '');
+    L.push(table(['design', 'servo', 'rated / available N·m', 'deciding 99.9th N·m (runs)', 'MoS hinge-ref. / rated', 'without S 99.9th N·m (runs)', 'MoS hinge-ref. / rated', 'analytic resolved (plan sum) N·m', 'MoS analytic (plan)', 'pre-campaign calm flight N·m', 'post / pin MoS'],
+      IDS.flatMap((id) => { const seen = new Set(); return res[id].hinge.filter((h) => { if (seen.has(h.servoName)) return false; seen.add(h.servoName); return true; }).map((h) => [name(id), `${h.servoName}${h.shared ? ' (shared)' : ''}`, `${f(h.ratedNm)} / ${f(h.stallNm)}`, `${f(h.simPeakNm, h.simPeakNm >= 100 ? 0 : 2)} (${h.simRuns})`, `${sgn(h.simMoS)} / ${sgn(h.simMoSRated)}`, `${f(h.simPeakInfoNm)} (${h.simRunsInfo})`, `${sgn(h.simMoSInfo)} / ${sgn(h.simMoSInfoRated)}`, `${f(h.analyticServoNm)} (${f(h.analyticServoPlanNm)})`, `${sgn(h.analyticMoS)} (${sgn(h.analyticPlanMoS)})`, f(preFlight(PLACEMENTS[id]?.of && !hingeFlights[id] ? PLACEMENTS[id].of : id, h.servoName), 3), `${f(h.postMoS, 1)} / ${f(h.pinMoS, 1)}`]); })));
+    L.push('');
+    L.push('![Flown tilt-servo hinge moments per placement against the servo torque with FoS 1.5](figures/structures-hinge.svg)', '');
+    const D = FD();
+    const farIds = PRIMARY.filter((id) => hingeClass(id) === 'far'), nearIds = PRIMARY.filter((id) => hingeClass(id) === 'near'), sameIds = PRIMARY.filter((id) => hingeClass(id) === 'same');
+    const topS = (ids) => ids.flatMap((id) => (D[id]?.hinge || []).map((h) => h.deciding.drivers[0]).filter((q) => q?.group === 'S'));
+    const swF = topS(farIds), swN = topS(nearIds), uniq = (a) => [...new Set(a)];
+    const rng = (a, d1, d2) => { if (!a.length) return '—'; const lo = f(Math.min(...a), d1), hi = f(Math.max(...a), d2); return lo === hi ? lo : `${lo}–${hi}`; };
+    L.push(`**What sets the deciding basis${FLB}.** With about 470 runs per servo the 99.9th percentile interpolates between the two largest per-run peaks. Three cases (largest run of each servo): (a) ${sameIds.map(name).join(', ') || 'none'}: the two largest runs are outside group S, so both bases give the same value (\`swap-pusher\` has no swirl-on runs; the swirl-on runs of \`tailboom-bars\` stay below its largest peaks). (b) ${nearIds.map(name).join(', ') || 'none'}: E10 swirl-on runs (${uniq(swN.map((q) => q.scenario)).join('; ') || '—'}), calm and fault-free, peak ${rng(swN.map((q) => q.peakNm), 2, 2)} N·m, status ${uniq(swN.map((q) => q.status)).join(' / ') || '—'}, physics-step load factor ${rng(swN.map((q) => q.maxLoadGStep), 1, 1)} g; the peak is of the same order as the largest peaks without S and nothing marks it as non-physical, so the deciding value stands as a servo load. (c) the other ${farIds.length} designs (${farIds.map(name).join(', ')}): E10 swirl-on runs (${uniq(swF.map((q) => q.scenario)).length} scenarios: ${uniq(swF.map((q) => q.scenario)).join('; ')}), calm and fault-free, with a static hinge torque equal to the peak (${rng(swF.map((q) => q.peakNm), 1, 0)} N·m), status ${uniq(swF.map((q) => q.status)).join(' / ')}, and a physics-step load factor of ${rng(swF.map((q) => q.maxLoadGStep), 0, 0)} g; the deciding value is more than twice the largest peak without S. These are the model form's numerical response, not a load the design sees. Without group S the largest peaks come from G12 motor-failure and G14 tilt-jam runs (mostly crashed), G9 hover gusts, G8 strong wind and G10 turbulence (results/flown-loads.md §1.1).`, '');
+  } else {
+    L.push(table(['design', 'servo', 'e m', 'weight', 'H', 'gyro plan / hinge', 'aero', 'analytic servo N·m (plan sum)', 'sim peak N·m (runs)', 'available N·m (rated × η)', 'MoS sim', 'MoS analytic (plan)', 'post / pin MoS'],
+      IDS.flatMap((id) => { const seen = new Set(); return res[id].hinge.filter((h) => { if (seen.has(h.servoName)) return false; seen.add(h.servoName); return !h.servoName?.endsWith('-L'); }).map((h) => [name(id), h.servoName, f(h.e, 3), f(h.weight), f(h.hForce), `${f(h.gyroPlan)} / ${f(h.gyroHinge)}`, f(h.aero, 3), `${f(h.analyticServoNm)} (${f(h.analyticServoPlanNm)})`, `${f(h.simPeakNm, 3)} (${h.simRuns})`, f(h.stallNm), sgn(h.simMoS), `${sgn(h.analyticMoS)} (${sgn(h.analyticPlanMoS)})`, `${f(h.postMoS, 1)} / ${f(h.pinMoS, 1)}`]); })));
+    L.push('');
+  }
+  if (FLOWN) {
+    L.push('**Analytic hinge terms (unchanged by the flown data; the plan\'s comparison):**', '');
+    L.push(table(['design', 'servo', 'e m', 'weight', 'H', 'gyro plan / hinge', 'aero', 'analytic servo N·m (plan sum)'],
+      IDS.flatMap((id) => { const seen = new Set(); return res[id].hinge.filter((h) => { if (seen.has(h.servoName)) return false; seen.add(h.servoName); return !h.servoName?.endsWith('-L'); }).map((h) => [name(id), h.servoName, f(h.e, 3), f(h.weight), f(h.hForce), `${f(h.gyroPlan)} / ${f(h.gyroHinge)}`, f(h.aero, 3), `${f(h.analyticServoNm)} (${f(h.analyticServoPlanNm)})`]); })));
+    L.push('');
+  }
 
   // ---------------------------------------------------------------- 9 shaft
   if (IDS.some((id) => res[id].shaft)) {
@@ -581,8 +737,8 @@ function renderMarkdown() {
 
   // ---------------------------------------------------------------- 10 robustness
   L.push('## 10. Structural robustness summary (§5.5) and perturbation orderings (§4.4)', '');
-  L.push(table(['design', 'min MoS as built (member, LC)', 'fails', 'resonance', 'coupling', 'whirl', 'max defl. ratio', 'boom / spar mass Δ kg', 'hinge vs rating (sim, analytic)', 'Σ m·L kg·m (LC3)'],
-    IDS.map((id) => { const s = res[id].summary, h = res[id].hinge[0]; return [name(id), `${sgn(s.minMoSBuilt)} (${s.governing}, ${s.governingLC})`, fails(s), s.resonanceFlags, s.couplingFlags, s.whirlFlags, f(s.maxDeflRatio), `${sgn(s.dTubeKg + (res[id].shaft?.dMassKg ?? 0), 3)} / ${sgn(s.dWingKg, 3)}`, h ? `${f(h.simPeakNm / h.stallNm)}, ${f(h.analyticServoNm / h.stallNm)}` : '—', f(s.sumML, 3)]; })));
+  L.push(table(['design', 'min MoS as built (member, LC)', 'fails', 'resonance', 'coupling', 'whirl', 'max defl. ratio', 'boom / spar mass Δ kg', FLOWN ? `hinge ÷ available (sim deciding, sim without S, analytic)${FL}` : 'hinge vs rating (sim, analytic)', 'Σ m·L kg·m (LC3)'],
+    IDS.map((id) => { const s = res[id].summary, h = res[id].hinge.reduce((a, q) => (!a || (q.simPeakNm ?? 0) > (a.simPeakNm ?? 0) ? q : a), null); return [name(id), `${sgn(s.minMoSBuilt)} (${s.governing}, ${s.governingLC})`, fails(s), s.resonanceFlags, s.couplingFlags, s.whirlFlags, f(s.maxDeflRatio), `${sgn(s.dTubeKg + (res[id].shaft?.dMassKg ?? 0), 3)} / ${sgn(s.dWingKg, 3)}`, h ? (FLOWN ? `${f(h.simPeakNm / h.stallNm, h.simPeakNm / h.stallNm >= 10 ? 0 : 2)}, ${f(h.simPeakInfoNm / h.stallNm)}, ${f(h.analyticServoNm / h.stallNm)}` : `${f(h.simPeakNm / h.stallNm)}, ${f(h.analyticServoNm / h.stallNm)}`) : '—', f(s.sumML, 3)]; })));
   L.push('');
   L.push(`Orderings against the reference under every one-at-a-time perturbation (${PERTS.map((p) => p.key).join(', ')}): "robust" when the sign of (design − ref) holds in all ${PERTS.length} ("equal": same value as the reference, no ordering; "|Δ| < 2 %": small, information only, PLAN §4.4 has no tolerance band). Flags are "robust" only if they trigger at both ends of every perturbation.`, '');
   L.push(table(['design', ...ORDER_METRICS.map(([, l]) => l), 'resonance flag', 'whirl flag', 'tip-twist flag', 'deflection / misalignment flag', 'shaft wind-up'],
@@ -670,13 +826,14 @@ function renderMarkdown() {
     ['D-E11-9', '#10 cross-shaft: the E5 shaft fails the E5 wind-up check; E11 sizes the smallest roll-wrapped shaft from a fixed OD catalogue (12 / 16 / 20 / 25 mm, wall in 0.5 mm steps) that passes. Freezing it changes the builder shaft (diameter / wall) and the fairing thickness: lead decision.'],
     ['D-E11-10', 'F11 tube-wall mass deltas need a registry hook (e.g. `hooks.tubeKg` / `tubeX`, a signed point mass at the member centroid); values in §2. The reference\'s own front booms need 1.5 mm walls under LC5b, so shorter-arm designs get a credit.'],
     ['D-E11-11', 'Modes are checked for the rotor-carrying members and the wing (§5.3 wording); gear stubs and the tail boom are not.'],
-    ['D-E11-12', `LC6 sim side, pre-campaign: ${hingeSource.startsWith('PRELIMINARY') ? 'one calm transition flight per primary design until the campaign\'s 99.9th percentile exists' : 'campaign file'}.`],
+    ['D-E11-12', FLOWN ? `LC6 sim side${FL}: the campaign 99.9th percentile over all flown runs (PLAN §5.1, deciding per D4 item 11); the pre-campaign calm transition flight per primary design is kept in structures.json (hingeFlights) for comparison only.` : `LC6 sim side, pre-campaign: ${hingeSource.startsWith('PRELIMINARY') ? 'one calm transition flight per primary design until the campaign\'s 99.9th percentile exists' : 'campaign file'}.`],
     ['D-E11-13', 'e11-2 (audit fix): the comparative whirl criterion V_wf < 0.75 V_wf,ref is now part of the module\'s flag and of summary.whirlFlags (e11-1 applied it only in the §7 table), and the perturbation check compares with the reference under the same perturbation. No nominal flag changes (every comparatively low design is also below 1.5 V_D).'],
     ['D-E11-14', 'e11-2 (pre-flight tooling, reporting only): modes are also compared with the transition and cruise trim rpm of every rotor (trim tools, no flown data, §6). Reported as information; the §5.3 resonance flag stays the pre-registered hover-to-maximum band.'],
     ['D-E11-15', 'e11-2 (audit fix): the robustness check also tracks the deflection / misalignment flag and the cross-shaft wind-up limit (§10); the cross-shaft LC1 download moment uses the simply supported arm R/2 (e11-1 used L/2 − 0.1 m, conservative ×3, never governing).'],
     ['D-E11-16', 'LC6 torque basis: §5.1 says "servo rated torque"; every hinge MoS and servo need here uses the rated (catalogue stall) torque referred to the hinge through the linkage of the sim servo model (efficiency 0.9, ratio 1: 3.43 → 3.09 N·m, 6.86 → 6.17 N·m for the #10 shared servo). Against the bare rated torque the MoS are about 0.10 higher; the plan-sum read-out changes from "below FoS 1.5 for every design" to "below FoS 1.5 for `short-pods` only" (§0).'],
     ['D-E11-17', 'Wing shear-web check: the web shear flow combines the largest |V| and the largest |T| at each station over all load cases, which need not be concurrent (conservative). It sets the as-built margin of `wide-booms` (web at y 0.55: −0.37; the concurrent LC5b pair gives about −0.31) and, through the re-sizing, a slightly heavier web; no verdict depends on it.'],
     ['D-E11-18', 'Review fix (§4.4 orderings): the report no longer treats |Δ| < 2 % as a tie, which §4.4 does not provide; an ordering is "robust" or "not robust" by the sign test alone, a value equal to the reference\'s has no ordering, and |Δ| < 2 % is marked for information only. If the lead wants a practical floor (as the performance tiers have), it needs a dated deviation.'],
+    ...(FLOWN ? [['D-E11-19', `e11-3${FL} (D4 items 10–11 implemented, no new rule): \`--campaign\` passes the deciding basis (all flown runs) as the LC6 sim moment and the basis without group S beside it (\`simPeakInfoNm\`, \`simMoSInfo\`); every servo MoS is given against the hinge-referred and the bare rated torque (\`simMoS\` / \`simMoSRated\`, \`simMoSInfo\` / \`simMoSInfoRated\`); summary adds \`hingeMinMoSRated\`, \`hingeMinMoSInfo\`, \`hingeMinMoSInfoRated\` and \`servoFails\`. The flown loads are compared with the limit cases for information (§0.2 (7)). The summary fields the campaign aggregation reads are unchanged.`]] : []),
   ];
   L.push(table(['id', 'choice / interpretation'], dev));
   L.push('');
@@ -686,7 +843,9 @@ function renderMarkdown() {
     'Independent hand checks (separate script, same inputs, closed-form formulas): the LC5b and LC1 clamp margins of every rotor-carrying member reproduce the module to the printed digits, f1 by the exact Euler–Bernoulli tip-mass solution agrees within 0.1 %, f_torsion within 1–3 % (linear-shape vs Rayleigh), the hinge sums and the whirl K / V_wf exactly.',
     'The wing EI uses the caps only (conservative for modes and deflection); GJ is the D-box only (the aft skin and foam core are ignored), so twist is conservative and the ±50 % GJ perturbation is reported.',
     'The whirl screen is the fixed comparative formula; the servo-in-series value (≈ 12 m/s) is a common risk that only a bench measurement and a real whirl analysis can retire.',
-    'Static load factors only (no dynamic response of the landing or gust); LC4 / LC6 analytic terms are bounds; the sim hinge moments are from a single calm transition until the campaign runs.',
+    FLOWN
+      ? `Static load factors only (no dynamic response of the landing or gust); LC4 / LC6 analytic terms are bounds. The sim hinge moments${FL} are the campaign's per-run peaks of a rigid sim assembly (no servo compliance or backlash); the deciding 99.9th percentile is set by the E10 swirl-on runs for most designs (§8), the shared servo of #10 logs only the sum over both pods, and rpm per phase, body rates and gear-contact loads are not logged, so the wind-up, the 2 rad/s body-rate term and the touchdown loads stay analytic.`
+      : 'Static load factors only (no dynamic response of the landing or gust); LC4 / LC6 analytic terms are bounds; the sim hinge moments are from a single calm transition until the campaign runs.',
     'The rubric proxies are fixed-rule counts; they rank designs relative to the reference, they do not estimate absolute build effort.',
   ]) L.push(`- ${s}`);
   L.push('');
@@ -750,6 +909,17 @@ function manufacturability() {
     label: STRUCTURES_LABEL, version: STRUCTURES_VERSION, generated: new Date().toISOString(), provenance: prov, source: 'scripts/structures.js (same run as structures.json)',
     rubric: RUBRIC, prices: PRICES, assemblyTimes: ASSEMBLY_TIMES, rule: 'verdict better / worse needs |Δ| ≥ 5 points and the same sign of Δ under all 22 one-at-a-time weight perturbations (×1.5, ×0.5, renormalised to 100); otherwise tie',
     perturbations: wsens.perturbations, designs, references: mfgReferences().map(([k, t]) => ({ key: k, citation: t })),
+    // [flown] what the final flown data change for manufacturing (the rubric uses no flown data and is unchanged)
+    flown: FLOWN && flownLoads ? {
+      source: flownLoads.source, rubricUnchanged: true,
+      biggerTiltServo: Object.fromEntries(['deciding', 'info'].map((bb) => [bb, Object.fromEntries(['hingeReferred', 'rated'].map((k) => [k, PRIMARY.filter((id) => decision[id].servos.some((q) => q.biggerServo?.[bb]?.[k]))]))])),
+      ratedNeededInfoNm: Object.fromEntries(PRIMARY.map((id) => [id, Math.max(...decision[id].servos.map((q) => q.ratedNeededSimInfo).filter(Number.isFinite))])),
+      ratedNeededDecidingNm: Object.fromEntries(PRIMARY.map((id) => [id, Math.max(...decision[id].servos.map((q) => q.ratedNeededSim).filter(Number.isFinite))])),
+      decidingClass: Object.fromEntries(PRIMARY.map((id) => [id, hingeClassOf(id)])),
+      tiltStopRequired: PRIMARY.filter((id) => Object.values(flownLoads.designs[id]?.strikeMoment?.byServo || {}).some((q) => q.aboveClosing > 0)),
+      hardTouchdowns: Object.fromEntries(PRIMARY.map((id) => [id, flownLoads.designs[id]?.touchdown?.aboveVDesign ?? null])),
+      runsBeyondContact: PRIMARY.reduce((a, id) => a + Object.values(flownLoads.designs[id]?.tilt || {}).reduce((b2, t) => b2 + (t.runsBeyondContact || 0), 0), 0),
+    } : null,
   };
 }
 function renderManufacturability(M) {
@@ -763,7 +933,7 @@ function renderManufacturability(M) {
   const L = [];
   L.push('# Placement study: manufacturability', '');
   L.push(`> **${M.label}.** The rubric ranks the designs relative to the reference by fixed-rule proxies (PLAN §5.6, weights fixed before any flight). It does not estimate absolute build effort or cost. Structural items are the E11 screening values of \`structures.md\`.`, '');
-  L.push(`Generated by \`node scripts/structures.js\` in the same run as \`structures.json\` (${new Date().toISOString().slice(0, 10)}). ${provenanceLine(prov)} Machine-readable: \`docs/placement-study/manufacturability.json\`.`, '');
+  L.push(`Generated by \`node scripts/structures.js${argv.length ? ` ${argv.join(' ')}` : ''}\` in the same run as \`structures.json\` (${new Date().toISOString().slice(0, 10)}). ${provenanceLine(prov)} Machine-readable: \`docs/placement-study/manufacturability.json\`.`, '');
 
   L.push('## 1. Result', '');
   L.push(`Rule (pre-registered, §5.6 and §4.4): each criterion is scored 0–10 with the reference = 5 by fixed linear anchors; total = Σ weight × score / 10 (reference 50). A design is **better** or **worse** only if |Δ| ≥ 5 points *and* the sign of Δ survives all ${M.perturbations.length} one-at-a-time weight perturbations (each weight × 1.5 and × 0.5, renormalised to 100); otherwise it is a **tie**.`, '');
@@ -774,6 +944,16 @@ function renderManufacturability(M) {
   L.push(`**Worse (robust, ≥ 5 points):** ${worse.map(name).join(', ') || 'none'}. **Better:** ${better.map(name).join(', ') || 'none'}. Every other variant is a tie with the reference: the differences there are one or two criteria of a point or two, below the 5-point threshold, and for ${vars.filter((id) => D[id].sensitivity.verdict === 'tie' && !D[id].sensitivity.robustOrdering).map(name).join(', ') || 'none'} not even the sign survives the weight perturbations.`, '');
 
   L.push('![Manufacturability rubric: Δ to the reference with the range over the 22 weight perturbations](figures/manufacturing-rubric.svg)', '');
+  if (M.flown) {
+    const F = M.flown, lst = (a) => a.map(name).join(', ') || 'none';
+    const hard = Object.values(F.hardTouchdowns).filter(Boolean), nH = hard.reduce((a, q) => a + q.faultFree + q.faulted, 0), nFF = hard.reduce((a, q) => a + q.faultFree, 0);
+    const singleNeed = Math.max(...PRIMARY.filter((id) => id !== 'collective-shaft').map((id) => F.ratedNeededInfoNm[id]).filter(Number.isFinite));
+    L.push(`## 1.1 What the final flown data change${FL}`, '');
+    L.push('The rubric uses no flown data (every §5.6 proxy is a geometry or part-graph count), so every score, total and verdict above is unchanged. The flown loads (structures.md §0.2, results/flown-loads.md) change three manufacturing items, all common to the designs and none scored by the fixed rubric:', '');
+    L.push(`- **Tilt servo${FLB}.** On the deciding SKY3-003 basis (all flown runs, D4 item 11) a bigger tilt servo is needed for ${lst(F.biggerTiltServo.deciding.hingeReferred)} against the hinge-referred torque and for ${lst(F.biggerTiltServo.deciding.rated)} against the rated torque; for ${PRIMARY.filter((id) => F.decidingClass[id] === 'far').length} of ${PRIMARY.length} designs that basis is set by non-physical swirl-on runs and sizes no real servo, and where it is a physical load the rating that covers it is ${PRIMARY.filter((id) => F.decidingClass[id] && F.decidingClass[id] !== 'far').map((id) => `${name(id)} ${f(F.ratedNeededDecidingNm[id], 2)} N·m`).join(', ') || '—'} (structures.md §0.2 (5)). Without group S (information) a bigger servo is needed for ${lst(F.biggerTiltServo.info.hingeReferred)} (hinge-referred) and ${lst(F.biggerTiltServo.info.rated)} (rated); about ${f(singleNeed, 1)} N·m rated per pod (${f(F.ratedNeededInfoNm['collective-shaft'], 1)} N·m for the #10 shared servo) would cover every design there. The fixed price list counts a tilt servo at €${PRICES.tiltServo} whatever its torque, so a larger servo is a cost per servo that the pre-registered criterion 11 does not see (two servos per design, one for \`collective-shaft\`); a larger servo body may also change the yoke and linkage parts.`);
+    L.push(`- **Mechanical tilt stop${FLB}.** The flown hinge moments would close the margin to disc contact through the pre-registered servo holding stiffness on ${F.tiltStopRequired.length} of ${PRIMARY.length} designs (structures.md §0.2 (1)), so a machined tilt stop at the flown servo minimum is a required part on every tilt unit (one more machined fitting per tilt axis, the same for every design but \`collective-shaft\`, which needs one on its shared crank), and the servo holding stiffness a bench measurement. Criterion 9(c) (the strike-free back-tilt range) is unchanged: the flown tilt minimum equals the clip in every run (${F.runsBeyondContact} runs beyond contact; the sim clamps the servo travel).`);
+    L.push(`- **Hard landings${FLB}.** ${nH} no-crash flown touchdowns were faster than the 1.5 m/s design sink rate (${nFF} fault-free, in strong wind, hover gusts or severe turbulence; ${nH - nFF} after a motor failure). They do not re-size any member (PLAN §5), but the built aircraft needs a hard-landing inspection rule: boom clamps, gear-leg attachments, the wing root and the tilt-unit fittings after any touchdown above 1.5 m/s, and the gear-leg fairings (the faired-leg CdA budget) are the first parts to replace.`, '');
+  }
 
   L.push('## 2. Proxies and scores', '');
   L.push('Proxies come from the builder geometry and the E11 part graph / BOM, generated by the same fixed rules for every design (every tube piece by diameter × length, clamp, fitting, hinge yoke, bearing, servo, linkage, wedge, saddle, gear leg, tail part, connector pair and wire run). Criterion anchors and the interpretations D-E11-3 (assembly), D-E11-4 (ground clearance in the hover pose) and D-E11-5 (servo-run harness mass) are listed in `structures.md` §11 and §13.', '');
@@ -833,10 +1013,12 @@ function renderManufacturability(M) {
 }
 
 // ---------------------------------------------------------------------------------------------- figures (SVG)
-// Four static SVG figures in the style of docs/campaign-updated/figures (scripts/campaign-report.js: svgDoc, niceTicks,
+// Static SVG figures (four, five with the flown data) in the style of docs/campaign-updated/figures (scripts/campaign-report.js: svgDoc, niceTicks,
 // the same inks and palette slots), drawn only from structures.json and manufacturability.json as written:
 //   structures-margins.svg      governing MoS as built, tilt-arm f1 and whirl speed, nominal + range over the 12 perturbations
 //   structures-frequencies.svg  member and wing modes against the 1P / 2P bands (±15 %), the trim rpm ranges and f_ctrl
+//   structures-hinge.svg        [flown] flown 99.9th-percentile hinge moments (both D4 item 11 bases) against the servo
+//                               torque ÷ FoS 1.5 (hinge-referred and rated); written only from a --campaign run
 //   manufacturing-rubric.svg    rubric Δ to the reference with the range over the 22 weight perturbations and the ±5 rule
 //   manufacturing-criteria.svg  criterion scores (reference = 5) per design
 // `node scripts/structures.js --figures-only` redraws them from the JSON files without re-running the analysis.
@@ -845,6 +1027,7 @@ function writeFigures(S, M, dir = path.join(OUT_DIR, 'figures')) {
   const files = {
     'structures-margins.svg': figMargins(S),
     'structures-frequencies.svg': figFrequencies(S),
+    ...(S.flownLoads ? { 'structures-hinge.svg': figHinge(S) } : {}),
     'manufacturing-rubric.svg': figRubric(M),
     'manufacturing-criteria.svg': figCriteria(M),
   };
@@ -934,7 +1117,7 @@ function figMargins(S) {
   });
   const fy = top + ids.length * rh + 58;
   b += K.text(16, fy, 'As built = before the F11 re-sizing, which brings every member to MoS ≥ 0 (cost in mass: structures.md §3). Name line 2: governing member and load case as built.', { size: 11 });
-  b += K.text(16, fy + 16, 'V_wf: fixed comparative screen (servo-in-series value is lower for every design, structures.md §7); flag if V_wf < 1.5 V_D or < 0.75 V_wf,ref. Source: structures.json (e11-2).', { size: 11 });
+  b += K.text(16, fy + 16, `V_wf: fixed comparative screen (servo-in-series value is lower for every design, structures.md §7); flag if V_wf < 1.5 V_D or < 0.75 V_wf,ref. Source: structures.json (${S.version}).`, { size: 11 });
   return svgDoc(W, H, 'Structural margins per placement (E11, preliminary)', 'Governing margin, tilt-arm stiffness and whirl screen per design; whiskers span the ±20 % material, servo-stiffness and D-box GJ perturbations.', b);
 }
 
@@ -996,8 +1179,66 @@ function figFrequencies(S) {
     }
   });
   const fy = yb + 56;
-  b += K.text(16, fy, 'Rayleigh estimates (Blevins 1979), sections as re-sized (F11). Lift rotors stop in cruise and spin down through every lower frequency. Source: structures.json (e11-2), §6.', { size: 11 });
+  b += K.text(16, fy, `Rayleigh estimates (Blevins 1979), sections as re-sized (F11). Lift rotors stop in cruise and spin down through every lower frequency. Source: structures.json (${S.version}), §6.`, { size: 11 });
   return svgDoc(W, H, 'Mode placement against rotor 1P / 2P per placement (E11)', 'Rotor-carrying member modes and wing modes against the hover-to-maximum rpm bands, the transition / cruise trim rpm and the controller bandwidth.', b);
+}
+
+function figHinge(S) {
+  const K = figKit(), ids = FIG_IDS(S.decision), FLD = S.flownLoads.designs;
+  const W = 1040, x0 = 150, pw = 560, top = 132, rh = 40, xMax = 8;
+  const H = top + ids.length * rh + 112;
+  const sx = (v) => x0 + (Math.max(0, Math.min(xMax, v)) / xMax) * pw;
+  const fos = S.method?.factors?.fos ?? 1.5;
+  let b = '';
+  // legend
+  let lx = 16, ly = 62;
+  b += K.dot(lx + 6, ly - 4, K.BLUE) + K.text(lx + 16, ly, '99.9th pct without group S (information, per pod)', { fill: K.INK }); lx += 330;
+  b += K.line(lx, ly - 4, lx + 22, ly - 4, { stroke: K.BLUE, width: 2 }) + K.text(lx + 28, ly, 'median → max (without S)', { fill: K.INK }); lx += 190;
+  b += K.dot(lx + 6, ly - 4, K.ORANGE, { shape: 'diamond' }) + K.text(lx + 16, ly, '99.9th pct, all flown runs (deciding)', { fill: K.INK }); lx += 250;
+  b += K.dot(lx + 6, ly - 4, K.GREY, { hollow: true, r: 3.5 }) + K.text(lx + 16, ly, 'pre-campaign calm flight', { fill: K.INK });
+  ly = 84; lx = 16;
+  b += K.line(lx, ly - 10, lx, ly + 2, { stroke: K.CRIT, width: 2 }) + K.text(lx + 6, ly, `hinge-referred torque ÷ ${fos} (rated × η 0.9 ÷ FoS)`, { fill: K.INK }); lx += 300;
+  b += K.line(lx, ly - 10, lx, ly + 2, { stroke: K.CRIT, width: 1.5, dash: '4 3' }) + K.text(lx + 6, ly, `rated torque ÷ ${fos}`, { fill: K.INK }); lx += 150;
+  b += K.line(lx, ly - 10, lx, ly + 2, { stroke: K.INK2, width: 2 }) + K.text(lx + 6, ly, 'analytic resolved hinge moment (comparison)', { fill: K.INK });
+  b += K.text(16, 106, 'A marker right of a red line needs a bigger servo on that torque (SKY3-003, FoS 1.5). Deciding values beyond the axis are printed at the right edge with the run that sets them.', { size: 11 });
+  const ticks = niceTicks(0, xMax, 8), yb = top + ids.length * rh;
+  for (const t of ticks) b += K.line(sx(t), top, sx(t), yb, {}) + K.text(sx(t), yb + 16, K.fmt(t, 0), { anchor: 'middle', size: 11 });
+  b += K.line(x0, yb, x0 + pw, yb, { stroke: K.AXIS }) + K.text(x0 + pw / 2, yb + 34, 'per-run peak hinge moment at the servo, N·m (the shared servo of collective-shaft: sum over both pods)', { anchor: 'middle', size: 11 });
+  b += K.text(x0 + pw + 14, top - 10, 'deciding beyond the axis / bigger servo (hinge-ref., rated)', { size: 11, fill: K.INK, weight: 600 });
+  ids.forEach((id, i) => {
+    const y = top + i * rh, ym = y + rh / 2, d = S.designs[id].result, dec = S.decision[id], fl = FLD[id];
+    if (i % 2 === 0) b += K.rect(12, y, W - 24, rh, '#f7f7f7');
+    b += K.text(16, ym + 4, id, { size: 12, fill: K.INK, weight: id === 'ref' ? 600 : 400 });
+    const sv = dec.servos, s0 = sv[0];
+    // torque lines of this row's servo (a shared servo has its own)
+    const tH = s0.stallNm / fos, tR = s0.ratedNm / fos;
+    b += K.line(sx(tH), y + 3, sx(tH), y + rh - 3, { stroke: K.CRIT, width: 2 }) + K.line(sx(tR), y + 3, sx(tR), y + rh - 3, { stroke: K.CRIT, width: 1.5, dash: '4 3' });
+    b += K.line(sx(s0.analyticNm), y + 8, sx(s0.analyticNm), y + rh - 8, { stroke: K.INK2, width: 2 });
+    const off = [];
+    sv.forEach((q, k) => {
+      const yy = ym + (sv.length > 1 ? (k === 0 ? -7 : 7) : 0);
+      const h = fl?.hinge?.find((x) => x.servo === q.servo);
+      if (h?.info?.medianNm != null && h?.info?.maxNm != null) b += K.line(sx(h.info.medianNm), yy, sx(h.info.maxNm), yy, { stroke: K.BLUE, width: 2, cap: 'round' });
+      if (q.preCampaignSimNm != null) b += K.dot(sx(q.preCampaignSimNm), yy, K.GREY, { hollow: true, r: 3.5 });
+      if (q.simPeakInfoNm != null) b += K.dot(sx(q.simPeakInfoNm), yy, K.BLUE);
+      if (q.simPeakNm != null) {
+        if (q.simPeakNm <= xMax) b += K.dot(sx(q.simPeakNm), yy, K.ORANGE, { shape: 'diamond', r: 4 });
+        else { b += `<path d="M${K.r2(x0 + pw - 2)} ${K.r2(yy - 5)}L${K.r2(x0 + pw + 6)} ${K.r2(yy)}L${K.r2(x0 + pw - 2)} ${K.r2(yy + 5)}Z" fill="${K.ORANGE}"/>`; off.push(q.simPeakNm); }
+      }
+      if (sv.length > 1) b += K.text(x0 - 6, yy + 3, q.servo.endsWith('-L') ? 'L' : 'R', { size: 9, anchor: 'end' });
+    });
+    const top1 = (fl?.hinge || []).map((h) => h.deciding.drivers[0]).filter(Boolean).reduce((a, q) => (!a || q.peakNm > a.peakNm ? q : a), null);
+    const bs = (bb, k) => (sv.some((q) => q.biggerServo?.[bb]?.[k]) ? 'yes' : 'no');
+    const sameB = sv.every((q) => q.simPeakNm != null && q.simPeakInfoNm != null && Math.abs(q.simPeakNm - q.simPeakInfoNm) <= 0.005 * q.simPeakInfoNm);
+    const swirlTxt = top1 && top1.group === 'S' ? ' (S, swirl on)' : '';
+    const offTxt = off.length ? `${off.map((v) => K.fmt(v, v >= 100 ? 0 : 1)).join(' / ')} N·m${swirlTxt}` : sameB ? 'on the axis, = without S' : `on the axis${swirlTxt}`;
+    b += K.text(x0 + pw + 14, ym - 3, offTxt, { size: 10, fill: K.INK });
+    b += K.text(x0 + pw + 14, ym + 10, `deciding ${bs('deciding', 'hingeReferred')}, ${bs('deciding', 'rated')}; without S ${bs('info', 'hingeReferred')}, ${bs('info', 'rated')}`, { size: 10 });
+  });
+  const fy = yb + 58;
+  b += K.text(16, fy, `PLAN §5.1 LC6, D4 items 10–11: deciding = all flown runs (group S kept); without S = post-hoc information. Rated ${S.decision.ref.servos[0].ratedNm} N·m per pod (hinge-referred ${K.fmt(S.decision.ref.servos[0].stallNm, 2)}); the shared servo ${K.fmt(S.decision['collective-shaft']?.servos[0]?.ratedNm, 2)} (${K.fmt(S.decision['collective-shaft']?.servos[0]?.stallNm, 2)}).`, { size: 11 });
+  b += K.text(16, fy + 16, `Sim loads of a rigid assembly, not hardware loads. Source: structures.json (${S.version}) and results/flown-loads.md §1.`, { size: 11 });
+  return svgDoc(W, H, 'Flown tilt-servo hinge moments per placement (LC6, SKY3-003)', 'The flown 99.9th-percentile hinge moment on both D4 item 11 bases against the servo torque with FoS 1.5, hinge-referred and rated.', b);
 }
 
 function figRubric(M) {

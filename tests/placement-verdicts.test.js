@@ -54,11 +54,13 @@ test('energy: inconclusive on sign disagreement or a gap > 1 pt (checked first)'
   assert.equal(decideEnergyClass({ deltaPct: 4.0, intervalPct: [2, 8], nominalPct: 3.0 }).verdict, 'worse');
   // a zero nominal has no sign
   assert.equal(decideEnergyClass({ deltaPct: 0.5, intervalPct: [-1, 1], nominalPct: 0 }).verdict, 'tie');
-  // literal text: no floor exemption, flagged
+  // PLAN D4 item 2: both |Δ| and |nominal Δ| below the 1 % floor → tie (flagged; the literal §4.4 reading is inconclusive)
   r = decideEnergyClass({ deltaPct: -0.002, intervalPct: [0.001, 0.003], nominalPct: 0.002 });
-  assert.equal(r.verdict, 'inconclusive');
+  assert.equal(r.verdict, 'tie');
   assert.equal(r.flags.floorExemptionApplies, true);
-  assert.equal(r.floorFirst, 'tie');
+  assert.equal(r.literal, 'inconclusive');
+  assert.match(r.reasons[0], /floor exemption \(D4 item 2\)/);
+  assert.match(r.literalReasons[0], /disagree in sign/);
   // a gap inside the floor without sign change is not inconclusive
   assert.equal(decideEnergyClass({ deltaPct: 0.3, intervalPct: [0.1, 0.5], nominalPct: 0.6 }).verdict, 'tie');
 });
@@ -88,11 +90,18 @@ test('energy: small / better / worse tiers, both directions and both senses', ()
   assert.equal(t(6, 'high'), 'better');
   assert.equal(t(-6, 'high'), 'worse');
 });
-test('energy: interval excluding zero on the other side keeps the Δ-direction tier and is flagged', () => {
+test('energy: interval excluding zero on the other side of Δ is inconclusive (PLAN D4 item 3), flagged; literal keeps the tier', () => {
   const r = decideEnergyClass({ deltaPct: -1.5, intervalPct: [0.2, 3.0], nominalPct: -1.2 });
-  assert.equal(r.verdict, 'small better');
+  assert.equal(r.verdict, 'inconclusive');
+  assert.match(r.reasons[0], /other side of Δ.*D4 item 3/);
+  assert.equal(r.literal, 'small better');
   assert.equal(r.flags.intervalOppositeSide, true);
-  assert.equal(decideEnergyClass({ deltaPct: 1.5, intervalPct: [0.2, 3.0], nominalPct: 1.2 }).flags.intervalOppositeSide, false);
+  assert.equal(decideEnergyClass({ deltaPct: 4, intervalPct: [-6, -0.5], nominalPct: 3.5, better: 'high' }).verdict, 'inconclusive');
+  const ok = decideEnergyClass({ deltaPct: 1.5, intervalPct: [0.2, 3.0], nominalPct: 1.2 });
+  assert.equal(ok.flags.intervalOppositeSide, false);
+  assert.equal(ok.verdict, 'small worse');
+  assert.equal(ok.literal, 'small worse');
+  assert.equal(ok.literalReasons, undefined, 'literal reasons only where the readings differ');
 });
 
 // ------------------------------------------------------------------------------------------------ pass rates
@@ -396,7 +405,7 @@ test('gear sensitivity helpers: leg scaling keeps a design increment; class re-d
   assert.equal(G.classAt(base, -0.1, 'low').verdict, 'tie');                    // the interval now includes 0
   assert.equal(G.classAt({ deltaPct: 3.4, intervalPct: [0.7, 9.5], nominalPct: 3.4 }, -0.5, 'low').verdict, 'small worse');
   assert.equal(G.classAt({ deltaPct: 3.4, intervalPct: [0.7, 9.5], nominalPct: 3.4 }, 0, 'low').verdict, 'worse');
-  const rows = [{ variant: 'v', metric: 'whkm', better: 'low', intervalPct: [0.05, 9.5], levels: { A: { shiftPt: 0 }, B: { shiftPt: -0.1 } }, classes: { A: { verdict: 'small worse', deltaPct: 2.9, nominalPct: 2.9 }, B: G.classAt(base, -0.1, 'low') }, classChangedAt: ['B'], classChangedAtFloorFirst: ['B'], basis: 'trim' }];
+  const rows = [{ variant: 'v', metric: 'whkm', better: 'low', intervalPct: [0.05, 9.5], levels: { A: { shiftPt: 0 }, B: { shiftPt: -0.1 } }, classes: { A: { verdict: 'small worse', deltaPct: 2.9, nominalPct: 2.9 }, B: G.classAt(base, -0.1, 'low') }, classChangedAt: ['B'], classChangedAtLiteral: ['B'], basis: 'trim' }];
   G.applyTailChecks(rows, [{ variant: 'v', level: 'B', metrics: { cruisePowerW: { which: 'lower (5 %)', endL: 0.01 } } }]);
   assert.equal(rows[0].classes.B.tailCheck.verdict, 'small worse');
 });
@@ -434,13 +443,14 @@ test('verdictsDocument: placement-verdicts/1 accepted by placement-figures (norm
   assert.match(svg, /^<svg|<svg/);
   assert.match(svg, /PARTIAL/);
   assert.match(svg, /collective-shaft \(M\)/);
-  // floor-first divergence is carried as a cell field and a note
+  // a literal-§4.4 divergence (D4 item 2 floor exemption) is carried as a cell field and a note
   const R2 = JSON.parse(JSON.stringify(R));
-  Object.assign(R2.variants[VAR].primary.find((x) => x.id === 'whkm'), { verdict: 'inconclusive', floorFirst: 'tie', deltaPct: 0.4 });
+  Object.assign(R2.variants[VAR].primary.find((x) => x.id === 'whkm'), { verdict: 'tie', literal: 'inconclusive', deltaPct: 0.4, flags: { floorExemptionApplies: true } });
   const d2 = verdictsDocument(R2, {});
-  assert.equal(d2.rows[0].cells.whkm.verdict, 'inconclusive');
-  assert.equal(d2.rows[0].cells.whkm.floorFirst, 'tie');
-  assert.ok(d2.notes.some((x) => /1 energy cell\(s\) read inconclusive/.test(x)));
+  assert.equal(d2.rows[0].cells.whkm.verdict, 'tie');
+  assert.equal(d2.rows[0].cells.whkm.literal, 'inconclusive');
+  assert.match(d2.rows[0].cells.whkm.text, /floor exemption \(D4 item 2\)/);
+  assert.ok(d2.notes.some((x) => /1 energy cell\(s\) read differently under the literal §4.4 text/.test(x)));
   F.normalizeVerdicts(d2);
 });
 test('run membership: every G8 cell is taken from the group\'s own list, incl. keys the de-duplicated expansion files under G1 / G2', async () => {
@@ -482,16 +492,18 @@ test('review: inconclusive test boundaries — gap exactly 1 pt, sign of 0, flip
   // Δ = 0 has no sign: only the gap can make it inconclusive
   assert.equal(decideEnergyClass({ deltaPct: 0, intervalPct: [-1, 3], nominalPct: 0.9 }).verdict, 'tie');
   assert.equal(decideEnergyClass({ deltaPct: 0, intervalPct: [0.5, 3], nominalPct: 1.5 }).verdict, 'inconclusive');
-  // a sign flip with both inside the 1 % floor: literal text → inconclusive; floor-first → tie; flagged as the generator's exemption
+  // a sign flip with both inside the 1 % floor: D4 item 2 → tie (flagged); the literal §4.4 text → inconclusive
   const r = decideEnergyClass({ deltaPct: 0.5, intervalPct: [-1, 1], nominalPct: -0.3 });
-  assert.equal(r.verdict, 'inconclusive');
-  assert.equal(r.floorFirst, 'tie');
+  assert.equal(r.verdict, 'tie');
+  assert.equal(r.literal, 'inconclusive');
   assert.equal(r.flags.floorExemptionApplies, true);
-  // |Δ| < 1 % but |nominal| ≥ 1 %: no exemption in either reading of the generator; still floor-first tie
+  // |Δ| < 1 % but |nominal| ≥ 1 %: no exemption (D4: inconclusive takes precedence over the floor)
   const s = decideEnergyClass({ deltaPct: 0.5, intervalPct: [0.2, 3], nominalPct: 1.8 });
   assert.equal(s.verdict, 'inconclusive');
   assert.equal(s.flags.floorExemptionApplies, false);
-  assert.equal(s.floorFirst, 'tie');
+  assert.equal(s.literal, 'inconclusive');
+  // |nominal| exactly 1 % is not below the floor: no exemption
+  assert.equal(decideEnergyClass({ deltaPct: -0.5, intervalPct: [0.2, 3], nominalPct: 1 }).verdict, 'inconclusive');
 });
 test('review: energy rule with NaN / missing / degenerate inputs', () => {
   assert.equal(decideEnergyClass({ deltaPct: Infinity, intervalPct: [1, 2] }).verdict, 'n/a');
@@ -505,7 +517,7 @@ test('review: energy rule with NaN / missing / degenerate inputs', () => {
   assert.equal(decideEnergyClass({ deltaPct: 1.5, intervalPct: [0.4, Infinity], nominalPct: 1.5 }).verdict, 'small worse');
   assert.equal(decidePlacementEnergy({ deltaPct: 1.5, intervalPct: [0.4, Infinity], nominalPct: 1.5 }).verdict, 'pending');
 });
-test('review: energy rule agrees with the generator except in the three documented branches', () => {
+test('review: energy rule (D4) agrees with the generator everywhere but the documented infinite-end branch; the literal reading differs only on the flagged rows', () => {
   let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
   const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
   let n = 0, explained = 0;
@@ -518,10 +530,13 @@ test('review: energy rule agrees with the generator except in the three document
       const a = decideEnergyClass({ deltaPct, intervalPct, nominalPct, better }), b = decidePlacementEnergy({ deltaPct, intervalPct, nominalPct, better });
       const bv = b.verdict === 'pending' ? 'no interval' : b.verdict;
       n++;
-      if (a.verdict === bv) continue;
-      const why = a.flags.floorExemptionApplies && a.verdict === 'inconclusive' && bv === 'tie' ? 'bothTiny'
-        : a.flags.intervalOppositeSide && bv === 'inconclusive' ? 'oppositeSide' : null;
-      assert.ok(why, `unexplained: ${JSON.stringify({ deltaPct, intervalPct, nominalPct, better, tool: a.verdict, gen: b.verdict })}`);
+      assert.equal(a.verdict, bv, `tool vs generator: ${JSON.stringify({ deltaPct, intervalPct, nominalPct, better, tool: a.verdict, gen: b.verdict })}`);
+      assert.equal(!!b.floorExemption, !!a.flags.floorExemptionApplies && a.verdict === 'tie', 'both tools flag the same exemption rows');
+      if (a.literal === a.verdict) continue;
+      // the literal §4.4 reading differs only where a D4 clarification applies
+      const why = a.flags.floorExemptionApplies && a.literal === 'inconclusive' && a.verdict === 'tie' ? 'bothTiny'
+        : a.flags.intervalOppositeSide && a.verdict === 'inconclusive' ? 'oppositeSide' : null;
+      assert.ok(why, `unexplained literal reading: ${JSON.stringify({ deltaPct, intervalPct, nominalPct, better, tool: a.verdict, literal: a.literal })}`);
       explained++;
     }
   }
@@ -638,4 +653,59 @@ test('review: requirements — improvements are not flagged, duplicates and orde
   assert.equal(requirementFlags(['SKY3-008', 'SKY3-001'], ['SKY3-008']).disqualifying, false);
   assert.deepEqual(requirementFlags(['SKY3-008'], ['SKY3-017', 'SKY3-008']).newFails, ['SKY3-017']);
   assert.equal(requirementFlags(['SKY3-008'], undefined).status, 'n/a');
+});
+
+// ------------------------------------------------------------------------------------------------ PLAN D4 alignment
+test('D4: Wh/km without a paired G5 flight falls back to the G5 trim sweep at 17 m/s, then the P0 cruise power (the generator\'s order)', () => {
+  const noG5 = synthViews().filter((x) => !(x.group === 'G5' && x.tags.part === 'flown'));
+  const sweep = (d, whkm) => ({ key: `${d}|G5|trim`, group: 'G5', design: d, method: 'trim', tags: { part: 'trim' }, metrics: { rows: [{ V: 15, whPerKm: 1 }, { V: 17, whPerKm: whkm }] } });
+  let R = computeVerdicts([...noG5, sweep(REF, 3.6), sweep(VAR, 3.7)], synthStudy, { ref: REF, variants: [VAR], nTilt: { [REF]: 2, [VAR]: 1 } });
+  let p = R.variants[VAR].primary.find((x) => x.id === 'whkm');
+  assert.match(p.source, /G5 sweep at 17 m\/s/);
+  assert.ok(Math.abs(p.deltaPct - 100 * (3.7 / 3.6 - 1)) < 1e-9);
+  R = computeVerdicts(noG5, synthStudy, { ref: REF, variants: [VAR], nTilt: { [REF]: 2, [VAR]: 1 } });
+  p = R.variants[VAR].primary.find((x) => x.id === 'whkm');
+  assert.match(p.source, /P0 design-point cruise power/);
+  assert.ok(Math.abs(p.deltaPct - 2) < 1e-9);
+});
+test('D4: verdicts.md lists the rows a D4 energy clarification applies to (with the literal reading), the flight flags next to the flown energy rows and incomplete envelopes', () => {
+  const R = computeVerdicts(synthViews(), synthStudy, { ref: REF, variants: [VAR], nTilt: { [REF]: 2, [VAR]: 1 } });
+  const P = Object.fromEntries(R.variants[VAR].primary.map((x) => [x.id, x]));
+  assert.deepEqual(P.whkm.flownRunFlags, { runs: 6, invalid: 0, limitViolation: 0, modelDomain: 0 });
+  assert.deepEqual(P.mission.flownRunFlags, { runs: 2, invalid: 0, limitViolation: 0, modelDomain: 0 });
+  const meta = { generated: 'x', resultsFile: 'r', lines: 1, partial: false };
+  let md = renderMd({ meta, ...R, diff: null });
+  assert.match(md, /6 flights: 0 invalid, 0 limit-violation, 0 model-domain \(all in the mean, D4 item 7\)/);
+  assert.match(md, /None: no primary or T\/W energy row meets either condition/);
+  // a floor-exemption row and an incomplete G8 envelope
+  const R2 = JSON.parse(JSON.stringify(R));
+  Object.assign(R2.variants[VAR].primary.find((x) => x.id === 'hover'), { deltaPct: 0.4, nominalPct: -0.3, verdict: 'tie', literal: 'inconclusive', flags: { floorExemptionApplies: true } });
+  Object.assign(R2.variants[VAR].primary.find((x) => x.id === 'g8'), { verdict: 'n/a', complete: false, ref: null, var: null, reasons: ['incomplete (runs missing)'] });
+  md = renderMd({ meta, ...R2, diff: null });
+  assert.match(md, /\| collective-shaft \| hover \| \+0\.4000 % \| -0\.3000 % \|/);
+  assert.match(md, /item 2: floor exemption \| tie \| inconclusive/);
+  assert.match(md, /\| collective-shaft \| g8 \| incomplete \| incomplete \| — \| — \| — \| n\/a \(incomplete\) \|/);
+});
+test('D4: an incomplete G8 grid reads n/a in the tool (any missing result), like the generator', () => {
+  const v = synthViews().filter((x) => !(x.group === 'G8' && x.design === VAR && x.tags.w === 3 && x.tags.dir === 90 && x.seed === 5));
+  const vs = [...v, { key: 'missing', group: 'G8', design: VAR, method: 'flown', seed: 5, tags: { w: 3, dir: 90 }, metrics: null }];
+  const R = computeVerdicts(vs, synthStudy, { ref: REF, variants: [VAR], nTilt: { [REF]: 2, [VAR]: 1 } });
+  const g8 = R.variants[VAR].primary.find((x) => x.id === 'g8');
+  assert.equal(g8.verdict, 'n/a');
+  assert.equal(g8.complete, false);
+  const R2 = computeVerdicts(v.filter((x) => !(x.group === 'G8' && x.design === VAR && x.tags.w === 3 && x.tags.dir === 90)), synthStudy, { ref: REF, variants: [VAR], nTilt: { [REF]: 2, [VAR]: 1 } });
+  assert.equal(R2.variants[VAR].primary.find((x) => x.id === 'g8').complete, false, 'a direction missing at one wind');
+});
+test('D4: diff reasons name the D4 items (item 4 G14, item 5 completeness)', () => {
+  const R = computeVerdicts(synthViews(), synthStudy, { ref: REF, variants: [VAR], nTilt: { [REF]: 2, [VAR]: 1 } });
+  const P = Object.fromEntries(R.variants[VAR].primary.map((x) => [x.id, x]));
+  const prim = R.variants[VAR].primary.map((p) => ({ id: p.id, verdict: p.verdict, deltaPct: p.deltaPct ?? null, ref: p.ref ?? null, var: p.var ?? null, complete: p.complete, uncertainty: p.rule === 'energy' ? { intervalPct: p.intervalPct, nominalPct: p.nominalPct } : undefined }));
+  prim.find((x) => x.id === 'g14').verdict = 'tie';
+  Object.assign(prim.find((x) => x.id === 'g8'), { verdict: 'n/a', complete: false, ref: null, var: null });
+  const D = diffAgainstSummary(R, { pairs: { [VAR]: { newFails: ['SKY3-001'], primary: prim, secondary: [] } } });
+  const why = (row) => D.disagree.find((x) => x.row === row)?.reason;
+  assert.equal(P.g14.verdict, 'better');
+  assert.match(why('primary g14'), /D4 item 4/);
+  assert.match(why('primary g8'), /envelope completeness \(D4 item 5\): tool complete, summary incomplete/);
+  assert.equal(D.disagree.filter((x) => /^primary/.test(x.row)).length, 2, 'every other primary row agrees');
 });

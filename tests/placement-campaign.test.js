@@ -316,3 +316,147 @@ test('driver arguments: short design ids, quick output folder, cuts', () => {
   assert.throws(() => parseArgs(['--designs', 'nope']), /unknown placement design/);
   assert.throws(() => parseArgs(['--groups', 'G3']), /unknown placement group/);
 });
+
+// ---- PLAN D4 (lead decisions on rule clarifications and tooling): the generator's aggregation / decision code
+/** A flown run that passes every criterion (mission pass, safe landing, hold < 2 m, completed energy) and fired its faults. */
+const passM = (o = {}) => ({ status: 'pass', pass: true, missionPass: true, finished: true, crashed: false, outcome: 'safe landing', totalWh: 100, cruiseW: 220, gustCtrlMaxM: 0.5, faults: [{ fired: true }], reasons: [], ...o });
+const failM = (o = {}) => passM({ status: 'mission-fail', pass: false, missionPass: false, outcome: 'loss', crashed: true, finished: false, ...o });
+const fill = (ctx, specs, f = () => passM()) => { for (const s of specs) ctx.results.set(s.key, { metrics: f(s) }); };
+
+test('D4 item 1: the G8 primary and the ref-asbuilt rows see every G8 cell, incl. the calm cells filed under G2 and the 6.5 m/s 90° cells under G1', () => {
+  const ctx = ctxOf({ designs: ['ref', 'wide-booms'], groups: ['P0', 'G1', 'G2', 'G8', 'S'] });
+  const uniq = C.expandPlacement(ctx), byG = C.expandPlacementByGroup(ctx);
+  // the hazard: the de-duplicated list files the shared keys under their first group
+  assert.equal(uniq.filter((s) => s.group === 'G8' && s.tags.w === 0).length, 0, 'calm G8 keys are first-labelled G2');
+  assert.equal(uniq.filter((s) => s.group === 'G8' && s.tags.w === 6.5 && s.tags.dir === 90).length, 0, '6.5 m/s 90° G8 keys are first-labelled G1');
+  const g8 = byG.filter((s) => s.group === 'G8');
+  assert.equal(g8.length, C.P_GROUPS.G8.expand(ctx).length);
+  assert.equal(g8.filter((s) => s.tags.w === 0).length, 2 * 3, 'calm cells: 2 designs × 3 seeds');
+  assert.ok(byG.length > uniq.length, 'shared keys appear once per group');
+  assert.throws(() => C.expandPlacementByGroup(ctx, ['G3']), /unknown placement group/);
+  // every run passes, except the reference's calm G8 cells: only a calm-aware envelope sees the difference
+  // (the S group's G6 basis runs are left without a result: their plan flights need real basis metrics to expand)
+  const refCalm = new Set(g8.filter((s) => s.design === ctx.ref && s.tags.w === 0).map((s) => s.key));   // keys (their unique-list lines carry G2 tags)
+  fill(ctx, [...uniq, ...C.P_GROUPS.S.expand(ctx)].filter((s) => s.tags.base !== 'G6'), (s) => (refCalm.has(s.key) ? failM() : passM()));
+  const sum = C.aggregatePlacement(ctx);
+  const p = sum.pairs['tilt-2p2@wide-booms'].primary.find((x) => x.id === 'g8');
+  assert.equal(p.complete, true);
+  assert.equal(p.ref, null, 'the reference fails its calm cells');
+  assert.equal(p.var, 12, 'the variant passes the whole grid');
+  assert.equal(p.verdict, 'better', 'more than 2 grid steps');
+  // the ref-asbuilt link rows: the reference's G8 envelope comes from its own G8 list (calm cells included)
+  const t = sum.groups.S.tables.find((x) => /ref-asbuilt/.test(x.title));
+  const row = t.rows.find((r) => /^G8 envelope m\/s \(D-G1/.test(r[0]));
+  assert.equal(row[1], '< 0', 'ref: calm cells read (and failed) — not a truncated grid');
+  assert.equal(row[2], '12.0', 'ref-asbuilt: its own S-group G8 cells');
+});
+
+test('D4 item 4: G14 two-row agreement downgrades a "better" only (a "worse" stands); the exposure row is always shown', () => {
+  assert.deepEqual(C.combineG14Verdict('better', 'tie', 2, 1), { verdict: 'tie', downgraded: true });
+  assert.deepEqual(C.combineG14Verdict('better', 'worse', 2, 1), { verdict: 'tie', downgraded: true });
+  assert.deepEqual(C.combineG14Verdict('better', 'better', 2, 1), { verdict: 'better', downgraded: false });
+  assert.deepEqual(C.combineG14Verdict('better', 'tie', 2, 2), { verdict: 'better', downgraded: false }, 'same servo count: no second row needed');
+  assert.deepEqual(C.combineG14Verdict('worse', 'tie', 2, 1), { verdict: 'worse', downgraded: false }, 'a penalty is never downgraded');
+  assert.deepEqual(C.combineG14Verdict('worse', 'better', 2, 1), { verdict: 'worse', downgraded: false });
+  assert.equal(C.g14ExposureVerdict({ n: 0 }, { n: 3 }), 'n/a');
+  assert.equal(C.g14ExposureVerdict({ n: 12, lo: 0, hi: 0.49 }, { n: 12, lo: 0.76, hi: 1 }), 'worse');
+  // through the aggregation: collective-shaft (1 tilt servo) loses every surface / slow case but survives every tilt jam →
+  // pooled rate worse, exposure tie (1 × 0/12 lost vs 2 × 0/12 lost): the generator used to downgrade this to tie
+  const ctx = ctxOf({ designs: ['ref', 'collective-shaft'], groups: ['P0', 'G14'] });
+  const specs = C.expandPlacement(ctx);
+  fill(ctx, specs, (s) => (s.group === 'G14' && s.design !== ctx.ref && s.tags.part !== 'tilt-jam' ? failM({ outcome: 'loss' }) : passM()));
+  const row = C.aggregatePlacement(ctx).pairs['tilt-2p2@collective-shaft'].primary.find((x) => x.id === 'g14');
+  assert.equal(row.exposure.verdict, 'tie');
+  assert.equal(row.exposure.var.nTilt, 1);
+  assert.equal(row.exposure.ref.nTilt, 2);
+  assert.equal(row.verdict, 'worse');
+  assert.ok(!row.g14Downgraded);
+  assert.match(row.text, /tilt exposure .* \(N_tilt 1 vs 2; tie\)/);
+  // mirror image: the variant wins the pooled rate but loses a tilt jam per seed → exposure not "better" → tie
+  const ctx2 = ctxOf({ designs: ['ref', 'collective-shaft'], groups: ['P0', 'G14'] });
+  fill(ctx2, specs, (s) => (s.group === 'G14' && s.design === ctx2.ref && s.tags.part !== 'tilt-jam' ? failM({ outcome: 'loss' }) : s.group === 'G14' && s.design !== ctx2.ref && s.tags.part === 'tilt-jam' && s.tags.at === 'hover +2 s' ? failM({ outcome: 'loss' }) : passM()));
+  const row2 = C.aggregatePlacement(ctx2).pairs['tilt-2p2@collective-shaft'].primary.find((x) => x.id === 'g14');
+  assert.equal(row2.verdict, 'tie');
+  assert.equal(row2.g14Downgraded, true);
+  assert.match(row2.text, /a "better" needs both rows to agree/);
+});
+
+test('D4 item 5: an envelope with a missing grid wind, direction or result is "n/a (incomplete)", primary and pairwise', () => {
+  const ctx = ctxOf({ designs: ['ref', 'low-boom'], groups: ['P0', 'G8', 'G9'] });
+  const specs = C.expandPlacement(ctx);
+  const g8 = specs.filter((s) => s.group === 'G8');
+  const v = 'tilt-2p2@low-boom';
+  assert.equal(C.envelopeCompleteness(ctx, g8, ctx.ref, C.P_GROUPS.G8.grid(ctx).winds).complete, false, 'no result yet');
+  fill(ctx, specs);
+  const winds = C.P_GROUPS.G8.grid(ctx).winds;
+  assert.deepEqual(C.envelopeCompleteness(ctx, g8, ctx.ref, winds), { complete: true, missingWinds: [], missingDirs: [], missingRuns: 0 });
+  assert.deepEqual(C.envelopeCompleteness(ctx, g8, ctx.ref, [...winds, 14]).missingWinds, [14], 'a grid wind without a run');
+  assert.deepEqual(C.envelopeCompleteness(ctx, g8.filter((s) => !(s.design === ctx.ref && s.tags.w === 8 && s.tags.dir === 135)), ctx.ref, winds).missingDirs, ['8/135'], 'a direction missing at one wind');
+  let sum = C.aggregatePlacement(ctx);
+  const na0 = sum.scorecard[v].counts['n/a'];
+  assert.equal(sum.pairs[v].primary.find((x) => x.id === 'g8').verdict, 'tie', 'complete: decided');
+  assert.equal(sum.pairs[v].primary.find((x) => x.id === 'g9').complete, true);
+  // drop the variant's results at one direction of one wind (G8) and one calm cell (G9)
+  for (const s of g8) if (s.design === v && s.tags.w === 10 && s.tags.dir === 45) ctx.results.delete(s.key);
+  const g9calm = specs.find((s) => s.group === 'G9' && s.design === ctx.ref && s.tags.w === 0 && s.tags.A === 3.5);
+  ctx.results.delete(g9calm.key);
+  sum = C.aggregatePlacement(ctx);
+  const p8 = sum.pairs[v].primary.find((x) => x.id === 'g8'), p9 = sum.pairs[v].primary.find((x) => x.id === 'g9');
+  for (const p of [p8, p9]) {
+    assert.equal(p.verdict, 'n/a');
+    assert.equal(p.complete, false);
+    assert.equal(p.ref, null);
+    assert.equal(p.var, null);
+    assert.match(p.text, /^n\/a \(incomplete\)/);
+  }
+  assert.match(p8.text, /low-boom: 3 run\(s\) without a result/);
+  assert.match(p9.text, /ref: 1 run\(s\) without a result/);
+  // the pairwise secondary envelope rows read the same
+  const s8 = sum.pairs[v].secondary.find((x) => x.group === 'G8' && x.scenario === 'envelope');
+  assert.equal(s8.verdict, 'n/a');
+  assert.equal(s8.var, 'incomplete');
+  assert.notEqual(s8.ref, 'incomplete');
+  assert.equal(sum.pairs[v].secondary.find((x) => x.group === 'G9' && x.scenario === 'gust 3.5 envelope').verdict, 'n/a');
+  assert.notEqual(sum.pairs[v].secondary.find((x) => x.group === 'G9' && x.scenario === 'gust 0 envelope').verdict, 'n/a', 'another gust is complete');
+  assert.equal(sum.scorecard[v].counts['n/a'], na0 + 2, 'the two envelopes move from decided to n/a');
+  assert.match(C.renderPlacementSummaryMd(sum), /n\/a \(incomplete\)/);
+});
+
+test('D4 items 2 and 3: energy precedence — inconclusive first, except both |Δ| and |nominal Δ| inside the floor (tie, flagged); interval on the other side of Δ → inconclusive', () => {
+  const d = (o) => C.decidePlacementEnergy(o);
+  const ex = d({ deltaPct: 0.4, intervalPct: [-0.2, 1.1], nominalPct: -0.5 });
+  assert.equal(ex.verdict, 'tie');
+  assert.equal(ex.floorExemption, true, 'the literal reading would be inconclusive (sign flip)');
+  assert.match(ex.text, /floor exemption \(D4 item 2\)/);
+  assert.equal(d({ deltaPct: 0.4, intervalPct: [-0.2, 1.1], nominalPct: 0.6 }).floorExemption, undefined, 'no disagreement: plain floor tie');
+  assert.equal(d({ deltaPct: 0.4, intervalPct: [0.9, 2.1], nominalPct: 1.5 }).verdict, 'inconclusive', '|nominal| ≥ 1 %: the exemption does not apply (gap 1.1 pt)');
+  assert.equal(d({ deltaPct: 0.5, intervalPct: [0.9, 2.1], nominalPct: 1.2 }).verdict, 'tie', 'gap 0.7 pt: no disagreement, floor tie');
+  assert.equal(d({ deltaPct: -0.3, nominalPct: 0.2 }).verdict, 'tie', 'both inside the floor, sign flip');
+  assert.equal(d({ deltaPct: 1.5, intervalPct: [-3, -0.5], nominalPct: 1.4 }).verdict, 'inconclusive', 'D4 item 3: interval excludes 0 on the other side of Δ');
+  assert.equal(d({ deltaPct: -4, intervalPct: [0.2, 3], nominalPct: -3.5 }).verdict, 'inconclusive');
+  assert.equal(d({ deltaPct: 4, intervalPct: [-6, 0.5], nominalPct: 3.6 }).verdict, 'tie', 'interval includes 0');
+});
+
+test('D4 items 6 and 7: requirements from the P0 statuses; flown energy rows keep every completed run and report its D-G1 flags', () => {
+  const ctx = ctxOf({ designs: ['ref', 'tailboom-bars'], groups: ['P0', 'G5'] });
+  const specs = C.expandPlacement(ctx);
+  const v = 'tilt-2p2@tailboom-bars';
+  const trim = (d) => ({ hoverW: 1150, cruiseW: 222, missionEnergyWh: 188, enduranceMin: 50, reqFail: d === ctx.ref ? ['SKY3-001'] : ['SKY3-001', 'SKY3-009'] });
+  const P = { 0: 200, 5: 210, 9: 205 };
+  fill(ctx, specs, (s) => {
+    if (s.method === 'trim') return trim(s.design);
+    const W = P[s.seed] * (s.design === v ? 1.02 : 1);
+    // the variant's seed-5 flight has an operational-limit violation and a model-domain flag: still a completed flight
+    if (s.design === v && s.seed === 5) return passM({ cruiseW: W, status: 'operational-limit-violation', reasons: [{ name: 'bank', category: 'operational-limit' }, { name: 'rotor-vrs', category: 'model-domain' }] });
+    return passM({ cruiseW: W });
+  });
+  const sum = C.aggregatePlacement(ctx);
+  assert.deepEqual(sum.pairs[v].newFails, ['SKY3-009'], 'item 6: P0 reqFail of the variant minus the reference');
+  assert.match(sum.scorecard[v].flags[0], /SKY3-009 — disqualifying unless fixed/);
+  const wh = sum.pairs[v].primary.find((x) => x.id === 'whkm');
+  assert.equal(wh.paired.n, 3, 'item 7: the limit-violation flight stays in the mean');
+  assert.ok(Math.abs(wh.deltaPct - 2) < 1e-9);
+  assert.deepEqual(wh.runFlags, { runs: 6, invalid: 0, limitViolation: 1, modelDomain: 1 });
+  assert.match(wh.source, /6 flights: 0 invalid, 1 limit-violation, 1 model-domain, all in the mean/);
+  assert.deepEqual(C.energyRunFlags(ctx, [specs[0], specs[0], null]), { runs: 1, invalid: 0, limitViolation: 0, modelDomain: 0 }, 'duplicates counted once');
+});

@@ -1,32 +1,34 @@
 {
  "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
- "version": "e11-2",
- "generated": "2026-12-24T23:52:34.730Z",
+ "version": "e11-3",
+ "generated": "2026-12-25T01:51:37.398Z",
  "provenance": {
   "schema": "sky3-provenance/1",
-  "generated": "2026-12-24T23:52:34.693Z",
-  "gitCommit": "d95fe8aa8ff380224c710d77de60da5cad88d2dd",
+  "generated": "2026-12-25T01:51:37.330Z",
+  "gitCommit": "a1b1036751d0d6e3e9f023dc8aafce9a485d941b",
   "gitDirty": true,
   "gitDirtyFiles": [
+   "scripts/campaign-report.js",
+   "scripts/placement-flown-loads.js",
    "scripts/structures.js",
-   "src/analysis/structures.js",
-   "scripts/placement-flown-loads.js"
+   "src/analysis/campaign.js",
+   "src/analysis/structures.js"
   ],
-  "codeHash": "8d4983db50f388632a311326213676335f26ebea362b7a45f6547ad39dc07e52",
+  "codeHash": "64f537b634473bdbcf79d3ca98b21ee31bfdfeaf77d543bc95aa707e4f950db6",
   "codeEntries": [
    "scripts/structures.js"
   ],
   "codeFiles": {
-   "scripts/campaign-report.js": "abcb7cdfcafe938f",
-   "scripts/placement-flown-loads.js": "c1b14a7d66dee21a",
-   "scripts/structures.js": "a98a8b768ee78cc5",
+   "scripts/campaign-report.js": "b355cd66291dceac",
+   "scripts/placement-flown-loads.js": "8f16baa00175b20a",
+   "scripts/structures.js": "43d56d963ba9e654",
    "scripts/validate.js": "730ef4114df15a0e",
    "src/analysis/authority.js": "4ae08231742b20f1",
-   "src/analysis/campaign.js": "2b32e7fedd3a2ca1",
+   "src/analysis/campaign.js": "77c063206cf7fbde",
    "src/analysis/liftingline.js": "73e2a003f18c9d0a",
    "src/analysis/performance.js": "9ab6fb24c387e166",
    "src/analysis/requirements.js": "dd1c3b1c94a2cc2f",
-   "src/analysis/structures.js": "f2d6c6c3fcf599d9",
+   "src/analysis/structures.js": "42758515df49d2ae",
    "src/analysis/tradestudy.js": "68cf2526dcfdc302",
    "src/analysis/trim.js": "a10617aa2c2da579",
    "src/analysis/uncertainty.js": "0ac1b3f2018b61a0",
@@ -60,8 +62,8 @@
   },
   "node": "v22.23.5",
   "platform": "linux-x64",
-  "command": "node scripts/structures.js",
-  "structuresVersion": "e11-2",
+  "command": "node scripts/structures.js --campaign docs/placement-study/campaign/results.jsonl",
+  "structuresVersion": "e11-3",
   "designs": [
    "ref",
    "wingtip-tilt",
@@ -84,7 +86,7 @@
    "canted-lift-12",
    "swap-pusher-b"
   ],
-  "hingeSource": "PRELIMINARY: one calm transition-test flight per primary design (takeoff, hover, front transition, cruise, back transition, landing); replaced by the 99.9th percentile over the study campaign (--campaign)"
+  "hingeSource": "campaign file docs/placement-study/campaign/results.jsonl: 99.9th percentile of the per-run peak hinge moment over all flown runs (5412 runs, group S kept: deciding, PLAN §5.1 / D4 item 11; information basis without group S: 5123 runs, post-hoc)"
  },
  "source": "scripts/structures.js (same run as structures.json)",
  "rubric": [
@@ -1895,5 +1897,421 @@
    "key": "Ahn 2002",
    "citation": "Ahn, S.-H., Montero, M., Odell, D., Roundy, S., and Wright, P. K., \"Anisotropic Material Properties of Fused Deposition Modeling ABS,\" Rapid Prototyping Journal, Vol. 8, No. 4, 2002, pp. 248–257."
   }
- ]
+ ],
+ "flown": {
+  "source": "docs/placement-study/campaign/results.jsonl",
+  "rubricUnchanged": true,
+  "biggerTiltServo": {
+   "deciding": {
+    "hingeReferred": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "rated": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "canted-lift",
+     "low-boom",
+     "tailboom-bars",
+     "collective-shaft"
+    ]
+   },
+   "info": {
+    "hingeReferred": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "underslung-lift",
+     "swap-pusher",
+     "tailboom-bars",
+     "collective-shaft"
+    ],
+    "rated": [
+     "ref",
+     "wingtip-tilt",
+     "wide-booms",
+     "long-front-arm",
+     "short-pods",
+     "tailboom-bars",
+     "collective-shaft"
+    ]
+   }
+  },
+  "ratedNeededInfoNm": {
+   "ref": 4.25673,
+   "wingtip-tilt": 6.49039,
+   "wide-booms": 4.45967,
+   "long-front-arm": 4.07967,
+   "short-pods": 4.21944,
+   "underslung-lift": 3.63371,
+   "canted-lift": 3.25293,
+   "low-boom": 3.40323,
+   "swap-pusher": 3.67424,
+   "tailboom-bars": 4.89609,
+   "collective-shaft": 9.39627
+  },
+  "ratedNeededDecidingNm": {
+   "ref": 1096.79,
+   "wingtip-tilt": 3479.59,
+   "wide-booms": 56.4828,
+   "long-front-arm": 633.974,
+   "short-pods": 27.2835,
+   "underslung-lift": 4.57173,
+   "canted-lift": 114.439,
+   "low-boom": 40.7925,
+   "swap-pusher": 3.67308,
+   "tailboom-bars": 4.89086,
+   "collective-shaft": 441.343
+  },
+  "decidingClass": {
+   "ref": "far",
+   "wingtip-tilt": "far",
+   "wide-booms": "far",
+   "long-front-arm": "far",
+   "short-pods": "far",
+   "underslung-lift": "near",
+   "canted-lift": "far",
+   "low-boom": "far",
+   "swap-pusher": "same",
+   "tailboom-bars": "same",
+   "collective-shaft": "far"
+  },
+  "tiltStopRequired": [
+   "ref",
+   "wingtip-tilt",
+   "wide-booms",
+   "long-front-arm",
+   "short-pods",
+   "underslung-lift",
+   "canted-lift",
+   "low-boom",
+   "swap-pusher",
+   "tailboom-bars",
+   "collective-shaft"
+  ],
+  "hardTouchdowns": {
+   "ref": {
+    "faultFree": 2,
+    "faulted": 1,
+    "byGroup": {
+     "G10": 1,
+     "G12": 1,
+     "G9": 1
+    },
+    "top": [
+     {
+      "sink": 2.46811,
+      "n": 11.7098,
+      "group": "G12",
+      "scenario": "fail front rotor 0 (tilt right) w90",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 2.20235,
+      "n": 9.52758,
+      "group": "G9",
+      "scenario": "hover 12 m/s + gust 6 from 180°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 2.04067,
+      "n": 8.32147,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "wingtip-tilt": {
+    "faultFree": 0,
+    "faulted": 0,
+    "byGroup": {},
+    "top": []
+   },
+   "wide-booms": {
+    "faultFree": 3,
+    "faulted": 0,
+    "byGroup": {
+     "G10": 2,
+     "G9": 1
+    },
+    "top": [
+     {
+      "sink": 3.2786,
+      "n": 19.8985,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 1.76565,
+      "n": 6.48101,
+      "group": "G9",
+      "scenario": "hover 12 m/s + gust 3.5 from 180°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 1.68484,
+      "n": 5.99081,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "long-front-arm": {
+    "faultFree": 3,
+    "faulted": 0,
+    "byGroup": {
+     "G10": 2,
+     "G9": 1
+    },
+    "top": [
+     {
+      "sink": 3.93771,
+      "n": 28.2608,
+      "group": "G9",
+      "scenario": "hover 12 m/s + gust 6 from 180°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 3.42439,
+      "n": 21.6167,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 1.91393,
+      "n": 7.44026,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "short-pods": {
+    "faultFree": 1,
+    "faulted": 8,
+    "byGroup": {
+     "G10": 1,
+     "G12": 8
+    },
+    "top": [
+     {
+      "sink": 3.41143,
+      "n": 21.4609,
+      "group": "G12",
+      "scenario": "fail front rotor 2 (lift right) w90",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 2.87546,
+      "n": 15.5367,
+      "group": "G12",
+      "scenario": "fail cruise rotor 0 (tilt right) w90",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 2.75537,
+      "n": 14.3478,
+      "group": "G12",
+      "scenario": "fail cruise rotor 0 (tilt right) w90",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "underslung-lift": {
+    "faultFree": 1,
+    "faulted": 2,
+    "byGroup": {
+     "G10": 1,
+     "G12": 2
+    },
+    "top": [
+     {
+      "sink": 4.24467,
+      "n": 32.6766,
+      "group": "G12",
+      "scenario": "fail cruise rotor 2 (lift right) w90",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 3.55111,
+      "n": 23.1708,
+      "group": "G12",
+      "scenario": "fail front rotor 2 (lift right) w90",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 1.65343,
+      "n": 5.80645,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "canted-lift": {
+    "faultFree": 0,
+    "faulted": 1,
+    "byGroup": {
+     "G12": 1
+    },
+    "top": [
+     {
+      "sink": 2.69191,
+      "n": 13.7401,
+      "group": "G12",
+      "scenario": "fail hover rotor 0 (tilt right) calm",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "low-boom": {
+    "faultFree": 2,
+    "faulted": 0,
+    "byGroup": {
+     "G10": 1,
+     "G9": 1
+    },
+    "top": [
+     {
+      "sink": 2.70431,
+      "n": 13.8577,
+      "group": "G9",
+      "scenario": "hover 12 m/s + gust 6 from 180°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 1.64854,
+      "n": 5.77802,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "swap-pusher": {
+    "faultFree": 2,
+    "faulted": 3,
+    "byGroup": {
+     "G12": 3,
+     "G8": 1,
+     "G9": 1
+    },
+    "top": [
+     {
+      "sink": 2.65195,
+      "n": 13.3646,
+      "group": "G12",
+      "scenario": "fail back rotor 1 (tilt left) w90",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 2.55165,
+      "n": 12.447,
+      "group": "G12",
+      "scenario": "fail front rotor 2 (lift right) w90",
+      "faulted": true,
+      "status": "mission-fail"
+     },
+     {
+      "sink": 2.54045,
+      "n": 12.3468,
+      "group": "G12",
+      "scenario": "fail cruise rotor 0 (tilt right) calm",
+      "faulted": true,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "tailboom-bars": {
+    "faultFree": 2,
+    "faulted": 0,
+    "byGroup": {
+     "G10": 2
+    },
+    "top": [
+     {
+      "sink": 1.6094,
+      "n": 5.55384,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     },
+     {
+      "sink": 1.59203,
+      "n": 5.4561,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "faulted": false,
+      "status": "invalid-model-domain"
+     }
+    ]
+   },
+   "collective-shaft": {
+    "faultFree": 1,
+    "faulted": 1,
+    "byGroup": {
+     "G10": 1,
+     "G12": 1
+    },
+    "top": [
+     {
+      "sink": 2.85817,
+      "n": 15.3624,
+      "group": "G12",
+      "scenario": "fail cruise rotor 0 (tilt right) w90",
+      "faulted": true,
+      "status": "mission-fail"
+     },
+     {
+      "sink": 1.54764,
+      "n": 5.21103,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "faulted": false,
+      "status": "mission-fail"
+     }
+    ]
+   }
+  },
+  "runsBeyondContact": 0
+ }
 }

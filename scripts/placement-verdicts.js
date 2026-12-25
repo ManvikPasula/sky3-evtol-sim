@@ -14,7 +14,7 @@
 //   docs/placement-study/results/verdicts.json — top level: the 'placement-verdicts/1' scorecard document that
 //     scripts/placement-figures.js reads (schema, ref, partial, title, subtitle, columns, rows[].cells, notes); detail:
 //     meta (keys expected / matched / missing, version tag), plan, ruleMap (PLAN clause → tool reading), variants[v]
-//     (primary rows with Δ + paired 90 % interval + nominal Δ + verdict + floor-first reading, secondary pass-rate /
+//     (primary rows with Δ + paired 90 % interval + nominal Δ + verdict (PLAN §4.4 with D4) + literal §4.4 reading, secondary pass-rate /
 //     envelope / continuous rows, requirement flags, strike exposure, scorecard counts), refStrike, hypotheses (§3.4),
 //     sensitivities (reported, never scored), uncertaintyCrossCheck, diff (machine-readable vs summary.json's verdicts).
 //   docs/placement-study/results/verdicts.md — the same as tables.
@@ -83,17 +83,20 @@ export const RULE_MAP = Object.freeze([
   { rule: 'energy Δ', plan: '§4.4: "Δ is the flown common-random-number mean difference (variant − ref over the paired seeds), in % of the reference. For a metric with no flown value (hover power, T/W), Δ is the trim value."', tool: 'Δ% = 100·mean(var − ref)/mean(ref) over the paired runs (G5: seeds 0/5/9 at 17 m/s; G6 reference plan: seed 0). Hover power, endurance, T/W: the P0 trim. A flown value that does not exist for a design (run missing or not completed: crash, quad-chute, abort) falls back to the trim value, labelled.' },
   { rule: 'energy interval', plan: '§4.4: "The interval is the 90 % interval of the paired difference from the placement uncertainty study (§4.5)." §4.5: "Infeasible draws are counted, never dropped."', tool: 'Re-derived from the raw draws of uncertainty.json: per draw 100·(var/ref − 1), type-7 quantiles at 5 % / 95 %. An infeasible draw of one design counts as ±∞ on the worse side (never dropped); a draw infeasible for both carries no difference and is counted. Cross-checked against the stored summary.' },
   { rule: 'tie', plan: '§4.4: "Tie" when |Δ| < 1 % (a practical floor …) or the interval includes zero.', tool: 'tie if |Δ| < 1 % or lo ≤ 0 ≤ hi.' },
-  { rule: 'small', plan: '§4.4: "Small" (direction stated) when 1 % ≤ |Δ| ≤ 3 % and the interval excludes zero.', tool: 'small better / small worse by the sign of Δ (better = lower energy, power, Wh/km; higher endurance, T/W). If the interval excludes 0 on the OTHER side of Δ the text still gives the Δ direction; the row is flagged intervalOppositeSide (the generator calls it inconclusive instead).' },
+  { rule: 'small', plan: '§4.4: "Small" (direction stated) when 1 % ≤ |Δ| ≤ 3 % and the interval excludes zero.', tool: 'small better / small worse by the sign of Δ (better = lower energy, power, Wh/km; higher endurance, T/W).' },
+  { rule: 'interval on the other side of Δ (D4 item 3)', plan: 'D4 item 3: "An interval that excludes zero on the opposite side of the flown Δ is \'inconclusive\' (the generator\'s rule; §4.4 is silent)."', tool: 'inconclusive, flagged intervalOppositeSide; the literal reading (Δ-direction tier) is kept in `literal`.' },
   { rule: 'better / worse', plan: '§4.4: "Better" / "worse" when |Δ| > 3 % (RULES.energyTieFrac) and the interval excludes zero.', tool: 'as written.' },
-  { rule: 'inconclusive', plan: '§4.4: "Inconclusive" when the flown Δ and the uncertainty study\'s nominal Δ disagree in sign, or differ by more than 1 percentage point. The two numbers are then reported side by side.', tool: 'Checked first (it overrides the tiers), with sign(0) = no sign; no exemption inside the 1 % floor (the text has none; the generator exempts |Δ| < 1 % AND |nominal| < 1 %; every row where that matters is flagged floorExemptionApplies).' },
+  { rule: 'inconclusive', plan: '§4.4: "Inconclusive" when the flown Δ and the uncertainty study\'s nominal Δ disagree in sign, or differ by more than 1 percentage point. The two numbers are then reported side by side." D4 item 2: "\'inconclusive\' takes precedence, except when both |Δ| and |nominal Δ| are below the 1 % floor. That case is a tie … The rows where this exemption applies are listed in results/verdicts.md, so the literal reading can be checked too."', tool: 'Checked first (it overrides the tiers), with sign(0) = no sign, except when |Δ| < 1 % AND |nominal Δ| < 1 % (a tie, flagged floorExemptionApplies; the literal reading, inconclusive, is kept in `literal` and listed in verdicts.md).' },
   { rule: 'pass rates', plan: '§4.4: "Pass rates (G8 cells, G10, G11, G12, G14): a difference is called only when the 95 % Wilson intervals (RULES.wilsonZ 1.96) of the pooled group counts are disjoint."', tool: 'Wilson score interval z = 1.96 on the pooled k/n of each design; disjoint → better / worse by the higher rate, else tie. Applied to every flown pass-rate row (also G1 / G2 / G5 / G7 flown rows).' },
   { rule: 'continuous', plan: '§4.4: "Continuous quantities (hold error, altitude loss, touchdown speed): a difference needs > 25 % and disjoint seed spreads (RULES.continuousTieFrac)."', tool: 'means over the runs; rel = (worse − better)/worse > 0.25 (the RULES.continuousTieFrac definition, docs/campaign/README.md §Statistics) AND [min, max] spreads disjoint → better / worse, else tie. Numerical / solver-failed runs left out; crashed runs left out of the hold-error rows.' },
   { rule: 'envelopes', plan: '§4.4: "success means ≥ 2/3 of seeds in every direction at every wind up to the limit (RULES.envelopePass). A difference is called by the campaign\'s own decideEnvelope: ≥ 2 grid steps, or 1 step with disjoint 95 % Wilson intervals of the pooled pass counts at the first wind the lower design fails. A single grid step without that is a tie."', tool: 'envelope = largest grid wind with every direction ≥ 2/3 at it and at every lower wind (null = fails at the first grid wind). ≥ 2 steps → called; 1 step → called only if the Wilson intervals of the pooled (all directions × seeds) counts at the lower design\'s first failing wind are disjoint with the higher-envelope design ahead; else tie. Re-implemented from this text (decideEnvelope not imported). An envelope with a missing run, or with a grid wind that has no run for the design, is "incomplete" (n/a), not a failure.' },
   { rule: 'G8 / G9 envelopes', plan: '§4.3: "5. G8 wind-envelope limit. 6. G9 hover-hold limiting wind (2 m, SKY3-009b)." §4.4: "(G8; G9 against the 2 m limit)"', tool: 'G8: D-G1 mission success. G9: controller hold error < 2 m, not crashed, finished (D-G1), gust 3.5 m/s (the SKY3-009b case); the 0 / 6 m/s gust envelopes are secondary rows.' },
   { rule: 'G12', plan: '§4.3: "7. G12 safe rate, separately for hover and for cruise." §4.2 G12: "Single motor failure (fail and half-blade degrade) in hover, transition and cruise".', tool: 'primary = the motor FAILURE cases at hover +5 s / cruise +10 s (every rotor × calm + 90° × seeds; faults that never fired excluded); safe landing AND D-G1. The half-blade degrade cases are separate secondary rows (the text does not say whether "safe rate for hover" pools them; failure-only matches "motor failure" / "motor-out" in §4.3 and §3.4).' },
-  { rule: 'G14', plan: '§4.3: "8. G14 safe rate." "A \'better\' on G14 for #10 needs both rows to agree." (rate-weighted tilt-loss exposure N_tilt_servos × (1 − survival), Wilson intervals of the survival)', tool: 'pooled safe-landing rate (all 45 cases, fired only, D-G1) by the Wilson rule; exposure = N_tilt × (1 − tilt-jam survival) with the Wilson interval mapped through it, disjoint → called. A "better" of a design whose N_tilt differs from the reference\'s stands only if the exposure row also says better (else tie). The text sets no agreement condition on "worse" (the generator applies one to both).' },
+  { rule: 'G14', plan: '§4.3: "8. G14 safe rate." "A \'better\' on G14 for #10 needs both rows to agree." (rate-weighted tilt-loss exposure N_tilt_servos × (1 − survival), Wilson intervals of the survival). D4 item 4: "applies to a \'better\' only, as written … The exposure row is always shown next to the rate row."', tool: 'pooled safe-landing rate (all 45 cases, fired only, D-G1) by the Wilson rule; exposure = N_tilt × (1 − tilt-jam survival) with the Wilson interval mapped through it, disjoint → called. A "better" of a design whose N_tilt differs from the reference\'s stands only if the exposure row also says better (else tie); a "worse" is never downgraded.' },
   { rule: 'D-G1 (campaign convention)', plan: 'not in §4.4; campaign-3 scoring (lead decision D-G1, summary "scoring" text) reused by §4.2 ("reusing src/analysis/campaign.js").', tool: 'run success = criterion AND no operational-limit violation AND not invalid (scoreRun); DOMAIN-only runs scored on the criterion; each rate / envelope / continuous decision re-taken with them as failures (continuous: left out) — a changed decision reads "not established (model domain)".' },
-  { rule: 'requirements', plan: '§4.4: "any SKY3 status that moves to fail is flagged \'disqualifying unless fixed\' and carried into the scorecard."', tool: 'P0 trim requirement statuses: a SKY3 id failing for the variant and not for the reference is flagged.' },
+  { rule: 'requirements', plan: '§4.4: "any SKY3 status that moves to fail is flagged \'disqualifying unless fixed\' and carried into the scorecard." D4 item 6: "the static/trim SKY3 statuses of each design (P0 reqFail vs the reference\'s). Requirement checks made during flown runs are reported for information only."', tool: 'P0 trim requirement statuses: a SKY3 id failing for the variant and not for the reference is flagged.' },
+  { rule: 'energy means (D4 item 7)', plan: 'D4 item 7: "Energy means include every completed flown run (including invalid, limit-violation and model-domain runs) … The counts of each kind are reported next to every energy row."', tool: 'completed flights (finished, no crash, no quad-chute, no abort) all enter the mean; flownRunFlags { runs, invalid, limitViolation, modelDomain } is reported on the mission and Wh/km rows.' },
+  { rule: 'envelope completeness (D4 item 5)', plan: 'D4 item 5: "Envelopes with a missing grid wind or direction are \'n/a (incomplete)\' in both tools, not read off a truncated grid."', tool: 'n/a with reason "incomplete": a grid wind without a run of the design, a run without a result, or a non-calm wind missing a direction the design\'s other non-calm winds have.' },
   { rule: 'hypotheses', plan: '§4.4: "each H-item in §3.4 is marked confirmed, refuted or inconclusive against its stated metric, direction and size. A \'size\' is met when the measured value falls on the stated side and the stated decision rule calls it."', tool: 'each H-item lists the rows that decide it. A rule-decided item: confirmed when the rule calls the stated class (an "X or tie" item: X or tie), refuted when it calls another decided class, inconclusive when the deciding row is inconclusive / not established / n/a. Quantities §4.4 gives no rule for (authority fractions, static margin, clearances, actuator counts) are "value-only" (direction reported, not scored). Structures / rubric items are decided by the §5 reports.' },
   { rule: 'sensitivities', plan: '§4.2 "Sensitivities" row and §3.2 F7 / F10 / F1: reported, not scored.', tool: 'reported tables, never verdicts.' },
 ]);
@@ -140,14 +143,19 @@ export const spearman = (x, y) => pearson(ranks(x), ranks(y));
 // ================================================================================================ decision rules (§4.4)
 const DECIDED = new Set(['better', 'small better', 'tie', 'small worse', 'worse']);
 /**
- * Energy / power / endurance / range / T/W class (§4.4 first bullet). o: { deltaPct, intervalPct: [lo, hi] | null,
- * nominalPct | null, better: 'low' | 'high' }. Returns { verdict, reasons[], flags }. Verdicts: 'tie', 'small better',
- * 'small worse', 'better', 'worse', 'inconclusive', 'no interval' (|Δ| ≥ 1 % and the study has no interval for this
- * quantity: the rule cannot be completed), 'n/a' (no Δ).
+ * Energy / power / endurance / range / T/W class (§4.4 first bullet, with PLAN D4 items 2 and 3). o: { deltaPct,
+ * intervalPct: [lo, hi] | null, nominalPct | null, better: 'low' | 'high' }. Returns { verdict, literal, reasons[], flags }.
+ * Order (D4): inconclusive (flown and nominal Δ disagree in sign or differ by > 1 pt) takes precedence, EXCEPT when both |Δ|
+ * and |nominal Δ| are below the 1 % floor (D4 item 2: a tie, flagged floorExemptionApplies) → tie (|Δ| < 1 %) → 'no interval'
+ * → tie (interval includes 0) → inconclusive (interval excludes 0 on the OTHER side of Δ, D4 item 3) → small → better / worse.
+ * `literal` is the §4.4 text read without the two D4 clarifications (no floor exemption; an opposite-side interval keeps the
+ * Δ-direction tier); it differs from `verdict` only on the flagged rows, which verdicts.md lists.
+ * Verdicts: 'tie', 'small better', 'small worse', 'better', 'worse', 'inconclusive', 'no interval' (|Δ| ≥ 1 % and the study
+ * has no interval for this quantity: the rule cannot be completed), 'n/a' (no Δ).
  */
 export function decideEnergyClass({ deltaPct, intervalPct = null, nominalPct = null, better = 'low' } = {}) {
   const flags = {};
-  if (!isFin(deltaPct)) return { verdict: 'n/a', reasons: ['no Δ'], flags };
+  if (!isFin(deltaPct)) return { verdict: 'n/a', literal: 'n/a', reasons: ['no Δ'], flags };
   const goodSign = better === 'high' ? sgn(deltaPct) : -sgn(deltaPct);
   const dir = goodSign > 0 ? 'better' : 'worse';
   const iv = Array.isArray(intervalPct) && intervalPct.length === 2 && intervalPct.every((x) => typeof x === 'number' && !Number.isNaN(x)) ? intervalPct : null;
@@ -156,25 +164,28 @@ export function decideEnergyClass({ deltaPct, intervalPct = null, nominalPct = n
     flags.intervalIncludesZero = lo <= 0 && hi >= 0;
     flags.intervalOppositeSide = !flags.intervalIncludesZero && ((lo > 0 && deltaPct < 0) || (hi < 0 && deltaPct > 0));
   }
-  const literal = decideEnergyLiteral(deltaPct, iv, nominalPct, dir, flags);
-  // the same rule with the 1 % floor taking precedence over the inconclusive test (the other reading of the list order)
-  literal.floorFirst = Math.abs(deltaPct) < PLAN.tieFloorPct ? 'tie' : literal.verdict;
-  return literal;
+  const literal = decideEnergyTiers(deltaPct, iv, nominalPct, dir, flags, false);
+  const d4 = decideEnergyTiers(deltaPct, iv, nominalPct, dir, flags, true);
+  return { ...d4, flags, literal: literal.verdict, ...(literal.verdict !== d4.verdict ? { literalReasons: literal.reasons } : {}) };
 }
-function decideEnergyLiteral(deltaPct, iv, nominalPct, dir, flags) {
+/** The §4.4 tiers; d4 = true applies the D4 clarifications (item 2 floor exemption, item 3 opposite-side interval). */
+function decideEnergyTiers(deltaPct, iv, nominalPct, dir, flags, d4) {
   if (isFin(nominalPct)) {
     const signDisagree = sgn(deltaPct) * sgn(nominalPct) < 0;
     const gap = Math.abs(deltaPct - nominalPct);
-    flags.floorExemptionApplies = Math.abs(deltaPct) < PLAN.tieFloorPct && Math.abs(nominalPct) < PLAN.tieFloorPct && (signDisagree || gap > PLAN.inconclusivePts);
-    if (signDisagree || gap > PLAN.inconclusivePts) {
-      return { verdict: 'inconclusive', reasons: [signDisagree ? `flown Δ ${fp(deltaPct)} and nominal Δ ${fp(nominalPct)} disagree in sign` : `flown Δ ${fp(deltaPct)} and nominal Δ ${fp(nominalPct)} differ by ${gap.toFixed(2)} pt (> ${PLAN.inconclusivePts})`], flags };
+    const disagree = signDisagree || gap > PLAN.inconclusivePts;
+    const bothTiny = Math.abs(deltaPct) < PLAN.tieFloorPct && Math.abs(nominalPct) < PLAN.tieFloorPct;
+    flags.floorExemptionApplies = bothTiny && disagree;
+    if (disagree && !(d4 && bothTiny)) {
+      return { verdict: 'inconclusive', reasons: [signDisagree ? `flown Δ ${fp(deltaPct)} and nominal Δ ${fp(nominalPct)} disagree in sign` : `flown Δ ${fp(deltaPct)} and nominal Δ ${fp(nominalPct)} differ by ${gap.toFixed(2)} pt (> ${PLAN.inconclusivePts})`] };
     }
   }
-  if (Math.abs(deltaPct) < PLAN.tieFloorPct) return { verdict: 'tie', reasons: [`|Δ| ${Math.abs(deltaPct).toFixed(2)} % < ${PLAN.tieFloorPct} % (floor)`], flags };
-  if (!iv) return { verdict: 'no interval', reasons: [`|Δ| ≥ ${PLAN.tieFloorPct} % but no paired interval for this quantity`], flags, tierIfExcludesZero: Math.abs(deltaPct) <= PLAN.smallMaxPct ? `small ${dir}` : dir };
-  if (flags.intervalIncludesZero) return { verdict: 'tie', reasons: [`interval [${fp(iv[0])}, ${fp(iv[1])}] includes 0`], flags };
-  if (Math.abs(deltaPct) <= PLAN.smallMaxPct) return { verdict: `small ${dir}`, reasons: [`${PLAN.tieFloorPct} % ≤ |Δ| ≤ ${PLAN.smallMaxPct} % and the interval excludes 0`], flags };
-  return { verdict: dir, reasons: [`|Δ| > ${PLAN.smallMaxPct} % and the interval excludes 0`], flags };
+  if (Math.abs(deltaPct) < PLAN.tieFloorPct) return { verdict: 'tie', reasons: [`|Δ| ${Math.abs(deltaPct).toFixed(2)} % < ${PLAN.tieFloorPct} % (floor)${d4 && flags.floorExemptionApplies ? `; floor exemption (D4 item 2): |Δ| and |nominal Δ| ${fp(nominalPct)} both < ${PLAN.tieFloorPct} %, literal reading inconclusive` : ''}`] };
+  if (!iv) return { verdict: 'no interval', reasons: [`|Δ| ≥ ${PLAN.tieFloorPct} % but no paired interval for this quantity`], tierIfExcludesZero: Math.abs(deltaPct) <= PLAN.smallMaxPct ? `small ${dir}` : dir };
+  if (flags.intervalIncludesZero) return { verdict: 'tie', reasons: [`interval [${fp(iv[0])}, ${fp(iv[1])}] includes 0`] };
+  if (d4 && flags.intervalOppositeSide) return { verdict: 'inconclusive', reasons: [`interval [${fp(iv[0])}, ${fp(iv[1])}] excludes 0 on the other side of Δ ${fp(deltaPct)} (D4 item 3)`] };
+  if (Math.abs(deltaPct) <= PLAN.smallMaxPct) return { verdict: `small ${dir}`, reasons: [`${PLAN.tieFloorPct} % ≤ |Δ| ≤ ${PLAN.smallMaxPct} % and the interval excludes 0`] };
+  return { verdict: dir, reasons: [`|Δ| > ${PLAN.smallMaxPct} % and the interval excludes 0`] };
 }
 function fp(x, d = 2) { return isFin(x) ? `${x >= 0 ? '+' : ''}${x.toFixed(d)} %` : '—'; }
 
@@ -395,9 +406,11 @@ const fired = (v) => !v.metrics || !Array.isArray(v.metrics.faults) || v.metrics
  */
 export function runFlagCounts(vs) {
   const o = { runs: 0, invalid: 0, limitViolation: 0, modelDomain: 0 };
-  for (const v of vs || []) { if (!v?.metrics) continue; o.runs++; const s = scoreRunFn ? scoreRunFn(v.metrics) : null; if (s?.invalid) o.invalid++; if (s?.limitViolation) o.limitViolation++; if (s?.modelDomain) o.modelDomain++; }
+  for (const v of uniq((vs || []).filter(Boolean))) { if (!v?.metrics) continue; o.runs++; const s = scoreRunFn ? scoreRunFn(v.metrics) : null; if (s?.invalid) o.invalid++; if (s?.limitViolation) o.limitViolation++; if (s?.modelDomain) o.modelDomain++; }
   return o;
 }
+/** PLAN D4 item 7: the counts reported next to a flown energy row. */
+export const runFlagsTxt = (f) => `${f.runs} flight${f.runs === 1 ? '' : 's'}: ${f.invalid} invalid, ${f.limitViolation} limit-violation, ${f.modelDomain} model-domain (all in the mean, D4 item 7)`;
 
 // ================================================================================================ verdict computation
 const uniq = (vs) => { const m = new Map(); for (const v of vs) if (!m.has(v.key)) m.set(v.key, v); return [...m.values()]; };
@@ -454,7 +467,7 @@ function primaryRows(V, ref, v, study, nTilt, unc) {
     const deltaPct = extra.deltaPct ?? (isFin(refVal) && isFin(varVal) && refVal !== 0 ? 100 * (varVal / refVal - 1) : null);
     const u = unc(v, ucMetric);
     const dec = decideEnergyClass({ deltaPct, intervalPct: u?.intervalPct ?? null, nominalPct: u?.nominalPct ?? null, better });
-    out.push({ id, label, unit, better, rule: 'energy', ref: refVal ?? null, var: varVal ?? null, deltaPct, intervalPct: u?.intervalPct ?? null, interval95Pct: u?.interval95Pct ?? null, nominalPct: u?.nominalPct ?? null, ucMetric, verdict: dec.verdict, floorFirst: dec.floorFirst ?? dec.verdict, reasons: dec.reasons, flags: dec.flags, source, ...extra });
+    out.push({ id, label, unit, better, rule: 'energy', ref: refVal ?? null, var: varVal ?? null, deltaPct, intervalPct: u?.intervalPct ?? null, interval95Pct: u?.interval95Pct ?? null, nominalPct: u?.nominalPct ?? null, ucMetric, verdict: dec.verdict, literal: dec.literal ?? dec.verdict, ...(dec.literalReasons ? { literalReasons: dec.literalReasons } : {}), reasons: dec.reasons, flags: dec.flags, source, ...extra });
   };
   // 1. reference-mission energy, G6 at 15 °C: flown reference plan (seed 0)
   {
@@ -477,8 +490,12 @@ function primaryRows(V, ref, v, study, nTilt, unc) {
       const mr = mean(pairs.map((p) => p[0])), mv = mean(pairs.map((p) => p[1])), md = mean(pairs.map((p) => p[1] - p[0]));
       energy('whkm', `Cruise Wh/km at ${Vd} m/s (G5 flown)`, 'Wh/km', 'low', 'cruisePowerW', mr, mv, `flown (G5 ${Vd} m/s, ${pairs.length} paired seed${pairs.length === 1 ? '' : 's'})`, { deltaPct: 100 * md / mr, flownPairs: pairs.length, pairedDiffs: pairs.map((p) => p[1] - p[0]), flownRunFlags: runFlagCounts([...uniq(g5(ref)), ...uniq(g5(v))]) });
     } else {
+      // no paired G5 flight at V_d (not exercised by the full campaign, D4 item 12): the generator's fallback order — the G5
+      // trim sweep at V_d, then the P0 design-point cruise power
+      const sweep = (d) => V.by((x) => x.design === d && x.group === 'G5' && x.method === 'trim' && x.tags.part === 'trim')[0]?.metrics?.rows?.find((r) => r.V === Vd)?.whPerKm;
       const t = (m) => (isFin(m?.cruiseW) ? m.cruiseW / (3.6 * Vd) : null);
-      energy('whkm', `Cruise Wh/km at ${Vd} m/s (G5 flown)`, 'Wh/km', 'low', 'cruisePowerW', t(tR), t(tV), 'trim (P0 design-point cruise power; no paired G5 flights)', { flownPairs: 0 });
+      if (isFin(sweep(ref)) && isFin(sweep(v))) energy('whkm', `Cruise Wh/km at ${Vd} m/s (G5 flown)`, 'Wh/km', 'low', 'cruisePowerW', sweep(ref), sweep(v), `trim (G5 sweep at ${Vd} m/s; no paired G5 flights)`, { flownPairs: 0 });
+      else energy('whkm', `Cruise Wh/km at ${Vd} m/s (G5 flown)`, 'Wh/km', 'low', 'cruisePowerW', t(tR), t(tV), 'trim (P0 design-point cruise power; no paired G5 flights or sweep)', { flownPairs: 0 });
     }
   }
   // 4. hover power, steady (trim)
@@ -863,14 +880,14 @@ export function computeVerdicts(views, study, o = {}) {
     const secondary = secondaryRows(V, ref, v);
     const extra = extraRows(V, ref, v, unc);
     const req = requirementFlags(V.trimOf(ref, 'trim-nominal')?.reqFail, V.trimOf(v, 'trim-nominal')?.reqFail);
-    const scorecard = {}, scorecardFloorFirst = {};
-    for (const p of primary) { scorecard[p.verdict] = (scorecard[p.verdict] || 0) + 1; const ff = p.floorFirst ?? p.verdict; scorecardFloorFirst[ff] = (scorecardFloorFirst[ff] || 0) + 1; }
+    const scorecard = {}, scorecardLiteral = {};
+    for (const p of primary) { scorecard[p.verdict] = (scorecard[p.verdict] || 0) + 1; const lit = p.literal ?? p.verdict; scorecardLiteral[lit] = (scorecardLiteral[lit] || 0) + 1; }
     const strike = strikeOf(V, v);
     const flags = [];
     if (req.disqualifying) flags.push(`requirement(s) move to fail: ${req.newFails.join(', ')} — disqualifying unless fixed`);
     if (strike.exposureRuns) flags.push(`strike exposure in ${strike.exposureRuns} primary run(s) — F7 clip bug (re-fly, Deviations)`);
     if (strike.contactRuns) flags.push(`prop contact in ${strike.contactRuns} primary run(s)`);
-    R.variants[v] = { primary, secondary, extra, requirements: { ...req, varWarn: V.trimOf(v, 'trim-nominal')?.reqWarn ?? null }, strike, scorecard, scorecardFloorFirst, flags };
+    R.variants[v] = { primary, secondary, extra, requirements: { ...req, varWarn: V.trimOf(v, 'trim-nominal')?.reqWarn ?? null }, strike, scorecard, scorecardLiteral, flags };
   }
   R.refStrike = strikeOf(V, ref);
   R.hypotheses = hypotheses(R, V, ref);
@@ -907,8 +924,10 @@ function docText(p) {
   if (p.verdict !== docVerdict(p.verdict)) parts.push(p.verdict);
   if (p.rule === 'energy') {
     parts.push(`Δ ${fp(p.deltaPct)} (${p.source ?? '—'}); nominal Δ ${fp(p.nominalPct)}; paired 90 % interval ${ivS(p.intervalPct)}`);
-    if (p.floorFirst && p.floorFirst !== p.verdict) parts.push(`floor-first reading: ${p.floorFirst}`);
-    if (p.flags?.intervalOppositeSide) parts.push('interval excludes 0 on the other side of Δ');
+    if (p.literal && p.literal !== p.verdict) parts.push(`literal §4.4 reading (without D4 items 2 / 3): ${p.literal}`);
+    if (p.flags?.floorExemptionApplies) parts.push('floor exemption (D4 item 2)');
+    if (p.flags?.intervalOppositeSide) parts.push('interval excludes 0 on the other side of Δ (D4 item 3)');
+    if (p.flownRunFlags) parts.push(runFlagsTxt(p.flownRunFlags));
   }
   if (p.exposure) parts.push(`tilt exposure: ${p.exposure.verdict}`);
   parts.push(...(p.reasons || []));
@@ -933,17 +952,17 @@ export function verdictsDocument(R, o = {}) {
       const p = x.primary.find((r) => r.id === c.id);
       if (!p) continue;
       cells[c.id] = { verdict: docVerdict(p.verdict), label: docLabel(p), deltaPct: p.rule === 'energy' && isFin(p.deltaPct) ? r4(p.deltaPct) : null, intervalPct: p.rule === 'energy' && Array.isArray(p.intervalPct) ? p.intervalPct.map(r4) : null, text: docText(p) };
-      if (p.rule === 'energy' && p.floorFirst && p.floorFirst !== p.verdict) cells[c.id].floorFirst = docVerdict(p.floorFirst);
+      if (p.rule === 'energy' && p.literal && p.literal !== p.verdict) cells[c.id].literal = docVerdict(p.literal);
     }
     const sid = short(v), crit = o.criterion?.[sid];
     return { id: v, label: sid, ...(crit && crit !== '—' ? { criterion: crit } : {}), cells, flags: docFlags(x) };
   });
-  const nFF = rows.reduce((a, r) => a + Object.values(r.cells).filter((c) => c.floorFirst).length, 0);
+  const nLit = rows.reduce((a, r) => a + Object.values(r.cells).filter((c) => c.literal).length, 0);
   const notes = [
-    'Independent re-derivation of PLAN §4.4 (scripts/placement-verdicts.js). pending = no paired interval; not established = D-G1 domain flags change the call.',
+    'Independent re-derivation of PLAN §4.4 with the D4 rule clarifications (scripts/placement-verdicts.js). pending = no paired interval; not established = D-G1 domain flags change the call; n/a (incomplete) = an envelope grid with missing runs (D4 item 5).',
     'G8 / G9 / G12 / G14 cells use each group\'s own run list joined to results.jsonl by run key (the shared calm and 6.5 m/s cells of G8 included).',
   ];
-  if (nFF) notes.push(`${nFF} energy cell(s) read inconclusive with the inconclusive test first; with the 1 % floor first they read tie (verdicts.md).`);
+  if (nLit) notes.push(`${nLit} energy cell(s) read differently under the literal §4.4 text without the D4 clarifications (items 2 / 3); listed in verdicts.md.`);
   notes.push('Sensitivities (ref-asbuilt, swirl, pusher wake, clip, trim-only, gear CdA) are reported separately and never scored.');
   return {
     schema: VERDICTS_DOC_SCHEMA, ref: R.ref, partial: !!o.partial,
@@ -961,14 +980,16 @@ function diffReason(mine, theirs) {
   const f = mine.flags || {};
   if (mine.rule === 'energy') {
     if (isFin(mine.deltaPct) && isFin(theirs.deltaPct) && Math.abs(mine.deltaPct - theirs.deltaPct) > 1e-6) return `data: Δ ${fp(mine.deltaPct, 4)} (tool) vs ${fp(theirs.deltaPct, 4)} (summary)`;
-    if (mine.verdict === 'inconclusive' && mine.floorFirst === 'tie' && theirs.verdict === 'tie' && !f.floorExemptionApplies) return 'rule text (precedence): |Δ| < 1 % but |nominal Δ| ≥ 1 % or a sign flip; the tool checks "inconclusive" before the 1 % floor (its floor-first reading is tie)';
-    if (mine.verdict === 'inconclusive' && f.floorExemptionApplies && theirs.verdict === 'tie') return 'rule text: the generator exempts the inconclusive test when |Δ| < 1 % and |nominal Δ| < 1 % (not in PLAN §4.4); the tool applies the text';
-    if (theirs.verdict === 'inconclusive' && f.intervalOppositeSide) return 'rule text: the generator calls "inconclusive" when the interval excludes 0 on the other side of Δ (not in PLAN §4.4); the tool keeps the Δ-direction tier and flags it';
+    if (f.floorExemptionApplies && mine.verdict !== theirs.verdict) return `floor exemption (D4 item 2): tool ${mine.verdict}, summary ${theirs.verdict}`;
+    if (f.intervalOppositeSide && mine.verdict !== theirs.verdict) return `interval on the other side of Δ (D4 item 3): tool ${mine.verdict}, summary ${theirs.verdict}`;
+    if (isFin(mine.nominalPct) && isFin(theirs.uncertainty?.nominalPct) && Math.abs(mine.nominalPct - theirs.uncertainty.nominalPct) > 1e-6) return `data: nominal Δ ${fp(mine.nominalPct, 4)} (tool) vs ${fp(theirs.uncertainty.nominalPct, 4)} (summary)`;
+    if (Array.isArray(mine.intervalPct) && Array.isArray(theirs.uncertainty?.intervalPct) && mine.intervalPct.some((x, i) => Math.abs(x - theirs.uncertainty.intervalPct[i]) > 1e-6)) return 'data: interval differs (tool re-derived from the raw draws vs the stored summary)';
     if (normV(theirs.verdict) === 'no interval' || mine.verdict === 'no interval') return 'interval availability';
   }
-  if (mine.id === 'g14' && theirs.verdict === 'tie' && mine.verdict === 'worse') return 'rule text: the generator also downgrades "worse" when the rate-weighted exposure disagrees; PLAN §4.3 sets that condition on "better" only';
-  if (mine.id === 'g8' && theirs.ref == null && theirs.var == null && (mine.ref != null || mine.var != null)) return 'generator data selection: placementPrimary filters the key-deduplicated spec list (expandPlacement) by group === "G8", but every calm G8 cell is first-labelled G2 (growth +0 % flown) and the 6.5 m/s 90° cells G1, so its G8 envelope has no calm cells and reads "< 0" for every design (its own secondary G8 envelope row, built from the full group expansion, is right)';
-  if (mine.rule === 'envelope' && mine.complete === false) return 'data: envelope incomplete (runs missing) — the tool reports n/a; the generator (windEnvelope) scores each direction on the runs it has and fails only a direction with no run at all';
+  if (mine.id === 'g14' && theirs.verdict !== mine.verdict) return `G14 two-row condition (D4 item 4: a "better" only): tool ${mine.verdict}${mine.downgraded ? ' (downgraded)' : ''}, summary ${theirs.verdict}${theirs.g14Downgraded ? ' (downgraded)' : ''}; exposure ${mine.exposure?.verdict ?? '—'} vs ${theirs.exposure?.verdict ?? '—'}`;
+  if (mine.id === 'g8' && theirs.complete === undefined && theirs.ref == null && theirs.var == null && (mine.ref != null || mine.var != null)) return 'generator data selection (summary written before the D4 item 1 fix): placementPrimary filtered the key-deduplicated spec list, so its G8 envelope had no calm cells; re-aggregate';
+  if (mine.rule === 'envelope' && (mine.complete === false) !== (theirs.complete === false)) return `envelope completeness (D4 item 5): tool ${mine.complete === false ? 'incomplete' : 'complete'}, summary ${theirs.complete === false ? 'incomplete' : 'complete'}`;
+  if (mine.rule === 'envelope' && (mine.var !== (theirs.var ?? null) || mine.ref !== (theirs.ref ?? null))) return `data: envelope ${mine.var} vs ${mine.ref} (tool) and ${theirs.var} vs ${theirs.ref} (summary)`;
   if (mine.rule === 'rate' && theirs.text && mine.counts) return `check counts: tool ${mine.counts.var.k}/${mine.counts.var.n} vs ${mine.counts.ref.k}/${mine.counts.ref.n}; summary "${String(theirs.text).slice(0, 120)}"`;
   return 'unexplained: inspect both rows';
 }
@@ -1021,22 +1042,27 @@ export function renderMd(rep) {
   L.push(`# Placement verdicts — independent re-derivation of PLAN.md §4.4${rep.meta.label ? ` (${rep.meta.label})` : ''}`, '');
   L.push(`Generated ${rep.meta.generated} by \`node scripts/placement-verdicts.js\` from \`${rep.meta.resultsFile}\` (${rep.meta.lines} lines; ${rep.meta.expandedKeys ?? '—'} expected run keys, ${rep.meta.missingKeys ?? '—'} without a result) and \`${rep.meta.uncertaintyFile ?? '—'}\`. Summary diffed: \`${rep.meta.summaryFile ?? '—'}\`.`, '');
   if (rep.meta.partial) L.push('**PARTIAL DATA — tooling check only. No conclusion may be drawn from these numbers.**', '');
-  L.push('Written from the PLAN text, independent of the summary generator\'s decision functions (rule map in verdicts.json `ruleMap`). Energy rows show the flown (or trim) Δ and the paired 90 % interval of the uncertainty study side by side.', '');
-  L.push(`Run membership: ${rep.meta.note ? `**${rep.meta.note}** (--no-expand).` : 'every group\'s own run list (`P_GROUPS[g].expand`) is joined to results.jsonl by run key, so a run shared between groups counts in each of them. results.jsonl lists a shared run once, under the first group that expanded it: G8\'s calm cells appear under G2 (growth +0 % flown) and its 6.5 m/s 90° nominal cells under G1, so a filter on the line\'s own group would lose them. The generator\'s placementPrimary filters the key-deduplicated list (expandPlacement); the diff below flags every row that this changes.'}`, '');
+  L.push('Written from the PLAN text (§4.4, with the lead\'s rule clarifications PLAN D4 items 1–8, recorded before any final verdict was read), independent of the summary generator\'s decision functions (rule map in verdicts.json `ruleMap`). Energy rows show the flown (or trim) Δ and the paired 90 % interval of the uncertainty study side by side.', '');
+  L.push(`Run membership: ${rep.meta.note ? `**${rep.meta.note}** (--no-expand).` : 'every group\'s own run list (`P_GROUPS[g].expand`) is joined to results.jsonl by run key, so a run shared between groups counts in each of them. results.jsonl lists a shared run once, under the first group that expanded it: G8\'s calm cells appear under G2 (growth +0 % flown) and its 6.5 m/s 90° nominal cells under G1, so a filter on the line\'s own group would lose them. The generator does the same since the D4 item 1 fix (expandPlacementByGroup).'}`, '');
   L.push(`verdicts.json carries the \`${VERDICTS_DOC_SCHEMA}\` scorecard document at the top level (schema, ref, partial, title, subtitle, columns, rows, notes) for scripts/placement-figures.js, and the full detail under meta, plan, ruleMap, variants, refStrike, hypotheses, sensitivities, uncertaintyCrossCheck and diff.`, '');
   L.push('## Scorecard (primary metrics, each variant vs ref)', '');
   const cls = ['better', 'small better', 'tie', 'small worse', 'worse', 'inconclusive', 'not established (model domain)', 'no interval', 'n/a'];
-  L.push(table(['variant', ...cls, 'flags'], Object.entries(rep.variants).map(([v, x]) => [short(v), ...cls.map((k) => `${x.scorecard[k] || 0}${(x.scorecardFloorFirst?.[k] || 0) !== (x.scorecard[k] || 0) ? ` (${x.scorecardFloorFirst?.[k] || 0} floor first)` : ''}`), x.flags.join('; ') || '—'])), '');
+  L.push(table(['variant', ...cls, 'flags'], Object.entries(rep.variants).map(([v, x]) => [short(v), ...cls.map((k) => `${x.scorecard[k] || 0}${(x.scorecardLiteral?.[k] || 0) !== (x.scorecard[k] || 0) ? ` (${x.scorecardLiteral?.[k] || 0} literal)` : ''}`), x.flags.join('; ') || '—'])), '');
   L.push('## Primary metrics: verdict, Δ and the paired 90 % interval', '');
-  L.push('"verdict" applies §4.4 as written, with the inconclusive test before the 1 % floor; "floor first" is the same rule with the 1 % floor taking precedence (the list order of §4.4; see ruleMap). They differ only when |Δ| < 1 % and the flown and nominal Δ disagree in sign or by > 1 pt.', '');
-  L.push(table(['variant', 'metric', 'ref', 'variant', 'Δ', '90 % interval', 'nominal Δ', 'verdict', 'floor first', 'basis'], Object.entries(rep.variants).flatMap(([v, x]) => x.primary.map((p) => [short(v), p.id, p.rule === 'energy' ? fmtV(p.ref, p.unit === 'Wh/km' ? 3 : 1) : p.rule === 'envelope' ? (p.ref ?? '<') : p.counts ? `${p.counts.ref.k}/${p.counts.ref.n}` : '—', p.rule === 'energy' ? fmtV(p.var, p.unit === 'Wh/km' ? 3 : 1) : p.rule === 'envelope' ? (p.var ?? '<') : p.counts ? `${p.counts.var.k}/${p.counts.var.n}` : '—', p.rule === 'energy' ? fp(p.deltaPct) : '—', p.rule === 'energy' ? ivS(p.intervalPct) : '—', p.rule === 'energy' ? fp(p.nominalPct) : '—', p.verdict, p.rule === 'energy' ? p.floorFirst : '—', `${p.source ?? p.rule}; ${(p.reasons || []).join('; ')}`]))), '');
+  L.push('"verdict" applies §4.4 with PLAN D4 (inconclusive before the 1 % floor, except when both |Δ| and |nominal Δ| are below 1 %, a tie: item 2; an interval that excludes 0 on the other side of Δ is inconclusive: item 3). "literal" is the §4.4 text read without those two clarifications; the rows where it differs are listed below the table. Envelope "n/a (incomplete)": a grid wind, direction or result is missing (item 5).', '');
+  const envCell = (p, k) => (p.complete === false ? 'incomplete' : p[k] ?? '<');
+  const basisTxt = (p) => [p.source ?? p.rule, p.flownRunFlags ? runFlagsTxt(p.flownRunFlags) : null, p.exposure ? `tilt exposure ${fmtV(p.exposure.var?.exposure, 2)} vs ${fmtV(p.exposure.ref?.exposure, 2)} (N_tilt ${p.exposure.var?.nTilt ?? '—'} vs ${p.exposure.ref?.nTilt ?? '—'}): ${p.exposure.verdict}` : null, ...(p.reasons || [])].filter(Boolean).join('; ');
+  L.push(table(['variant', 'metric', 'ref', 'variant', 'Δ', '90 % interval', 'nominal Δ', 'verdict', 'literal', 'basis'], Object.entries(rep.variants).flatMap(([v, x]) => x.primary.map((p) => [short(v), p.id, p.rule === 'energy' ? fmtV(p.ref, p.unit === 'Wh/km' ? 3 : 1) : p.rule === 'envelope' ? envCell(p, 'ref') : p.counts ? `${p.counts.ref.k}/${p.counts.ref.n}` : '—', p.rule === 'energy' ? fmtV(p.var, p.unit === 'Wh/km' ? 3 : 1) : p.rule === 'envelope' ? envCell(p, 'var') : p.counts ? `${p.counts.var.k}/${p.counts.var.n}` : '—', p.rule === 'energy' ? fp(p.deltaPct) : '—', p.rule === 'energy' ? ivS(p.intervalPct) : '—', p.rule === 'energy' ? fp(p.nominalPct) : '—', p.verdict === 'n/a' && p.complete === false ? 'n/a (incomplete)' : p.verdict, p.rule === 'energy' ? (p.literal ?? p.verdict) : '—', basisTxt(p)]))), '');
+  const lit = Object.entries(rep.variants).flatMap(([v, x]) => [...x.primary, ...Object.values(x.extra || {})].filter((p) => p.rule === 'energy' && (p.flags?.floorExemptionApplies || p.flags?.intervalOppositeSide || (p.literal && p.literal !== p.verdict))).map((p) => [short(v), p.id, fp(p.deltaPct, 4), fp(p.nominalPct, 4), ivS(p.intervalPct), p.flags?.floorExemptionApplies ? 'item 2: floor exemption' : p.flags?.intervalOppositeSide ? 'item 3: interval on the other side of Δ' : '—', p.verdict, p.literal ?? p.verdict]));
+  L.push('**Rows where a D4 energy clarification applies (item 2 floor exemption, item 3 opposite-side interval), with the literal §4.4 reading.**', '');
+  L.push(lit.length ? table(['variant', 'row', 'Δ', 'nominal Δ', '90 % interval', 'D4 item', 'verdict (D4)', 'literal §4.4'], lit) : 'None: no primary or T/W energy row meets either condition, so the literal §4.4 reading equals the verdict everywhere.', '');
   L.push('## Requirements and strike exposure', '');
   L.push(table(['variant', 'requirement status', 'new fails', 'warns', 'flown primary runs', 'strike-exposure runs', 'contact runs', 'lowest flown tilt °'], Object.entries(rep.variants).map(([v, x]) => [short(v), x.requirements.status, x.requirements.newFails.join(', ') || '—', (x.requirements.varWarn || []).join(', ') || '—', x.strike.runs, x.strike.exposureRuns, x.strike.contactRuns, fmtV(x.strike.minTiltDeg, 1)])), '');
   L.push(`Reference: ${rep.refStrike.runs} flown primary runs, ${rep.refStrike.exposureRuns} strike-exposure runs, ${rep.refStrike.contactRuns} contact runs (must be 0, F7).`, '');
   L.push('## Secondary rows (pass rates, envelopes, continuous)', '');
   for (const [v, x] of Object.entries(rep.variants)) {
     L.push(`### ${short(v)}`, '');
-    L.push(table(['group', 'row', 'rule', 'variant', 'ref', 'verdict', 'detail'], x.secondary.map((r) => [r.group, r.scenario + (r.extra ? ' (tool row)' : ''), r.rule, r.counts ? `${r.counts.var.k}/${r.counts.var.n}` : r.rule === 'envelope' ? (r.var ?? '<') : r.var ? fmtV(r.var.mean, 3) : '—', r.counts ? `${r.counts.ref.k}/${r.counts.ref.n}` : r.rule === 'envelope' ? (r.ref ?? '<') : r.ref ? fmtV(r.ref.mean, 3) : '—', r.verdict, (r.reasons || []).join('; ')])), '');
+    L.push(table(['group', 'row', 'rule', 'variant', 'ref', 'verdict', 'detail'], x.secondary.map((r) => [r.group, r.scenario + (r.extra ? ' (tool row)' : ''), r.rule, r.counts ? `${r.counts.var.k}/${r.counts.var.n}` : r.rule === 'envelope' ? (r.complete === false ? 'incomplete' : r.var ?? '<') : r.var ? fmtV(r.var.mean, 3) : '—', r.counts ? `${r.counts.ref.k}/${r.counts.ref.n}` : r.rule === 'envelope' ? (r.complete === false ? 'incomplete' : r.ref ?? '<') : r.ref ? fmtV(r.ref.mean, 3) : '—', r.verdict === 'n/a' && r.complete === false ? 'n/a (incomplete)' : r.verdict, (r.reasons || []).join('; ')])), '');
   }
   L.push('## Hypotheses (§3.4)', '');
   L.push(table(['id', 'variant', 'hypothesis', 'deciding rows (verdict; accepted)', 'outcome'], rep.hypotheses.map((h) => [h.id, short(h.variant), h.text, h.kind === 'rule' ? h.rows.map((r) => `${r.row}: ${r.verdict}${isFin(r.deltaPct) ? ` (${fp(r.deltaPct)})` : ''}; {${r.want.join(', ')}}${r.maxAbsDeltaPct != null ? `; size |Δ| < ${r.maxAbsDeltaPct} % ${r.sizeMet ? 'met' : 'NOT met'}` : ''}`).join(' · ') + (h.pClaim ? ` · P claim: ${h.pClaim}` : '') + (h.valueOnly ? ` · value-only: ${JSON.stringify(h.valueOnly)}` : '') : h.kind === 'value-only' ? `value-only: ${JSON.stringify(h.measured)}` : h.decidedBy, h.outcome + (h.valueOnlyOutcome ? `; ${h.valueOnlyOutcome}` : '')])), '');

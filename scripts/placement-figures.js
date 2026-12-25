@@ -7,9 +7,9 @@
  *                                     [--only geometry,uncertainty,data] [--allow-partial]
  *
  * Defaults: --results docs/placement-study/campaign/results.jsonl, --uncertainty docs/placement-study/campaign/uncertainty.json,
- * --verdicts docs/placement-study/results/verdicts.json (optional; else the campaign's summary.json next to the results is
- * adapted, else the scorecard is skipped), --out docs/placement-study/figures. Every figure is a self-contained SVG in the
- * style of scripts/campaign-report.js (same palette, fonts, svgDoc). Nothing here is simulated or re-scored beyond the
+ * --verdicts docs/placement-study/results/verdicts.json (optional, and only with the default results file; else the
+ * campaign's summary.json next to the results is adapted, else the scorecard is skipped), --out docs/placement-study/figures.
+ * Every figure is a self-contained SVG in the style of scripts/campaign-report.js (same palette, fonts, svgDoc). Nothing here is simulated or re-scored beyond the
  * campaign's own exported rules (dg1Ok, missionOk, wilson, the envelope rule of windEnvelope): every number comes from the
  * builder (geometry), uncertainty.json or results.jsonl.
  *
@@ -1204,7 +1204,7 @@ export function figG14(lines, pi) {
     rows, cols: parts.map(([id, label]) => ({ id, label })), cell, extra,
     foot: ['Dot = safe-landing rate (D-G1), bar = 95 % Wilson interval, k/n = safe runs / runs; runs whose fault never fired are left out.',
       'Tilt exposure = N_tilt × (1 − tilt-jam survival) on a 0…2 track, bar from the Wilson interval of the survival',
-      '(collective-shaft has one tilt servo, the others two); PLAN §4.4: the pooled rate and the exposure must agree.'],
+      '(collective-shaft has one tilt servo, the others two); PLAN §4.3 / D4 item 4: a "better" needs the pooled rate and the exposure to agree.'],
   });
 }
 const liteCache = new Map();
@@ -1360,6 +1360,17 @@ export function normalizeVerdicts(v) {
   }
   return { ...v, rows: v.rows.map((r) => ({ ...r, id: fullId(r.id) })) };
 }
+/** Greedy word wrap of a note to maxW px at the given font size (textW estimate). */
+export function wrapText(str, size, maxW) {
+  const out = [];
+  let cur = '';
+  for (const w of String(str).split(/\s+/).filter(Boolean)) {
+    const t = cur ? `${cur} ${w}` : w;
+    if (cur && textW(t, size) > maxW) { out.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
 /** Corner glyphs that tell the white verdict classes apart when the cell label is a number. */
 const GLYPH = { inconclusive: '?', 'not established': '†', 'n/a': '–' };
 /** Scorecard heat-map: variants × columns, verdict colour, label = the number behind it. */
@@ -1392,7 +1403,8 @@ export function figScorecard(verdicts, pi = null) {
     });
     if (r.flags?.length) out += text(x0 + cols.length * cw + 6, y + rh / 2 + 4, r.flags.join(', '), { size: 10, fill: RED });
   });
-  const notes = v.notes || [];
+  // notes wrapped to the figure width (textW over-estimates the glyph width, so a wrapped line never runs off the edge)
+  const notes = (v.notes || []).flatMap((n) => wrapText(n, 11, W - 32));
   const h = y0 + v.rows.length * rh + 30 + notes.length * 14;
   notes.forEach((n, i) => { out += text(16, h - 10 - (notes.length - 1 - i) * 14, n, { size: 11 }); });
   const partial = v.partial || pi?.partial;
@@ -1452,7 +1464,8 @@ export function main(argv = process.argv.slice(2)) {
     else {
       const lines = readResults(resFile);
       let verdicts = null;
-      const vFile = o.verdicts || (existsSync(DEFAULTS.verdicts) ? DEFAULTS.verdicts : join(dirname(resFile), 'summary.json'));
+      // the docs verdicts file belongs to the docs results file only: a scratch results file never picks up the final scorecard
+      const vFile = o.verdicts || (resolve(resFile) === resolve(DEFAULTS.results) && existsSync(DEFAULTS.verdicts) ? DEFAULTS.verdicts : join(dirname(resFile), 'summary.json'));
       if (vFile && existsSync(vFile)) verdicts = normalizeVerdicts(JSON.parse(readFileSync(vFile, 'utf8')));
       const pi = partialInfo(lines);
       if (pi.partial && !o.allowPartial && outDir === resolve(DEFAULTS.out)) {

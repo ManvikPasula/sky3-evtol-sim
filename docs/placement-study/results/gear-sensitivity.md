@@ -1,6 +1,6 @@
 # Gear-CdA sensitivity of the placement verdicts (steady state, no flights)
 
-Generated 2026-12-24T23:01:10.469Z by `nice -n 10 node scripts/placement-gear-sensitivity.js` (no verdicts file: trim Δ used for the flown metrics, provisional); uncertainty `docs/placement-study/campaign/uncertainty.json`.
+Generated 2026-12-25T01:05:06.166Z by `nice -n 10 node scripts/placement-gear-sensitivity.js` with flown Δ from `docs/placement-study/results/verdicts.json`; uncertainty `docs/placement-study/campaign/uncertainty.json`.
 
 **What the 0.0025 m² is.** The builder's default skid-gear drag area (0.0025 m² axial; [0.0025, 0.002, 0.001] m² body x / y / z) is a **faired-leg budget**. The legs as drawn are about 0.0121 m² unfaired; four bare 10 mm legs are about 0.005 m². Every placement design carries the same legs (low-boom adds a +0.0006 m² saddle stand-in, swap-pusher moves the rear legs aft, wingtip-tilt carries its front legs on the extended rear booms, collective-shaft's fairing is a separate cross-shaft body), so the gear drag largely cancels in the paired Δ; a larger common drag only dilutes each percentage. The uncertainty study already varies the gear drag ×0.4…×1.6 as one component draw shared by all designs (`drag.gear`, key "default skids").
 
@@ -71,47 +71,47 @@ Hover power does not depend on the gear drag in this model (the gear body has no
 
 ## §4.4 class at each level (Δ basis, interval and nominal shifted by the level's shift)
 
-| variant | metric | Δ basis | Δ at A | 90 % interval at A | nominal at A | class A | class B | class C | changes at | floor-first reading: changes at |
+| variant | metric | Δ basis | Δ at A | 90 % interval at A | nominal at A | class A | class B | class C | changes at | literal §4.4 reading (without D4 items 2 / 3): changes at |
 |---|---|---|---|---|---|---|---|---|---|---|
 | wingtip-tilt | hover | trim Δ (the verdict basis) | +7.39 % | [+5.98 %, +10.17 %] | +7.39 % | worse | worse | worse | none | none |
-| wingtip-tilt | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +2.92 % | [+0.05 %, +9.51 %] | +2.92 % | small worse | tie (re-evaluated tail: small worse) | tie (re-evaluated tail: tie) | B (not after the tail check), C (confirmed by the tail check) | B, C |
-| wingtip-tilt | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +3.41 % | [+0.74 %, +9.51 %] | +3.41 % | worse | worse | small worse (re-evaluated tail: small worse) | C (confirmed by the tail check) | C |
+| wingtip-tilt | whkm | flown Δ (final verdicts) | +2.92 % | [+0.05 %, +9.51 %] | +2.92 % | small worse | tie (re-evaluated tail: small worse) | tie (re-evaluated tail: tie) | B (not after the tail check), C (confirmed by the tail check) | B, C |
+| wingtip-tilt | mission | flown Δ (final verdicts) | +3.37 % | [+0.74 %, +9.51 %] | +3.41 % | worse | worse | small worse (re-evaluated tail: small worse) | C (confirmed by the tail check) | C |
 | wingtip-tilt | endurance | trim Δ (the verdict basis) | -4.94 % | [-11.62 %, -2.02 %] | -4.94 % | worse | worse | worse | none | none |
 | wide-booms | hover | trim Δ (the verdict basis) | +0.69 % | [+0.48 %, +0.90 %] | +0.69 % | tie | tie | tie | none | none |
-| wide-booms | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.10 % | [-0.02 %, +0.20 %] | +0.10 % | tie | tie | tie | none | none |
-| wide-booms | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.16 % | [+0.04 %, +0.27 %] | +0.16 % | tie | tie | tie | none | none |
+| wide-booms | whkm | flown Δ (final verdicts) | +0.11 % | [-0.02 %, +0.20 %] | +0.10 % | tie | tie | tie | none | none |
+| wide-booms | mission | flown Δ (final verdicts) | +0.16 % | [+0.04 %, +0.27 %] | +0.16 % | tie | tie | tie | none | none |
 | wide-booms | endurance | trim Δ (the verdict basis) | -0.29 % | [-0.46 %, -0.14 %] | -0.29 % | tie | tie | tie | none | none |
 | long-front-arm | hover | trim Δ (the verdict basis) | +0.47 % | [+0.05 %, +0.88 %] | +0.47 % | tie | tie | tie | none | none |
-| long-front-arm | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.28 % | [+0.16 %, +0.41 %] | +0.28 % | tie | tie | tie | none | none |
-| long-front-arm | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.31 % | [+0.18 %, +0.43 %] | +0.31 % | tie | tie | tie | none | none |
+| long-front-arm | whkm | flown Δ (final verdicts) | +0.29 % | [+0.16 %, +0.41 %] | +0.28 % | tie | tie | tie | none | none |
+| long-front-arm | mission | flown Δ (final verdicts) | +0.31 % | [+0.18 %, +0.43 %] | +0.31 % | tie | tie | tie | none | none |
 | long-front-arm | endurance | trim Δ (the verdict basis) | -0.43 % | [-0.63 %, -0.24 %] | -0.43 % | tie | tie | tie | none | none |
 | short-pods | hover | trim Δ (the verdict basis) | -5.27 % | [-8.21 %, -2.33 %] | -5.27 % | better | better | better | none | none |
-| short-pods | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +1.48 % | [-5.34 %, +7.98 %] | +1.48 % | tie | tie | tie | none | none |
-| short-pods | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.73 % | [-5.26 %, +6.39 %] | +0.73 % | tie | tie | tie | none | none |
+| short-pods | whkm | flown Δ (final verdicts) | +1.45 % | [-5.34 %, +7.98 %] | +1.48 % | tie | tie | tie | none | none |
+| short-pods | mission | flown Δ (final verdicts) | +0.73 % | [-5.26 %, +6.39 %] | +0.73 % | tie | tie | tie | none | none |
 | short-pods | endurance | trim Δ (the verdict basis) | +0.01 % | [-6.24 %, +7.37 %] | +0.01 % | tie | tie | tie | none | none |
 | underslung-lift | hover | trim Δ (the verdict basis) | -1.02 % | [-1.56 %, -0.61 %] | -1.02 % | small better | small better | small better | none | none |
-| underslung-lift | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.04 % | [+0.02 %, +0.06 %] | +0.04 % | tie | tie | tie | none | none |
-| underslung-lift | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | -0.07 % | [-0.13 %, -0.01 %] | -0.07 % | tie | tie | tie | none | none |
+| underslung-lift | whkm | flown Δ (final verdicts) | +0.03 % | [+0.02 %, +0.06 %] | +0.04 % | tie | tie | tie | none | none |
+| underslung-lift | mission | flown Δ (final verdicts) | -0.08 % | [-0.13 %, -0.01 %] | -0.07 % | tie | tie | tie | none | none |
 | underslung-lift | endurance | trim Δ (the verdict basis) | +0.25 % | [+0.12 %, +0.43 %] | +0.25 % | tie | tie | tie | none | none |
 | canted-lift | hover | trim Δ (the verdict basis) | +1.13 % | [+0.92 %, +1.37 %] | +1.13 % | small worse | small worse | small worse | none | none |
-| canted-lift | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.00 % | [+0.00 %, +0.00 %] | +0.00 % | tie | tie | tie | none | none |
-| canted-lift | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.13 % | [+0.10 %, +0.16 %] | +0.13 % | tie | tie | tie | none | none |
+| canted-lift | whkm | flown Δ (final verdicts) | -0.00 % | [+0.00 %, +0.00 %] | +0.00 % | tie | tie | tie | none | none |
+| canted-lift | mission | flown Δ (final verdicts) | +0.16 % | [+0.10 %, +0.16 %] | +0.13 % | tie | tie | tie | none | none |
 | canted-lift | endurance | trim Δ (the verdict basis) | -0.33 % | [-0.45 %, -0.25 %] | -0.33 % | tie | tie | tie | none | none |
 | low-boom | hover | trim Δ (the verdict basis) | +1.87 % | [+1.58 %, +2.33 %] | +1.87 % | small worse | small worse | small worse | none | none |
-| low-boom | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +1.70 % | [+1.03 %, +3.44 %] | +1.70 % | small worse | small worse | small worse | none | none |
-| low-boom | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +1.72 % | [+1.12 %, +3.29 %] | +1.72 % | small worse | small worse | small worse | none | none |
+| low-boom | whkm | flown Δ (final verdicts) | +1.69 % | [+1.03 %, +3.44 %] | +1.70 % | small worse | small worse | small worse | none | none |
+| low-boom | mission | flown Δ (final verdicts) | +1.76 % | [+1.12 %, +3.29 %] | +1.72 % | small worse | small worse | small worse | none | none |
 | low-boom | endurance | trim Δ (the verdict basis) | -2.24 % | [-3.93 %, -1.57 %] | -2.24 % | small worse | small worse | small worse | none | none |
 | swap-pusher | hover | trim Δ (the verdict basis) | -4.12 % | [-5.07 %, -2.93 %] | -4.12 % | better | better | better | none | none |
-| swap-pusher | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | -1.83 % | [-1.55 %, +2.72 %] | -1.83 % | tie | tie | tie | none | none |
-| swap-pusher | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | -2.14 % | [-1.91 %, +1.95 %] | -2.14 % | tie | tie | tie | none | none |
+| swap-pusher | whkm | flown Δ (final verdicts) | -1.83 % | [-1.55 %, +2.72 %] | -1.83 % | tie | tie | tie | none | none |
+| swap-pusher | mission | flown Δ (final verdicts) | -2.00 % | [-1.91 %, +1.95 %] | -2.14 % | tie | tie | tie | none | none |
 | swap-pusher | endurance | trim Δ (the verdict basis) | +3.16 % | [-1.56 %, +3.00 %] | +3.16 % | tie | tie | tie | none | none |
 | tailboom-bars | hover | trim Δ (the verdict basis) | -0.76 % | [-1.29 %, -0.09 %] | -0.76 % | tie | tie | tie | none | none |
-| tailboom-bars | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.10 % | [+0.01 %, +0.26 %] | +0.10 % | tie | tie | tie | none | none |
-| tailboom-bars | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +0.01 % | [-0.11 %, +0.20 %] | +0.01 % | tie | tie | tie | none | none |
+| tailboom-bars | whkm | flown Δ (final verdicts) | +0.10 % | [+0.01 %, +0.26 %] | +0.10 % | tie | tie | tie | none | none |
+| tailboom-bars | mission | flown Δ (final verdicts) | -0.00 % | [-0.11 %, +0.20 %] | +0.01 % | tie | tie | tie | none | B, C |
 | tailboom-bars | endurance | trim Δ (the verdict basis) | +0.12 % | [-0.19 %, +0.32 %] | +0.12 % | tie | tie | tie | none | none |
 | collective-shaft | hover | trim Δ (the verdict basis) | +9.70 % | [+8.07 %, +14.08 %] | +9.70 % | worse | worse | worse | none | none |
-| collective-shaft | whkm | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +4.31 % | [+2.96 %, +7.60 %] | +4.31 % | worse | worse | worse | none | none |
-| collective-shaft | mission | trim Δ (PROVISIONAL: the verdict uses the flown Δ) | +4.90 % | [+3.58 %, +8.08 %] | +4.90 % | worse | worse | worse | none | none |
+| collective-shaft | whkm | flown Δ (final verdicts) | +4.30 % | [+2.96 %, +7.60 %] | +4.31 % | worse | worse | worse | none | none |
+| collective-shaft | mission | flown Δ (final verdicts) | +4.91 % | [+3.58 %, +8.08 %] | +4.90 % | worse | worse | worse | none | none |
 | collective-shaft | endurance | trim Δ (the verdict basis) | -6.86 % | [-11.17 %, -5.14 %] | -6.86 % | worse | worse | worse | none | none |
 
 ## Tail check of the shifted interval (uncertainty draws re-evaluated at the level)
@@ -128,9 +128,8 @@ The class table shifts the whole paired interval by the nominal Δ shift. Where 
 
 - Largest shift of any Δ: 0.174 pt at level B (0.005 m²), 0.569 pt at level C (0.0121 m²).
 - Level B (0.005 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie. After re-evaluating the decision-relevant tail: no class change.
-- Level C (0.0121 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie; wingtip-tilt mission worse → small worse. After re-evaluating the decision-relevant tail: wingtip-tilt whkm small worse → tie (trim Δ (PROVISIONAL: the verdict uses the flown Δ)); wingtip-tilt mission worse → small worse (trim Δ (PROVISIONAL: the verdict uses the flown Δ)).
+- Level C (0.0121 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie; wingtip-tilt mission worse → small worse. After re-evaluating the decision-relevant tail: wingtip-tilt whkm small worse → tie (flown Δ (final verdicts)); wingtip-tilt mission worse → small worse (flown Δ (final verdicts)).
 - Tail check wingtip-tilt whkm at level B: re-evaluated interval [+0.013 %, +9.387 %] → small worse (shifted-interval approximation: tie).
 - Tail check wingtip-tilt whkm at level C: re-evaluated interval [-0.130 %, +9.014 %] → tie (shifted-interval approximation: tie).
 - Tail check wingtip-tilt mission at level C: re-evaluated interval [+0.488 %, +8.997 %] → small worse (shifted-interval approximation: small worse).
-- Mission-energy and Wh/km classes here use the trim Δ in place of the flown Δ: provisional until re-run with --verdicts on the final campaign verdicts (a re-run only re-reads the trims; no flights).
 

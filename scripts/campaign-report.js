@@ -651,7 +651,7 @@ const primaryOf = (s, v, id) => (s.pairs?.[v]?.primary || []).find((p) => p.id =
 function cellLabel(p) {
   if (!p) return '—';
   if (p.rule === 'energy') return sgnPct(p.deltaPct);
-  if (p.rule === 'envelope') return `${p.var ?? '<'} / ${p.ref ?? '<'}`;
+  if (p.rule === 'envelope') return p.complete === false ? 'incomplete' : `${p.var ?? '<'} / ${p.ref ?? '<'}`;
   if (p.rule === 'rate' && p.counts) return `${p.counts.var.k}/${p.counts.var.n} · ${p.counts.ref.k}/${p.counts.ref.n}`;
   return p.verdict;
 }
@@ -740,7 +740,7 @@ function figPlacementEnvelopes(s) {
       const p = primaryOf(s, v, id), cy = y0 + j * rh;
       if (!p) return;
       if (fin(p.var)) out += rect(px, cy + 4, sx(p.var) - px, rh - 10, VERDICT_FILL[p.verdict] || '#c9c9c9', { rx: 2 }) + text(sx(p.var) + 4, cy + rh / 2 + 2, `${p.var}${p.verdict !== 'tie' ? ` (${p.verdict})` : ''}`, { size: 11, fill: INK });
-      else out += text(px + 4, cy + rh / 2 + 2, '< lowest wind', { size: 11 });
+      else out += text(px + 4, cy + rh / 2 + 2, p.complete === false ? 'n/a (incomplete grid)' : '< lowest wind', { size: 11 });
     });
     if (fin(refV)) out += line(sx(refV), y0 - 8, sx(refV), y0 + vs.length * rh, { stroke: INK, width: 1.5, dash: '6 4' }) + text(sx(refV), y0 - 10, `ref ${refV}`, { anchor: 'middle', size: 11, fill: INK, halo: true });
   });

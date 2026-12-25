@@ -9,7 +9,7 @@ import {
   viewModel, viewBounds, commonFrame, viewport, renderView, figView, figViewsGrid, figStrike, circle3, discBasis,
   buildGeometryFigures, figUncertainty, UC_PRIMARY, partialInfo, envelopeOf, counts, pairedDelta, buildDataFigures,
   figG9, figG14, figG12, figScorecard, normalizeVerdicts, verdictsFromSummary, VERDICTS_SCHEMA, VERDICT_ORDER,
-  PRIMARY_DESIGNS, REF, GEOMETRY_SCALE, main, parseArgs, g8Lines,
+  PRIMARY_DESIGNS, REF, GEOMETRY_SCALE, main, parseArgs, g8Lines, wrapText,
 } from '../scripts/placement-figures.js';
 import { wilson, calmEnv, windEnv } from '../src/analysis/campaign.js';
 
@@ -238,6 +238,24 @@ test('verdicts schema: validation, summary adapter, scorecard rendering', () => 
   assert.deepEqual(a.rows[0].cells.mission.intervalPct, [-1, 2]);
   assert.equal(normalizeVerdicts(s).rows.length, 1);
   checkSvg(figScorecard(s), 'scorecard from summary');
+});
+
+test('scorecard notes wrap to the figure width (a long verdicts note never runs off the edge)', () => {
+  assert.deepEqual(wrapText('aa bb cc', 10, 1000), ['aa bb cc']);
+  assert.deepEqual(wrapText('aaaa bbbb cccc', 10, 60), ['aaaa bbbb', 'cccc']);   // 9 chars × 5.5 px = 49.5 ≤ 60
+  assert.deepEqual(wrapText('aaaa bbbb cccc', 10, 45), ['aaaa', 'bbbb', 'cccc']);
+  assert.deepEqual(wrapText('', 10, 60), []);
+  const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
+  const doc = { schema: VERDICTS_SCHEMA, ref: REF, columns: [{ id: 'mission', label: 'mission|Wh' }],
+    rows: [{ id: 'wide-booms', cells: { mission: { verdict: 'tie', deltaPct: 0.1 } } }], notes: [long, 'short note'] };
+  const svg = figScorecard(doc);
+  checkSvg(svg, 'scorecard long note');
+  const W = Number(/viewBox="0 0 ([\d.]+) /.exec(svg)[1]);
+  const noteLines = [...svg.matchAll(/<text x="16"[^>]*>([^<]*word[^<]*)<\/text>/g)].map((m) => m[1]);
+  assert.ok(noteLines.length >= 2, 'the long note is wrapped');
+  assert.equal(noteLines.join(' '), long, 'no word lost or reordered');
+  for (const l of noteLines) assert.ok(16 + l.length * 11 * 0.55 <= W - 16 + 1e-9, `line fits: ${l.length} chars in ${W} px`);
+  assert.match(svg, />short note</);
 });
 
 // ---------------------------------------------------------------- CLI

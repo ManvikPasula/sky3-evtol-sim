@@ -1134,7 +1134,7 @@ Recorded while the campaign was still flying (about 4,700 of 5,652 runs done, no
 
 ## Review changes (adversarial review, 2026-12-23, before any study flight)
 
-Pre-review copy: `/tmp/claude-0/s/457721941625/scratchpad/placement/review/PLAN.before-review.md` (scratch). All checks were run on a copied tree (`review/snap`, `review/snapx`); nothing in the repository was changed except this file.
+A pre-review copy was kept as a scratch file outside the repository. All checks were run on a copied tree (`review/snap`, `review/snapx`); nothing in the repository was changed except this file.
 
 1. **Header:** review summary paragraph added.
 2. **§1.3:** flown tilt check added. The reference drives its front tilt servos to −20° in every back transition (4.7 s past contact in calm air) and at touchdown. The strike is operational, not only geometric.

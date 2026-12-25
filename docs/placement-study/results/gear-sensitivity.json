@@ -47,11 +47,11 @@
   }
  ],
  "meta": {
-  "generated": "2026-12-24T23:01:10.469Z",
-  "verdictsFile": null,
+  "generated": "2026-12-25T01:05:06.166Z",
+  "verdictsFile": "docs/placement-study/results/verdicts.json",
   "verdictsPartial": false,
   "uncertaintyFile": "docs/placement-study/campaign/uncertainty.json",
-  "wallS": 536.703,
+  "wallS": 528.494,
   "trimPath": "src/analysis/campaign.js trimDesignMetrics (P0 trim kind design, calm 15 °C), gear.CdA as modelForm"
  },
  "levels": [
@@ -100,7 +100,7 @@
      "enduranceMin": 65.34266351686007,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 3.575
+     "wallS": 3.566
     },
     "B": {
      "gearCdA": [
@@ -114,7 +114,7 @@
      "enduranceMin": 62.32695097041678,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 2.52
+     "wallS": 2.909
     },
     "C": {
      "gearCdA": [
@@ -128,7 +128,7 @@
      "enduranceMin": 54.94730010265769,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 2.369
+     "wallS": 2.16
     }
    }
   },
@@ -149,7 +149,7 @@
      "reqFail": [
       "SKY3-009a"
      ],
-     "wallS": 2.341
+     "wallS": 2.407
     },
     "B": {
      "gearCdA": [
@@ -165,7 +165,7 @@
      "reqFail": [
       "SKY3-009a"
      ],
-     "wallS": 1.992
+     "wallS": 2.207
     },
     "C": {
      "gearCdA": [
@@ -181,7 +181,7 @@
      "reqFail": [
       "SKY3-009a"
      ],
-     "wallS": 1.866
+     "wallS": 1.993
     }
    }
   },
@@ -200,7 +200,7 @@
      "enduranceMin": 65.15070240782079,
      "mtow": 8.181492261717437,
      "reqFail": [],
-     "wallS": 2.306
+     "wallS": 2.128
     },
     "B": {
      "gearCdA": [
@@ -214,7 +214,7 @@
      "enduranceMin": 62.14945539173222,
      "mtow": 8.181492261717437,
      "reqFail": [],
-     "wallS": 2.168
+     "wallS": 1.891
     },
     "C": {
      "gearCdA": [
@@ -228,7 +228,7 @@
      "enduranceMin": 54.80932083934692,
      "mtow": 8.181492261717437,
      "reqFail": [],
-     "wallS": 1.764
+     "wallS": 1.728
     }
    }
   },
@@ -247,7 +247,7 @@
      "enduranceMin": 65.06450163784646,
      "mtow": 8.205996083012904,
      "reqFail": [],
-     "wallS": 2.403
+     "wallS": 1.997
     },
     "B": {
      "gearCdA": [
@@ -261,7 +261,7 @@
      "enduranceMin": 62.07276352449651,
      "mtow": 8.205996083012904,
      "reqFail": [],
-     "wallS": 2.404
+     "wallS": 1.977
     },
     "C": {
      "gearCdA": [
@@ -275,7 +275,7 @@
      "enduranceMin": 54.752847383835515,
      "mtow": 8.205996083012904,
      "reqFail": [],
-     "wallS": 2.021
+     "wallS": 1.846
     }
    }
   },
@@ -294,7 +294,7 @@
      "enduranceMin": 65.3468321526664,
      "mtow": 8.091251402161841,
      "reqFail": [],
-     "wallS": 2.627
+     "wallS": 2.098
     },
     "B": {
      "gearCdA": [
@@ -308,7 +308,7 @@
      "enduranceMin": 62.43827281301594,
      "mtow": 8.091251402161841,
      "reqFail": [],
-     "wallS": 1.845
+     "wallS": 1.941
     },
     "C": {
      "gearCdA": [
@@ -322,7 +322,7 @@
      "enduranceMin": 55.26348022964698,
      "mtow": 8.091251402161841,
      "reqFail": [],
-     "wallS": 1.87
+     "wallS": 1.783
     }
    }
   },
@@ -341,7 +341,7 @@
      "enduranceMin": 65.50366562736937,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 1.979
+     "wallS": 1.899
     },
     "B": {
      "gearCdA": [
@@ -355,7 +355,7 @@
      "enduranceMin": 62.48011652997097,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 1.797
+     "wallS": 1.784
     },
     "C": {
      "gearCdA": [
@@ -369,7 +369,7 @@
      "enduranceMin": 55.083250939116745,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 1.764
+     "wallS": 2.02
     }
    }
   },
@@ -388,7 +388,7 @@
      "enduranceMin": 65.12874040924501,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 1.787
+     "wallS": 2.035
     },
     "B": {
      "gearCdA": [
@@ -402,7 +402,7 @@
      "enduranceMin": 62.12235361548228,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 1.744
+     "wallS": 1.814
     },
     "C": {
      "gearCdA": [
@@ -416,7 +416,7 @@
      "enduranceMin": 54.76751039697982,
      "mtow": 8.142953529821416,
      "reqFail": [],
-     "wallS": 1.771
+     "wallS": 1.875
     }
    }
   },
@@ -439,7 +439,7 @@
      "enduranceMin": 63.88132149171856,
      "mtow": 8.24005991280014,
      "reqFail": [],
-     "wallS": 1.826
+     "wallS": 2.028
     },
     "B": {
      "gearCdA": [
@@ -453,7 +453,7 @@
      "enduranceMin": 60.9646853991071,
      "mtow": 8.24005991280014,
      "reqFail": [],
-     "wallS": 1.887
+     "wallS": 2.092
     },
     "C": {
      "gearCdA": [
@@ -467,7 +467,7 @@
      "enduranceMin": 53.83558182647097,
      "mtow": 8.24005991280014,
      "reqFail": [],
-     "wallS": 1.727
+     "wallS": 1.99
     }
    }
   },
@@ -486,7 +486,7 @@
      "enduranceMin": 67.4059781736634,
      "mtow": 7.997847299690028,
      "reqFail": [],
-     "wallS": 1.673
+     "wallS": 1.821
     },
     "B": {
      "gearCdA": [
@@ -500,7 +500,7 @@
      "enduranceMin": 64.29506453976495,
      "mtow": 7.997847299690028,
      "reqFail": [],
-     "wallS": 1.654
+     "wallS": 1.586
     },
     "C": {
      "gearCdA": [
@@ -514,7 +514,7 @@
      "enduranceMin": 56.657754642004036,
      "mtow": 7.997847299690028,
      "reqFail": [],
-     "wallS": 1.691
+     "wallS": 1.55
     }
    }
   },
@@ -533,7 +533,7 @@
      "enduranceMin": 65.41781405892756,
      "mtow": 8.143996235860241,
      "reqFail": [],
-     "wallS": 1.904
+     "wallS": 1.703
     },
     "B": {
      "gearCdA": [
@@ -547,7 +547,7 @@
      "enduranceMin": 62.39870782432841,
      "mtow": 8.143996235860241,
      "reqFail": [],
-     "wallS": 1.695
+     "wallS": 1.721
     },
     "C": {
      "gearCdA": [
@@ -561,7 +561,7 @@
      "enduranceMin": 55.01485665084704,
      "mtow": 8.143996235860241,
      "reqFail": [],
-     "wallS": 1.732
+     "wallS": 1.713
     }
    }
   },
@@ -582,7 +582,7 @@
      "reqFail": [
       "SKY3-009a"
      ],
-     "wallS": 2.052
+     "wallS": 1.703
     },
     "B": {
      "gearCdA": [
@@ -598,7 +598,7 @@
      "reqFail": [
       "SKY3-009a"
      ],
-     "wallS": 1.741
+     "wallS": 1.562
     },
     "C": {
      "gearCdA": [
@@ -614,7 +614,7 @@
      "reqFail": [
       "SKY3-009a"
      ],
-     "wallS": 1.676
+     "wallS": 1.644
     }
    }
   }
@@ -658,7 +658,7 @@
      ],
      "nominalPct": 7.391998691789414,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "B": {
      "deltaPct": 7.392036324397266,
@@ -668,7 +668,7 @@
      ],
      "nominalPct": 7.391998691789414,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "C": {
      "deltaPct": 7.392036324397266,
@@ -678,11 +678,11 @@
      ],
      "nominalPct": 7.391998691789414,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     5.9811996287126945,
     10.168571800655183
@@ -694,7 +694,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -720,24 +720,24 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 2.91872692898274,
+     "deltaPct": 2.9232724910523986,
      "intervalPct": [
       0.0536410488484328,
       9.513118944294046
      ],
      "nominalPct": 2.91875944733484,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "B": {
-     "deltaPct": 2.7921955146342103,
+     "deltaPct": 2.796741076703869,
      "intervalPct": [
       -0.07289036550009687,
       9.386587529945515
      ],
      "nominalPct": 2.7922280329863103,
      "verdict": "tie",
-     "floorFirst": "tie",
+     "literal": "tie",
      "tailCheck": {
       "intervalPct": [
        0.013282377472864128,
@@ -747,14 +747,14 @@
      }
     },
     "C": {
-     "deltaPct": 2.4198691783579696,
+     "deltaPct": 2.424414740427628,
      "intervalPct": [
       -0.44521670177633765,
       9.014261193669276
      ],
      "nominalPct": 2.4199016967100695,
      "verdict": "tie",
-     "floorFirst": "tie",
+     "literal": "tie",
      "tailCheck": {
       "intervalPct": [
        -0.1302445250670864,
@@ -768,7 +768,7 @@
     "B",
     "C"
    ],
-   "classChangedAtFloorFirst": [
+   "classChangedAtLiteral": [
     "B",
     "C"
    ],
@@ -783,7 +783,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -809,34 +809,34 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 3.4069749273401673,
+     "deltaPct": 3.3714737608068868,
      "intervalPct": [
       0.7434664388450405,
       9.514843077063496
      ],
      "nominalPct": 3.4069550369223656,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "B": {
-     "deltaPct": 3.2760469686602622,
+     "deltaPct": 3.2405458021269817,
      "intervalPct": [
       0.6125384801651355,
       9.383915118383591
      ],
      "nominalPct": 3.2760270782424605,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "C": {
-     "deltaPct": 2.888876174152055,
+     "deltaPct": 2.8533750076187747,
      "intervalPct": [
       0.22536768565692844,
       8.996744323875383
      ],
      "nominalPct": 2.8888562837342535,
      "verdict": "small worse",
-     "floorFirst": "small worse",
+     "literal": "small worse",
      "tailCheck": {
       "intervalPct": [
        0.48834714098442644,
@@ -849,7 +849,7 @@
    "classChangedAt": [
     "C"
    ],
-   "classChangedAtFloorFirst": [
+   "classChangedAtLiteral": [
     "C"
    ],
    "intervalPct": [
@@ -896,7 +896,7 @@
      ],
      "nominalPct": -4.941748621803876,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "B": {
      "deltaPct": -4.8260708647904105,
@@ -906,7 +906,7 @@
      ],
      "nominalPct": -4.826063565422611,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "C": {
      "deltaPct": -4.4790585330101385,
@@ -916,11 +916,11 @@
      ],
      "nominalPct": -4.479051233642339,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -11.624125450966345,
     -2.019677261593125
@@ -965,7 +965,7 @@
      ],
      "nominalPct": 0.6884632178849159,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": 0.6884888116326371,
@@ -975,7 +975,7 @@
      ],
      "nominalPct": 0.6884632178849159,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": 0.6884888116326371,
@@ -985,11 +985,11 @@
      ],
      "nominalPct": 0.6884632178849159,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.4774502902569566,
     0.8991941248487101
@@ -1001,7 +1001,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -1027,38 +1027,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.10153101044518831,
+     "deltaPct": 0.10980485806425372,
      "intervalPct": [
       -0.016826086169998162,
       0.20110077520839598
      ],
      "nominalPct": 0.10155181618400899,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.09114831474139606,
+     "deltaPct": 0.09942216236046147,
      "intervalPct": [
       -0.027208781873790406,
       0.19071807950460373
      ],
      "nominalPct": 0.09116912048021675,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.062122100686923254,
+     "deltaPct": 0.07039594830598866,
      "intervalPct": [
       -0.05623499592826321,
       0.16169186545013092
      ],
      "nominalPct": 0.06214290642574394,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -0.016826086169998162,
     0.20110077520839598
@@ -1070,7 +1070,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -1096,38 +1096,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.15678623886030696,
+     "deltaPct": 0.1635415357644776,
      "intervalPct": [
       0.0424727197039787,
       0.2650775930499305
      ],
      "nominalPct": 0.1567899110763049,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.14696958375666203,
+     "deltaPct": 0.15372488066083267,
      "intervalPct": [
       0.03265606460033377,
       0.25526093794628557
      ],
      "nominalPct": 0.14697325597265998,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.11034586604405927,
+     "deltaPct": 0.11710116294822992,
      "intervalPct": [
       -0.003967653112268987,
       0.21863722023368282
      ],
      "nominalPct": 0.11034953826005722,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.0424727197039787,
     0.2650775930499305
@@ -1172,7 +1172,7 @@
      ],
      "nominalPct": -0.2937743887377664,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": -0.28478142428114417,
@@ -1182,7 +1182,7 @@
      ],
      "nominalPct": -0.28477974282588026,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": -0.25111199832018594,
@@ -1192,11 +1192,11 @@
      ],
      "nominalPct": -0.251110316864922,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -0.4553317503905663,
     -0.13684769965462643
@@ -1241,7 +1241,7 @@
      ],
      "nominalPct": 0.4665719141800029,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": 0.46657860184660116,
@@ -1251,7 +1251,7 @@
      ],
      "nominalPct": 0.4665719141800029,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": 0.46657860184660116,
@@ -1261,11 +1261,11 @@
      ],
      "nominalPct": 0.4665719141800029,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.05262091205843751,
     0.878707427947083
@@ -1277,7 +1277,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -1303,38 +1303,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.28260005542792843,
+     "deltaPct": 0.2853523990448963,
      "intervalPct": [
       0.15945168746243077,
       0.40708893409021063
      ],
      "nominalPct": 0.2825985381219809,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.2626001785243748,
+     "deltaPct": 0.26535252214134264,
      "intervalPct": [
       0.13945181055887712,
       0.387089057186657
      ],
      "nominalPct": 0.26259866121842723,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.2079131287163527,
+     "deltaPct": 0.21066547233332056,
      "intervalPct": [
       0.08476476075085504,
       0.3324020073786349
      ],
      "nominalPct": 0.20791161141040515,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.15945168746243077,
     0.40708893409021063
@@ -1346,7 +1346,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -1372,38 +1372,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.3083065890773229,
+     "deltaPct": 0.30888738859542464,
      "intervalPct": [
       0.17789640379660687,
       0.4345638419729403
      ],
      "nominalPct": 0.30827030941715794,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.2918963554891185,
+     "deltaPct": 0.29247715500722027,
      "intervalPct": [
       0.1614861702084025,
       0.4181536083847359
      ],
      "nominalPct": 0.29186007582895357,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.24033370603879778,
+     "deltaPct": 0.24091450555689953,
      "intervalPct": [
       0.10992352075808176,
       0.3665909589344152
      ],
      "nominalPct": 0.24029742637863283,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.17789640379660687,
     0.4345638419729403
@@ -1448,7 +1448,7 @@
      ],
      "nominalPct": -0.42569433200301265,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": -0.4078291043643767,
@@ -1458,7 +1458,7 @@
      ],
      "nominalPct": -0.40782625164543784,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": -0.35388948767069994,
@@ -1468,11 +1468,11 @@
      ],
      "nominalPct": -0.3538866349517611,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -0.6273095523348488,
     -0.23699955924843255
@@ -1517,7 +1517,7 @@
      ],
      "nominalPct": -5.266156487732932,
      "verdict": "better",
-     "floorFirst": "better"
+     "literal": "better"
     },
     "B": {
      "deltaPct": -5.266103969636404,
@@ -1527,7 +1527,7 @@
      ],
      "nominalPct": -5.266156487732932,
      "verdict": "better",
-     "floorFirst": "better"
+     "literal": "better"
     },
     "C": {
      "deltaPct": -5.266103969636404,
@@ -1537,11 +1537,11 @@
      ],
      "nominalPct": -5.266156487732932,
      "verdict": "better",
-     "floorFirst": "better"
+     "literal": "better"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -8.213545197066669,
     -2.330092586333314
@@ -1553,7 +1553,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -1579,38 +1579,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 1.4752728013152305,
+     "deltaPct": 1.451248275890346,
      "intervalPct": [
       -5.336496909243285,
       7.983095262769797
      ],
      "nominalPct": 1.475292209049095,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 1.3014080461900113,
+     "deltaPct": 1.2773835207651267,
      "intervalPct": [
       -5.510361664368504,
       7.809230507644577
      ],
      "nominalPct": 1.3014274539238757,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.9104665667956979,
+     "deltaPct": 0.8864420413708134,
      "intervalPct": [
       -5.901303143762817,
       7.418289028250264
      ],
      "nominalPct": 0.9104859745295624,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -5.336496909243285,
     7.983095262769797
@@ -1622,7 +1622,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -1648,38 +1648,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.7310429396360174,
+     "deltaPct": 0.7270329311341861,
      "intervalPct": [
       -5.258204963676458,
       6.3881853546496625
      ],
      "nominalPct": 0.7310137134094896,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.6075710847379456,
+     "deltaPct": 0.6035610762361143,
      "intervalPct": [
       -5.38167681857453,
       6.264713499751591
      ],
      "nominalPct": 0.6075418585114178,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.32314990619091155,
+     "deltaPct": 0.31913989768908024,
      "intervalPct": [
       -5.666097997121564,
       5.980292321204557
      ],
      "nominalPct": 0.32312067996438376,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -5.258204963676458,
     6.3881853546496625
@@ -1724,7 +1724,7 @@
      ],
      "nominalPct": 0.00638174203499986,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": 0.1786094793117643,
@@ -1734,7 +1734,7 @@
      ],
      "nominalPct": 0.17861156740863748,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": 0.5754243182077623,
@@ -1744,11 +1744,11 @@
      ],
      "nominalPct": 0.5754264063046355,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -6.23991846695093,
     7.365481638217796
@@ -1793,7 +1793,7 @@
      ],
      "nominalPct": -1.0157768109235632,
      "verdict": "small better",
-     "floorFirst": "small better"
+     "literal": "small better"
     },
     "B": {
      "deltaPct": -1.0157035383461022,
@@ -1803,7 +1803,7 @@
      ],
      "nominalPct": -1.0157768109235632,
      "verdict": "small better",
-     "floorFirst": "small better"
+     "literal": "small better"
     },
     "C": {
      "deltaPct": -1.0157035383461022,
@@ -1813,11 +1813,11 @@
      ],
      "nominalPct": -1.0157768109235632,
      "verdict": "small better",
-     "floorFirst": "small better"
+     "literal": "small better"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -1.5614921143690486,
     -0.6133707118021898
@@ -1829,7 +1829,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -1855,38 +1855,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.039634170624935905,
+     "deltaPct": 0.029751366498043625,
      "intervalPct": [
       0.024382437225771714,
       0.06440883035457978
      ],
      "nominalPct": 0.03965742467115785,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.039500116810908814,
+     "deltaPct": 0.029617312684016534,
      "intervalPct": [
       0.024248383411744623,
       0.06427477654055269
      ],
      "nominalPct": 0.03952337085713076,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.03829594687994042,
+     "deltaPct": 0.028413142753048144,
      "intervalPct": [
       0.023044213480776232,
       0.0630706066095843
      ],
      "nominalPct": 0.03831920092616237,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.024382437225771714,
     0.06440883035457978
@@ -1898,7 +1898,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -1924,38 +1924,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": -0.06865098054272822,
+     "deltaPct": -0.08102807428446157,
      "intervalPct": [
       -0.13052434551646896,
       -0.01467139938365947
      ],
      "nominalPct": -0.06865199966866742,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": -0.06351653803859936,
+     "deltaPct": -0.0758936317803327,
      "intervalPct": [
       -0.1253899030123401,
       -0.009536956879530604
      ],
      "nominalPct": -0.06351755716453855,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": -0.05432006815168089,
+     "deltaPct": -0.06669716189341424,
      "intervalPct": [
       -0.11619343312542163,
       -0.0003404869926121358
      ],
      "nominalPct": -0.054321087277620084,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -0.13052434551646896,
     -0.01467139938365947
@@ -2000,7 +2000,7 @@
      ],
      "nominalPct": 0.2464087014517169,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": 0.24574531108843,
@@ -2010,7 +2010,7 @@
      ],
      "nominalPct": 0.24575739837739974,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": 0.24742041229515177,
@@ -2020,11 +2020,11 @@
      ],
      "nominalPct": 0.2474324995841215,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.12154478053904016,
     0.42596048844352524
@@ -2069,7 +2069,7 @@
      ],
      "nominalPct": 1.1330286640769183,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "B": {
      "deltaPct": 1.1330656668786965,
@@ -2079,7 +2079,7 @@
      ],
      "nominalPct": 1.1330286640769183,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "C": {
      "deltaPct": 1.1330656668786965,
@@ -2089,11 +2089,11 @@
      ],
      "nominalPct": 1.1330286640769183,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.9159131926744146,
     1.371728344406714
@@ -2105,7 +2105,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -2131,38 +2131,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.0021947917733466937,
+     "deltaPct": -0.002360285179600395,
      "intervalPct": [
       0.0010567484997014986,
       0.0033316010314132782
      ],
      "nominalPct": 0.002205691043011271,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "inconclusive"
     },
     "B": {
-     "deltaPct": 0.0020860478537443328,
+     "deltaPct": -0.002469029099202756,
      "intervalPct": [
       0.0009480045800991377,
       0.0032228571118109173
      ],
      "nominalPct": 0.00209694712340891,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "inconclusive"
     },
     "C": {
-     "deltaPct": 0.0017703440814864635,
+     "deltaPct": -0.0027847328714606253,
      "intervalPct": [
       0.0006323008078412684,
       0.002907153339553048
      ],
      "nominalPct": 0.0017812433511510406,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "inconclusive"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.0010567484997014986,
     0.0033316010314132782
@@ -2174,7 +2174,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -2200,38 +2200,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.12508527200445485,
+     "deltaPct": 0.1553226901032101,
      "intervalPct": [
       0.09661995990545846,
       0.1599550810374062
      ],
      "nominalPct": 0.12509212004596648,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.1211610784718653,
+     "deltaPct": 0.15139849657062054,
      "intervalPct": [
       0.09269576637286892,
       0.15603088750481664
      ],
      "nominalPct": 0.12116792651337693,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.10758415258413923,
+     "deltaPct": 0.13782157068289447,
      "intervalPct": [
       0.07911884048514284,
       0.14245396161709056
      ],
      "nominalPct": 0.10759100062565086,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.09661995990545846,
     0.1599550810374062
@@ -2276,7 +2276,7 @@
      ],
      "nominalPct": -0.32738183600117265,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": -0.3282646619944707,
@@ -2286,7 +2286,7 @@
      ],
      "nominalPct": -0.3282599237402817,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": -0.3272038941712685,
@@ -2296,11 +2296,11 @@
      ],
      "nominalPct": -0.3271991559170795,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -0.44677999308990635,
     -0.24910300756525394
@@ -2345,7 +2345,7 @@
      ],
      "nominalPct": 1.8743769908025065,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "B": {
      "deltaPct": 1.874395087133629,
@@ -2355,7 +2355,7 @@
      ],
      "nominalPct": 1.8743769908025065,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "C": {
      "deltaPct": 1.874395087133629,
@@ -2365,11 +2365,11 @@
      ],
      "nominalPct": 1.8743769908025065,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     1.5794954513782533,
     2.3326255879073887
@@ -2381,7 +2381,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -2407,38 +2407,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 1.6978208664737426,
+     "deltaPct": 1.6945711089089037,
      "intervalPct": [
       1.0256649309779486,
       3.4361072759237907
      ],
      "nominalPct": 1.697841933877875,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "B": {
-     "deltaPct": 1.643267824979766,
+     "deltaPct": 1.6400180674149272,
      "intervalPct": [
       0.9711118894839721,
       3.381554234429814
      ],
      "nominalPct": 1.6432888923838984,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "C": {
-     "deltaPct": 1.4733071999553093,
+     "deltaPct": 1.4700574423904704,
      "intervalPct": [
       0.8011512644595153,
       3.2115936094053574
      ],
      "nominalPct": 1.4733282673594417,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     1.0256649309779486,
     3.4361072759237907
@@ -2450,7 +2450,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -2476,38 +2476,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 1.7245838430765659,
+     "deltaPct": 1.7610491966111308,
      "intervalPct": [
       1.1242814357353703,
       3.287234105282357
      ],
      "nominalPct": 1.724582831584387,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "B": {
-     "deltaPct": 1.6765461760350986,
+     "deltaPct": 1.7130115295696635,
      "intervalPct": [
       1.076243768693903,
       3.2391964382408895
      ],
      "nominalPct": 1.6765451645429197,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "C": {
-     "deltaPct": 1.5206980107588475,
+     "deltaPct": 1.5571633642934124,
      "intervalPct": [
       0.9203956034176519,
       3.0833482729646384
      ],
      "nominalPct": 1.5206969992666686,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     1.1242814357353703,
     3.287234105282357
@@ -2552,7 +2552,7 @@
      ],
      "nominalPct": -2.2364256367891855,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "B": {
      "deltaPct": -2.1856765814780132,
@@ -2562,7 +2562,7 @@
      ],
      "nominalPct": -2.1856736025826717,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     },
     "C": {
      "deltaPct": -2.023244589105755,
@@ -2572,11 +2572,11 @@
      ],
      "nominalPct": -2.0232416102104134,
      "verdict": "small worse",
-     "floorFirst": "small worse"
+     "literal": "small worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -3.9298005625003225,
     -1.567407621008804
@@ -2621,7 +2621,7 @@
      ],
      "nominalPct": -4.115731406274192,
      "verdict": "better",
-     "floorFirst": "better"
+     "literal": "better"
     },
     "B": {
      "deltaPct": -4.11569702911213,
@@ -2631,7 +2631,7 @@
      ],
      "nominalPct": -4.115731406274192,
      "verdict": "better",
-     "floorFirst": "better"
+     "literal": "better"
     },
     "C": {
      "deltaPct": -4.11569702911213,
@@ -2641,11 +2641,11 @@
      ],
      "nominalPct": -4.115731406274192,
      "verdict": "better",
-     "floorFirst": "better"
+     "literal": "better"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -5.070585406935293,
     -2.9345857721634756
@@ -2657,7 +2657,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -2683,38 +2683,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": -1.8331193167671178,
+     "deltaPct": -1.8332802074672316,
      "intervalPct": [
       -1.54858380743193,
       2.7177383293120845
      ],
      "nominalPct": -1.8331093131478182,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": -1.828150074601953,
+     "deltaPct": -1.8283109653020668,
      "intervalPct": [
       -1.5436145652667652,
       2.7227075714772493
      ],
      "nominalPct": -1.8281400709826534,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": -1.7759117730103746,
+     "deltaPct": -1.7760726637104884,
      "intervalPct": [
       -1.4913762636751868,
       2.7749458730688277
      ],
      "nominalPct": -1.775901769391075,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -1.54858380743193,
     2.7177383293120845
@@ -2726,7 +2726,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -2752,38 +2752,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": -2.143448647761592,
+     "deltaPct": -1.9954021382209808,
      "intervalPct": [
       -1.9067652732925917,
       1.9533810917226135
      ],
      "nominalPct": -2.143450291279858,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": -2.1310458159281898,
+     "deltaPct": -1.9829993063875784,
      "intervalPct": [
       -1.8943624414591893,
       1.965783923556016
      ],
      "nominalPct": -2.1310474594464557,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": -2.059173755057675,
+     "deltaPct": -1.9111272455170636,
      "intervalPct": [
       -1.8224903805886745,
       2.0376559844265305
      ],
      "nominalPct": -2.059175398575941,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -1.9067652732925917,
     1.9533810917226135
@@ -2828,7 +2828,7 @@
      ],
      "nominalPct": 3.157692080487706,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": 3.1577247702720523,
@@ -2838,7 +2838,7 @@
      ],
      "nominalPct": 3.157733117419226,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": 3.112900062697732,
@@ -2848,11 +2848,11 @@
      ],
      "nominalPct": 3.1129084098449056,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -1.5645176396165705,
     2.999336530518979
@@ -2897,7 +2897,7 @@
      ],
      "nominalPct": -0.7568311381954018,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": -0.756755818319943,
@@ -2907,7 +2907,7 @@
      ],
      "nominalPct": -0.7568311381954018,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": -0.756755818319943,
@@ -2917,11 +2917,11 @@
      ],
      "nominalPct": -0.7568311381954018,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -1.2862480230946345,
     -0.08531257968921183
@@ -2933,7 +2933,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -2959,38 +2959,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.10482473857216235,
+     "deltaPct": 0.1047933498080505,
      "intervalPct": [
       0.01116326473284301,
       0.26338386731431185
      ],
      "nominalPct": 0.1048378456970589,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
-     "deltaPct": 0.10250379160485767,
+     "deltaPct": 0.10247240284074582,
      "intervalPct": [
       0.008842317765538338,
       0.2610629203470072
      ],
      "nominalPct": 0.10251689872975422,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.09456150648727846,
+     "deltaPct": 0.0945301177231666,
      "intervalPct": [
       0.0009000326479591206,
       0.25312063522942796
      ],
      "nominalPct": 0.09457461361217501,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     0.01116326473284301,
     0.26338386731431185
@@ -3002,7 +3002,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -3028,38 +3028,41 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 0.0059616454448852,
+     "deltaPct": -0.0024421525830820023,
      "intervalPct": [
       -0.11172513023551711,
       0.1992347086251833
      ],
      "nominalPct": 0.005946654263655482,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "inconclusive"
     },
     "B": {
-     "deltaPct": 0.010393282796972159,
+     "deltaPct": 0.0019894847690049566,
      "intervalPct": [
       -0.10729349288343015,
       0.20366634597727026
      ],
      "nominalPct": 0.010378291615742441,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
-     "deltaPct": 0.012964372551049763,
+     "deltaPct": 0.004560574523082561,
      "intervalPct": [
       -0.10472240312935255,
       0.20623743573134787
      ],
      "nominalPct": 0.012949381369820046,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [
+    "B",
+    "C"
+   ],
    "intervalPct": [
     -0.11172513023551711,
     0.1992347086251833
@@ -3104,7 +3107,7 @@
      ],
      "nominalPct": 0.11500909206942911,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "B": {
      "deltaPct": 0.11512973568319484,
@@ -3114,7 +3117,7 @@
      ],
      "nominalPct": 0.11512891229654709,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     },
     "C": {
      "deltaPct": 0.12294789382394367,
@@ -3124,11 +3127,11 @@
      ],
      "nominalPct": 0.12294707043729591,
      "verdict": "tie",
-     "floorFirst": "tie"
+     "literal": "tie"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -0.18846494741698366,
     0.31607377499512146
@@ -3173,7 +3176,7 @@
      ],
      "nominalPct": 9.697110976965394,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "B": {
      "deltaPct": 9.697191788413551,
@@ -3183,7 +3186,7 @@
      ],
      "nominalPct": 9.697110976965394,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "C": {
      "deltaPct": 9.697191788413551,
@@ -3193,11 +3196,11 @@
      ],
      "nominalPct": 9.697110976965394,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     8.07348319790558,
     14.081127135962523
@@ -3209,7 +3212,7 @@
    "metric": "whkm",
    "label": "cruise power W (Wh/km at 17 m/s)",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 222.15262922245228,
@@ -3235,38 +3238,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 4.311004013046782,
+     "deltaPct": 4.3041568716876295,
      "intervalPct": [
       2.9634799312213755,
       7.603831530400133
      ],
      "nominalPct": 4.311000636499407,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "B": {
-     "deltaPct": 4.190919585610309,
+     "deltaPct": 4.184072444251156,
      "intervalPct": [
       2.8433955037849024,
       7.48374710296366
      ],
      "nominalPct": 4.190916209062934,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "C": {
-     "deltaPct": 3.777303766105655,
+     "deltaPct": 3.770456624746503,
      "intervalPct": [
       2.429779684280249,
       7.070131283459006
      ],
      "nominalPct": 3.77730038955828,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     2.9634799312213755,
     7.603831530400133
@@ -3278,7 +3281,7 @@
    "metric": "mission",
    "label": "reference-mission energy Wh",
    "better": "low",
-   "basis": "trim Δ (PROVISIONAL: the verdict uses the flown Δ)",
+   "basis": "flown Δ (final verdicts)",
    "levels": {
     "A": {
      "ref": 188.34116378442633,
@@ -3304,38 +3307,38 @@
    },
    "classes": {
     "A": {
-     "deltaPct": 4.899266941230174,
+     "deltaPct": 4.9057504234394145,
      "intervalPct": [
       3.580569863840284,
       8.082284077636395
      ],
      "nominalPct": 4.899246686333103,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "B": {
-     "deltaPct": 4.770616825715535,
+     "deltaPct": 4.777100307924775,
      "intervalPct": [
       3.4519197483256447,
       7.9536339621217556
      ],
      "nominalPct": 4.770596570818464,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "C": {
-     "deltaPct": 4.337001962663911,
+     "deltaPct": 4.343485444873152,
      "intervalPct": [
       3.0183048852740213,
       7.520019099070132
      ],
      "nominalPct": 4.33698170776684,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     3.580569863840284,
     8.082284077636395
@@ -3380,7 +3383,7 @@
      ],
      "nominalPct": -6.863617122412824,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "B": {
      "deltaPct": -6.7590735130514386,
@@ -3390,7 +3393,7 @@
      ],
      "nominalPct": -6.759074394119546,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     },
     "C": {
      "deltaPct": -6.389384268937903,
@@ -3400,11 +3403,11 @@
      ],
      "nominalPct": -6.38938515000601,
      "verdict": "worse",
-     "floorFirst": "worse"
+     "literal": "worse"
     }
    },
    "classChangedAt": [],
-   "classChangedAtFloorFirst": [],
+   "classChangedAtLiteral": [],
    "intervalPct": [
     -11.172709537658857,
     -5.136772167894186
@@ -3415,10 +3418,9 @@
  "summary": [
   "Largest shift of any Δ: 0.174 pt at level B (0.005 m²), 0.569 pt at level C (0.0121 m²).",
   "Level B (0.005 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie. After re-evaluating the decision-relevant tail: no class change.",
-  "Level C (0.0121 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie; wingtip-tilt mission worse → small worse. After re-evaluating the decision-relevant tail: wingtip-tilt whkm small worse → tie (trim Δ (PROVISIONAL: the verdict uses the flown Δ)); wingtip-tilt mission worse → small worse (trim Δ (PROVISIONAL: the verdict uses the flown Δ)).",
+  "Level C (0.0121 m²), shifted-interval approximation: wingtip-tilt whkm small worse → tie; wingtip-tilt mission worse → small worse. After re-evaluating the decision-relevant tail: wingtip-tilt whkm small worse → tie (flown Δ (final verdicts)); wingtip-tilt mission worse → small worse (flown Δ (final verdicts)).",
   "Tail check wingtip-tilt whkm at level B: re-evaluated interval [+0.013 %, +9.387 %] → small worse (shifted-interval approximation: tie).",
   "Tail check wingtip-tilt whkm at level C: re-evaluated interval [-0.130 %, +9.014 %] → tie (shifted-interval approximation: tie).",
-  "Tail check wingtip-tilt mission at level C: re-evaluated interval [+0.488 %, +8.997 %] → small worse (shifted-interval approximation: small worse).",
-  "Mission-energy and Wh/km classes here use the trim Δ in place of the flown Δ: provisional until re-run with --verdicts on the final campaign verdicts (a re-run only re-reads the trims; no flights)."
+  "Tail check wingtip-tilt mission at level C: re-evaluated interval [+0.488 %, +8.997 %] → small worse (shifted-interval approximation: small worse)."
  ]
 }

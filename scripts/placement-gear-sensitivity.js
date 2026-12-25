@@ -65,7 +65,7 @@ export function classAt(base, shiftPt, better) {
   const iv = Array.isArray(base.intervalPct) ? base.intervalPct.map((x) => x + sh) : null;
   const nom = isFin(base.nominalPct) ? base.nominalPct + sh : null;
   const r = decideEnergyClass({ deltaPct: d, intervalPct: iv, nominalPct: nom, better });
-  return { deltaPct: d, intervalPct: iv, nominalPct: nom, verdict: r.verdict, floorFirst: r.floorFirst ?? r.verdict };
+  return { deltaPct: d, intervalPct: iv, nominalPct: nom, verdict: r.verdict, literal: r.literal ?? r.verdict };
 }
 
 /** Trim every design at every level (CPU: ≈ 3 s per trim). */
@@ -106,8 +106,8 @@ export function analyse(trims, { ref, variants, verdicts = null, study = null, l
       const basis = { deltaPct: flownOk ? vp.deltaPct : base, intervalPct: u?.intervalPct ?? vp?.intervalPct ?? null, nominalPct: u?.nominalPct ?? vp?.nominalPct ?? null };
       const cls = Object.fromEntries(levels.map((L) => [L.id, classAt(basis, lv[L.id].shiftPt, M.better)]));
       const changed = levels.filter((L) => L.id !== 'A' && cls[L.id].verdict !== cls.A.verdict).map((L) => L.id);
-      const changedFF = levels.filter((L) => L.id !== 'A' && cls[L.id].floorFirst !== cls.A.floorFirst).map((L) => L.id);
-      rows.push({ variant: v, metric: M.id, label: M.label, better: M.better, basis: flownOk ? 'flown Δ (final verdicts)' : M.flown ? 'trim Δ (PROVISIONAL: the verdict uses the flown Δ)' : 'trim Δ (the verdict basis)', levels: lv, classes: cls, classChangedAt: changed, classChangedAtFloorFirst: changedFF, intervalPct: basis.intervalPct, nominalPct: basis.nominalPct });
+      const changedLit = levels.filter((L) => L.id !== 'A' && cls[L.id].literal !== cls.A.literal).map((L) => L.id);
+      rows.push({ variant: v, metric: M.id, label: M.label, better: M.better, basis: flownOk ? 'flown Δ (final verdicts)' : M.flown ? 'trim Δ (PROVISIONAL: the verdict uses the flown Δ)' : 'trim Δ (the verdict basis)', levels: lv, classes: cls, classChangedAt: changed, classChangedAtLiteral: changedLit, intervalPct: basis.intervalPct, nominalPct: basis.nominalPct });
     }
   }
   return rows;
@@ -180,7 +180,7 @@ export function renderMd(rep) {
   L.push('## Δ to the reference per level and the shift from level A', '');
   L.push(table(['variant', 'metric', ...lv.map((x) => `Δ ${x.id}`), ...lv.filter((x) => x.id !== 'A').map((x) => `shift ${x.id} pt`)], rep.rows.map((r) => [short(r.variant), r.metric, ...lv.map((x) => fp(r.levels[x.id].deltaPct)), ...lv.filter((x) => x.id !== 'A').map((x) => f(r.levels[x.id].shiftPt, 3))])), '');
   L.push('## §4.4 class at each level (Δ basis, interval and nominal shifted by the level\'s shift)', '');
-  L.push(table(['variant', 'metric', 'Δ basis', 'Δ at A', '90 % interval at A', 'nominal at A', ...lv.map((x) => `class ${x.id}`), 'changes at', 'floor-first reading: changes at'], rep.rows.map((r) => [short(r.variant), r.metric, r.basis, fp(r.classes.A.deltaPct), Array.isArray(r.intervalPct) ? `[${fp(r.intervalPct[0])}, ${fp(r.intervalPct[1])}]` : '—', fp(r.nominalPct), ...lv.map((x) => `${r.classes[x.id].verdict}${r.classes[x.id].tailCheck ? ` (re-evaluated tail: ${r.classes[x.id].tailCheck.verdict})` : ''}`), r.classChangedAt.map((id) => `${id}${r.classes[id].tailCheck ? (r.classes[id].tailCheck.verdict === r.classes.A.verdict ? ' (not after the tail check)' : ' (confirmed by the tail check)') : ''}`).join(', ') || 'none', r.classChangedAtFloorFirst.join(', ') || 'none'])), '');
+  L.push(table(['variant', 'metric', 'Δ basis', 'Δ at A', '90 % interval at A', 'nominal at A', ...lv.map((x) => `class ${x.id}`), 'changes at', 'literal §4.4 reading (without D4 items 2 / 3): changes at'], rep.rows.map((r) => [short(r.variant), r.metric, r.basis, fp(r.classes.A.deltaPct), Array.isArray(r.intervalPct) ? `[${fp(r.intervalPct[0])}, ${fp(r.intervalPct[1])}]` : '—', fp(r.nominalPct), ...lv.map((x) => `${r.classes[x.id].verdict}${r.classes[x.id].tailCheck ? ` (re-evaluated tail: ${r.classes[x.id].tailCheck.verdict})` : ''}`), r.classChangedAt.map((id) => `${id}${r.classes[id].tailCheck ? (r.classes[id].tailCheck.verdict === r.classes.A.verdict ? ' (not after the tail check)' : ' (confirmed by the tail check)') : ''}`).join(', ') || 'none', r.classChangedAtLiteral.join(', ') || 'none'])), '');
   if (rep.tailChecks?.length) {
     L.push('## Tail check of the shifted interval (uncertainty draws re-evaluated at the level)', '');
     L.push('The class table shifts the whole paired interval by the nominal Δ shift. Where a class changes, the draws that set the interval end nearer zero were re-evaluated for the reference and the variant at that level with the same LHS rows (the 11-design plan rebuilt with every design\'s gear at the level: the same 65 dimensions), and that end re-derived.', '');

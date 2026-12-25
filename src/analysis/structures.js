@@ -33,7 +33,7 @@ import { staticThrustToWeight } from './performance.js';
 import { estimateStaticThrust } from '../vehicle/builder.js';
 
 export const STRUCTURES_LABEL = 'PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)';
-export const STRUCTURES_VERSION = 'e11-2';
+export const STRUCTURES_VERSION = 'e11-3';
 
 // ------------------------------------------------------------------------------------------------ 1. constants
 /** Materials (PLAN §5.2, fixed). G and ρ of the ±45° glass, ρ of the caps and Al are stated assumptions (not in §5.2). */
@@ -871,14 +871,24 @@ export function analyzeStructures(model, inputs, opts = {}) {
     const servo = model.servos[r.servo];
     const act = servo?.actuator || {};
     const stall = (act.stallTorque ?? 3.43) * (act.efficiency ?? 0.9) * (act.linkageRatio ?? 1);
+    // the bare rated (catalogue stall) torque through the linkage ratio, without the linkage efficiency (D-E11-16:
+    // PLAN §5.1 "servo rated torque"; D4 item 10 shows both)
+    const rated = (act.stallTorque ?? 3.43) * (act.linkageRatio ?? 1);
     const shared = (servo?.rotors?.length || 1) > 1;
+    // opts.hingeSim: the deciding sim basis (PLAN §5.1 LC6 "over all flown runs", D4 item 11); opts.hingeSimInfo: an
+    // information basis beside it (the flown runs without the sensitivity group S, post-hoc, D4 item 11)
     const sim = (opts.hingeSim || []).filter((s) => s.name === servo?.name);
     const simPeak = sim.length ? quantile(sim.map((s) => Math.abs(s.peakHingeNm)), 0.999) : null;
+    const simInfo = (opts.hingeSimInfo || []).filter((s) => s.name === servo?.name);
+    const simPeakInfo = simInfo.length ? quantile(simInfo.map((s) => Math.abs(s.peakHingeNm)), 0.999) : null;
+    const mosAt = (T, M) => (M != null && M > 0 ? T / (FOS * M) - 1 : null);
     const analyticServo = shared ? hingeAnalytic.filter((q) => q.servo === h.servo).reduce((s, q) => s + (q.weight + q.hForce + q.aero), 0) + Math.abs(hingeAnalytic.filter((q) => q.servo === h.servo).reduce((s, q) => s + q.gyroHinge * (rotors[q.i].spin || 1), 0)) : h.sumResolved;
     return {
       ...h, servoName: servo?.name, shared, stallNm: stall, postHeight: hPost, postMoS: mat.al.sigmaY / postSig - 1, pinMoS: 1 / Rpin - 1,
       analyticServoNm: analyticServo, analyticServoPlanNm: shared ? hingeAnalytic.filter((q) => q.servo === h.servo).reduce((s, q) => s + q.sumPlan, 0) : h.sumPlan,
-      simPeakNm: simPeak, simRuns: sim.length, simMoS: simPeak != null ? stall / (FOS * simPeak) - 1 : null,
+      ratedNm: rated,
+      simPeakNm: simPeak, simRuns: sim.length, simMoS: simPeak != null ? stall / (FOS * simPeak) - 1 : null, simMoSRated: mosAt(rated, simPeak),
+      simPeakInfoNm: simPeakInfo, simRunsInfo: simInfo.length, simMoSInfo: mosAt(stall, simPeakInfo), simMoSInfoRated: mosAt(rated, simPeakInfo),
       analyticMoS: stall / (FOS * analyticServo) - 1, analyticPlanMoS: stall / (FOS * (shared ? hingeAnalytic.filter((q) => q.servo === h.servo).reduce((s, q) => s + q.sumPlan, 0) : h.sumPlan)) - 1,
       kPost: mat.al.E * post.I / hPost, piece: pr ? pr.id : null,
     };
@@ -990,6 +1000,16 @@ export function analyzeStructures(model, inputs, opts = {}) {
     tipTwistLC1Deg: tipTwistLC1,
     wingFactor, dWingKg: dWing, dTubeKg: dTube, dTubeX: Math.abs(dTube) > 1e-6 ? dTubeM1 / dTube : null,
     hingeMaxAnalyticNm: Math.max(0, ...hinge.map((h) => h.analyticServoNm)), hingeMinMoS: hinge.length ? Math.min(...hinge.map((h) => h.simMoS ?? h.analyticMoS)) : null,
+    // e11-3: the SKY3-003 servo check on both torques (hinge-referred = rated × η; rated) and, when given, on the
+    // information basis (opts.hingeSimInfo); servo counts below FoS 1.5 (a shared servo counts once)
+    hingeMinMoSRated: hinge.some((h) => h.simMoSRated != null) ? Math.min(...hinge.filter((h) => h.simMoSRated != null).map((h) => h.simMoSRated)) : null,
+    hingeMinMoSInfo: hinge.some((h) => h.simMoSInfo != null) ? Math.min(...hinge.filter((h) => h.simMoSInfo != null).map((h) => h.simMoSInfo)) : null,
+    hingeMinMoSInfoRated: hinge.some((h) => h.simMoSInfoRated != null) ? Math.min(...hinge.filter((h) => h.simMoSInfoRated != null).map((h) => h.simMoSInfoRated)) : null,
+    servoFails: (() => {
+      const seen = new Set(), u = hinge.filter((h) => (seen.has(h.servoName) ? false : seen.add(h.servoName)));
+      const n = (k) => u.filter((h) => h[k] != null && h[k] < 0).length;
+      return { servos: u.length, deciding: { hingeReferred: n('simMoS'), rated: n('simMoSRated') }, info: { hingeReferred: n('simMoSInfo'), rated: n('simMoSInfoRated') } };
+    })(),
     sumML,
     frontF1: (() => { const fr = pieceRes.filter((q) => q.side > 0 && q.rotors.some((n) => rotors.find((r) => r.name === n)?.tilting)); return fr.length ? Math.min(...fr.map((q) => q.fBend)) : null; })(),
     frontF1Built: (() => { const fr = pieceRes.filter((q) => q.side > 0 && q.rotors.some((n) => rotors.find((r) => r.name === n)?.tilting)); return fr.length ? Math.min(...fr.map((q) => q.fBendBuilt)) : null; })(),

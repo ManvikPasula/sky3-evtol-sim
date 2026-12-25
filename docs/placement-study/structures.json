@@ -1,32 +1,34 @@
 {
  "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
- "version": "e11-2",
- "generated": "2026-12-24T23:52:34.694Z",
+ "version": "e11-3",
+ "generated": "2026-12-25T01:51:37.330Z",
  "provenance": {
   "schema": "sky3-provenance/1",
-  "generated": "2026-12-24T23:52:34.693Z",
-  "gitCommit": "d95fe8aa8ff380224c710d77de60da5cad88d2dd",
+  "generated": "2026-12-25T01:51:37.330Z",
+  "gitCommit": "a1b1036751d0d6e3e9f023dc8aafce9a485d941b",
   "gitDirty": true,
   "gitDirtyFiles": [
+   "scripts/campaign-report.js",
+   "scripts/placement-flown-loads.js",
    "scripts/structures.js",
-   "src/analysis/structures.js",
-   "scripts/placement-flown-loads.js"
+   "src/analysis/campaign.js",
+   "src/analysis/structures.js"
   ],
-  "codeHash": "8d4983db50f388632a311326213676335f26ebea362b7a45f6547ad39dc07e52",
+  "codeHash": "64f537b634473bdbcf79d3ca98b21ee31bfdfeaf77d543bc95aa707e4f950db6",
   "codeEntries": [
    "scripts/structures.js"
   ],
   "codeFiles": {
-   "scripts/campaign-report.js": "abcb7cdfcafe938f",
-   "scripts/placement-flown-loads.js": "c1b14a7d66dee21a",
-   "scripts/structures.js": "a98a8b768ee78cc5",
+   "scripts/campaign-report.js": "b355cd66291dceac",
+   "scripts/placement-flown-loads.js": "8f16baa00175b20a",
+   "scripts/structures.js": "43d56d963ba9e654",
    "scripts/validate.js": "730ef4114df15a0e",
    "src/analysis/authority.js": "4ae08231742b20f1",
-   "src/analysis/campaign.js": "2b32e7fedd3a2ca1",
+   "src/analysis/campaign.js": "77c063206cf7fbde",
    "src/analysis/liftingline.js": "73e2a003f18c9d0a",
    "src/analysis/performance.js": "9ab6fb24c387e166",
    "src/analysis/requirements.js": "dd1c3b1c94a2cc2f",
-   "src/analysis/structures.js": "f2d6c6c3fcf599d9",
+   "src/analysis/structures.js": "42758515df49d2ae",
    "src/analysis/tradestudy.js": "68cf2526dcfdc302",
    "src/analysis/trim.js": "a10617aa2c2da579",
    "src/analysis/uncertainty.js": "0ac1b3f2018b61a0",
@@ -60,8 +62,8 @@
   },
   "node": "v22.23.5",
   "platform": "linux-x64",
-  "command": "node scripts/structures.js",
-  "structuresVersion": "e11-2",
+  "command": "node scripts/structures.js --campaign docs/placement-study/campaign/results.jsonl",
+  "structuresVersion": "e11-3",
   "designs": [
    "ref",
    "wingtip-tilt",
@@ -84,7 +86,7 @@
    "canted-lift-12",
    "swap-pusher-b"
   ],
-  "hingeSource": "PRELIMINARY: one calm transition-test flight per primary design (takeoff, hover, front transition, cruise, back transition, landing); replaced by the 99.9th percentile over the study campaign (--campaign)"
+  "hingeSource": "campaign file docs/placement-study/campaign/results.jsonl: 99.9th percentile of the per-run peak hinge moment over all flown runs (5412 runs, group S kept: deciding, PLAN §5.1 / D4 item 11; information basis without group S: 5123 runs, post-hoc)"
  },
  "method": {
   "materials": {
@@ -319,7 +321,22 @@
    "Whirl flutter: if any pod is flagged, a proper whirl-flutter analysis (pod pitch / yaw stiffness and damping from the measurements above) before high-speed flight."
   ]
  },
- "hingeSource": "PRELIMINARY: one calm transition-test flight per primary design (takeoff, hover, front transition, cruise, back transition, landing); replaced by the 99.9th percentile over the study campaign (--campaign)",
+ "hingeSource": "campaign file docs/placement-study/campaign/results.jsonl: 99.9th percentile of the per-run peak hinge moment over all flown runs (5412 runs, group S kept: deciding, PLAN §5.1 / D4 item 11; information basis without group S: 5123 runs, post-hoc)",
+ "hingeBasis": {
+  "deciding": {
+   "runs": 5412,
+   "groups": "all flown runs (group S kept)",
+   "rule": "PLAN §5.1 LC6, D4 item 11 (deciding)"
+  },
+  "info": {
+   "runs": 5123,
+   "excludedGroups": [
+    "S"
+   ],
+   "excludedRuns": 289,
+   "rule": "D4 item 11 (post-hoc, information)"
+  }
+ },
  "hingeFlights": {
   "ref": {
    "wallS": 7.622,
@@ -755,6 +772,3412 @@
      "peakRateDegS": 90
     }
    ]
+  }
+ },
+ "flownLoads": {
+  "source": "docs/placement-study/campaign/results.jsonl",
+  "coverage": {
+   "records": 5849,
+   "flown": 5123,
+   "flownAll": 5412,
+   "withMetrics": 5123,
+   "withServoLoads": 5123,
+   "designs": 11,
+   "groups": {
+    "G1": 99,
+    "G2": 165,
+    "G5": 132,
+    "G6": 52,
+    "G7": 220,
+    "G8": 957,
+    "G9": 1144,
+    "G10": 264,
+    "G11": 539,
+    "G12": 1056,
+    "G14": 495
+   },
+   "excludedGroups": [
+    "S"
+   ],
+   "excludedRuns": 289,
+   "skipped": 0,
+   "expected": null
+  },
+  "designs": {
+   "ref": {
+    "runs": 473,
+    "crashed": 54,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.996873,
+      "minMoSRated": -0.996525
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.194218,
+      "minMoSRated": -0.104686
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 584.556,
+       "runs": 477,
+       "drivers": [
+        {
+         "peakNm": 1030.44,
+         "staticNm": 1030.43,
+         "group": "S",
+         "scenario": "swirl on: G6 reference plan",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1554.09
+        },
+        {
+         "peakNm": 93.706,
+         "staticNm": 93.706,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 99.5845
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.55404,
+       "runs": 473,
+       "medianNm": 0.996,
+       "maxNm": 2.58,
+       "q99Nm": 1.69608,
+       "drivers": [
+        {
+         "peakNm": 2.58,
+         "staticNm": 2.58,
+         "group": "G12",
+         "scenario": "fail back rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.31454
+        },
+        {
+         "peakNm": 2.525,
+         "staticNm": 2.525,
+         "group": "G12",
+         "scenario": "fail cruise rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.30517
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 658.075,
+       "runs": 477,
+       "drivers": [
+        {
+         "peakNm": 1160.13,
+         "staticNm": 1160.13,
+         "group": "S",
+         "scenario": "swirl on: G6 reference plan",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1554.09
+        },
+        {
+         "peakNm": 105.393,
+         "staticNm": 105.393,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 99.5845
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.0736,
+       "runs": 473,
+       "medianNm": 0.972,
+       "maxNm": 2.286,
+       "q99Nm": 1.76468,
+       "drivers": [
+        {
+         "peakNm": 2.286,
+         "staticNm": 2.286,
+         "group": "G9",
+         "scenario": "hover 12 m/s + gust 6 from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "12 m/s from 180°, gust 6 m/s",
+         "faulted": false,
+         "crashed": true,
+         "maxLoadGStep": 1.85085
+        },
+        {
+         "peakNm": 1.836,
+         "staticNm": 1.606,
+         "group": "G9",
+         "scenario": "hover 12 m/s + gust 3.5 from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "12 m/s from 180°, gust 3.5 m/s",
+         "faulted": false,
+         "crashed": true,
+         "maxLoadGStep": 1.89423
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.07217,
+     "n2": 4.62609,
+     "n2Ult": 6.93913,
+     "nGustC": 3.05033,
+     "max": 3.41328,
+     "q999": 3.40408,
+     "maxOverN2": 0.737833,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.41328,
+      "nStep": 3.39706,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 90°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 0,
+      "maxAttitudeDeg": 42.3756
+     },
+     "capacity": {
+      "mos": 0,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.62609,
+      "nLimitCapacity": 4.62609,
+      "nUltCapacity": 6.93913,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.35532
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 2.35702,
+     "sinkMax": 2.46811,
+     "nAtMax": 11.7098,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 3,
+     "runsAboveVUlt": 3,
+     "aboveVDesign": {
+      "faultFree": 2,
+      "faulted": 1,
+      "byGroup": {
+       "G10": 1,
+       "G12": 1,
+       "G9": 1
+      },
+      "top": [
+       {
+        "sink": 2.46811,
+        "n": 11.7098,
+        "group": "G12",
+        "scenario": "fail front rotor 0 (tilt right) w90",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 2.20235,
+        "n": 9.52758,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 6 from 180°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 2.04067,
+        "n": 8.32147,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.277402,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 6.33054,
+      "nUltCapacity": 9.49581,
+      "vLimitCapacity": 1.74125,
+      "vUltCapacity": 2.19825,
+      "runsAboveLimitCapacity": 3,
+      "runsAboveUltCapacity": 2,
+      "mosAtQ999": -0.412064,
+      "mosAtMax": -0.459379
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 85,
+      "max": 3.18316,
+      "overNGustC": 1.04354
+     },
+     "G9": {
+      "runs": 100,
+      "max": 2.60415,
+      "overNGustC": 0.853727
+     },
+     "G10": {
+      "runs": 24,
+      "max": 3.41328,
+      "overNGustC": 1.11899
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 473,
+       "aboveClosing": 71,
+       "aboveClosingSoft": 420,
+       "q999Nm": 2.55404
+      },
+      "tilt-tilt-L": {
+       "runs": 473,
+       "aboveClosing": 37,
+       "aboveClosingSoft": 430,
+       "q999Nm": 2.0736
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -15,
+      "maxDeg": 99.9999,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 473,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -15,
+      "maxDeg": 99.9999,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 473,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 36.0781,
+     "VD": 45.0977,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1149.66,
+     "flown": {
+      "n": 21,
+      "median": 1150.01,
+      "q99": 1154.57,
+      "q999": 1154.78,
+      "max": 1154.81,
+      "mean": 1148.68
+     },
+     "ratio": 1.00031,
+     "rpmRatioEst": 1.0001
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "wingtip-tilt": {
+    "runs": 465,
+    "crashed": 53,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.999014,
+      "minMoSRated": -0.998905
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.471526,
+      "minMoSRated": -0.412807
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 2087.75,
+       "runs": 469,
+       "drivers": [
+        {
+         "peakNm": 3660.23,
+         "staticNm": 3660.23,
+         "group": "S",
+         "scenario": "swirl on: G5 15 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 3947.39
+        },
+        {
+         "peakNm": 300.234,
+         "staticNm": 300.234,
+         "group": "S",
+         "scenario": "swirl on: G6 reference plan",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 458.199
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 3.6599,
+       "runs": 465,
+       "medianNm": 0.949,
+       "maxNm": 3.839,
+       "q99Nm": 2.89868,
+       "drivers": [
+        {
+         "peakNm": 3.839,
+         "staticNm": 3.839,
+         "group": "G14",
+         "scenario": "tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R)",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.15566
+        },
+        {
+         "peakNm": 3.453,
+         "staticNm": 3.453,
+         "group": "G12",
+         "scenario": "fail cruise rotor 1 (tilt left) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.82556
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 2076,
+       "runs": 469,
+       "drivers": [
+        {
+         "peakNm": 3678.81,
+         "staticNm": 3678.81,
+         "group": "S",
+         "scenario": "swirl on: G5 15 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 3947.39
+        },
+        {
+         "peakNm": 254,
+         "staticNm": 253.992,
+         "group": "S",
+         "scenario": "swirl on: G6 reference plan",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 458.199
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 3.89423,
+       "runs": 465,
+       "medianNm": 0.963,
+       "maxNm": 4.445,
+       "q99Nm": 2.54588,
+       "drivers": [
+        {
+         "peakNm": 4.445,
+         "staticNm": 4.445,
+         "group": "G12",
+         "scenario": "fail cruise rotor 1 (tilt left) calm",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.03183
+        },
+        {
+         "peakNm": 3.258,
+         "staticNm": 3.258,
+         "group": "G12",
+         "scenario": "fail cruise rotor 1 (tilt left) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.25789
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 1.97289,
+     "n2": 4.48485,
+     "n2Ult": 6.72727,
+     "nGustC": 2.97754,
+     "max": 3.43245,
+     "q999": 3.39489,
+     "maxOverN2": 0.765344,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.43245,
+      "nStep": 3.44351,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 0,
+      "maxAttitudeDeg": 31.4829
+     },
+     "capacity": {
+      "mos": 0.272684,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.48485,
+      "nLimitCapacity": 5.70779,
+      "nUltCapacity": 8.56169,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.662892
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 1.37898,
+     "sinkMax": 1.3834,
+     "nAtMax": 4.36472,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 0,
+     "runsAboveVUlt": 0,
+     "aboveVDesign": {
+      "faultFree": 0,
+      "faulted": 0,
+      "byGroup": {},
+      "top": []
+     },
+     "capacity": {
+      "mos": 0.869667,
+      "member": "boom-R (front)",
+      "lc": "LC3b",
+      "label": "one side first (1.25 n_L, 5° roll)",
+      "nLC": 4.9558,
+      "nLimitCapacity": 9.26569,
+      "nUltCapacity": 13.8985,
+      "vLimitCapacity": 2.16827,
+      "vUltCapacity": 2.7086,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtQ999": 1.13336,
+      "mosAtMax": 1.12286
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 85,
+      "max": 2.69604,
+      "overNGustC": 0.905461
+     },
+     "G9": {
+      "runs": 104,
+      "max": 2.79753,
+      "overNGustC": 0.939546
+     },
+     "G10": {
+      "runs": 23,
+      "max": 3.43245,
+      "overNGustC": 1.15278
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 54,
+       "aboveClosingSoft": 392,
+       "q999Nm": 3.6599
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 51,
+       "aboveClosingSoft": 409,
+       "q999Nm": 3.89423
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -15,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -15,
+      "maxDeg": 99.9994,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 35.9492,
+     "VD": 44.9365,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1234.64,
+     "flown": {
+      "n": 16,
+      "median": 1233.96,
+      "q99": 1238.87,
+      "q999": 1238.87,
+      "max": 1238.87,
+      "mean": 1232.25
+     },
+     "ratio": 0.999441,
+     "rpmRatioEst": 0.999814
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "wide-booms": {
+    "runs": 465,
+    "crashed": 55,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.939274,
+      "minMoSRated": -0.932526
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.230884,
+      "minMoSRated": -0.145427
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 33.8897,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 59.429,
+         "staticNm": 59.429,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 65.0814
+        },
+        {
+         "peakNm": 4.741,
+         "staticNm": 4.741,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 4.44592
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.45657,
+       "runs": 465,
+       "medianNm": 0.957,
+       "maxNm": 2.567,
+       "q99Nm": 1.64548,
+       "drivers": [
+        {
+         "peakNm": 2.567,
+         "staticNm": 2.567,
+         "group": "G12",
+         "scenario": "fail hover rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.57422
+        },
+        {
+         "peakNm": 2.329,
+         "staticNm": 1.484,
+         "group": "G12",
+         "scenario": "fail hover rotor 1 (tilt left) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.92902
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 30.3131,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 52.306,
+         "staticNm": 52.329,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 65.0814
+        },
+        {
+         "peakNm": 5.212,
+         "staticNm": 5.212,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 4.44592
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.6758,
+       "runs": 465,
+       "medianNm": 0.97,
+       "maxNm": 3.337,
+       "q99Nm": 1.80896,
+       "drivers": [
+        {
+         "peakNm": 3.337,
+         "staticNm": 3.361,
+         "group": "G12",
+         "scenario": "fail front rotor 0 (tilt right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.91508
+        },
+        {
+         "peakNm": 1.912,
+         "staticNm": 1.059,
+         "group": "G8",
+         "scenario": "wind 8 m/s from 90°",
+         "status": "mission-fail",
+         "envLabel": "8 m/s from 90°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.23559
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.06241,
+     "n2": 4.62003,
+     "n2Ult": 6.93005,
+     "nGustC": 3.04326,
+     "max": 4.09445,
+     "q999": 3.89121,
+     "maxOverN2": 0.886239,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 4.09445,
+      "nStep": 4.07529,
+      "group": "G14",
+      "scenario": "surface float cruise +10 s elevator (servo 2 elevator)",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 90°",
+      "faulted": true,
+      "finished": true,
+      "quadChutes": 1,
+      "maxAttitudeDeg": 36.9172
+     },
+     "capacity": {
+      "mos": 0.0987842,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.62003,
+      "nLimitCapacity": 5.07642,
+      "nUltCapacity": 7.61463,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.239829
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 2.6598,
+     "sinkMax": 3.2786,
+     "nAtMax": 19.8985,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 3,
+     "runsAboveVUlt": 1,
+     "aboveVDesign": {
+      "faultFree": 3,
+      "faulted": 0,
+      "byGroup": {
+       "G10": 2,
+       "G9": 1
+      },
+      "top": [
+       {
+        "sink": 3.2786,
+        "n": 19.8985,
+        "group": "G10",
+        "scenario": "turbulence severe from 0°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 1.76565,
+        "n": 6.48101,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 3.5 from 180°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 1.68484,
+        "n": 5.99081,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": -0.128034,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 4.32128,
+      "nUltCapacity": 6.48193,
+      "vLimitCapacity": 1.37444,
+      "vUltCapacity": 1.7658,
+      "runsAboveLimitCapacity": 3,
+      "runsAboveUltCapacity": 1,
+      "mosAtQ999": -0.678428,
+      "mosAtMax": -0.782834
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 86,
+      "max": 3.46654,
+      "overNGustC": 1.13909
+     },
+     "G9": {
+      "runs": 99,
+      "max": 2.43606,
+      "overNGustC": 0.800476
+     },
+     "G10": {
+      "runs": 24,
+      "max": 3.59752,
+      "overNGustC": 1.18213
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 39,
+       "aboveClosingSoft": 411,
+       "q999Nm": 2.45657
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 34,
+       "aboveClosingSoft": 418,
+       "q999Nm": 2.6758
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -15,
+      "maxDeg": 99.9996,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -15,
+      "maxDeg": 99.9996,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 36.1426,
+     "VD": 45.1782,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1157.58,
+     "flown": {
+      "n": 16,
+      "median": 1157.98,
+      "q99": 1161.55,
+      "q999": 1161.55,
+      "max": 1161.55,
+      "mean": 1155.77
+     },
+     "ratio": 1.00035,
+     "rpmRatioEst": 1.00012
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "long-front-arm": {
+    "runs": 465,
+    "crashed": 47,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.99459,
+      "minMoSRated": -0.993989
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.159245,
+      "minMoSRated": -0.0658278
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 380.385,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 696.517,
+         "staticNm": 696.517,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": true,
+         "maxLoadGStep": 572.863
+        },
+        {
+         "peakNm": 19.574,
+         "staticNm": 19.574,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 21.0987
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.4478,
+       "runs": 465,
+       "medianNm": 0.992,
+       "maxNm": 2.587,
+       "q99Nm": 1.639,
+       "drivers": [
+        {
+         "peakNm": 2.587,
+         "staticNm": 2.103,
+         "group": "G9",
+         "scenario": "hover 12 m/s + gust 6 from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "12 m/s from 180°, gust 6 m/s",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1.94691
+        },
+        {
+         "peakNm": 2.287,
+         "staticNm": 2.287,
+         "group": "G9",
+         "scenario": "hover 10 m/s + gust 3.5 from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "10 m/s from 180°, gust 3.5 m/s",
+         "faulted": false,
+         "crashed": true,
+         "maxLoadGStep": 1.94731
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 300.278,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 547.544,
+         "staticNm": 547.545,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": true,
+         "maxLoadGStep": 572.863
+        },
+        {
+         "peakNm": 18.066,
+         "staticNm": 18.066,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 21.0987
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 1.90634,
+       "runs": 465,
+       "medianNm": 0.983,
+       "maxNm": 1.93,
+       "q99Nm": 1.8194,
+       "drivers": [
+        {
+         "peakNm": 1.93,
+         "staticNm": 1.016,
+         "group": "G10",
+         "scenario": "turbulence moderate from 90°",
+         "status": "invalid-model-domain",
+         "envLabel": "6.5 m/s from 90°, turb. moderate",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.79576
+        },
+        {
+         "peakNm": 1.879,
+         "staticNm": 1.071,
+         "group": "G9",
+         "scenario": "hover 12 m/s + gust 6 from 90°",
+         "status": "mission-fail",
+         "envLabel": "12 m/s from 90°, gust 6 m/s",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.00753
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.05625,
+     "n2": 4.60567,
+     "n2Ult": 6.9085,
+     "nGustC": 3.03879,
+     "max": 3.97229,
+     "q999": 3.91485,
+     "maxOverN2": 0.862478,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.97229,
+      "nStep": 3.98496,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 0,
+      "maxAttitudeDeg": 41.7145
+     },
+     "capacity": {
+      "mos": -0.103067,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.60567,
+      "nLimitCapacity": 4.13097,
+      "nUltCapacity": 6.19646,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.0399484
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 3.72366,
+     "sinkMax": 3.93771,
+     "nAtMax": 28.2608,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 3,
+     "runsAboveVUlt": 3,
+     "aboveVDesign": {
+      "faultFree": 3,
+      "faulted": 0,
+      "byGroup": {
+       "G10": 2,
+       "G9": 1
+      },
+      "top": [
+       {
+        "sink": 3.93771,
+        "n": 28.2608,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 6 from 180°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 3.42439,
+        "n": 21.6167,
+        "group": "G10",
+        "scenario": "turbulence severe from 0°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 1.91393,
+        "n": 7.44026,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.13963,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 5.64777,
+      "nUltCapacity": 8.47166,
+      "vLimitCapacity": 1.62591,
+      "vUltCapacity": 2.0615,
+      "runsAboveLimitCapacity": 3,
+      "runsAboveUltCapacity": 2,
+      "mosAtQ999": -0.77745,
+      "mosAtMax": -0.800155
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 84,
+      "max": 2.67885,
+      "overNGustC": 0.881552
+     },
+     "G9": {
+      "runs": 102,
+      "max": 2.83944,
+      "overNGustC": 0.934399
+     },
+     "G10": {
+      "runs": 24,
+      "max": 3.97229,
+      "overNGustC": 1.30719
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 58,
+       "aboveClosingSoft": 415,
+       "q999Nm": 2.4478
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 41,
+       "aboveClosingSoft": 438,
+       "q999Nm": 1.90634
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -15,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -15,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 36.0781,
+     "VD": 45.0977,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1155.03,
+     "flown": {
+      "n": 16,
+      "median": 1155.58,
+      "q99": 1159.12,
+      "q999": 1159.12,
+      "max": 1159.12,
+      "mean": 1153.34
+     },
+     "ratio": 1.00048,
+     "rpmRatioEst": 1.00016
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "short-pods": {
+    "runs": 465,
+    "crashed": 64,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.874283,
+      "minMoSRated": -0.860314
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.187096,
+      "minMoSRated": -0.0967732
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 16.2111,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 28.461,
+         "staticNm": 28.45,
+         "group": "S",
+         "scenario": "swirl on: G5 15 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 101.122
+        },
+        {
+         "peakNm": 2.23,
+         "staticNm": 2.23,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 7.48975
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.13313,
+       "runs": 465,
+       "medianNm": 1.036,
+       "maxNm": 2.167,
+       "q99Nm": 1.99004,
+       "drivers": [
+        {
+         "peakNm": 2.167,
+         "staticNm": 1.32,
+         "group": "G8",
+         "scenario": "wind 12 m/s from 45°",
+         "status": "mission-fail",
+         "envLabel": "12 m/s from 45°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.11314
+        },
+        {
+         "peakNm": 2.094,
+         "staticNm": 1.282,
+         "group": "G8",
+         "scenario": "wind 12 m/s from 45°",
+         "status": "pass",
+         "envLabel": "12 m/s from 45°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.49974
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 16.3701,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 28.414,
+         "staticNm": 28.425,
+         "group": "S",
+         "scenario": "swirl on: G5 15 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 101.122
+        },
+        {
+         "peakNm": 2.624,
+         "staticNm": 2.624,
+         "group": "G12",
+         "scenario": "fail front rotor 0 (tilt right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.88025
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.53166,
+       "runs": 465,
+       "medianNm": 1.022,
+       "maxNm": 2.624,
+       "q99Nm": 2.11724,
+       "drivers": [
+        {
+         "peakNm": 2.624,
+         "staticNm": 2.624,
+         "group": "G12",
+         "scenario": "fail front rotor 0 (tilt right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.88025
+        },
+        {
+         "peakNm": 2.425,
+         "staticNm": 1.633,
+         "group": "G8",
+         "scenario": "wind 12 m/s from 45°",
+         "status": "mission-fail",
+         "envLabel": "12 m/s from 45°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.11314
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.14388,
+     "n2": 4.92937,
+     "n2Ult": 7.39406,
+     "nGustC": 3.0599,
+     "max": 4.04848,
+     "q999": 3.98537,
+     "maxOverN2": 0.821297,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 4.04848,
+      "nStep": 4.05923,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 0,
+      "maxAttitudeDeg": 33.5026
+     },
+     "capacity": {
+      "mos": -0.0592846,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.92937,
+      "nLimitCapacity": 4.63713,
+      "nUltCapacity": 6.9557,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.145402
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 3.19704,
+     "sinkMax": 3.41143,
+     "nAtMax": 21.4609,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 9,
+     "runsAboveVUlt": 7,
+     "aboveVDesign": {
+      "faultFree": 1,
+      "faulted": 8,
+      "byGroup": {
+       "G10": 1,
+       "G12": 8
+      },
+      "top": [
+       {
+        "sink": 3.41143,
+        "n": 21.4609,
+        "group": "G12",
+        "scenario": "fail front rotor 2 (lift right) w90",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 2.87546,
+        "n": 15.5367,
+        "group": "G12",
+        "scenario": "fail cruise rotor 0 (tilt right) w90",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 2.75537,
+        "n": 14.3478,
+        "group": "G12",
+        "scenario": "fail cruise rotor 0 (tilt right) w90",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.2843,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 6.36473,
+      "nUltCapacity": 9.5471,
+      "vLimitCapacity": 1.74682,
+      "vUltCapacity": 2.20487,
+      "runsAboveLimitCapacity": 8,
+      "runsAboveUltCapacity": 5,
+      "mosAtQ999": -0.664484,
+      "mosAtMax": -0.703426
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 83,
+      "max": 3.31634,
+      "overNGustC": 1.08381
+     },
+     "G9": {
+      "runs": 98,
+      "max": 2.46269,
+      "overNGustC": 0.804827
+     },
+     "G10": {
+      "runs": 24,
+      "max": 4.04848,
+      "overNGustC": 1.32307
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 0.959931,
+     "closingNmSoft": 0.479966,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 378,
+       "aboveClosingSoft": 461,
+       "q999Nm": 2.13313
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 353,
+       "aboveClosingSoft": 463,
+       "q999Nm": 2.53166
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -14,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -16.75,
+      "marginToContactDeg": 2.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -14,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -16.75,
+      "marginToContactDeg": 2.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 38.9141,
+     "VD": 48.6426,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1089.12,
+     "flown": {
+      "n": 16,
+      "median": 1089.54,
+      "q99": 1092.51,
+      "q999": 1092.51,
+      "max": 1092.51,
+      "mean": 1087.39
+     },
+     "ratio": 1.00038,
+     "rpmRatioEst": 1.00013
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "underslung-lift": {
+    "runs": 465,
+    "crashed": 55,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.249737,
+      "minMoSRated": -0.166374
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "minMoSHingeReferred": -0.0560603,
+      "minMoSRated": 0.0488219
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 2.55204,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 2.864,
+         "staticNm": 2.864,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 4.24711
+        },
+        {
+         "peakNm": 2.196,
+         "staticNm": 1.597,
+         "group": "G12",
+         "scenario": "fail front rotor 0 (tilt right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.82307
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.18022,
+       "runs": 465,
+       "medianNm": 0.994,
+       "maxNm": 2.196,
+       "q99Nm": 1.72904,
+       "drivers": [
+        {
+         "peakNm": 2.196,
+         "staticNm": 1.597,
+         "group": "G12",
+         "scenario": "fail front rotor 0 (tilt right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.82307
+        },
+        {
+         "peakNm": 2.162,
+         "staticNm": 2.162,
+         "group": "G12",
+         "scenario": "fail back rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.16775
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 2.74304,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 3.437,
+         "staticNm": 3.437,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 4.24711
+        },
+        {
+         "peakNm": 1.951,
+         "staticNm": 1.178,
+         "group": "G10",
+         "scenario": "turbulence severe from 90°",
+         "status": "invalid-model-domain",
+         "envLabel": "6.5 m/s from 90°, turb. severe",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.9985
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 1.95054,
+       "runs": 465,
+       "medianNm": 0.983,
+       "maxNm": 1.951,
+       "q99Nm": 1.76772,
+       "drivers": [
+        {
+         "peakNm": 1.951,
+         "staticNm": 1.178,
+         "group": "G10",
+         "scenario": "turbulence severe from 90°",
+         "status": "invalid-model-domain",
+         "envLabel": "6.5 m/s from 90°, turb. severe",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.9985
+        },
+        {
+         "peakNm": 1.95,
+         "staticNm": 1.95,
+         "group": "G8",
+         "scenario": "wind 12 m/s from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "12 m/s from 180°",
+         "faulted": false,
+         "crashed": true,
+         "maxLoadGStep": 2.09049
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.07217,
+     "n2": 4.62609,
+     "n2Ult": 6.93913,
+     "nGustC": 3.05033,
+     "max": 3.5758,
+     "q999": 3.55034,
+     "maxOverN2": 0.772963,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.5758,
+      "nStep": 3.58137,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 0,
+      "maxAttitudeDeg": 33.5743
+     },
+     "capacity": {
+      "mos": -0.0005275,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.62609,
+      "nLimitCapacity": 4.62365,
+      "nUltCapacity": 6.93547,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.29304
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 3.961,
+     "sinkMax": 4.24467,
+     "nAtMax": 32.6766,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 3,
+     "runsAboveVUlt": 2,
+     "aboveVDesign": {
+      "faultFree": 1,
+      "faulted": 2,
+      "byGroup": {
+       "G10": 1,
+       "G12": 2
+      },
+      "top": [
+       {
+        "sink": 4.24467,
+        "n": 32.6766,
+        "group": "G12",
+        "scenario": "fail cruise rotor 2 (lift right) w90",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 3.55111,
+        "n": 23.1708,
+        "group": "G12",
+        "scenario": "fail front rotor 2 (lift right) w90",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 1.65343,
+        "n": 5.80645,
+        "group": "G10",
+        "scenario": "turbulence severe from 0°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.277402,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 6.33054,
+      "nUltCapacity": 9.49581,
+      "vLimitCapacity": 1.74125,
+      "vUltCapacity": 2.19825,
+      "runsAboveLimitCapacity": 2,
+      "runsAboveUltCapacity": 2,
+      "mosAtQ999": -0.778531,
+      "mosAtMax": -0.806267
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 85,
+      "max": 2.9558,
+      "overNGustC": 0.96901
+     },
+     "G9": {
+      "runs": 100,
+      "max": 2.49076,
+      "overNGustC": 0.816552
+     },
+     "G10": {
+      "runs": 24,
+      "max": 3.5758,
+      "overNGustC": 1.17226
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 70,
+       "aboveClosingSoft": 422,
+       "q999Nm": 2.18022
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 39,
+       "aboveClosingSoft": 431,
+       "q999Nm": 1.95054
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -15,
+      "maxDeg": 99.9998,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -15,
+      "maxDeg": 99.9998,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 36.0781,
+     "VD": 45.0977,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1137.98,
+     "flown": {
+      "n": 16,
+      "median": 1137.61,
+      "q99": 1140.08,
+      "q999": 1140.08,
+      "max": 1140.08,
+      "mean": 1135.77
+     },
+     "ratio": 0.999668,
+     "rpmRatioEst": 0.999889
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "canted-lift": {
+    "runs": 465,
+    "crashed": 65,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.970028,
+      "minMoSRated": -0.966697
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "minMoSHingeReferred": 0.0544329,
+      "minMoSRated": 0.171592
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 68.6635,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 88.751,
+         "staticNm": 88.751,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 92.4035
+        },
+        {
+         "peakNm": 45.737,
+         "staticNm": 45.737,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 60.6541
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 1.95176,
+       "runs": 465,
+       "medianNm": 0.989,
+       "maxNm": 1.968,
+       "q99Nm": 1.64,
+       "drivers": [
+        {
+         "peakNm": 1.968,
+         "staticNm": 1.968,
+         "group": "G12",
+         "scenario": "fail back rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.27043
+        },
+        {
+         "peakNm": 1.933,
+         "staticNm": 1.121,
+         "group": "G10",
+         "scenario": "turbulence severe from 90°",
+         "status": "invalid-model-domain",
+         "envLabel": "6.5 m/s from 90°, turb. severe",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 3.06873
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 67.9643,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 88.043,
+         "staticNm": 88.042,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 92.4035
+        },
+        {
+         "peakNm": 45.048,
+         "staticNm": 45.048,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 60.6541
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 1.76508,
+       "runs": 465,
+       "medianNm": 0.968,
+       "maxNm": 1.779,
+       "q99Nm": 1.734,
+       "drivers": [
+        {
+         "peakNm": 1.779,
+         "staticNm": 1.125,
+         "group": "G8",
+         "scenario": "wind 12 m/s from 45°",
+         "status": "mission-fail",
+         "envLabel": "12 m/s from 45°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.54626
+        },
+        {
+         "peakNm": 1.749,
+         "staticNm": 1.014,
+         "group": "G8",
+         "scenario": "wind 12 m/s from 90°",
+         "status": "mission-fail",
+         "envLabel": "12 m/s from 90°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.90279
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.07217,
+     "n2": 4.62609,
+     "n2Ult": 6.93913,
+     "nGustC": 3.05033,
+     "max": 3.91914,
+     "q999": 3.84067,
+     "maxOverN2": 0.847182,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.91914,
+      "nStep": 3.93385,
+      "group": "G10",
+      "scenario": "turbulence moderate from 90°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 90°, turb. moderate",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 1,
+      "maxAttitudeDeg": 36.8267
+     },
+     "capacity": {
+      "mos": -0.000233075,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.62609,
+      "nLimitCapacity": 4.62501,
+      "nUltCapacity": 6.93752,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.180109
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 2.18316,
+     "sinkMax": 2.69191,
+     "nAtMax": 13.7401,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 1,
+     "runsAboveVUlt": 1,
+     "aboveVDesign": {
+      "faultFree": 0,
+      "faulted": 1,
+      "byGroup": {
+       "G12": 1
+      },
+      "top": [
+       {
+        "sink": 2.69191,
+        "n": 13.7401,
+        "group": "G12",
+        "scenario": "fail hover rotor 0 (tilt right) calm",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.277402,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 6.33054,
+      "nUltCapacity": 9.49581,
+      "vLimitCapacity": 1.74125,
+      "vUltCapacity": 2.19825,
+      "runsAboveLimitCapacity": 1,
+      "runsAboveUltCapacity": 1,
+      "mosAtQ999": -0.325072,
+      "mosAtMax": -0.539265
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 86,
+      "max": 3.5655,
+      "overNGustC": 1.16889
+     },
+     "G9": {
+      "runs": 101,
+      "max": 2.51284,
+      "overNGustC": 0.823792
+     },
+     "G10": {
+      "runs": 24,
+      "max": 3.91914,
+      "overNGustC": 1.28482
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 47,
+       "aboveClosingSoft": 399,
+       "q999Nm": 1.95176
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 36,
+       "aboveClosingSoft": 424,
+       "q999Nm": 1.76508
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -15,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -15,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 36.0781,
+     "VD": 45.0977,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1162.69,
+     "flown": {
+      "n": 16,
+      "median": 1163.36,
+      "q99": 1167.07,
+      "q999": 1167.07,
+      "max": 1167.07,
+      "mean": 1161.2
+     },
+     "ratio": 1.00058,
+     "rpmRatioEst": 1.00019
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "low-boom": {
+    "runs": 465,
+    "crashed": 52,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.915916,
+      "minMoSRated": -0.906573
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "minMoSHingeReferred": 0.00786704,
+      "minMoSRated": 0.119852
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 22.7395,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 40.889,
+         "staticNm": 40.889,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 61.6388
+        },
+        {
+         "peakNm": 2.025,
+         "staticNm": 2.012,
+         "group": "S",
+         "scenario": "swirl on: G5 17 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 6.24901
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 1.80382,
+       "runs": 465,
+       "medianNm": 0.987,
+       "maxNm": 1.808,
+       "q99Nm": 1.69704,
+       "drivers": [
+        {
+         "peakNm": 1.808,
+         "staticNm": 1.702,
+         "group": "G8",
+         "scenario": "wind 12 m/s from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "12 m/s from 180°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 2.44323
+        },
+        {
+         "peakNm": 1.799,
+         "staticNm": 1.799,
+         "group": "G12",
+         "scenario": "fail hover rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.74578
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 24.4755,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 44.019,
+         "staticNm": 44.019,
+         "group": "S",
+         "scenario": "swirl on: G5 22 m/s",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 61.6388
+        },
+        {
+         "peakNm": 2.17,
+         "staticNm": 1.432,
+         "group": "G10",
+         "scenario": "turbulence severe from 90°",
+         "status": "invalid-model-domain",
+         "envLabel": "6.5 m/s from 90°, turb. severe",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 3.02668
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.04194,
+       "runs": 465,
+       "medianNm": 0.983,
+       "maxNm": 2.17,
+       "q99Nm": 1.79828,
+       "drivers": [
+        {
+         "peakNm": 2.17,
+         "staticNm": 1.432,
+         "group": "G10",
+         "scenario": "turbulence severe from 90°",
+         "status": "invalid-model-domain",
+         "envLabel": "6.5 m/s from 90°, turb. severe",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 3.02668
+        },
+        {
+         "peakNm": 1.894,
+         "staticNm": 0.971,
+         "group": "G9",
+         "scenario": "hover 10 m/s + gust 6 from 90°",
+         "status": "mission-fail",
+         "envLabel": "10 m/s from 90°, gust 6 m/s",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1.68106
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.04775,
+     "n2": 4.58188,
+     "n2Ult": 6.87283,
+     "nGustC": 3.0326,
+     "max": 3.61727,
+     "q999": 3.56928,
+     "maxOverN2": 0.789473,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.61727,
+      "nStep": 3.60175,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 1,
+      "maxAttitudeDeg": 42.5833
+     },
+     "capacity": {
+      "mos": -0.0029454,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.58188,
+      "nLimitCapacity": 4.56839,
+      "nUltCapacity": 6.85258,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.262937
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 2.26933,
+     "sinkMax": 2.70431,
+     "nAtMax": 13.8577,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 2,
+     "runsAboveVUlt": 1,
+     "aboveVDesign": {
+      "faultFree": 2,
+      "faulted": 0,
+      "byGroup": {
+       "G10": 1,
+       "G9": 1
+      },
+      "top": [
+       {
+        "sink": 2.70431,
+        "n": 13.8577,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 6 from 180°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 1.64854,
+        "n": 5.77802,
+        "group": "G10",
+        "scenario": "turbulence severe from 0°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.258452,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 6.23663,
+      "nUltCapacity": 9.35495,
+      "vLimitCapacity": 1.72584,
+      "vUltCapacity": 2.17995,
+      "runsAboveLimitCapacity": 1,
+      "runsAboveUltCapacity": 1,
+      "mosAtQ999": -0.379695,
+      "mosAtMax": -0.549953
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 86,
+      "max": 3.50079,
+      "overNGustC": 1.15438
+     },
+     "G9": {
+      "runs": 99,
+      "max": 2.50746,
+      "overNGustC": 0.826836
+     },
+     "G10": {
+      "runs": 24,
+      "max": 3.61727,
+      "overNGustC": 1.1928
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.65806,
+     "closingNmSoft": 0.829031,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 6,
+       "aboveClosingSoft": 395,
+       "q999Nm": 1.80382
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 18,
+       "aboveClosingSoft": 368,
+       "q999Nm": 2.04194
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -28,
+      "maxDeg": 95,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -32.75,
+      "marginToContactDeg": 4.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -28,
+      "maxDeg": 95,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -32.75,
+      "marginToContactDeg": 4.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 35.9492,
+     "VD": 44.9365,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1171.21,
+     "flown": {
+      "n": 16,
+      "median": 1171.74,
+      "q99": 1175.19,
+      "q999": 1175.19,
+      "max": 1175.19,
+      "mean": 1169.42
+     },
+     "ratio": 1.00045,
+     "rpmRatioEst": 1.00015
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "swap-pusher": {
+    "runs": 465,
+    "crashed": 59,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "minMoSHingeReferred": -0.0661788,
+      "minMoSRated": 0.0375791
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "minMoSHingeReferred": -0.0664736,
+      "minMoSRated": 0.0372515
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 2.15734,
+       "runs": 489,
+       "drivers": [
+        {
+         "peakNm": 2.232,
+         "staticNm": 1.983,
+         "group": "G8",
+         "scenario": "wind 10 m/s from 135°",
+         "status": "mission-fail",
+         "envLabel": "10 m/s from 135°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 3.52234
+        },
+        {
+         "peakNm": 2.079,
+         "staticNm": 1.785,
+         "group": "G12",
+         "scenario": "fail front rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.18916
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.16101,
+       "runs": 465,
+       "medianNm": 0.996,
+       "maxNm": 2.232,
+       "q99Nm": 1.85416,
+       "drivers": [
+        {
+         "peakNm": 2.232,
+         "staticNm": 1.983,
+         "group": "G8",
+         "scenario": "wind 10 m/s from 135°",
+         "status": "mission-fail",
+         "envLabel": "10 m/s from 135°",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 3.52234
+        },
+        {
+         "peakNm": 2.079,
+         "staticNm": 1.785,
+         "group": "G12",
+         "scenario": "fail front rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.18916
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 2.20385,
+       "runs": 489,
+       "drivers": [
+        {
+         "peakNm": 2.218,
+         "staticNm": 2.218,
+         "group": "G12",
+         "scenario": "fail front rotor 1 (tilt left) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.77428
+        },
+        {
+         "peakNm": 2.189,
+         "staticNm": 2.189,
+         "group": "G12",
+         "scenario": "fail hover rotor 3 (lift left) calm",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.06349
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.20454,
+       "runs": 465,
+       "medianNm": 0.969,
+       "maxNm": 2.218,
+       "q99Nm": 1.93572,
+       "drivers": [
+        {
+         "peakNm": 2.218,
+         "staticNm": 2.218,
+         "group": "G12",
+         "scenario": "fail front rotor 1 (tilt left) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.77428
+        },
+        {
+         "peakNm": 2.189,
+         "staticNm": 2.189,
+         "group": "G12",
+         "scenario": "fail hover rotor 3 (lift left) calm",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.06349
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.10977,
+     "n2": 4.68711,
+     "n2Ult": 7.03067,
+     "nGustC": 3.07742,
+     "max": 6.57723,
+     "q999": 5.67156,
+     "maxOverN2": 1.40326,
+     "runsAboveN2": 1,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 6.57723,
+      "nStep": 6.53722,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 90°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 1,
+      "maxAttitudeDeg": 97.0015
+     },
+     "capacity": {
+      "mos": -0.0655614,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.68711,
+      "nLimitCapacity": 4.37982,
+      "nUltCapacity": 6.56973,
+      "runsAboveLimitCapacity": 1,
+      "runsAboveUltCapacity": 1,
+      "mosAtFlownMax": -0.334094
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 2.61133,
+     "sinkMax": 2.65195,
+     "nAtMax": 13.3646,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 5,
+     "runsAboveVUlt": 3,
+     "aboveVDesign": {
+      "faultFree": 2,
+      "faulted": 3,
+      "byGroup": {
+       "G12": 3,
+       "G8": 1,
+       "G9": 1
+      },
+      "top": [
+       {
+        "sink": 2.65195,
+        "n": 13.3646,
+        "group": "G12",
+        "scenario": "fail back rotor 1 (tilt left) w90",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 2.55165,
+        "n": 12.447,
+        "group": "G12",
+        "scenario": "fail front rotor 2 (lift right) w90",
+        "faulted": true,
+        "status": "mission-fail"
+       },
+       {
+        "sink": 2.54045,
+        "n": 12.3468,
+        "group": "G12",
+        "scenario": "fail cruise rotor 0 (tilt right) calm",
+        "faulted": true,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.195398,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 5.92415,
+      "nUltCapacity": 8.88622,
+      "vLimitCapacity": 1.67355,
+      "vUltCapacity": 2.11792,
+      "runsAboveLimitCapacity": 3,
+      "runsAboveUltCapacity": 3,
+      "mosAtQ999": -0.543901,
+      "mosAtMax": -0.556729
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 87,
+      "max": 3.86415,
+      "overNGustC": 1.25565
+     },
+     "G9": {
+      "runs": 104,
+      "max": 3.42648,
+      "overNGustC": 1.11343
+     },
+     "G10": {
+      "runs": 24,
+      "max": 6.57723,
+      "overNGustC": 2.13726
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.13446,
+     "closingNmSoft": 0.567232,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 109,
+       "aboveClosingSoft": 430,
+       "q999Nm": 2.16101
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 93,
+       "aboveClosingSoft": 421,
+       "q999Nm": 2.20454
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -10,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -13.25,
+      "marginToContactDeg": 3.25
+     },
+     "tilt-tilt-L": {
+      "minDeg": -10,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -13.25,
+      "marginToContactDeg": 3.25
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 36.207,
+     "VD": 45.2588,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1102.34,
+     "flown": {
+      "n": 16,
+      "median": 1102.81,
+      "q99": 1105.88,
+      "q999": 1105.88,
+      "max": 1105.88,
+      "mean": 1100.63
+     },
+     "ratio": 1.00042,
+     "rpmRatioEst": 1.00014
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "tailboom-bars": {
+    "runs": 465,
+    "crashed": 51,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.298692,
+      "minMoSRated": -0.220769
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.299441,
+      "minMoSRated": -0.221602
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt-R",
+      "deciding": {
+       "q999Nm": 2.93452,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 3.423,
+         "staticNm": 3.423,
+         "group": "G12",
+         "scenario": "fail front rotor 0 (tilt right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.03545
+        },
+        {
+         "peakNm": 2.377,
+         "staticNm": 2.377,
+         "group": "G12",
+         "scenario": "fail hover rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.08285
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.93766,
+       "runs": 465,
+       "medianNm": 0.97,
+       "maxNm": 3.423,
+       "q99Nm": 1.78868,
+       "drivers": [
+        {
+         "peakNm": 3.423,
+         "staticNm": 3.423,
+         "group": "G12",
+         "scenario": "fail front rotor 0 (tilt right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.03545
+        },
+        {
+         "peakNm": 2.377,
+         "staticNm": 2.377,
+         "group": "G12",
+         "scenario": "fail hover rotor 2 (lift right) w90",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 2.08285
+        }
+       ]
+      }
+     },
+     {
+      "servo": "tilt-tilt-L",
+      "deciding": {
+       "q999Nm": 2.00672,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 2.031,
+         "staticNm": 1.532,
+         "group": "G9",
+         "scenario": "hover 12 m/s + gust 6 from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "12 m/s from 180°, gust 6 m/s",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1.94615
+        },
+        {
+         "peakNm": 1.979,
+         "staticNm": 1.106,
+         "group": "G9",
+         "scenario": "hover 10 m/s + gust 6 from 90°",
+         "status": "mission-fail",
+         "envLabel": "10 m/s from 90°, gust 6 m/s",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1.75886
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 2.00687,
+       "runs": 465,
+       "medianNm": 0.965,
+       "maxNm": 2.031,
+       "q99Nm": 1.86408,
+       "drivers": [
+        {
+         "peakNm": 2.031,
+         "staticNm": 1.532,
+         "group": "G9",
+         "scenario": "hover 12 m/s + gust 6 from 180°",
+         "status": "invalid-model-domain",
+         "envLabel": "12 m/s from 180°, gust 6 m/s",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1.94615
+        },
+        {
+         "peakNm": 1.979,
+         "staticNm": 1.106,
+         "group": "G9",
+         "scenario": "hover 10 m/s + gust 6 from 90°",
+         "status": "mission-fail",
+         "envLabel": "10 m/s from 90°, gust 6 m/s",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 1.75886
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.07191,
+     "n2": 4.62575,
+     "n2Ult": 6.93862,
+     "nGustC": 3.05014,
+     "max": 3.95095,
+     "q999": 3.9402,
+     "maxOverN2": 0.854121,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.95095,
+      "nStep": 3.96498,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 0,
+      "maxAttitudeDeg": 39.4831
+     },
+     "capacity": {
+      "mos": -0.068579,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.62575,
+      "nLimitCapacity": 4.30852,
+      "nUltCapacity": 6.46278,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.0905024
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 1.60222,
+     "sinkMax": 1.6094,
+     "nAtMax": 5.55384,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 2,
+     "runsAboveVUlt": 0,
+     "aboveVDesign": {
+      "faultFree": 2,
+      "faulted": 0,
+      "byGroup": {
+       "G10": 2
+      },
+      "top": [
+       {
+        "sink": 1.6094,
+        "n": 5.55384,
+        "group": "G10",
+        "scenario": "turbulence severe from 0°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       },
+       {
+        "sink": 1.59203,
+        "n": 5.4561,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "faulted": false,
+        "status": "invalid-model-domain"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.188168,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 5.88832,
+      "nUltCapacity": 8.83248,
+      "vLimitCapacity": 1.66745,
+      "vUltCapacity": 2.11069,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtQ999": 0.0680121,
+      "mosAtMax": 0.0602247
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 85,
+      "max": 2.80093,
+      "overNGustC": 0.918296
+     },
+     "G9": {
+      "runs": 101,
+      "max": 2.64957,
+      "overNGustC": 0.868673
+     },
+     "G10": {
+      "runs": 24,
+      "max": 3.95095,
+      "overNGustC": 1.29533
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt-R": {
+       "runs": 465,
+       "aboveClosing": 57,
+       "aboveClosingSoft": 410,
+       "q999Nm": 2.93766
+      },
+      "tilt-tilt-L": {
+       "runs": 465,
+       "aboveClosing": 37,
+       "aboveClosingSoft": 425,
+       "q999Nm": 2.00687
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt-R": {
+      "minDeg": -15,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     },
+     "tilt-tilt-L": {
+      "minDeg": -15,
+      "maxDeg": 100,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 36.0781,
+     "VD": 45.0977,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1140.96,
+     "flown": {
+      "n": 16,
+      "median": 1141.13,
+      "q99": 1144.76,
+      "q999": 1144.76,
+      "max": 1144.76,
+      "mean": 1139.14
+     },
+     "ratio": 1.00015,
+     "rpmRatioEst": 1.00005
+    },
+    "rpmLoggedPerPhase": false
+   },
+   "collective-shaft": {
+    "runs": 465,
+    "crashed": 72,
+    "servoVerdict": {
+     "deciding": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.984457,
+      "minMoSRated": -0.982729
+     },
+     "info": {
+      "needsBiggerServo": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "minMoSHingeReferred": -0.269923,
+      "minMoSRated": -0.188803
+     }
+    },
+    "hinge": [
+     {
+      "servo": "tilt-tilt",
+      "deciding": {
+       "q999Nm": 264.806,
+       "runs": 468,
+       "drivers": [
+        {
+         "peakNm": 490.597,
+         "staticNm": 490.597,
+         "group": "S",
+         "scenario": "swirl on: G5 15 m/s",
+         "status": "invalid-model-domain",
+         "envLabel": "calm",
+         "faulted": false,
+         "crashed": false,
+         "maxLoadGStep": 579.827
+        },
+        {
+         "peakNm": 7.104,
+         "staticNm": 7.104,
+         "group": "G14",
+         "scenario": "tilt-jam jam back +0.5 s tilt (servo 4 tilt-tilt)",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.84422
+        }
+       ]
+      },
+      "info": {
+       "q999Nm": 5.63776,
+       "runs": 465,
+       "medianNm": 1.99,
+       "maxNm": 7.104,
+       "q99Nm": 2.8094,
+       "drivers": [
+        {
+         "peakNm": 7.104,
+         "staticNm": 7.104,
+         "group": "G14",
+         "scenario": "tilt-jam jam back +0.5 s tilt (servo 4 tilt-tilt)",
+         "status": "mission-fail",
+         "envLabel": "6.5 m/s from 90°",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.84422
+        },
+        {
+         "peakNm": 3.944,
+         "staticNm": 3.944,
+         "group": "G12",
+         "scenario": "fail back rotor 2 (lift right) calm",
+         "status": "mission-fail",
+         "envLabel": "calm",
+         "faulted": true,
+         "crashed": true,
+         "maxLoadGStep": 1.39999
+        }
+       ]
+      }
+     }
+    ],
+    "loadFactor": {
+     "n1": 2.01521,
+     "n2": 4.51455,
+     "n2Ult": 6.77182,
+     "nGustC": 3.0088,
+     "max": 3.93314,
+     "q999": 3.85155,
+     "maxOverN2": 0.871216,
+     "runsAboveN2": 0,
+     "runsAboveN2Ult": 0,
+     "worst": {
+      "n": 3.93314,
+      "nStep": 3.93321,
+      "group": "G10",
+      "scenario": "turbulence moderate from 90°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 90°, turb. moderate",
+      "faulted": false,
+      "finished": true,
+      "quadChutes": 1,
+      "maxAttitudeDeg": 41.7711
+     },
+     "capacity": {
+      "mos": -0.000456874,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC2",
+      "label": null,
+      "nLC": 4.51455,
+      "nLimitCapacity": 4.51249,
+      "nUltCapacity": 6.76873,
+      "runsAboveLimitCapacity": 0,
+      "runsAboveUltCapacity": 0,
+      "mosAtFlownMax": 0.147297
+     }
+    },
+    "touchdown": {
+     "sinkQ999": 2.34444,
+     "sinkMax": 2.85817,
+     "nAtMax": 15.3624,
+     "nL": 4.9558,
+     "vUlt": 1.91295,
+     "runsAboveVDesign": 2,
+     "runsAboveVUlt": 1,
+     "aboveVDesign": {
+      "faultFree": 1,
+      "faulted": 1,
+      "byGroup": {
+       "G10": 1,
+       "G12": 1
+      },
+      "top": [
+       {
+        "sink": 2.85817,
+        "n": 15.3624,
+        "group": "G12",
+        "scenario": "fail cruise rotor 0 (tilt right) w90",
+        "faulted": true,
+        "status": "mission-fail"
+       },
+       {
+        "sink": 1.54764,
+        "n": 5.21103,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "faulted": false,
+        "status": "mission-fail"
+       }
+      ]
+     },
+     "capacity": {
+      "mos": 0.247426,
+      "member": "wing root (spar-cap bending)",
+      "lc": "LC3b",
+      "label": null,
+      "nLC": 4.9558,
+      "nLimitCapacity": 6.18199,
+      "nUltCapacity": 9.27298,
+      "vLimitCapacity": 1.71681,
+      "vUltCapacity": 2.16923,
+      "runsAboveLimitCapacity": 1,
+      "runsAboveUltCapacity": 1,
+      "mosAtQ999": -0.42026,
+      "mosAtMax": -0.597589
+     }
+    },
+    "gusts": {
+     "G8": {
+      "runs": 87,
+      "max": 3.30396,
+      "overNGustC": 1.0981
+     },
+     "G9": {
+      "runs": 101,
+      "max": 2.74321,
+      "overNGustC": 0.91173
+     },
+     "G10": {
+      "runs": 23,
+      "max": 3.93314,
+      "overNGustC": 1.30722
+     }
+    },
+    "strikeMoment": {
+     "closingNm": 1.309,
+     "closingNmSoft": 0.654498,
+     "byServo": {
+      "tilt-tilt": {
+       "runs": 465,
+       "aboveClosing": 411,
+       "aboveClosingSoft": 465,
+       "q999Nm": 5.63776
+      }
+     }
+    },
+    "tilt": {
+     "tilt-tilt": {
+      "minDeg": -15,
+      "maxDeg": 99.9998,
+      "timeBeyondStrikeS": 0,
+      "timeBeyondContactS": 0,
+      "runsBeyondContact": 0,
+      "runs": 465,
+      "contactBackDeg": -18.75,
+      "marginToContactDeg": 3.75
+     }
+    },
+    "cruise": {
+     "g5Runs": 12,
+     "maxCruiseSpeedFlown": 22,
+     "vMaxLevelTrim": 35.6914,
+     "VD": 44.6143,
+     "g5TrimVMaxFw": 26,
+     "g5TrimTopRowV": 24
+    },
+    "hoverPower": {
+     "trimW": 1261.15,
+     "flown": {
+      "n": 16,
+      "median": 1262.28,
+      "q99": 1266.68,
+      "q999": 1266.68,
+      "max": 1266.68,
+      "mean": 1259.94
+     },
+     "ratio": 1.0009,
+     "rpmRatioEst": 1.0003
+    },
+    "rpmLoggedPerPhase": false
+   }
   }
  },
  "hooks": {
@@ -1327,32 +4750,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.971424,
-     "simRuns": 1,
+     "simPeakNm": 584.556,
+     "simRuns": 477,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.11854,
+     "simMoS": -0.996479,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.61904,
+     "ratedNeededSim": 974.26,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.996088,
+     "simPeakInfoNm": 2.55404,
+     "simRunsInfo": 473,
+     "simMoSInfo": -0.194218,
+     "simMoSInfoRated": -0.104686,
+     "ratedNeededSimRated": 876.834,
+     "ratedNeededSimInfo": 4.25673,
+     "ratedNeededSimInfoRated": 3.83106,
+     "preCampaignSimNm": 0.971424,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.907573,
-     "simRuns": 1,
+     "simPeakNm": 658.075,
+     "simRuns": 477,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.26759,
+     "simMoS": -0.996873,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.51262,
+     "ratedNeededSim": 1096.79,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.996525,
+     "simPeakInfoNm": 2.0736,
+     "simRunsInfo": 473,
+     "simMoSInfo": -0.00752315,
+     "simMoSInfoRated": 0.102752,
+     "ratedNeededSimRated": 987.112,
+     "ratedNeededSimInfo": 3.456,
+     "ratedNeededSimInfoRated": 3.1104,
+     "preCampaignSimNm": 0.907573,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     }
    ],
    "addedMass": {
@@ -1553,32 +5014,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.950679,
-     "simRuns": 1,
+     "simPeakNm": 2087.75,
+     "simRuns": 469,
      "analyticNm": 1.51573,
      "planNm": 2.19159,
-     "simMoS": 1.16477,
+     "simMoS": -0.999014,
      "analyticMoS": 0.357763,
      "planMoS": -0.0609542,
-     "ratedNeededSim": 1.58447,
+     "ratedNeededSim": 3479.59,
      "ratedNeededAnalytic": 2.52621,
-     "ratedNeededPlan": 3.65264
+     "ratedNeededPlan": 3.65264,
+     "simMoSRated": -0.998905,
+     "simPeakInfoNm": 3.6599,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.437689,
+     "simMoSInfoRated": -0.37521,
+     "ratedNeededSimRated": 3131.63,
+     "ratedNeededSimInfo": 6.09983,
+     "ratedNeededSimInfoRated": 5.48984,
+     "preCampaignSimNm": 0.950679,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.909182,
-     "simRuns": 1,
+     "simPeakNm": 2076,
+     "simRuns": 469,
      "analyticNm": 1.51573,
      "planNm": 2.19159,
-     "simMoS": 1.26357,
+     "simMoS": -0.999009,
      "analyticMoS": 0.357763,
      "planMoS": -0.0609542,
-     "ratedNeededSim": 1.5153,
+     "ratedNeededSim": 3460,
      "ratedNeededAnalytic": 2.52621,
-     "ratedNeededPlan": 3.65264
+     "ratedNeededPlan": 3.65264,
+     "simMoSRated": -0.998899,
+     "simPeakInfoNm": 3.89423,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.471526,
+     "simMoSInfoRated": -0.412807,
+     "ratedNeededSimRated": 3114,
+     "ratedNeededSimInfo": 6.49039,
+     "ratedNeededSimInfoRated": 5.84135,
+     "preCampaignSimNm": 0.909182,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ],
    "addedMass": {
@@ -1779,32 +5278,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.950912,
-     "simRuns": 1,
+     "simPeakNm": 33.8897,
+     "simRuns": 468,
      "analyticNm": 1.52965,
      "planNm": 2.20551,
-     "simMoS": 1.16424,
+     "simMoS": -0.939274,
      "analyticMoS": 0.345407,
      "planMoS": -0.0668811,
-     "ratedNeededSim": 1.58485,
+     "ratedNeededSim": 56.4828,
      "ratedNeededAnalytic": 2.54941,
-     "ratedNeededPlan": 3.67584
+     "ratedNeededPlan": 3.67584,
+     "simMoSRated": -0.932526,
+     "simPeakInfoNm": 2.45657,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.162246,
+     "simMoSInfoRated": -0.0691621,
+     "ratedNeededSimRated": 50.8346,
+     "ratedNeededSimInfo": 4.09428,
+     "ratedNeededSimInfoRated": 3.68485,
+     "preCampaignSimNm": 0.950912,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.926888,
-     "simRuns": 1,
+     "simPeakNm": 30.3131,
+     "simRuns": 468,
      "analyticNm": 1.52965,
      "planNm": 2.20551,
-     "simMoS": 1.22033,
+     "simMoS": -0.932109,
      "analyticMoS": 0.345407,
      "planMoS": -0.0668811,
-     "ratedNeededSim": 1.54481,
+     "ratedNeededSim": 50.5218,
      "ratedNeededAnalytic": 2.54941,
-     "ratedNeededPlan": 3.67584
+     "ratedNeededPlan": 3.67584,
+     "simMoSRated": -0.924565,
+     "simPeakInfoNm": 2.6758,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.230884,
+     "simMoSInfoRated": -0.145427,
+     "ratedNeededSimRated": 45.4697,
+     "ratedNeededSimInfo": 4.45967,
+     "ratedNeededSimInfoRated": 4.0137,
+     "preCampaignSimNm": 0.926888,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ],
    "addedMass": {
@@ -2003,32 +5540,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.971865,
-     "simRuns": 1,
+     "simPeakNm": 380.385,
+     "simRuns": 468,
      "analyticNm": 1.52817,
      "planNm": 2.20403,
-     "simMoS": 1.11758,
+     "simMoS": -0.99459,
      "analyticMoS": 0.34671,
      "planMoS": -0.0662548,
-     "ratedNeededSim": 1.61977,
+     "ratedNeededSim": 633.974,
      "ratedNeededAnalytic": 2.54695,
-     "ratedNeededPlan": 3.67338
+     "ratedNeededPlan": 3.67338,
+     "simMoSRated": -0.993989,
+     "simPeakInfoNm": 2.4478,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.159245,
+     "simMoSInfoRated": -0.0658278,
+     "ratedNeededSimRated": 570.577,
+     "ratedNeededSimInfo": 4.07967,
+     "ratedNeededSimInfoRated": 3.6717,
+     "preCampaignSimNm": 0.971865,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.956878,
-     "simRuns": 1,
+     "simPeakNm": 300.278,
+     "simRuns": 468,
      "analyticNm": 1.52817,
      "planNm": 2.20403,
-     "simMoS": 1.15074,
+     "simMoS": -0.993146,
      "analyticMoS": 0.34671,
      "planMoS": -0.0662548,
-     "ratedNeededSim": 1.5948,
+     "ratedNeededSim": 500.463,
      "ratedNeededAnalytic": 2.54695,
-     "ratedNeededPlan": 3.67338
+     "ratedNeededPlan": 3.67338,
+     "simMoSRated": -0.992385,
+     "simPeakInfoNm": 1.90634,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0795579,
+     "simMoSInfoRated": 0.199509,
+     "ratedNeededSimRated": 450.417,
+     "ratedNeededSimInfo": 3.17723,
+     "ratedNeededSimInfoRated": 2.8595,
+     "preCampaignSimNm": 0.956878,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "addedMass": {
@@ -2231,32 +5806,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 1.01068,
-     "simRuns": 1,
+     "simPeakNm": 16.2111,
+     "simRuns": 468,
      "analyticNm": 1.62794,
      "planNm": 2.33425,
-     "simMoS": 1.03625,
+     "simMoS": -0.87305,
      "analyticMoS": 0.264172,
      "planMoS": -0.118346,
-     "ratedNeededSim": 1.68447,
+     "ratedNeededSim": 27.0185,
      "ratedNeededAnalytic": 2.71324,
-     "ratedNeededPlan": 3.89042
+     "ratedNeededPlan": 3.89042,
+     "simMoSRated": -0.858945,
+     "simPeakInfoNm": 2.13313,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0352196,
+     "simMoSInfoRated": 0.0719782,
+     "ratedNeededSimRated": 24.3167,
+     "ratedNeededSimInfo": 3.55521,
+     "ratedNeededSimInfoRated": 3.19969,
+     "preCampaignSimNm": 1.01068,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 1.02763,
-     "simRuns": 1,
+     "simPeakNm": 16.3701,
+     "simRuns": 468,
      "analyticNm": 1.62794,
      "planNm": 2.33425,
-     "simMoS": 1.00267,
+     "simMoS": -0.874283,
      "analyticMoS": 0.264172,
      "planMoS": -0.118346,
-     "ratedNeededSim": 1.71272,
+     "ratedNeededSim": 27.2835,
      "ratedNeededAnalytic": 2.71324,
-     "ratedNeededPlan": 3.89042
+     "ratedNeededPlan": 3.89042,
+     "simMoSRated": -0.860314,
+     "simPeakInfoNm": 2.53166,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.187096,
+     "simMoSInfoRated": -0.0967732,
+     "ratedNeededSimRated": 24.5551,
+     "ratedNeededSimInfo": 4.21944,
+     "ratedNeededSimInfoRated": 3.7975,
+     "preCampaignSimNm": 1.02763,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ],
    "addedMass": {
@@ -2455,32 +6068,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.970784,
-     "simRuns": 1,
+     "simPeakNm": 2.55204,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.11994,
+     "simMoS": -0.193588,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.61797,
+     "ratedNeededSim": 4.25341,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.103986,
+     "simPeakInfoNm": 2.18022,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0560603,
+     "simMoSInfoRated": 0.0488219,
+     "ratedNeededSimRated": 3.82807,
+     "ratedNeededSimInfo": 3.63371,
+     "ratedNeededSimInfoRated": 3.27034,
+     "preCampaignSimNm": 0.970784,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.907011,
-     "simRuns": 1,
+     "simPeakNm": 2.74304,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.26899,
+     "simMoS": -0.249737,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.51169,
+     "ratedNeededSim": 4.57173,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.166374,
+     "simPeakInfoNm": 1.95054,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0550946,
+     "simMoSInfoRated": 0.172327,
+     "ratedNeededSimRated": 4.11456,
+     "ratedNeededSimInfo": 3.25089,
+     "ratedNeededSimInfoRated": 2.9258,
+     "preCampaignSimNm": 0.907011,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "addedMass": {
@@ -2679,32 +6330,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.967278,
-     "simRuns": 1,
+     "simPeakNm": 68.6635,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.12762,
+     "simMoS": -0.970028,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.61213,
+     "ratedNeededSim": 114.439,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.966697,
+     "simPeakInfoNm": 1.95176,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0544329,
+     "simMoSInfoRated": 0.171592,
+     "ratedNeededSimRated": 102.995,
+     "ratedNeededSimInfo": 3.25293,
+     "ratedNeededSimInfoRated": 2.92764,
+     "preCampaignSimNm": 0.967278,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.975418,
-     "simRuns": 1,
+     "simPeakNm": 67.9643,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.10986,
+     "simMoS": -0.969719,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.6257,
+     "ratedNeededSim": 113.274,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.966355,
+     "simPeakInfoNm": 1.76508,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.165953,
+     "simMoSInfoRated": 0.295503,
+     "ratedNeededSimRated": 101.947,
+     "ratedNeededSimInfo": 2.9418,
+     "ratedNeededSimInfoRated": 2.64762,
+     "preCampaignSimNm": 0.975418,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "addedMass": {
@@ -2905,32 +6594,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.934549,
-     "simRuns": 1,
+     "simPeakNm": 22.7395,
+     "simRuns": 468,
      "analyticNm": 1.52572,
      "planNm": 2.20158,
-     "simMoS": 1.20213,
+     "simMoS": -0.909497,
      "analyticMoS": 0.348871,
      "planMoS": -0.0652161,
-     "ratedNeededSim": 1.55758,
+     "ratedNeededSim": 37.8992,
      "ratedNeededAnalytic": 2.54287,
-     "ratedNeededPlan": 3.6693
+     "ratedNeededPlan": 3.6693,
+     "simMoSRated": -0.899441,
+     "simPeakInfoNm": 1.80382,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.14091,
+     "simMoSInfoRated": 0.267677,
+     "ratedNeededSimRated": 34.1093,
+     "ratedNeededSimInfo": 3.00637,
+     "ratedNeededSimInfoRated": 2.70574,
+     "preCampaignSimNm": 0.934549,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.908147,
-     "simRuns": 1,
+     "simPeakNm": 24.4755,
+     "simRuns": 468,
      "analyticNm": 1.52572,
      "planNm": 2.20158,
-     "simMoS": 1.26615,
+     "simMoS": -0.915916,
      "analyticMoS": 0.348871,
      "planMoS": -0.0652161,
-     "ratedNeededSim": 1.51358,
+     "ratedNeededSim": 40.7925,
      "ratedNeededAnalytic": 2.54287,
-     "ratedNeededPlan": 3.6693
+     "ratedNeededPlan": 3.6693,
+     "simMoSRated": -0.906573,
+     "simPeakInfoNm": 2.04194,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.00786704,
+     "simMoSInfoRated": 0.119852,
+     "ratedNeededSimRated": 36.7133,
+     "ratedNeededSimInfo": 3.40323,
+     "ratedNeededSimInfoRated": 3.0629,
+     "preCampaignSimNm": 0.908147,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "addedMass": {
@@ -3142,32 +6869,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.754174,
-     "simRuns": 1,
+     "simPeakNm": 2.15734,
+     "simRuns": 489,
      "analyticNm": 1.53656,
      "planNm": 2.21241,
-     "simMoS": 1.72881,
+     "simMoS": -0.0460457,
      "analyticMoS": 0.33936,
      "planMoS": -0.0697942,
-     "ratedNeededSim": 1.25696,
+     "ratedNeededSim": 3.59556,
      "ratedNeededAnalytic": 2.56093,
-     "ratedNeededPlan": 3.68736
+     "ratedNeededPlan": 3.68736,
+     "simMoSRated": 0.0599492,
+     "simPeakInfoNm": 2.16101,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0476666,
+     "simMoSInfoRated": 0.0581482,
+     "ratedNeededSimRated": 3.236,
+     "ratedNeededSimInfo": 3.60168,
+     "ratedNeededSimInfoRated": 3.24151,
+     "preCampaignSimNm": 0.754174,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.975045,
-     "simRuns": 1,
+     "simPeakNm": 2.20385,
+     "simRuns": 489,
      "analyticNm": 1.53656,
      "planNm": 2.21241,
-     "simMoS": 1.11067,
+     "simMoS": -0.0661788,
      "analyticMoS": 0.33936,
      "planMoS": -0.0697942,
-     "ratedNeededSim": 1.62508,
+     "ratedNeededSim": 3.67308,
      "ratedNeededAnalytic": 2.56093,
-     "ratedNeededPlan": 3.68736
+     "ratedNeededPlan": 3.68736,
+     "simMoSRated": 0.0375791,
+     "simPeakInfoNm": 2.20454,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0664736,
+     "simMoSInfoRated": 0.0372515,
+     "ratedNeededSimRated": 3.30577,
+     "ratedNeededSimInfo": 3.67424,
+     "ratedNeededSimInfoRated": 3.30682,
+     "preCampaignSimNm": 0.975045,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     }
    ],
    "addedMass": {
@@ -3374,32 +7139,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.960325,
-     "simRuns": 1,
+     "simPeakNm": 2.93452,
+     "simRuns": 468,
      "analyticNm": 1.53024,
      "planNm": 2.2061,
-     "simMoS": 1.14302,
+     "simMoS": -0.298692,
      "analyticMoS": 0.34489,
      "planMoS": -0.06713,
-     "ratedNeededSim": 1.60054,
+     "ratedNeededSim": 4.89086,
      "ratedNeededAnalytic": 2.55039,
-     "ratedNeededPlan": 3.67683
+     "ratedNeededPlan": 3.67683,
+     "simMoSRated": -0.220769,
+     "simPeakInfoNm": 2.93766,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.299441,
+     "simMoSInfoRated": -0.221602,
+     "ratedNeededSimRated": 4.40178,
+     "ratedNeededSimInfo": 4.89609,
+     "ratedNeededSimInfoRated": 4.40648,
+     "preCampaignSimNm": 0.960325,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.907356,
-     "simRuns": 1,
+     "simPeakNm": 2.00672,
+     "simRuns": 468,
      "analyticNm": 1.53024,
      "planNm": 2.2061,
-     "simMoS": 1.26813,
+     "simMoS": 0.0255562,
      "analyticMoS": 0.34489,
      "planMoS": -0.06713,
-     "ratedNeededSim": 1.51226,
+     "ratedNeededSim": 3.34453,
      "ratedNeededAnalytic": 2.55039,
-     "ratedNeededPlan": 3.67683
+     "ratedNeededPlan": 3.67683,
+     "simMoSRated": 0.139507,
+     "simPeakInfoNm": 2.00687,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0254765,
+     "simMoSInfoRated": 0.139418,
+     "ratedNeededSimRated": 3.01007,
+     "ratedNeededSimInfo": 3.34479,
+     "ratedNeededSimInfoRated": 3.01031,
+     "preCampaignSimNm": 0.907356,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "addedMass": {
@@ -3598,16 +7401,35 @@
      "shared": true,
      "ratedNm": 6.86,
      "stallNm": 6.174,
-     "simPeakNm": 1.97464,
-     "simRuns": 1,
+     "simPeakNm": 264.806,
+     "simRuns": 468,
      "analyticNm": 1.3093,
      "planNm": 4.38208,
-     "simMoS": 1.08443,
+     "simMoS": -0.984457,
      "analyticMoS": 2.14366,
      "planMoS": -0.0607196,
-     "ratedNeededSim": 3.29107,
+     "ratedNeededSim": 441.343,
      "ratedNeededAnalytic": 2.18217,
-     "ratedNeededPlan": 7.30346
+     "ratedNeededPlan": 7.30346,
+     "simMoSRated": -0.982729,
+     "simPeakInfoNm": 5.63776,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.269923,
+     "simMoSInfoRated": -0.188803,
+     "ratedNeededSimRated": 397.209,
+     "ratedNeededSimInfo": 9.39627,
+     "ratedNeededSimInfoRated": 8.45664,
+     "preCampaignSimNm": 1.97464,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ],
    "addedMass": {
@@ -3904,6 +7726,25 @@
     "Kneeded15VD": 602.526,
     "kShaftNeeded": 1616.39,
     "GJneeded": 654.274
+   },
+   "flownBound": {
+    "basis": "whole flown 99.9th-percentile servo moment (sum over both pods) on one shaft half: an upper bound of the differential moment, information",
+    "info": {
+     "MNm": 5.63776,
+     "windupDeg": 1.59873,
+     "torsionMoS": 5.30712
+    },
+    "deciding": {
+     "MNm": 264.806,
+     "windupDeg": 75.0925,
+     "torsionMoS": -0.86572
+    },
+    "analytic": {
+     "MNm": 1.72106,
+     "windupDeg": 0.488051,
+     "torsionMoS": 19.6606
+    },
+    "limitDeg": 0.5
    }
   },
   "wingtipWhirl": {
@@ -3999,32 +7840,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.971424,
-     "simRuns": 1,
+     "simPeakNm": 584.556,
+     "simRuns": 477,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.11854,
+     "simMoS": -0.996479,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.61904,
+     "ratedNeededSim": 974.26,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.996088,
+     "simPeakInfoNm": 2.55404,
+     "simRunsInfo": 473,
+     "simMoSInfo": -0.194218,
+     "simMoSInfoRated": -0.104686,
+     "ratedNeededSimRated": 876.834,
+     "ratedNeededSimInfo": 4.25673,
+     "ratedNeededSimInfoRated": 3.83106,
+     "preCampaignSimNm": 0.971424,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.907573,
-     "simRuns": 1,
+     "simPeakNm": 658.075,
+     "simRuns": 477,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.26759,
+     "simMoS": -0.996873,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.51262,
+     "ratedNeededSim": 1096.79,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.996525,
+     "simPeakInfoNm": 2.0736,
+     "simRunsInfo": 473,
+     "simMoSInfo": -0.00752315,
+     "simMoSInfoRated": 0.102752,
+     "ratedNeededSimRated": 987.112,
+     "ratedNeededSimInfo": 3.456,
+     "ratedNeededSimInfoRated": 3.1104,
+     "preCampaignSimNm": 0.907573,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     }
    ],
    "wingtip-tilt": [
@@ -4033,32 +7912,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.950679,
-     "simRuns": 1,
+     "simPeakNm": 2087.75,
+     "simRuns": 469,
      "analyticNm": 1.51573,
      "planNm": 2.19159,
-     "simMoS": 1.16477,
+     "simMoS": -0.999014,
      "analyticMoS": 0.357763,
      "planMoS": -0.0609542,
-     "ratedNeededSim": 1.58447,
+     "ratedNeededSim": 3479.59,
      "ratedNeededAnalytic": 2.52621,
-     "ratedNeededPlan": 3.65264
+     "ratedNeededPlan": 3.65264,
+     "simMoSRated": -0.998905,
+     "simPeakInfoNm": 3.6599,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.437689,
+     "simMoSInfoRated": -0.37521,
+     "ratedNeededSimRated": 3131.63,
+     "ratedNeededSimInfo": 6.09983,
+     "ratedNeededSimInfoRated": 5.48984,
+     "preCampaignSimNm": 0.950679,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.909182,
-     "simRuns": 1,
+     "simPeakNm": 2076,
+     "simRuns": 469,
      "analyticNm": 1.51573,
      "planNm": 2.19159,
-     "simMoS": 1.26357,
+     "simMoS": -0.999009,
      "analyticMoS": 0.357763,
      "planMoS": -0.0609542,
-     "ratedNeededSim": 1.5153,
+     "ratedNeededSim": 3460,
      "ratedNeededAnalytic": 2.52621,
-     "ratedNeededPlan": 3.65264
+     "ratedNeededPlan": 3.65264,
+     "simMoSRated": -0.998899,
+     "simPeakInfoNm": 3.89423,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.471526,
+     "simMoSInfoRated": -0.412807,
+     "ratedNeededSimRated": 3114,
+     "ratedNeededSimInfo": 6.49039,
+     "ratedNeededSimInfoRated": 5.84135,
+     "preCampaignSimNm": 0.909182,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ],
    "wide-booms": [
@@ -4067,32 +7984,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.950912,
-     "simRuns": 1,
+     "simPeakNm": 33.8897,
+     "simRuns": 468,
      "analyticNm": 1.52965,
      "planNm": 2.20551,
-     "simMoS": 1.16424,
+     "simMoS": -0.939274,
      "analyticMoS": 0.345407,
      "planMoS": -0.0668811,
-     "ratedNeededSim": 1.58485,
+     "ratedNeededSim": 56.4828,
      "ratedNeededAnalytic": 2.54941,
-     "ratedNeededPlan": 3.67584
+     "ratedNeededPlan": 3.67584,
+     "simMoSRated": -0.932526,
+     "simPeakInfoNm": 2.45657,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.162246,
+     "simMoSInfoRated": -0.0691621,
+     "ratedNeededSimRated": 50.8346,
+     "ratedNeededSimInfo": 4.09428,
+     "ratedNeededSimInfoRated": 3.68485,
+     "preCampaignSimNm": 0.950912,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.926888,
-     "simRuns": 1,
+     "simPeakNm": 30.3131,
+     "simRuns": 468,
      "analyticNm": 1.52965,
      "planNm": 2.20551,
-     "simMoS": 1.22033,
+     "simMoS": -0.932109,
      "analyticMoS": 0.345407,
      "planMoS": -0.0668811,
-     "ratedNeededSim": 1.54481,
+     "ratedNeededSim": 50.5218,
      "ratedNeededAnalytic": 2.54941,
-     "ratedNeededPlan": 3.67584
+     "ratedNeededPlan": 3.67584,
+     "simMoSRated": -0.924565,
+     "simPeakInfoNm": 2.6758,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.230884,
+     "simMoSInfoRated": -0.145427,
+     "ratedNeededSimRated": 45.4697,
+     "ratedNeededSimInfo": 4.45967,
+     "ratedNeededSimInfoRated": 4.0137,
+     "preCampaignSimNm": 0.926888,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ],
    "long-front-arm": [
@@ -4101,32 +8056,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.971865,
-     "simRuns": 1,
+     "simPeakNm": 380.385,
+     "simRuns": 468,
      "analyticNm": 1.52817,
      "planNm": 2.20403,
-     "simMoS": 1.11758,
+     "simMoS": -0.99459,
      "analyticMoS": 0.34671,
      "planMoS": -0.0662548,
-     "ratedNeededSim": 1.61977,
+     "ratedNeededSim": 633.974,
      "ratedNeededAnalytic": 2.54695,
-     "ratedNeededPlan": 3.67338
+     "ratedNeededPlan": 3.67338,
+     "simMoSRated": -0.993989,
+     "simPeakInfoNm": 2.4478,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.159245,
+     "simMoSInfoRated": -0.0658278,
+     "ratedNeededSimRated": 570.577,
+     "ratedNeededSimInfo": 4.07967,
+     "ratedNeededSimInfoRated": 3.6717,
+     "preCampaignSimNm": 0.971865,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.956878,
-     "simRuns": 1,
+     "simPeakNm": 300.278,
+     "simRuns": 468,
      "analyticNm": 1.52817,
      "planNm": 2.20403,
-     "simMoS": 1.15074,
+     "simMoS": -0.993146,
      "analyticMoS": 0.34671,
      "planMoS": -0.0662548,
-     "ratedNeededSim": 1.5948,
+     "ratedNeededSim": 500.463,
      "ratedNeededAnalytic": 2.54695,
-     "ratedNeededPlan": 3.67338
+     "ratedNeededPlan": 3.67338,
+     "simMoSRated": -0.992385,
+     "simPeakInfoNm": 1.90634,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0795579,
+     "simMoSInfoRated": 0.199509,
+     "ratedNeededSimRated": 450.417,
+     "ratedNeededSimInfo": 3.17723,
+     "ratedNeededSimInfoRated": 2.8595,
+     "preCampaignSimNm": 0.956878,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "short-pods": [
@@ -4135,32 +8128,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 1.01068,
-     "simRuns": 1,
+     "simPeakNm": 16.2111,
+     "simRuns": 468,
      "analyticNm": 1.62794,
      "planNm": 2.33425,
-     "simMoS": 1.03625,
+     "simMoS": -0.87305,
      "analyticMoS": 0.264172,
      "planMoS": -0.118346,
-     "ratedNeededSim": 1.68447,
+     "ratedNeededSim": 27.0185,
      "ratedNeededAnalytic": 2.71324,
-     "ratedNeededPlan": 3.89042
+     "ratedNeededPlan": 3.89042,
+     "simMoSRated": -0.858945,
+     "simPeakInfoNm": 2.13313,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0352196,
+     "simMoSInfoRated": 0.0719782,
+     "ratedNeededSimRated": 24.3167,
+     "ratedNeededSimInfo": 3.55521,
+     "ratedNeededSimInfoRated": 3.19969,
+     "preCampaignSimNm": 1.01068,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 1.02763,
-     "simRuns": 1,
+     "simPeakNm": 16.3701,
+     "simRuns": 468,
      "analyticNm": 1.62794,
      "planNm": 2.33425,
-     "simMoS": 1.00267,
+     "simMoS": -0.874283,
      "analyticMoS": 0.264172,
      "planMoS": -0.118346,
-     "ratedNeededSim": 1.71272,
+     "ratedNeededSim": 27.2835,
      "ratedNeededAnalytic": 2.71324,
-     "ratedNeededPlan": 3.89042
+     "ratedNeededPlan": 3.89042,
+     "simMoSRated": -0.860314,
+     "simPeakInfoNm": 2.53166,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.187096,
+     "simMoSInfoRated": -0.0967732,
+     "ratedNeededSimRated": 24.5551,
+     "ratedNeededSimInfo": 4.21944,
+     "ratedNeededSimInfoRated": 3.7975,
+     "preCampaignSimNm": 1.02763,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ],
    "underslung-lift": [
@@ -4169,32 +8200,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.970784,
-     "simRuns": 1,
+     "simPeakNm": 2.55204,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.11994,
+     "simMoS": -0.193588,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.61797,
+     "ratedNeededSim": 4.25341,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.103986,
+     "simPeakInfoNm": 2.18022,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0560603,
+     "simMoSInfoRated": 0.0488219,
+     "ratedNeededSimRated": 3.82807,
+     "ratedNeededSimInfo": 3.63371,
+     "ratedNeededSimInfoRated": 3.27034,
+     "preCampaignSimNm": 0.970784,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.907011,
-     "simRuns": 1,
+     "simPeakNm": 2.74304,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.26899,
+     "simMoS": -0.249737,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.51169,
+     "ratedNeededSim": 4.57173,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.166374,
+     "simPeakInfoNm": 1.95054,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0550946,
+     "simMoSInfoRated": 0.172327,
+     "ratedNeededSimRated": 4.11456,
+     "ratedNeededSimInfo": 3.25089,
+     "ratedNeededSimInfoRated": 2.9258,
+     "preCampaignSimNm": 0.907011,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "canted-lift": [
@@ -4203,32 +8272,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.967278,
-     "simRuns": 1,
+     "simPeakNm": 68.6635,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.12762,
+     "simMoS": -0.970028,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.61213,
+     "ratedNeededSim": 114.439,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.966697,
+     "simPeakInfoNm": 1.95176,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0544329,
+     "simMoSInfoRated": 0.171592,
+     "ratedNeededSimRated": 102.995,
+     "ratedNeededSimInfo": 3.25293,
+     "ratedNeededSimInfoRated": 2.92764,
+     "preCampaignSimNm": 0.967278,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.975418,
-     "simRuns": 1,
+     "simPeakNm": 67.9643,
+     "simRuns": 468,
      "analyticNm": 1.53027,
      "planNm": 2.20613,
-     "simMoS": 1.10986,
+     "simMoS": -0.969719,
      "analyticMoS": 0.344859,
      "planMoS": -0.0671448,
-     "ratedNeededSim": 1.6257,
+     "ratedNeededSim": 113.274,
      "ratedNeededAnalytic": 2.55045,
-     "ratedNeededPlan": 3.67688
+     "ratedNeededPlan": 3.67688,
+     "simMoSRated": -0.966355,
+     "simPeakInfoNm": 1.76508,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.165953,
+     "simMoSInfoRated": 0.295503,
+     "ratedNeededSimRated": 101.947,
+     "ratedNeededSimInfo": 2.9418,
+     "ratedNeededSimInfoRated": 2.64762,
+     "preCampaignSimNm": 0.975418,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "low-boom": [
@@ -4237,32 +8344,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.934549,
-     "simRuns": 1,
+     "simPeakNm": 22.7395,
+     "simRuns": 468,
      "analyticNm": 1.52572,
      "planNm": 2.20158,
-     "simMoS": 1.20213,
+     "simMoS": -0.909497,
      "analyticMoS": 0.348871,
      "planMoS": -0.0652161,
-     "ratedNeededSim": 1.55758,
+     "ratedNeededSim": 37.8992,
      "ratedNeededAnalytic": 2.54287,
-     "ratedNeededPlan": 3.6693
+     "ratedNeededPlan": 3.6693,
+     "simMoSRated": -0.899441,
+     "simPeakInfoNm": 1.80382,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.14091,
+     "simMoSInfoRated": 0.267677,
+     "ratedNeededSimRated": 34.1093,
+     "ratedNeededSimInfo": 3.00637,
+     "ratedNeededSimInfoRated": 2.70574,
+     "preCampaignSimNm": 0.934549,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.908147,
-     "simRuns": 1,
+     "simPeakNm": 24.4755,
+     "simRuns": 468,
      "analyticNm": 1.52572,
      "planNm": 2.20158,
-     "simMoS": 1.26615,
+     "simMoS": -0.915916,
      "analyticMoS": 0.348871,
      "planMoS": -0.0652161,
-     "ratedNeededSim": 1.51358,
+     "ratedNeededSim": 40.7925,
      "ratedNeededAnalytic": 2.54287,
-     "ratedNeededPlan": 3.6693
+     "ratedNeededPlan": 3.6693,
+     "simMoSRated": -0.906573,
+     "simPeakInfoNm": 2.04194,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.00786704,
+     "simMoSInfoRated": 0.119852,
+     "ratedNeededSimRated": 36.7133,
+     "ratedNeededSimInfo": 3.40323,
+     "ratedNeededSimInfoRated": 3.0629,
+     "preCampaignSimNm": 0.908147,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "swap-pusher": [
@@ -4271,32 +8416,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.754174,
-     "simRuns": 1,
+     "simPeakNm": 2.15734,
+     "simRuns": 489,
      "analyticNm": 1.53656,
      "planNm": 2.21241,
-     "simMoS": 1.72881,
+     "simMoS": -0.0460457,
      "analyticMoS": 0.33936,
      "planMoS": -0.0697942,
-     "ratedNeededSim": 1.25696,
+     "ratedNeededSim": 3.59556,
      "ratedNeededAnalytic": 2.56093,
-     "ratedNeededPlan": 3.68736
+     "ratedNeededPlan": 3.68736,
+     "simMoSRated": 0.0599492,
+     "simPeakInfoNm": 2.16101,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0476666,
+     "simMoSInfoRated": 0.0581482,
+     "ratedNeededSimRated": 3.236,
+     "ratedNeededSimInfo": 3.60168,
+     "ratedNeededSimInfoRated": 3.24151,
+     "preCampaignSimNm": 0.754174,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.975045,
-     "simRuns": 1,
+     "simPeakNm": 2.20385,
+     "simRuns": 489,
      "analyticNm": 1.53656,
      "planNm": 2.21241,
-     "simMoS": 1.11067,
+     "simMoS": -0.0661788,
      "analyticMoS": 0.33936,
      "planMoS": -0.0697942,
-     "ratedNeededSim": 1.62508,
+     "ratedNeededSim": 3.67308,
      "ratedNeededAnalytic": 2.56093,
-     "ratedNeededPlan": 3.68736
+     "ratedNeededPlan": 3.68736,
+     "simMoSRated": 0.0375791,
+     "simPeakInfoNm": 2.20454,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.0664736,
+     "simMoSInfoRated": 0.0372515,
+     "ratedNeededSimRated": 3.30577,
+     "ratedNeededSimInfo": 3.67424,
+     "ratedNeededSimInfoRated": 3.30682,
+     "preCampaignSimNm": 0.975045,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
     }
    ],
    "tailboom-bars": [
@@ -4305,32 +8488,70 @@
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.960325,
-     "simRuns": 1,
+     "simPeakNm": 2.93452,
+     "simRuns": 468,
      "analyticNm": 1.53024,
      "planNm": 2.2061,
-     "simMoS": 1.14302,
+     "simMoS": -0.298692,
      "analyticMoS": 0.34489,
      "planMoS": -0.06713,
-     "ratedNeededSim": 1.60054,
+     "ratedNeededSim": 4.89086,
      "ratedNeededAnalytic": 2.55039,
-     "ratedNeededPlan": 3.67683
+     "ratedNeededPlan": 3.67683,
+     "simMoSRated": -0.220769,
+     "simPeakInfoNm": 2.93766,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.299441,
+     "simMoSInfoRated": -0.221602,
+     "ratedNeededSimRated": 4.40178,
+     "ratedNeededSimInfo": 4.89609,
+     "ratedNeededSimInfoRated": 4.40648,
+     "preCampaignSimNm": 0.960325,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     },
     {
      "servo": "tilt-tilt-L",
      "shared": false,
      "ratedNm": 3.43,
      "stallNm": 3.087,
-     "simPeakNm": 0.907356,
-     "simRuns": 1,
+     "simPeakNm": 2.00672,
+     "simRuns": 468,
      "analyticNm": 1.53024,
      "planNm": 2.2061,
-     "simMoS": 1.26813,
+     "simMoS": 0.0255562,
      "analyticMoS": 0.34489,
      "planMoS": -0.06713,
-     "ratedNeededSim": 1.51226,
+     "ratedNeededSim": 3.34453,
      "ratedNeededAnalytic": 2.55039,
-     "ratedNeededPlan": 3.67683
+     "ratedNeededPlan": 3.67683,
+     "simMoSRated": 0.139507,
+     "simPeakInfoNm": 2.00687,
+     "simRunsInfo": 465,
+     "simMoSInfo": 0.0254765,
+     "simMoSInfoRated": 0.139418,
+     "ratedNeededSimRated": 3.01007,
+     "ratedNeededSimInfo": 3.34479,
+     "ratedNeededSimInfoRated": 3.01031,
+     "preCampaignSimNm": 0.907356,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "info": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
     }
    ],
    "collective-shaft": [
@@ -4339,16 +8560,35 @@
      "shared": true,
      "ratedNm": 6.86,
      "stallNm": 6.174,
-     "simPeakNm": 1.97464,
-     "simRuns": 1,
+     "simPeakNm": 264.806,
+     "simRuns": 468,
      "analyticNm": 1.3093,
      "planNm": 4.38208,
-     "simMoS": 1.08443,
+     "simMoS": -0.984457,
      "analyticMoS": 2.14366,
      "planMoS": -0.0607196,
-     "ratedNeededSim": 3.29107,
+     "ratedNeededSim": 441.343,
      "ratedNeededAnalytic": 2.18217,
-     "ratedNeededPlan": 7.30346
+     "ratedNeededPlan": 7.30346,
+     "simMoSRated": -0.982729,
+     "simPeakInfoNm": 5.63776,
+     "simRunsInfo": 465,
+     "simMoSInfo": -0.269923,
+     "simMoSInfoRated": -0.188803,
+     "ratedNeededSimRated": 397.209,
+     "ratedNeededSimInfo": 9.39627,
+     "ratedNeededSimInfoRated": 8.45664,
+     "preCampaignSimNm": 1.97464,
+     "biggerServo": {
+      "deciding": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "info": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
     }
    ]
   }
@@ -4356,7 +8596,7 @@
  "designs": {
   "ref": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -4778,7 +9018,7 @@
    "result": {
     "id": "ref",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8551,
      "n1": 2.07217,
@@ -6836,9 +11076,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.971424,
-      "simRuns": 1,
-      "simMoS": 1.11854,
+      "ratedNm": 3.43,
+      "simPeakNm": 584.556,
+      "simRuns": 477,
+      "simMoS": -0.996479,
+      "simMoSRated": -0.996088,
+      "simPeakInfoNm": 2.55404,
+      "simRunsInfo": 473,
+      "simMoSInfo": -0.194218,
+      "simMoSInfoRated": -0.104686,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -6865,9 +11111,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.907573,
-      "simRuns": 1,
-      "simMoS": 1.26759,
+      "ratedNm": 3.43,
+      "simPeakNm": 658.075,
+      "simRuns": 477,
+      "simMoS": -0.996873,
+      "simMoSRated": -0.996525,
+      "simPeakInfoNm": 2.0736,
+      "simRunsInfo": 473,
+      "simMoSInfo": -0.00752315,
+      "simMoSInfoRated": 0.102752,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -7114,7 +11366,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53027,
-     "hingeMinMoS": 1.11854,
+     "hingeMinMoS": -0.996873,
+     "hingeMinMoSRated": -0.996525,
+     "hingeMinMoSInfo": -0.194218,
+     "hingeMinMoSInfoRated": -0.104686,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 1
+      }
+     },
      "sumML": 0.662353,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -7364,7 +11630,7 @@
   },
   "wingtip-tilt": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -7786,7 +12052,7 @@
    "result": {
     "id": "wingtip-tilt",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 83.8734,
      "n1": 1.97289,
@@ -10020,9 +14286,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.51573,
       "analyticServoPlanNm": 2.19159,
-      "simPeakNm": 0.950679,
-      "simRuns": 1,
-      "simMoS": 1.16477,
+      "ratedNm": 3.43,
+      "simPeakNm": 2087.75,
+      "simRuns": 469,
+      "simMoS": -0.999014,
+      "simMoSRated": -0.998905,
+      "simPeakInfoNm": 3.6599,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.437689,
+      "simMoSInfoRated": -0.37521,
       "analyticMoS": 0.357763,
       "analyticPlanMoS": -0.0609542,
       "kPost": 37594.3,
@@ -10049,9 +14321,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.51573,
       "analyticServoPlanNm": 2.19159,
-      "simPeakNm": 0.909182,
-      "simRuns": 1,
-      "simMoS": 1.26357,
+      "ratedNm": 3.43,
+      "simPeakNm": 2076,
+      "simRuns": 469,
+      "simMoS": -0.999009,
+      "simMoSRated": -0.998899,
+      "simPeakInfoNm": 3.89423,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.471526,
+      "simMoSInfoRated": -0.412807,
       "analyticMoS": 0.357763,
       "analyticPlanMoS": -0.0609542,
       "kPost": 37594.3,
@@ -10300,7 +14578,21 @@
      "dTubeKg": 0.00243617,
      "dTubeX": 0.0661176,
      "hingeMaxAnalyticNm": 1.51573,
-     "hingeMinMoS": 1.16477,
+     "hingeMinMoS": -0.999014,
+     "hingeMinMoSRated": -0.998905,
+     "hingeMinMoSInfo": -0.471526,
+     "hingeMinMoSInfoRated": -0.412807,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 2
+      }
+     },
      "sumML": 2.04506,
      "frontF1": 21.1032,
      "frontF1Built": 17.9807,
@@ -10566,7 +14858,7 @@
   },
   "wide-booms": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -10988,7 +15280,7 @@
    "result": {
     "id": "wide-booms",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 80.233,
      "n1": 2.06241,
@@ -13046,9 +17338,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.52965,
       "analyticServoPlanNm": 2.20551,
-      "simPeakNm": 0.950912,
-      "simRuns": 1,
-      "simMoS": 1.16424,
+      "ratedNm": 3.43,
+      "simPeakNm": 33.8897,
+      "simRuns": 468,
+      "simMoS": -0.939274,
+      "simMoSRated": -0.932526,
+      "simPeakInfoNm": 2.45657,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.162246,
+      "simMoSInfoRated": -0.0691621,
       "analyticMoS": 0.345407,
       "analyticPlanMoS": -0.0668811,
       "kPost": 37594.3,
@@ -13075,9 +17373,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.52965,
       "analyticServoPlanNm": 2.20551,
-      "simPeakNm": 0.926888,
-      "simRuns": 1,
-      "simMoS": 1.22033,
+      "ratedNm": 3.43,
+      "simPeakNm": 30.3131,
+      "simRuns": 468,
+      "simMoS": -0.932109,
+      "simMoSRated": -0.924565,
+      "simPeakInfoNm": 2.6758,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.230884,
+      "simMoSInfoRated": -0.145427,
       "analyticMoS": 0.345407,
       "analyticPlanMoS": -0.0668811,
       "kPost": 37594.3,
@@ -13326,7 +17630,21 @@
      "dTubeKg": 0.000406028,
      "dTubeX": 0.0753824,
      "hingeMaxAnalyticNm": 1.52965,
-     "hingeMinMoS": 1.16424,
+     "hingeMinMoS": -0.939274,
+     "hingeMinMoSRated": -0.932526,
+     "hingeMinMoSInfo": -0.230884,
+     "hingeMinMoSInfoRated": -0.145427,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 2
+      }
+     },
      "sumML": 0.678558,
      "frontF1": 21.824,
      "frontF1Built": 18.5841,
@@ -13576,7 +17894,7 @@
   },
   "long-front-arm": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -13998,7 +18316,7 @@
    "result": {
     "id": "long-front-arm",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 80.4733,
      "n1": 2.05625,
@@ -16056,9 +20374,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.52817,
       "analyticServoPlanNm": 2.20403,
-      "simPeakNm": 0.971865,
-      "simRuns": 1,
-      "simMoS": 1.11758,
+      "ratedNm": 3.43,
+      "simPeakNm": 380.385,
+      "simRuns": 468,
+      "simMoS": -0.99459,
+      "simMoSRated": -0.993989,
+      "simPeakInfoNm": 2.4478,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.159245,
+      "simMoSInfoRated": -0.0658278,
       "analyticMoS": 0.34671,
       "analyticPlanMoS": -0.0662548,
       "kPost": 37594.3,
@@ -16085,9 +20409,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.52817,
       "analyticServoPlanNm": 2.20403,
-      "simPeakNm": 0.956878,
-      "simRuns": 1,
-      "simMoS": 1.15074,
+      "ratedNm": 3.43,
+      "simPeakNm": 300.278,
+      "simRuns": 468,
+      "simMoS": -0.993146,
+      "simMoSRated": -0.992385,
+      "simPeakInfoNm": 1.90634,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.0795579,
+      "simMoSInfoRated": 0.199509,
       "analyticMoS": 0.34671,
       "analyticPlanMoS": -0.0662548,
       "kPost": 37594.3,
@@ -16334,7 +20664,21 @@
      "dTubeKg": 0.0109563,
      "dTubeX": 0.77,
      "hingeMaxAnalyticNm": 1.52817,
-     "hingeMinMoS": 1.11758,
+     "hingeMinMoS": -0.99459,
+     "hingeMinMoSRated": -0.993989,
+     "hingeMinMoSInfo": -0.159245,
+     "hingeMinMoSInfoRated": -0.0658278,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 1,
+       "rated": 1
+      }
+     },
      "sumML": 0.741153,
      "frontF1": 17.5353,
      "frontF1Built": 14.9538,
@@ -16584,7 +20928,7 @@
   },
   "short-pods": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -17006,7 +21350,7 @@
    "result": {
     "id": "short-pods",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.3481,
      "n1": 2.14388,
@@ -19064,9 +23408,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.62794,
       "analyticServoPlanNm": 2.33425,
-      "simPeakNm": 1.01068,
-      "simRuns": 1,
-      "simMoS": 1.03625,
+      "ratedNm": 3.43,
+      "simPeakNm": 16.2111,
+      "simRuns": 468,
+      "simMoS": -0.87305,
+      "simMoSRated": -0.858945,
+      "simPeakInfoNm": 2.13313,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0352196,
+      "simMoSInfoRated": 0.0719782,
       "analyticMoS": 0.264172,
       "analyticPlanMoS": -0.118346,
       "kPost": 37594.3,
@@ -19093,9 +23443,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.62794,
       "analyticServoPlanNm": 2.33425,
-      "simPeakNm": 1.02763,
-      "simRuns": 1,
-      "simMoS": 1.00267,
+      "ratedNm": 3.43,
+      "simPeakNm": 16.3701,
+      "simRuns": 468,
+      "simMoS": -0.874283,
+      "simMoSRated": -0.860314,
+      "simPeakInfoNm": 2.53166,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.187096,
+      "simMoSInfoRated": -0.0967732,
       "analyticMoS": 0.264172,
       "analyticPlanMoS": -0.118346,
       "kPost": 37594.3,
@@ -19344,7 +23700,21 @@
      "dTubeKg": -0.0120519,
      "dTubeX": 0.665,
      "hingeMaxAnalyticNm": 1.62794,
-     "hingeMinMoS": 1.00267,
+     "hingeMinMoS": -0.874283,
+     "hingeMinMoSRated": -0.860314,
+     "hingeMinMoSInfo": -0.187096,
+     "hingeMinMoSInfoRated": -0.0967732,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 1
+      }
+     },
      "sumML": 0.578573,
      "frontF1": 29.4297,
      "frontF1Built": 25.0137,
@@ -19594,7 +23964,7 @@
   },
   "underslung-lift": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -20016,7 +24386,7 @@
    "result": {
     "id": "underslung-lift",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8551,
      "n1": 2.07217,
@@ -22074,9 +26444,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.970784,
-      "simRuns": 1,
-      "simMoS": 1.11994,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.55204,
+      "simRuns": 468,
+      "simMoS": -0.193588,
+      "simMoSRated": -0.103986,
+      "simPeakInfoNm": 2.18022,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0560603,
+      "simMoSInfoRated": 0.0488219,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -22103,9 +26479,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.907011,
-      "simRuns": 1,
-      "simMoS": 1.26899,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.74304,
+      "simRuns": 468,
+      "simMoS": -0.249737,
+      "simMoSRated": -0.166374,
+      "simPeakInfoNm": 1.95054,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.0550946,
+      "simMoSInfoRated": 0.172327,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -22352,7 +26734,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53027,
-     "hingeMinMoS": 1.11994,
+     "hingeMinMoS": -0.249737,
+     "hingeMinMoSRated": -0.166374,
+     "hingeMinMoSInfo": -0.0560603,
+     "hingeMinMoSInfoRated": 0.0488219,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 1,
+       "rated": 0
+      }
+     },
      "sumML": 0.662353,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -22602,7 +26998,7 @@
   },
   "canted-lift": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -23024,7 +27420,7 @@
    "result": {
     "id": "canted-lift",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8551,
      "n1": 2.07217,
@@ -25082,9 +29478,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.967278,
-      "simRuns": 1,
-      "simMoS": 1.12762,
+      "ratedNm": 3.43,
+      "simPeakNm": 68.6635,
+      "simRuns": 468,
+      "simMoS": -0.970028,
+      "simMoSRated": -0.966697,
+      "simPeakInfoNm": 1.95176,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.0544329,
+      "simMoSInfoRated": 0.171592,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -25111,9 +29513,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.975418,
-      "simRuns": 1,
-      "simMoS": 1.10986,
+      "ratedNm": 3.43,
+      "simPeakNm": 67.9643,
+      "simRuns": 468,
+      "simMoS": -0.969719,
+      "simMoSRated": -0.966355,
+      "simPeakInfoNm": 1.76508,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.165953,
+      "simMoSInfoRated": 0.295503,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -25360,7 +29768,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53027,
-     "hingeMinMoS": 1.10986,
+     "hingeMinMoS": -0.970028,
+     "hingeMinMoSRated": -0.966697,
+     "hingeMinMoSInfo": 0.0544329,
+     "hingeMinMoSInfoRated": 0.171592,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 0,
+       "rated": 0
+      }
+     },
      "sumML": 0.662353,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -25618,7 +30040,7 @@
   },
   "low-boom": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -26040,7 +30462,7 @@
    "result": {
     "id": "low-boom",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 80.8074,
      "n1": 2.04775,
@@ -28098,9 +32520,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.52572,
       "analyticServoPlanNm": 2.20158,
-      "simPeakNm": 0.934549,
-      "simRuns": 1,
-      "simMoS": 1.20213,
+      "ratedNm": 3.43,
+      "simPeakNm": 22.7395,
+      "simRuns": 468,
+      "simMoS": -0.909497,
+      "simMoSRated": -0.899441,
+      "simPeakInfoNm": 1.80382,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.14091,
+      "simMoSInfoRated": 0.267677,
       "analyticMoS": 0.348871,
       "analyticPlanMoS": -0.0652161,
       "kPost": 14097.8,
@@ -28127,9 +32555,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.52572,
       "analyticServoPlanNm": 2.20158,
-      "simPeakNm": 0.908147,
-      "simRuns": 1,
-      "simMoS": 1.26615,
+      "ratedNm": 3.43,
+      "simPeakNm": 24.4755,
+      "simRuns": 468,
+      "simMoS": -0.915916,
+      "simMoSRated": -0.906573,
+      "simPeakInfoNm": 2.04194,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.00786704,
+      "simMoSInfoRated": 0.119852,
       "analyticMoS": 0.348871,
       "analyticPlanMoS": -0.0652161,
       "kPost": 14097.8,
@@ -28376,7 +32810,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.52572,
-     "hingeMinMoS": 1.20213,
+     "hingeMinMoS": -0.915916,
+     "hingeMinMoSRated": -0.906573,
+     "hingeMinMoSInfo": 0.00786704,
+     "hingeMinMoSInfoRated": 0.119852,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 0,
+       "rated": 0
+      }
+     },
      "sumML": 0.674353,
      "frontF1": 21.6245,
      "frontF1Built": 18.4054,
@@ -28634,7 +33082,7 @@
   },
   "swap-pusher": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -29056,7 +33504,7 @@
    "result": {
     "id": "swap-pusher",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 78.4321,
      "n1": 2.10977,
@@ -31202,9 +35650,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53656,
       "analyticServoPlanNm": 2.21241,
-      "simPeakNm": 0.754174,
-      "simRuns": 1,
-      "simMoS": 1.72881,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.15734,
+      "simRuns": 489,
+      "simMoS": -0.0460457,
+      "simMoSRated": 0.0599492,
+      "simPeakInfoNm": 2.16101,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0476666,
+      "simMoSInfoRated": 0.0581482,
       "analyticMoS": 0.33936,
       "analyticPlanMoS": -0.0697942,
       "kPost": 112783,
@@ -31231,9 +35685,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53656,
       "analyticServoPlanNm": 2.21241,
-      "simPeakNm": 0.975045,
-      "simRuns": 1,
-      "simMoS": 1.11067,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.20385,
+      "simRuns": 489,
+      "simMoS": -0.0661788,
+      "simMoSRated": 0.0375791,
+      "simPeakInfoNm": 2.20454,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0664736,
+      "simMoSInfoRated": 0.0372515,
       "analyticMoS": 0.33936,
       "analyticPlanMoS": -0.0697942,
       "kPost": 112783,
@@ -31488,7 +35948,21 @@
      "dTubeKg": -0.0704233,
      "dTubeX": 0.398618,
      "hingeMaxAnalyticNm": 1.53656,
-     "hingeMinMoS": 1.11067,
+     "hingeMinMoS": -0.0661788,
+     "hingeMinMoSRated": 0.0375791,
+     "hingeMinMoSInfo": -0.0664736,
+     "hingeMinMoSInfoRated": 0.0372515,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 0
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 0
+      }
+     },
      "sumML": 0.576711,
      "frontF1": 38.6647,
      "frontF1Built": 38.6647,
@@ -31746,7 +36220,7 @@
   },
   "tailboom-bars": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -32168,7 +36642,7 @@
    "result": {
     "id": "tailboom-bars",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8653,
      "n1": 2.07191,
@@ -34314,9 +38788,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53024,
       "analyticServoPlanNm": 2.2061,
-      "simPeakNm": 0.960325,
-      "simRuns": 1,
-      "simMoS": 1.14302,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.93452,
+      "simRuns": 468,
+      "simMoS": -0.298692,
+      "simMoSRated": -0.220769,
+      "simPeakInfoNm": 2.93766,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.299441,
+      "simMoSInfoRated": -0.221602,
       "analyticMoS": 0.34489,
       "analyticPlanMoS": -0.06713,
       "kPost": 37594.3,
@@ -34343,9 +38823,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53024,
       "analyticServoPlanNm": 2.2061,
-      "simPeakNm": 0.907356,
-      "simRuns": 1,
-      "simMoS": 1.26813,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.00672,
+      "simRuns": 468,
+      "simMoS": 0.0255562,
+      "simMoSRated": 0.139507,
+      "simPeakInfoNm": 2.00687,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.0254765,
+      "simMoSInfoRated": 0.139418,
       "analyticMoS": 0.34489,
       "analyticPlanMoS": -0.06713,
       "kPost": 37594.3,
@@ -34596,7 +39082,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53024,
-     "hingeMinMoS": 1.14302,
+     "hingeMinMoS": -0.298692,
+     "hingeMinMoSRated": -0.220769,
+     "hingeMinMoSInfo": -0.299441,
+     "hingeMinMoSInfoRated": -0.221602,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 1,
+       "rated": 1
+      },
+      "info": {
+       "hingeReferred": 1,
+       "rated": 1
+      }
+     },
      "sumML": 0.726411,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -34854,7 +39354,7 @@
   },
   "collective-shaft": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -35276,7 +39776,7 @@
    "result": {
     "id": "collective-shaft",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 82.1122,
      "n1": 2.01521,
@@ -37388,9 +41888,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.3093,
       "analyticServoPlanNm": 4.38208,
-      "simPeakNm": 1.97464,
-      "simRuns": 1,
-      "simMoS": 1.08443,
+      "ratedNm": 6.86,
+      "simPeakNm": 264.806,
+      "simRuns": 468,
+      "simMoS": -0.984457,
+      "simMoSRated": -0.982729,
+      "simPeakInfoNm": 5.63776,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.269923,
+      "simMoSInfoRated": -0.188803,
       "analyticMoS": 2.14366,
       "analyticPlanMoS": -0.0607196,
       "kPost": 37254.1,
@@ -37417,9 +41923,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.3093,
       "analyticServoPlanNm": 4.38208,
-      "simPeakNm": 1.97464,
-      "simRuns": 1,
-      "simMoS": 1.08443,
+      "ratedNm": 6.86,
+      "simPeakNm": 264.806,
+      "simRuns": 468,
+      "simMoS": -0.984457,
+      "simMoSRated": -0.982729,
+      "simPeakInfoNm": 5.63776,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.269923,
+      "simMoSInfoRated": -0.188803,
       "analyticMoS": 2.14366,
       "analyticPlanMoS": -0.0607196,
       "kPost": 37254.1,
@@ -37660,7 +42172,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.3093,
-     "hingeMinMoS": 1.08443,
+     "hingeMinMoS": -0.984457,
+     "hingeMinMoSRated": -0.982729,
+     "hingeMinMoSInfo": -0.269923,
+     "hingeMinMoSInfoRated": -0.188803,
+     "servoFails": {
+      "servos": 1,
+      "deciding": {
+       "hingeReferred": 1,
+       "rated": 1
+      },
+      "info": {
+       "hingeReferred": 1,
+       "rated": 1
+      }
+     },
      "sumML": 0.75002,
      "frontF1": 19.5059,
      "frontF1Built": 16.5675,
@@ -37966,7 +42492,7 @@
   },
   "ref-asbuilt": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -38388,7 +42914,7 @@
    "result": {
     "id": "ref-asbuilt",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8551,
      "n1": 2.07217,
@@ -40446,9 +44972,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.971424,
-      "simRuns": 1,
-      "simMoS": 1.11854,
+      "ratedNm": 3.43,
+      "simPeakNm": 1.65677,
+      "simRuns": 233,
+      "simMoS": 0.242178,
+      "simMoSRated": 0.380197,
+      "simPeakInfoNm": 2.55404,
+      "simRunsInfo": 473,
+      "simMoSInfo": -0.194218,
+      "simMoSInfoRated": -0.104686,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -40475,9 +45007,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.907573,
-      "simRuns": 1,
-      "simMoS": 1.26759,
+      "ratedNm": 3.43,
+      "simPeakNm": 1.802,
+      "simRuns": 233,
+      "simMoS": 0.142064,
+      "simMoSRated": 0.26896,
+      "simPeakInfoNm": 2.0736,
+      "simRunsInfo": 473,
+      "simMoSInfo": -0.00752315,
+      "simMoSInfoRated": 0.102752,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -40724,7 +45262,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53027,
-     "hingeMinMoS": 1.11854,
+     "hingeMinMoS": 0.142064,
+     "hingeMinMoSRated": 0.26896,
+     "hingeMinMoSInfo": -0.194218,
+     "hingeMinMoSInfoRated": -0.104686,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 0,
+       "rated": 0
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 1
+      }
+     },
      "sumML": 0.662353,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -40974,7 +45526,7 @@
   },
   "outer-wing-tilt": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -41396,7 +45948,7 @@
    "result": {
     "id": "outer-wing-tilt",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 83.3065,
      "n1": 1.98632,
@@ -43630,9 +48182,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.51753,
       "analyticServoPlanNm": 2.19339,
-      "simPeakNm": 0.950679,
-      "simRuns": 1,
-      "simMoS": 1.16477,
+      "ratedNm": 3.43,
+      "simPeakNm": 2087.75,
+      "simRuns": 469,
+      "simMoS": -0.999014,
+      "simMoSRated": -0.998905,
+      "simPeakInfoNm": 3.6599,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.437689,
+      "simMoSInfoRated": -0.37521,
       "analyticMoS": 0.356147,
       "analyticPlanMoS": -0.0617277,
       "kPost": 37594.3,
@@ -43659,9 +48217,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.51753,
       "analyticServoPlanNm": 2.19339,
-      "simPeakNm": 0.909182,
-      "simRuns": 1,
-      "simMoS": 1.26357,
+      "ratedNm": 3.43,
+      "simPeakNm": 2076,
+      "simRuns": 469,
+      "simMoS": -0.999009,
+      "simMoSRated": -0.998899,
+      "simPeakInfoNm": 3.89423,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.471526,
+      "simMoSInfoRated": -0.412807,
       "analyticMoS": 0.356147,
       "analyticPlanMoS": -0.0617277,
       "kPost": 37594.3,
@@ -43910,7 +48474,21 @@
      "dTubeKg": 0.00185613,
      "dTubeX": 0.0687647,
      "hingeMaxAnalyticNm": 1.51753,
-     "hingeMinMoS": 1.16477,
+     "hingeMinMoS": -0.999014,
+     "hingeMinMoSRated": -0.998905,
+     "hingeMinMoSInfo": -0.471526,
+     "hingeMinMoSInfoRated": -0.412807,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 2
+      }
+     },
      "sumML": 1.85514,
      "frontF1": 21.3714,
      "frontF1Built": 18.2078,
@@ -44176,7 +48754,7 @@
   },
   "wide-booms-cs110": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -44598,7 +49176,7 @@
    "result": {
     "id": "wide-booms-cs110",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 80.53,
      "n1": 2.05481,
@@ -46656,9 +51234,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53028,
       "analyticServoPlanNm": 2.20614,
-      "simPeakNm": 0.950912,
-      "simRuns": 1,
-      "simMoS": 1.16424,
+      "ratedNm": 3.43,
+      "simPeakNm": 33.8897,
+      "simRuns": 468,
+      "simMoS": -0.939274,
+      "simMoSRated": -0.932526,
+      "simPeakInfoNm": 2.45657,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.162246,
+      "simMoSInfoRated": -0.0691621,
       "analyticMoS": 0.344852,
       "analyticPlanMoS": -0.0671484,
       "kPost": 37594.3,
@@ -46685,9 +51269,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53028,
       "analyticServoPlanNm": 2.20614,
-      "simPeakNm": 0.926888,
-      "simRuns": 1,
-      "simMoS": 1.22033,
+      "ratedNm": 3.43,
+      "simPeakNm": 30.3131,
+      "simRuns": 468,
+      "simMoS": -0.932109,
+      "simMoSRated": -0.924565,
+      "simPeakInfoNm": 2.6758,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.230884,
+      "simMoSInfoRated": -0.145427,
       "analyticMoS": 0.344852,
       "analyticPlanMoS": -0.0671484,
       "kPost": 37594.3,
@@ -46938,7 +51528,21 @@
      "dTubeKg": -0.000029002,
      "dTubeX": 0.0773676,
      "hingeMaxAnalyticNm": 1.53028,
-     "hingeMinMoS": 1.16424,
+     "hingeMinMoS": -0.939274,
+     "hingeMinMoSRated": -0.932526,
+     "hingeMinMoSInfo": -0.230884,
+     "hingeMinMoSInfoRated": -0.145427,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 2
+      }
+     },
      "sumML": 0.678558,
      "frontF1": 22.043,
      "frontF1Built": 18.7695,
@@ -47188,7 +51792,7 @@
   },
   "short-pods-16x10": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -47610,7 +52214,7 @@
    "result": {
     "id": "short-pods-16x10",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.2437,
      "n1": 2.08816,
@@ -49668,9 +54272,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53237,
       "analyticServoPlanNm": 2.20823,
-      "simPeakNm": 1.01068,
-      "simRuns": 1,
-      "simMoS": 1.03625,
+      "ratedNm": 3.43,
+      "simPeakNm": 16.2111,
+      "simRuns": 468,
+      "simMoS": -0.87305,
+      "simMoSRated": -0.858945,
+      "simPeakInfoNm": 2.13313,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0352196,
+      "simMoSInfoRated": 0.0719782,
       "analyticMoS": 0.343013,
       "analyticPlanMoS": -0.0680332,
       "kPost": 37594.3,
@@ -49697,9 +54307,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53237,
       "analyticServoPlanNm": 2.20823,
-      "simPeakNm": 1.02763,
-      "simRuns": 1,
-      "simMoS": 1.00267,
+      "ratedNm": 3.43,
+      "simPeakNm": 16.3701,
+      "simRuns": 468,
+      "simMoS": -0.874283,
+      "simMoSRated": -0.860314,
+      "simPeakInfoNm": 2.53166,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.187096,
+      "simMoSInfoRated": -0.0967732,
       "analyticMoS": 0.343013,
       "analyticPlanMoS": -0.0680332,
       "kPost": 37594.3,
@@ -49946,7 +54562,21 @@
      "dTubeKg": -0.0120519,
      "dTubeX": 0.665,
      "hingeMaxAnalyticNm": 1.53237,
-     "hingeMinMoS": 1.00267,
+     "hingeMinMoS": -0.874283,
+     "hingeMinMoSRated": -0.860314,
+     "hingeMinMoSInfo": -0.187096,
+     "hingeMinMoSInfoRated": -0.0967732,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 1
+      }
+     },
      "sumML": 0.575673,
      "frontF1": 29.6156,
      "frontF1Built": 25.1749,
@@ -50196,7 +54826,7 @@
   },
   "prop-18x11-x070": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -50618,7 +55248,7 @@
    "result": {
     "id": "prop-18x11-x070",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.9594,
      "n1": 2.12749,
@@ -52676,9 +57306,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.62494,
       "analyticServoPlanNm": 2.33125,
-      "simPeakNm": 1.01068,
-      "simRuns": 1,
-      "simMoS": 1.03625,
+      "ratedNm": 3.43,
+      "simPeakNm": 16.2111,
+      "simRuns": 468,
+      "simMoS": -0.87305,
+      "simMoSRated": -0.858945,
+      "simPeakInfoNm": 2.13313,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0352196,
+      "simMoSInfoRated": 0.0719782,
       "analyticMoS": 0.266506,
       "analyticPlanMoS": -0.117211,
       "kPost": 37594.3,
@@ -52705,9 +57341,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.62494,
       "analyticServoPlanNm": 2.33125,
-      "simPeakNm": 1.02763,
-      "simRuns": 1,
-      "simMoS": 1.00267,
+      "ratedNm": 3.43,
+      "simPeakNm": 16.3701,
+      "simRuns": 468,
+      "simMoS": -0.874283,
+      "simMoSRated": -0.860314,
+      "simPeakInfoNm": 2.53166,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.187096,
+      "simMoSInfoRated": -0.0967732,
       "analyticMoS": 0.266506,
       "analyticPlanMoS": -0.117211,
       "kPost": 37594.3,
@@ -52954,7 +57596,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.62494,
-     "hingeMinMoS": 1.00267,
+     "hingeMinMoS": -0.874283,
+     "hingeMinMoSRated": -0.860314,
+     "hingeMinMoSInfo": -0.187096,
+     "hingeMinMoSInfoRated": -0.0967732,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 1
+      }
+     },
      "sumML": 0.666353,
      "frontF1": 21.8912,
      "frontF1Built": 18.6376,
@@ -53204,7 +57860,7 @@
   },
   "canted-lift-5": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -53626,7 +58282,7 @@
    "result": {
     "id": "canted-lift-5",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8551,
      "n1": 2.07217,
@@ -55684,9 +60340,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.967278,
-      "simRuns": 1,
-      "simMoS": 1.12762,
+      "ratedNm": 3.43,
+      "simPeakNm": 68.6635,
+      "simRuns": 468,
+      "simMoS": -0.970028,
+      "simMoSRated": -0.966697,
+      "simPeakInfoNm": 1.95176,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.0544329,
+      "simMoSInfoRated": 0.171592,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -55713,9 +60375,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.975418,
-      "simRuns": 1,
-      "simMoS": 1.10986,
+      "ratedNm": 3.43,
+      "simPeakNm": 67.9643,
+      "simRuns": 468,
+      "simMoS": -0.969719,
+      "simMoSRated": -0.966355,
+      "simPeakInfoNm": 1.76508,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.165953,
+      "simMoSInfoRated": 0.295503,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -55962,7 +60630,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53027,
-     "hingeMinMoS": 1.10986,
+     "hingeMinMoS": -0.970028,
+     "hingeMinMoSRated": -0.966697,
+     "hingeMinMoSInfo": 0.0544329,
+     "hingeMinMoSInfoRated": 0.171592,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 0,
+       "rated": 0
+      }
+     },
      "sumML": 0.662353,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -56220,7 +60902,7 @@
   },
   "canted-lift-8": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -56642,7 +61324,7 @@
    "result": {
     "id": "canted-lift-8",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8551,
      "n1": 2.07217,
@@ -58700,9 +63382,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.967278,
-      "simRuns": 1,
-      "simMoS": 1.12762,
+      "ratedNm": 3.43,
+      "simPeakNm": 68.6635,
+      "simRuns": 468,
+      "simMoS": -0.970028,
+      "simMoSRated": -0.966697,
+      "simPeakInfoNm": 1.95176,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.0544329,
+      "simMoSInfoRated": 0.171592,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -58729,9 +63417,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.975418,
-      "simRuns": 1,
-      "simMoS": 1.10986,
+      "ratedNm": 3.43,
+      "simPeakNm": 67.9643,
+      "simRuns": 468,
+      "simMoS": -0.969719,
+      "simMoSRated": -0.966355,
+      "simPeakInfoNm": 1.76508,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.165953,
+      "simMoSInfoRated": 0.295503,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -58978,7 +63672,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53027,
-     "hingeMinMoS": 1.10986,
+     "hingeMinMoS": -0.970028,
+     "hingeMinMoSRated": -0.966697,
+     "hingeMinMoSInfo": 0.0544329,
+     "hingeMinMoSInfoRated": 0.171592,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 0,
+       "rated": 0
+      }
+     },
      "sumML": 0.662353,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -59236,7 +63944,7 @@
   },
   "canted-lift-12": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -59658,7 +64366,7 @@
    "result": {
     "id": "canted-lift-12",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 79.8551,
      "n1": 2.07217,
@@ -61716,9 +66424,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.967278,
-      "simRuns": 1,
-      "simMoS": 1.12762,
+      "ratedNm": 3.43,
+      "simPeakNm": 68.6635,
+      "simRuns": 468,
+      "simMoS": -0.970028,
+      "simMoSRated": -0.966697,
+      "simPeakInfoNm": 1.95176,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.0544329,
+      "simMoSInfoRated": 0.171592,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -61745,9 +66459,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53027,
       "analyticServoPlanNm": 2.20613,
-      "simPeakNm": 0.975418,
-      "simRuns": 1,
-      "simMoS": 1.10986,
+      "ratedNm": 3.43,
+      "simPeakNm": 67.9643,
+      "simRuns": 468,
+      "simMoS": -0.969719,
+      "simMoSRated": -0.966355,
+      "simPeakInfoNm": 1.76508,
+      "simRunsInfo": 465,
+      "simMoSInfo": 0.165953,
+      "simMoSInfoRated": 0.295503,
       "analyticMoS": 0.344859,
       "analyticPlanMoS": -0.0671448,
       "kPost": 37594.3,
@@ -61994,7 +66714,21 @@
      "dTubeKg": 0,
      "dTubeX": null,
      "hingeMaxAnalyticNm": 1.53027,
-     "hingeMinMoS": 1.10986,
+     "hingeMinMoS": -0.970028,
+     "hingeMinMoSRated": -0.966697,
+     "hingeMinMoSInfo": 0.0544329,
+     "hingeMinMoSInfoRated": 0.171592,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 2
+      },
+      "info": {
+       "hingeReferred": 0,
+       "rated": 0
+      }
+     },
      "sumML": 0.662353,
      "frontF1": 22.0283,
      "frontF1Built": 18.7571,
@@ -62252,7 +66986,7 @@
   },
   "swap-pusher-b": {
    "inputs": {
-    "version": "e11-2",
+    "version": "e11-3",
     "tempC": 15,
     "soc": 1,
     "rho": 1.22148,
@@ -62674,7 +67408,7 @@
    "result": {
     "id": "swap-pusher-b",
     "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
-    "version": "e11-2",
+    "version": "e11-3",
     "conditions": {
      "W": 78.8421,
      "n1": 2.0988,
@@ -64820,9 +69554,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53512,
       "analyticServoPlanNm": 2.21097,
-      "simPeakNm": 0.754174,
-      "simRuns": 1,
-      "simMoS": 1.72881,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.15734,
+      "simRuns": 489,
+      "simMoS": -0.0460457,
+      "simMoSRated": 0.0599492,
+      "simPeakInfoNm": 2.16101,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0476666,
+      "simMoSInfoRated": 0.0581482,
       "analyticMoS": 0.340615,
       "analyticPlanMoS": -0.0691886,
       "kPost": 112783,
@@ -64849,9 +69589,15 @@
       "pinMoS": 2.68796,
       "analyticServoNm": 1.53512,
       "analyticServoPlanNm": 2.21097,
-      "simPeakNm": 0.975045,
-      "simRuns": 1,
-      "simMoS": 1.11067,
+      "ratedNm": 3.43,
+      "simPeakNm": 2.20385,
+      "simRuns": 489,
+      "simMoS": -0.0661788,
+      "simMoSRated": 0.0375791,
+      "simPeakInfoNm": 2.20454,
+      "simRunsInfo": 465,
+      "simMoSInfo": -0.0664736,
+      "simMoSInfoRated": 0.0372515,
       "analyticMoS": 0.340615,
       "analyticPlanMoS": -0.0691886,
       "kPost": 112783,
@@ -65102,7 +69848,21 @@
      "dTubeKg": -0.0704233,
      "dTubeX": 0.398618,
      "hingeMaxAnalyticNm": 1.53512,
-     "hingeMinMoS": 1.11067,
+     "hingeMinMoS": -0.0661788,
+     "hingeMinMoSRated": 0.0375791,
+     "hingeMinMoSInfo": -0.0664736,
+     "hingeMinMoSInfoRated": 0.0372515,
+     "servoFails": {
+      "servos": 2,
+      "deciding": {
+       "hingeReferred": 2,
+       "rated": 0
+      },
+      "info": {
+       "hingeReferred": 2,
+       "rated": 0
+      }
+     },
      "sumML": 0.633011,
      "frontF1": 33.3347,
      "frontF1Built": 33.3347,

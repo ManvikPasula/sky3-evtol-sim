@@ -13,7 +13,7 @@ import {
   tubeSection, cantileverTip, cantileverUdl, torsionTwist, cantileverDeflection, cantileverResultants, cantileverStatic,
   rayleighBending, rayleighTorsion, ebTipMassFrequency, dunkerleyFrequency, dBoxSection, bredtShear, prattGust,
   landingFactor, whirlScreen, seriesK, flapEffectiveness,
-  structuresInputs, analyzeStructures, harnessHook, buildBOM, rubricProxies, scoreRubric, rubricWeightSensitivity,
+  structuresInputs, analyzeStructures, harnessHook, buildBOM, rubricProxies, scoreRubric, rubricWeightSensitivity, quantile,
 } from '../src/analysis/structures.js';
 
 const rel = (a, b) => Math.abs(a - b) / Math.abs(b);
@@ -266,4 +266,45 @@ test('rubric: weights sum to 100, reference = 50, 22 weight perturbations', () =
   assert.equal(px.crash.backTiltDeg, 15);
   const mA = buildVehicle(getPreset('tilt-2p2@ref-asbuilt'));
   assert.equal(rubricProxies(mA, rRef, buildBOM(mA, rRef)).crash.backTiltDeg, 15);
+});
+
+test('LC6 sim side on both D4 item 11 bases: hinge-referred and bare rated torque, servo counts (a shared servo once)', () => {
+  const R = (n, v) => Array.from({ length: n }, () => ({ name: 'tilt-tilt-R', peakHingeNm: v, stallNm: 3.087 }));
+  const Lr = (n, v) => Array.from({ length: n }, () => ({ name: 'tilt-tilt-L', peakHingeNm: -v, stallNm: 3.087 }));
+  // deciding: the right servo carries one non-physical spike (a group-S-like run); the information basis has none
+  const hingeSim = [...R(49, 1.0), { name: 'tilt-tilt-R', peakHingeNm: 100, stallNm: 3.087 }, ...Lr(50, 2.2)];
+  const hingeSimInfo = [...R(49, 1.0), ...Lr(50, 2.2)];
+  const r = analyzeStructures(mRef, inRef, { hingeSim, hingeSimInfo });
+  const hr = r.hinge.find((h) => h.servoName === 'tilt-tilt-R'), hl = r.hinge.find((h) => h.servoName === 'tilt-tilt-L');
+  const stall = 3.43 * 0.9, rated = 3.43;
+  close(hr.stallNm, stall, 1e-9, 'hinge-referred torque = rated × η 0.9');
+  close(hr.ratedNm, rated, 1e-9, 'bare rated torque');
+  const qd = quantile([...Array(49).fill(1.0), 100], 0.999);
+  close(hr.simPeakNm, qd, 1e-12, 'deciding 99.9th');
+  assert.equal(hr.simRuns, 50); assert.equal(hr.simRunsInfo, 49);
+  close(hr.simMoS, stall / (1.5 * qd) - 1, 1e-12, 'deciding MoS, hinge-referred');
+  close(hr.simMoSRated, rated / (1.5 * qd) - 1, 1e-12, 'deciding MoS, rated');
+  close(hr.simPeakInfoNm, 1.0, 1e-12, 'information 99.9th');
+  close(hr.simMoSInfo, stall / 1.5 - 1, 1e-12, 'information MoS, hinge-referred');
+  close(hr.simMoSInfoRated, rated / 1.5 - 1, 1e-12, 'information MoS, rated');
+  // the left servo sits between the two torques: fails hinge-referred, passes rated, on both bases
+  close(hl.simPeakNm, 2.2, 1e-12, 'left deciding'); close(hl.simPeakInfoNm, 2.2, 1e-12, 'left information');
+  assert.ok(hl.simMoS < 0 && hl.simMoSRated > 0 && hl.simMoSInfo < 0 && hl.simMoSInfoRated > 0);
+  const s = r.summary;
+  assert.deepEqual(s.servoFails, { servos: 2, deciding: { hingeReferred: 2, rated: 1 }, info: { hingeReferred: 1, rated: 0 } });
+  close(s.hingeMinMoS, hr.simMoS, 1e-12, 'governing hinge MoS = deciding basis');
+  close(s.hingeMinMoSRated, hr.simMoSRated, 1e-12, 'min rated');
+  close(s.hingeMinMoSInfo, hl.simMoSInfo, 1e-12, 'min information');
+  close(s.hingeMinMoSInfoRated, hl.simMoSInfoRated, 1e-12, 'min information rated');
+  // without flown data the sim fields stay empty and the governing hinge MoS falls back to the analytic one
+  assert.equal(rRef.hinge[0].simPeakNm, null); assert.equal(rRef.hinge[0].simPeakInfoNm, null); assert.equal(rRef.hinge[0].simMoSInfo, null);
+  assert.deepEqual(rRef.summary.servoFails.info, { hingeReferred: 0, rated: 0 });
+  close(rRef.summary.hingeMinMoS, Math.min(...rRef.hinge.map((h) => h.analyticMoS)), 1e-12, 'analytic fallback');
+  // the shared servo of collective-shaft is counted once and carries twice the rated torque
+  const mc = buildVehicle(getPreset('tilt-2p2@collective-shaft'));
+  const rc = analyzeStructures(mc, structuresInputs(mc), { ref: rRef, hingeSim: [{ name: 'tilt-tilt', peakHingeNm: 4.4, stallNm: 6.17 }] });
+  assert.ok(rc.hinge.length >= 2 && rc.hinge.every((h) => h.shared));
+  assert.equal(rc.summary.servoFails.servos, 1);
+  close(rc.hinge[0].ratedNm, 2 * 3.43, 1e-9, 'shared rated');
+  assert.equal(rc.summary.servoFails.deciding.hingeReferred, 1); assert.equal(rc.summary.servoFails.deciding.rated, 0);
 });
