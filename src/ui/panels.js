@@ -139,7 +139,7 @@ export function presetCard(p, { current = false, onSelect } = {}) {
     onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect && onSelect(p.id); } } },
   h('header', {},
     h('div', { class: 'preset-title' }, h('span', { class: 'preset-name' }, p.name || p.id),
-      p.recommended ? h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null,
+      p.recommended ? h('span', { class: 'badge badge-rec', title: "Team's main design: the configuration with the lowest reference-mission energy in the configuration trade study (docs/TRADE_STUDY.md). Its motor-placement variants are compared separately (docs/MOTOR_PLACEMENT_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null,
       current ? h('span', { class: 'badge badge-cur' }, 'Loaded') : null),
     h('div', { class: 'preset-meta' }, `${p.vtolType || ''}${ACTUATOR_HINT[p.config || p.id] ? ' · ' + ACTUATOR_HINT[p.config || p.id] : ''}`)),
   p.summary ? h('p', { class: 'preset-summary' }, p.summary) : null,

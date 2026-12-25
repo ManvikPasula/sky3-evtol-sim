@@ -89,6 +89,17 @@ Any flight key switches to Manual mode. The flight controller still stabilises t
 - **CSV** (top bar): 50 Hz telemetry log.
 - **JSON** (top bar): design parameters, environment, mission, derived model data, summary and events.
 
+## Motor-placement study
+
+[docs/MOTOR_PLACEMENT_STUDY.md](docs/MOTOR_PLACEMENT_STUDY.md) ([PDF](docs/MOTOR_PLACEMENT_STUDY.pdf)) compares ten ways to place the four motors of the `tilt-2p2` against the reference layout, with performance and preliminary structures and manufacturability results for each. It names no overall winner: each placement has a scorecard and the team decides. The pre-registration, with its recorded deviations, is [docs/placement-study/PLAN.md](docs/placement-study/PLAN.md); the data are in [docs/placement-study/](docs/placement-study/).
+
+To try the placements in the app, load `tilt-2p2` and use the **Motor placement** selector in the top bar (it is hidden for the other presets):
+
+- It lists the reference, the ten study placements and, separately, the sensitivity variants. The gallery (grid button) shows top-view cards of the eleven study designs.
+- Choosing an entry loads its full parameter set as a starting point. Every parameter stays editable, edited designs are marked, and "Reset to placement" restores the loaded one.
+- The URL hash carries the choice (`#preset=tilt-2p2&placement=low-boom`), and design JSON export and import keep it.
+- The Analysis tab can compare the placement designs in place of the seven presets.
+
 ## The seven presets
 
 All carry 1.5 kg payload on a pack of 24 Molicel P45B cells (6S4P; the Osprey is 8S3P).
@@ -255,6 +266,7 @@ The four-seed robustness matrix (seeds 0 / 5 / 9 / 13, 420 runs) gives 248/420 s
 ## Documentation
 
 - [docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md) ([PDF](docs/DESIGN_COMPARISON_UPDATED_PHYSICS.pdf)): current three-design comparison with the physics-audit fixes and the best-estimate parameter set, written from the campaign-3 data
+- [docs/MOTOR_PLACEMENT_STUDY.md](docs/MOTOR_PLACEMENT_STUDY.md) ([PDF](docs/MOTOR_PLACEMENT_STUDY.pdf)): motor-placement study of the tilt-2p2 (performance, structures, manufacturability)
 - [docs/DESIGN_COMPARISON_REPORT.md](docs/DESIGN_COMPARISON_REPORT.md): pre-audit three-design comparison (tilt-2p2, quadplane, tailsitter-quad), kept as the historical record
 - [docs/PHYSICS_AUDIT.md](docs/PHYSICS_AUDIT.md) and [docs/PHYSICS_AUDIT_RESPONSE.md](docs/PHYSICS_AUDIT_RESPONSE.md): the external physics audit and the finding-by-finding response
 - [docs/PARAMETER_SET.md](docs/PARAMETER_SET.md): best-estimate parameter set (decision D-G2) and its review

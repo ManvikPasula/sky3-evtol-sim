@@ -358,7 +358,7 @@ function buildSidebar() {
     if (!p) return;
     host.replaceChildren(...[
       P.h('div', { class: 'brief-head' },
-        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec', title: "Team's main design and the lowest reference-mission energy in the trade study (docs/TRADE_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null),
+        P.h('div', {}, P.h('div', { class: 'brief-name' }, p.name || p.id, p.recommended ? P.h('span', { class: 'badge badge-rec', title: "Team's main design: the configuration with the lowest reference-mission energy in the configuration trade study (docs/TRADE_STUDY.md). Its motor-placement variants are compared separately (docs/MOTOR_PLACEMENT_STUDY.md). The final choice is the team's: see the Analysis tab for other weightings." }, 'Recommended') : null),
           P.h('div', { class: 'muted small' }, `${p.vtolType || ''} · ${app.model?.rotors?.length ?? '?'} motors · ${app.model?.servos?.length ?? '?'} servos`)),
         P.h('button', { class: 'btn small', onclick: () => ui.gallery.open(app.presetId) }, 'All presets')),
       // with a motor placement loaded the preset text describes the reference layout: keep it folded (the placement
