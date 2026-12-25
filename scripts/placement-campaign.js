@@ -272,7 +272,8 @@ export async function main(argv = process.argv.slice(2)) {
   if (unc) ctx.uncertaintySource = uncFile;
   const cacheDir = path.resolve(ROOT, opt.cache);
   fs.mkdirSync(cacheDir, { recursive: true });
-  const lookup = (specs) => { let n = 0; for (const s of specs) { if (ctx.results.has(s.key) || opt.force) continue; const c = readCache(cacheDir, s.key); if (c) { ctx.results.set(s.key, { metrics: c.metrics, wallS: c.wallS, cached: true }); n++; } } return n; };
+  // a record carried over from an earlier tag (scripts/placement-carry-over.js, PLAN D5 item 1) keeps its provenance
+  const lookup = (specs) => { let n = 0; for (const s of specs) { if (ctx.results.has(s.key) || opt.force) continue; const c = readCache(cacheDir, s.key); if (c) { ctx.results.set(s.key, { metrics: c.metrics, wallS: c.wallS, cached: true, ...(c.provenance ? { provenance: c.provenance } : {}) }); n++; } } return n; };
 
   // cuts: explicit, auto (from the calibration), none
   const nPrim = (c) => c.designs.filter((d) => C.PLACEMENT_DESIGNS.includes(d)).length;

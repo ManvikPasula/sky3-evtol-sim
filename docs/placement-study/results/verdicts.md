@@ -1,6 +1,6 @@
 # Placement verdicts — independent re-derivation of PLAN.md §4.4 (final campaign)
 
-Generated 2026-12-25T00:56:06.749Z by `node scripts/placement-verdicts.js` from `docs/placement-study/campaign/results.jsonl` (5849 lines; 5849 expected run keys, 0 without a result) and `docs/placement-study/campaign/uncertainty.json`. Summary diffed: `docs/placement-study/campaign/summary.json`.
+Generated 2026-12-25T05:46:23.513Z by `node scripts/placement-verdicts.js` from `docs/placement-study/campaign/results.jsonl` (5849 lines; 5849 expected run keys, 0 without a result) and `docs/placement-study/campaign/uncertainty.json`. Summary diffed: `docs/placement-study/campaign/summary.json`.
 
 Written from the PLAN text (§4.4, with the lead's rule clarifications PLAN D4 items 1–8, recorded before any final verdict was read), independent of the summary generator's decision functions (rule map in verdicts.json `ruleMap`). Energy rows show the flown (or trim) Δ and the paired 90 % interval of the uncertainty study side by side.
 
@@ -926,18 +926,18 @@ Reference: 473 flown primary runs, 0 strike-exposure runs, 0 contact runs (must 
 | design | own swirl effect on trim cruise W | trim Δ to ref, off | trim Δ to ref, on | flown G5 Δ to ref by speed (off → on) |
 |---|---|---|---|---|
 | outer-wing-tilt | -1.61 % | +2.67 % | +2.90 % | 15: — → —; 17: — → —; 22: — → — |
-| ref | -1.83 % | +0.00 % | +0.00 % | 15: +0.00 % → +0.00 %; 17: +0.00 % → —; 22: +0.00 % → — |
-| wingtip-tilt | -3.79 % | +2.92 % | +0.86 % | 15: +6.29 % → —; 17: +2.91 % → —; 22: +1.96 % → — |
-| wide-booms | -2.09 % | +0.10 % | -0.16 % | 15: +0.51 % → +0.28 %; 17: +0.11 % → —; 22: -0.20 % → — |
-| long-front-arm | -1.82 % | +0.28 % | +0.29 % | 15: +0.82 % → +0.80 %; 17: +0.29 % → —; 22: +0.15 % → — |
-| short-pods | -1.39 % | +1.48 % | +1.93 % | 15: +0.15 % → —; 17: +1.46 % → —; 22: +3.33 % → — |
-| underslung-lift | -1.83 % | +0.04 % | +0.04 % | 15: -0.05 % → -0.05 %; 17: +0.03 % → —; 22: +0.03 % → — |
-| canted-lift | -1.83 % | +0.00 % | +0.00 % | 15: -0.02 % → -0.02 %; 17: -0.00 % → —; 22: +0.00 % → — |
-| low-boom | -1.87 % | +1.70 % | +1.66 % | 15: +2.40 % → +2.37 %; 17: +1.70 % → —; 22: +1.73 % → — |
-| tailboom-bars | -1.83 % | +0.10 % | +0.10 % | 15: +0.10 % → +0.09 %; 17: +0.11 % → —; 22: +0.11 % → — |
-| collective-shaft | -1.95 % | +4.31 % | +4.18 % | 15: +5.92 % → —; 17: +4.32 % → —; 22: +4.88 % → — |
+| ref | -1.83 % | +0.00 % | +0.00 % | 15: +0.00 % → +0.00 %; 17: +0.00 % → +0.00 %; 22: +0.00 % → +0.00 % |
+| wingtip-tilt | -3.79 % | +2.92 % | +0.86 % | 15: +6.29 % → +3.85 %; 17: +2.91 % → +0.85 %; 22: +1.96 % → +0.87 % |
+| wide-booms | -2.09 % | +0.10 % | -0.16 % | 15: +0.51 % → +0.29 %; 17: +0.11 % → -0.16 %; 22: -0.20 % → -0.33 % |
+| long-front-arm | -1.82 % | +0.28 % | +0.29 % | 15: +0.82 % → +0.80 %; 17: +0.29 % → +0.28 %; 22: +0.15 % → +0.14 % |
+| short-pods | -1.39 % | +1.48 % | +1.93 % | 15: +0.15 % → +0.65 %; 17: +1.46 % → +1.92 %; 22: +3.33 % → +3.83 % |
+| underslung-lift | -1.83 % | +0.04 % | +0.04 % | 15: -0.05 % → -0.05 %; 17: +0.03 % → +0.03 %; 22: +0.03 % → +0.03 % |
+| canted-lift | -1.83 % | +0.00 % | +0.00 % | 15: -0.02 % → -0.02 %; 17: -0.00 % → -0.00 %; 22: +0.00 % → +0.00 % |
+| low-boom | -1.87 % | +1.70 % | +1.66 % | 15: +2.40 % → +2.37 %; 17: +1.70 % → +1.66 %; 22: +1.73 % → +1.69 % |
+| tailboom-bars | -1.83 % | +0.10 % | +0.10 % | 15: +0.10 % → +0.08 %; 17: +0.11 % → +0.10 %; 22: +0.11 % → +0.11 % |
+| collective-shaft | -1.93 % | +4.31 % | +4.20 % | 15: +5.92 % → +5.88 %; 17: +4.32 % → +4.22 %; 22: +4.88 % → +4.79 % |
 
-WT-1 aero claim (shrink ≥ 1.5 pt): trim 2.06 pt; flown 15 m/s — pt, 17 m/s — pt, 22 m/s — pt (conditional on the swirl model, never a primary verdict).
+WT-1 aero claim (shrink ≥ 1.5 pt): trim 2.06 pt; flown 15 m/s 2.44 pt, 17 m/s 2.06 pt, 22 m/s 1.09 pt (conditional on the swirl model, never a primary verdict).
 
 **Pusher-wake loss on swap-pusher.** Trim: L 0 %: cruise 218.1 W (+0.00 %); L 3 %: cruise 223.2 W (+2.35 %); L 6 %: cruise 228.7 W (+4.85 %). Flown G5 with the 6 % loss vs without: +5.10 % (12 pairs); Wh/km at 17 m/s vs ref with the loss: +2.93 % (3 pairs); G6 reference plan with the loss vs ref: +2.23 %.
 

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-25T01:51:38.317Z",
+ "generated": "2026-12-25T05:46:43.596Z",
  "command": "node scripts/placement-flown-loads.js",
  "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
  "partial": false,
@@ -128,57 +128,57 @@
      "inclExcluded": {
       "n": 477,
       "median": 0.996,
-      "q99": 2.5382,
-      "q999": 584.556,
-      "max": 1030.44,
-      "mean": 3.39696
+      "q99": 1.69364,
+      "q999": 2.55382,
+      "max": 2.58,
+      "mean": 1.00894
      },
-     "mosQ999InclExcluded": -0.996479,
+     "mosQ999InclExcluded": -0.194148,
      "deciding": {
       "runs": 477,
-      "q999Nm": 584.556,
-      "maxNm": 1030.44,
-      "mosHingeReferred": -0.996479,
-      "mosRated": -0.996088,
-      "ratedNeededForHingeReferredNm": 974.26,
-      "ratedNeededForRatedNm": 876.834,
+      "q999Nm": 2.55382,
+      "maxNm": 2.58,
+      "mosHingeReferred": -0.194148,
+      "mosRated": -0.104609,
+      "ratedNeededForHingeReferredNm": 4.25637,
+      "ratedNeededForRatedNm": 3.83073,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
        {
-        "peakNm": 1030.44,
-        "staticNm": 1030.43,
-        "group": "S",
-        "scenario": "swirl on: G6 reference plan",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 1554.09
-       },
-       {
-        "peakNm": 93.706,
-        "staticNm": 93.706,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 99.5845
-       },
-       {
-        "peakNm": 13.03,
-        "staticNm": 13.007,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
+        "peakNm": 2.58,
+        "staticNm": 2.58,
+        "group": "G12",
+        "scenario": "fail back rotor 2 (lift right) w90",
         "status": "mission-fail",
-        "envLabel": "calm",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 2.31454
+       },
+       {
+        "peakNm": 2.525,
+        "staticNm": 2.525,
+        "group": "G12",
+        "scenario": "fail cruise rotor 2 (lift right) w90",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 2.30517
+       },
+       {
+        "peakNm": 1.832,
+        "staticNm": 1.342,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "status": "invalid-model-domain",
+        "envLabel": "6.5 m/s from 90°, turb. severe",
         "faulted": false,
         "crashed": false,
-        "maxLoadGStep": 19.3409
+        "maxLoadGStep": 3.21265
        }
       ]
      },
@@ -235,7 +235,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "1fd0704434bab71934f0988d779d",
+      "key": "010fe2f21dcaa8004f671254ffd5",
       "group": "G12",
       "scenario": "fail back rotor 2 (lift right) w90",
       "crashed": true
@@ -282,57 +282,57 @@
      "inclExcluded": {
       "n": 477,
       "median": 0.972,
-      "q99": 1.944,
-      "q999": 658.075,
-      "max": 1160.13,
-      "mean": 3.67046
+      "q99": 1.76444,
+      "q999": 2.0718,
+      "max": 2.286,
+      "mean": 0.976413
      },
-     "mosQ999InclExcluded": -0.996873,
+     "mosQ999InclExcluded": -0.00666087,
      "deciding": {
       "runs": 477,
-      "q999Nm": 658.075,
-      "maxNm": 1160.13,
-      "mosHingeReferred": -0.996873,
-      "mosRated": -0.996525,
-      "ratedNeededForHingeReferredNm": 1096.79,
-      "ratedNeededForRatedNm": 987.112,
+      "q999Nm": 2.0718,
+      "maxNm": 2.286,
+      "mosHingeReferred": -0.00666087,
+      "mosRated": 0.10371,
+      "ratedNeededForHingeReferredNm": 3.453,
+      "ratedNeededForRatedNm": 3.1077,
       "needsBiggerServo": {
        "hingeReferred": true,
-       "rated": true
+       "rated": false
       },
       "drivers": [
        {
-        "peakNm": 1160.13,
-        "staticNm": 1160.13,
-        "group": "S",
-        "scenario": "swirl on: G6 reference plan",
+        "peakNm": 2.286,
+        "staticNm": 2.286,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 6 from 180°",
         "status": "invalid-model-domain",
-        "envLabel": "calm",
+        "envLabel": "12 m/s from 180°, gust 6 m/s",
         "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 1554.09
+        "crashed": true,
+        "maxLoadGStep": 1.85085
        },
        {
-        "peakNm": 105.393,
-        "staticNm": 105.393,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
+        "peakNm": 1.836,
+        "staticNm": 1.606,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 3.5 from 180°",
         "status": "invalid-model-domain",
-        "envLabel": "calm",
+        "envLabel": "12 m/s from 180°, gust 3.5 m/s",
         "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 99.5845
+        "crashed": true,
+        "maxLoadGStep": 1.89423
        },
        {
-        "peakNm": 17.52,
-        "staticNm": 17.435,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
+        "peakNm": 1.818,
+        "staticNm": 1.091,
+        "group": "G8",
+        "scenario": "wind 12 m/s from 45°",
+        "status": "pass",
+        "envLabel": "12 m/s from 45°",
         "faulted": false,
         "crashed": false,
-        "maxLoadGStep": 19.3409
+        "maxLoadGStep": 2.35075
        }
       ]
      },
@@ -389,7 +389,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "0f56ee1879ad160a60b8422e429a",
+      "key": "10bf8aa0e4935a175185480f9ff6",
       "group": "G9",
       "scenario": "hover 12 m/s + gust 6 from 180°",
       "crashed": true
@@ -409,8 +409,8 @@
       "hingeReferred": true,
       "rated": true
      },
-     "minMoSHingeReferred": -0.996873,
-     "minMoSRated": -0.996525
+     "minMoSHingeReferred": -0.194148,
+     "minMoSRated": -0.104609
     },
     "info": {
      "needsBiggerServo": {
@@ -482,25 +482,25 @@
     "inclExcluded": {
      "noCrash": {
       "n": 423,
-      "median": 1.76721,
-      "q99": 3.25145,
-      "q999": 87.1212,
-      "max": 121.068,
-      "mean": 2.18874
+      "median": 1.72732,
+      "q99": 3.16813,
+      "q999": 3.40399,
+      "max": 3.41328,
+      "mean": 1.81297
      },
      "worst": {
-      "n": 121.068,
-      "nStep": 19.3409,
-      "group": "S",
-      "scenario": "swirl on: G5 17 m/s",
-      "status": "mission-fail",
-      "envLabel": "calm",
+      "n": 3.41328,
+      "nStep": 3.39706,
+      "group": "G10",
+      "scenario": "turbulence severe from 90°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 90°, turb. severe",
       "faulted": false,
       "finished": true,
-      "quadChutes": 1,
-      "maxAttitudeDeg": 39.8691
+      "quadChutes": 0,
+      "maxAttitudeDeg": 42.3756
      },
-     "runsAboveN2": 2
+     "runsAboveN2": 0
     },
     "capacity": {
      "mos": 0,
@@ -911,57 +911,57 @@
      "inclExcluded": {
       "n": 469,
       "median": 0.95,
-      "q99": 3.57652,
-      "q999": 2087.75,
-      "max": 3660.23,
-      "mean": 9.97046
+      "q99": 2.89616,
+      "q999": 3.65835,
+      "max": 3.839,
+      "mean": 0.988516
      },
-     "mosQ999InclExcluded": -0.999014,
+     "mosQ999InclExcluded": -0.437452,
      "deciding": {
       "runs": 469,
-      "q999Nm": 2087.75,
-      "maxNm": 3660.23,
-      "mosHingeReferred": -0.999014,
-      "mosRated": -0.998905,
-      "ratedNeededForHingeReferredNm": 3479.59,
-      "ratedNeededForRatedNm": 3131.63,
+      "q999Nm": 3.65835,
+      "maxNm": 3.839,
+      "mosHingeReferred": -0.437452,
+      "mosRated": -0.374946,
+      "ratedNeededForHingeReferredNm": 6.09725,
+      "ratedNeededForRatedNm": 5.48753,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
        {
-        "peakNm": 3660.23,
-        "staticNm": 3660.23,
-        "group": "S",
-        "scenario": "swirl on: G5 15 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 3947.39
+        "peakNm": 3.839,
+        "staticNm": 3.839,
+        "group": "G14",
+        "scenario": "tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R)",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 2.15566
        },
        {
-        "peakNm": 300.234,
-        "staticNm": 300.234,
-        "group": "S",
-        "scenario": "swirl on: G6 reference plan",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 458.199
+        "peakNm": 3.453,
+        "staticNm": 3.453,
+        "group": "G12",
+        "scenario": "fail cruise rotor 1 (tilt left) w90",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 2.82556
        },
        {
-        "peakNm": 251.646,
-        "staticNm": 251.646,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 298.785
+        "peakNm": 3.45,
+        "staticNm": 3.45,
+        "group": "G14",
+        "scenario": "tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R)",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 2.09711
        }
       ]
      },
@@ -1018,7 +1018,7 @@
      "runsSaturated": 6,
      "runsOverload": 4,
      "worst": {
-      "key": "019f386169f95c1fbe3b22f34c07",
+      "key": "0899a44c3807530f21720485cda4",
       "group": "G14",
       "scenario": "tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R)",
       "crashed": true
@@ -1064,58 +1064,58 @@
      "mosQ999NoCrash": 0.180679,
      "inclExcluded": {
       "n": 469,
-      "median": 0.964,
-      "q99": 3.63784,
-      "q999": 2076,
-      "max": 3678.81,
-      "mean": 9.88964
+      "median": 0.963,
+      "q99": 2.54556,
+      "q999": 3.88948,
+      "max": 4.445,
+      "mean": 0.994
      },
-     "mosQ999InclExcluded": -0.999009,
+     "mosQ999InclExcluded": -0.470881,
      "deciding": {
       "runs": 469,
-      "q999Nm": 2076,
-      "maxNm": 3678.81,
-      "mosHingeReferred": -0.999009,
-      "mosRated": -0.998899,
-      "ratedNeededForHingeReferredNm": 3460,
-      "ratedNeededForRatedNm": 3114,
+      "q999Nm": 3.88948,
+      "maxNm": 4.445,
+      "mosHingeReferred": -0.470881,
+      "mosRated": -0.41209,
+      "ratedNeededForHingeReferredNm": 6.48247,
+      "ratedNeededForRatedNm": 5.83423,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
        {
-        "peakNm": 3678.81,
-        "staticNm": 3678.81,
-        "group": "S",
-        "scenario": "swirl on: G5 15 m/s",
-        "status": "invalid-model-domain",
+        "peakNm": 4.445,
+        "staticNm": 4.445,
+        "group": "G12",
+        "scenario": "fail cruise rotor 1 (tilt left) calm",
+        "status": "mission-fail",
         "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 3947.39
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 2.03183
        },
        {
-        "peakNm": 254,
-        "staticNm": 253.992,
-        "group": "S",
-        "scenario": "swirl on: G6 reference plan",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 458.199
+        "peakNm": 3.258,
+        "staticNm": 3.258,
+        "group": "G12",
+        "scenario": "fail cruise rotor 1 (tilt left) w90",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 2.25789
        },
        {
-        "peakNm": 238.578,
-        "staticNm": 238.587,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 298.785
+        "peakNm": 3.176,
+        "staticNm": 3.194,
+        "group": "G12",
+        "scenario": "fail hover rotor 0 (tilt right) w90",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 1.65822
        }
       ]
      },
@@ -1172,7 +1172,7 @@
      "runsSaturated": 5,
      "runsOverload": 3,
      "worst": {
-      "key": "1426946b05412c032dee99fc0529",
+      "key": "0db02ea2271a5a08dc52942e7bc9",
       "group": "G12",
       "scenario": "fail cruise rotor 1 (tilt left) calm",
       "crashed": true
@@ -1192,8 +1192,8 @@
       "hingeReferred": true,
       "rated": true
      },
-     "minMoSHingeReferred": -0.999014,
-     "minMoSRated": -0.998905
+     "minMoSHingeReferred": -0.470881,
+     "minMoSRated": -0.41209
     },
     "info": {
      "needsBiggerServo": {
@@ -1265,25 +1265,25 @@
     "inclExcluded": {
      "noCrash": {
       "n": 416,
-      "median": 1.64476,
-      "q99": 3.18265,
-      "q999": 37.5611,
-      "max": 61.7721,
-      "mean": 1.89994
+      "median": 1.62979,
+      "q99": 2.95839,
+      "q999": 3.39452,
+      "max": 3.43245,
+      "mean": 1.74875
      },
      "worst": {
-      "n": 61.7721,
-      "nStep": 3947.39,
-      "group": "S",
-      "scenario": "swirl on: G5 15 m/s",
+      "n": 3.43245,
+      "nStep": 3.44351,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
       "status": "invalid-model-domain",
-      "envLabel": "calm",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
       "faulted": false,
       "finished": true,
-      "quadChutes": 1,
-      "maxAttitudeDeg": 108.557
+      "quadChutes": 0,
+      "maxAttitudeDeg": 31.4829
      },
-     "runsAboveN2": 1
+     "runsAboveN2": 0
     },
     "capacity": {
      "mos": 0.272686,
@@ -1667,47 +1667,25 @@
      "inclExcluded": {
       "n": 468,
       "median": 0.959,
-      "q99": 1.78275,
-      "q999": 33.8897,
-      "max": 59.429,
-      "mean": 1.08881
+      "q99": 1.64494,
+      "q999": 2.45585,
+      "max": 2.567,
+      "mean": 0.955972
      },
-     "mosQ999InclExcluded": -0.939274,
+     "mosQ999InclExcluded": -0.162002,
      "deciding": {
       "runs": 468,
-      "q999Nm": 33.8897,
-      "maxNm": 59.429,
-      "mosHingeReferred": -0.939274,
-      "mosRated": -0.932526,
-      "ratedNeededForHingeReferredNm": 56.4828,
-      "ratedNeededForRatedNm": 50.8346,
+      "q999Nm": 2.45585,
+      "maxNm": 2.567,
+      "mosHingeReferred": -0.162002,
+      "mosRated": -0.0688914,
+      "ratedNeededForHingeReferredNm": 4.09309,
+      "ratedNeededForRatedNm": 3.68378,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
-       {
-        "peakNm": 59.429,
-        "staticNm": 59.429,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 65.0814
-       },
-       {
-        "peakNm": 4.741,
-        "staticNm": 4.741,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 4.44592
-       },
        {
         "peakNm": 2.567,
         "staticNm": 2.567,
@@ -1718,6 +1696,28 @@
         "faulted": true,
         "crashed": true,
         "maxLoadGStep": 1.57422
+       },
+       {
+        "peakNm": 2.329,
+        "staticNm": 1.484,
+        "group": "G12",
+        "scenario": "fail hover rotor 1 (tilt left) w90",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 1.92902
+       },
+       {
+        "peakNm": 2.034,
+        "staticNm": 1.409,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 3.5 from 180°",
+        "status": "invalid-model-domain",
+        "envLabel": "12 m/s from 180°, gust 3.5 m/s",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 1.81462
        }
       ]
      },
@@ -1774,7 +1774,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "14c5e9139d3de005179e02b86cc4",
+      "key": "1eba85f4c3fd8908ed20438c67be",
       "group": "G12",
       "scenario": "fail hover rotor 2 (lift right) w90",
       "crashed": true
@@ -1820,48 +1820,26 @@
      "mosQ999NoCrash": 0.0826126,
      "inclExcluded": {
       "n": 468,
-      "median": 0.9715,
-      "q99": 1.84078,
-      "q999": 30.3131,
-      "max": 52.306,
-      "mean": 1.08688
+      "median": 0.9705,
+      "q99": 1.80863,
+      "q999": 2.67153,
+      "max": 3.337,
+      "mean": 0.968036
      },
-     "mosQ999InclExcluded": -0.932109,
+     "mosQ999InclExcluded": -0.229653,
      "deciding": {
       "runs": 468,
-      "q999Nm": 30.3131,
-      "maxNm": 52.306,
-      "mosHingeReferred": -0.932109,
-      "mosRated": -0.924565,
-      "ratedNeededForHingeReferredNm": 50.5218,
-      "ratedNeededForRatedNm": 45.4697,
+      "q999Nm": 2.67153,
+      "maxNm": 3.337,
+      "mosHingeReferred": -0.229653,
+      "mosRated": -0.144059,
+      "ratedNeededForHingeReferredNm": 4.45254,
+      "ratedNeededForRatedNm": 4.00729,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
-       {
-        "peakNm": 52.306,
-        "staticNm": 52.329,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 65.0814
-       },
-       {
-        "peakNm": 5.212,
-        "staticNm": 5.212,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 4.44592
-       },
        {
         "peakNm": 3.337,
         "staticNm": 3.361,
@@ -1872,6 +1850,28 @@
         "faulted": true,
         "crashed": true,
         "maxLoadGStep": 1.91508
+       },
+       {
+        "peakNm": 1.912,
+        "staticNm": 1.059,
+        "group": "G8",
+        "scenario": "wind 8 m/s from 90°",
+        "status": "mission-fail",
+        "envLabel": "8 m/s from 90°",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.23559
+       },
+       {
+        "peakNm": 1.885,
+        "staticNm": 0.973,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "status": "invalid-model-domain",
+        "envLabel": "6.5 m/s from 90°, turb. severe",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 3.39591
        }
       ]
      },
@@ -1928,7 +1928,7 @@
      "runsSaturated": 1,
      "runsOverload": 1,
      "worst": {
-      "key": "167dd7d0afd4b010407114625e8f",
+      "key": "03475c2f86820e1dbbc8af27cfeb",
       "group": "G12",
       "scenario": "fail front rotor 0 (tilt right) w90",
       "crashed": true
@@ -1948,8 +1948,8 @@
       "hingeReferred": true,
       "rated": true
      },
-     "minMoSHingeReferred": -0.939274,
-     "minMoSRated": -0.932526
+     "minMoSHingeReferred": -0.229653,
+     "minMoSRated": -0.144059
     },
     "info": {
      "needsBiggerServo": {
@@ -2021,11 +2021,11 @@
     "inclExcluded": {
      "noCrash": {
       "n": 413,
-      "median": 1.69616,
+      "median": 1.69116,
       "q99": 3.35184,
       "q999": 3.88972,
       "max": 4.09445,
-      "mean": 1.80009
+      "mean": 1.79802
      },
      "worst": {
       "n": 4.09445,
@@ -2451,47 +2451,25 @@
      "inclExcluded": {
       "n": 468,
       "median": 0.992,
-      "q99": 1.6823,
-      "q999": 380.385,
-      "max": 696.517,
-      "mean": 2.52154
+      "q99": 1.639,
+      "q999": 2.4469,
+      "max": 2.587,
+      "mean": 0.995079
      },
-     "mosQ999InclExcluded": -0.99459,
+     "mosQ999InclExcluded": -0.158936,
      "deciding": {
       "runs": 468,
-      "q999Nm": 380.385,
-      "maxNm": 696.517,
-      "mosHingeReferred": -0.99459,
-      "mosRated": -0.993989,
-      "ratedNeededForHingeReferredNm": 633.974,
-      "ratedNeededForRatedNm": 570.577,
+      "q999Nm": 2.4469,
+      "maxNm": 2.587,
+      "mosHingeReferred": -0.158936,
+      "mosRated": -0.0654842,
+      "ratedNeededForHingeReferredNm": 4.07817,
+      "ratedNeededForRatedNm": 3.67035,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
-       {
-        "peakNm": 696.517,
-        "staticNm": 696.517,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": true,
-        "maxLoadGStep": 572.863
-       },
-       {
-        "peakNm": 19.574,
-        "staticNm": 19.574,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 21.0987
-       },
        {
         "peakNm": 2.587,
         "staticNm": 2.103,
@@ -2502,6 +2480,28 @@
         "faulted": false,
         "crashed": false,
         "maxLoadGStep": 1.94691
+       },
+       {
+        "peakNm": 2.287,
+        "staticNm": 2.287,
+        "group": "G9",
+        "scenario": "hover 10 m/s + gust 3.5 from 180°",
+        "status": "invalid-model-domain",
+        "envLabel": "10 m/s from 180°, gust 3.5 m/s",
+        "faulted": false,
+        "crashed": true,
+        "maxLoadGStep": 1.94731
+       },
+       {
+        "peakNm": 1.689,
+        "staticNm": 0.975,
+        "group": "G8",
+        "scenario": "wind 12 m/s from 135°",
+        "status": "pass",
+        "envLabel": "12 m/s from 135°",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.28462
        }
       ]
      },
@@ -2558,7 +2558,7 @@
      "runsSaturated": 1,
      "runsOverload": 0,
      "worst": {
-      "key": "0543b56407d5620d7054cd895bff",
+      "key": "118837346e4238143657b92e3ecf",
       "group": "G9",
       "scenario": "hover 12 m/s + gust 6 from 180°",
       "crashed": false
@@ -2604,48 +2604,26 @@
      "mosQ999NoCrash": 0.0782021,
      "inclExcluded": {
       "n": 468,
-      "median": 0.984,
-      "q99": 1.84385,
-      "q999": 300.278,
-      "max": 547.544,
-      "mean": 2.20223
+      "median": 0.9835,
+      "q99": 1.81895,
+      "q999": 1.90618,
+      "max": 1.93,
+      "mean": 0.997844
      },
-     "mosQ999InclExcluded": -0.993146,
+     "mosQ999InclExcluded": 0.0796445,
      "deciding": {
       "runs": 468,
-      "q999Nm": 300.278,
-      "maxNm": 547.544,
-      "mosHingeReferred": -0.993146,
-      "mosRated": -0.992385,
-      "ratedNeededForHingeReferredNm": 500.463,
-      "ratedNeededForRatedNm": 450.417,
+      "q999Nm": 1.90618,
+      "maxNm": 1.93,
+      "mosHingeReferred": 0.0796445,
+      "mosRated": 0.199605,
+      "ratedNeededForHingeReferredNm": 3.17697,
+      "ratedNeededForRatedNm": 2.85927,
       "needsBiggerServo": {
-       "hingeReferred": true,
-       "rated": true
+       "hingeReferred": false,
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 547.544,
-        "staticNm": 547.545,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": true,
-        "maxLoadGStep": 572.863
-       },
-       {
-        "peakNm": 18.066,
-        "staticNm": 18.066,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 21.0987
-       },
        {
         "peakNm": 1.93,
         "staticNm": 1.016,
@@ -2656,6 +2634,28 @@
         "faulted": false,
         "crashed": false,
         "maxLoadGStep": 2.79576
+       },
+       {
+        "peakNm": 1.879,
+        "staticNm": 1.071,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 6 from 90°",
+        "status": "mission-fail",
+        "envLabel": "12 m/s from 90°, gust 6 m/s",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.00753
+       },
+       {
+        "peakNm": 1.874,
+        "staticNm": 1.169,
+        "group": "G8",
+        "scenario": "wind 12 m/s from 90°",
+        "status": "invalid-model-domain",
+        "envLabel": "12 m/s from 90°",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.36386
        }
       ]
      },
@@ -2712,7 +2712,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "06fc832d24d74e020943be382afa",
+      "key": "148a8b899616331a0c610e96c6d2",
       "group": "G10",
       "scenario": "turbulence moderate from 90°",
       "crashed": false
@@ -2732,8 +2732,8 @@
       "hingeReferred": true,
       "rated": true
      },
-     "minMoSHingeReferred": -0.99459,
-     "minMoSRated": -0.993989
+     "minMoSHingeReferred": -0.158936,
+     "minMoSRated": -0.0654842
     },
     "info": {
      "needsBiggerServo": {
@@ -2804,12 +2804,12 @@
     },
     "inclExcluded": {
      "noCrash": {
-      "n": 420,
-      "median": 1.77143,
+      "n": 421,
+      "median": 1.76742,
       "q99": 3.30984,
-      "q999": 3.91458,
+      "q999": 3.91444,
       "max": 3.97229,
-      "mean": 1.84483
+      "mean": 1.8437
      },
      "worst": {
       "n": 3.97229,
@@ -3233,47 +3233,25 @@
      "inclExcluded": {
       "n": 468,
       "median": 1.036,
-      "q99": 2.03724,
-      "q999": 16.2111,
-      "max": 28.461,
-      "mean": 1.19594
+      "q99": 1.98962,
+      "q999": 2.13291,
+      "max": 2.167,
+      "mean": 1.13462
      },
-     "mosQ999InclExcluded": -0.87305,
+     "mosQ999InclExcluded": -0.0351206,
      "deciding": {
       "runs": 468,
-      "q999Nm": 16.2111,
-      "maxNm": 28.461,
-      "mosHingeReferred": -0.87305,
-      "mosRated": -0.858945,
-      "ratedNeededForHingeReferredNm": 27.0185,
-      "ratedNeededForRatedNm": 24.3167,
+      "q999Nm": 2.13291,
+      "maxNm": 2.167,
+      "mosHingeReferred": -0.0351206,
+      "mosRated": 0.0720882,
+      "ratedNeededForHingeReferredNm": 3.55485,
+      "ratedNeededForRatedNm": 3.19936,
       "needsBiggerServo": {
        "hingeReferred": true,
-       "rated": true
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 28.461,
-        "staticNm": 28.45,
-        "group": "S",
-        "scenario": "swirl on: G5 15 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 101.122
-       },
-       {
-        "peakNm": 2.23,
-        "staticNm": 2.23,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 7.48975
-       },
        {
         "peakNm": 2.167,
         "staticNm": 1.32,
@@ -3284,6 +3262,28 @@
         "faulted": false,
         "crashed": false,
         "maxLoadGStep": 2.11314
+       },
+       {
+        "peakNm": 2.094,
+        "staticNm": 1.282,
+        "group": "G8",
+        "scenario": "wind 12 m/s from 45°",
+        "status": "pass",
+        "envLabel": "12 m/s from 45°",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.49974
+       },
+       {
+        "peakNm": 2.056,
+        "staticNm": 1.61,
+        "group": "G8",
+        "scenario": "wind 10 m/s from 180°",
+        "status": "invalid-model-domain",
+        "envLabel": "10 m/s from 180°",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 3.3239
        }
       ]
      },
@@ -3340,7 +3340,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "0a4fd4fe5e1c611d745a02940585",
+      "key": "06b88afee42c6b1fe135ff711c8c",
       "group": "G8",
       "scenario": "wind 12 m/s from 45°",
       "crashed": false
@@ -3386,37 +3386,26 @@
      "mosQ999NoCrash": -0.118931,
      "inclExcluded": {
       "n": 468,
-      "median": 1.0225,
-      "q99": 2.12828,
-      "q999": 16.3701,
-      "max": 28.414,
-      "mean": 1.13609
+      "median": 1.022,
+      "q99": 2.11697,
+      "q999": 2.53107,
+      "max": 2.624,
+      "mean": 1.07515
      },
-     "mosQ999InclExcluded": -0.874283,
+     "mosQ999InclExcluded": -0.186904,
      "deciding": {
       "runs": 468,
-      "q999Nm": 16.3701,
-      "maxNm": 28.414,
-      "mosHingeReferred": -0.874283,
-      "mosRated": -0.860314,
-      "ratedNeededForHingeReferredNm": 27.2835,
-      "ratedNeededForRatedNm": 24.5551,
+      "q999Nm": 2.53107,
+      "maxNm": 2.624,
+      "mosHingeReferred": -0.186904,
+      "mosRated": -0.0965602,
+      "ratedNeededForHingeReferredNm": 4.21845,
+      "ratedNeededForRatedNm": 3.7966,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
-       {
-        "peakNm": 28.414,
-        "staticNm": 28.425,
-        "group": "S",
-        "scenario": "swirl on: G5 15 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 101.122
-       },
        {
         "peakNm": 2.624,
         "staticNm": 2.624,
@@ -3438,6 +3427,17 @@
         "faulted": false,
         "crashed": false,
         "maxLoadGStep": 2.11314
+       },
+       {
+        "peakNm": 2.202,
+        "staticNm": 1.529,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "status": "invalid-model-domain",
+        "envLabel": "6.5 m/s from 90°, turb. severe",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 3.04365
        }
       ]
      },
@@ -3494,7 +3494,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "12d3496b7ea36c1f807bdcfc3699",
+      "key": "09fe359ca881300ac35142f6edb4",
       "group": "G12",
       "scenario": "fail front rotor 0 (tilt right) w90",
       "crashed": true
@@ -3514,8 +3514,8 @@
       "hingeReferred": true,
       "rated": true
      },
-     "minMoSHingeReferred": -0.874283,
-     "minMoSRated": -0.860314
+     "minMoSHingeReferred": -0.186904,
+     "minMoSRated": -0.0965602
     },
     "info": {
      "needsBiggerServo": {
@@ -3587,25 +3587,25 @@
     "inclExcluded": {
      "noCrash": {
       "n": 404,
-      "median": 1.77879,
-      "q99": 3.31445,
-      "q999": 28.3439,
-      "max": 44.7444,
-      "mean": 1.92438
+      "median": 1.77299,
+      "q99": 3.24836,
+      "q999": 3.9849,
+      "max": 4.04848,
+      "mean": 1.81466
      },
      "worst": {
-      "n": 44.7444,
-      "nStep": 7.48975,
-      "group": "S",
-      "scenario": "swirl on: G5 17 m/s",
-      "status": "mission-fail",
-      "envLabel": "calm",
+      "n": 4.04848,
+      "nStep": 4.05923,
+      "group": "G10",
+      "scenario": "turbulence severe from 0°",
+      "status": "invalid-model-domain",
+      "envLabel": "6.5 m/s from 0°, turb. severe",
       "faulted": false,
       "finished": true,
       "quadChutes": 0,
-      "maxAttitudeDeg": 19.3568
+      "maxAttitudeDeg": 33.5026
      },
-     "runsAboveN2": 1
+     "runsAboveN2": 0
     },
     "capacity": {
      "mos": -0.0592846,
@@ -4017,36 +4017,25 @@
      "inclExcluded": {
       "n": 468,
       "median": 0.994,
-      "q99": 1.79359,
-      "q999": 2.55204,
-      "max": 2.864,
-      "mean": 1.02168
+      "q99": 1.72637,
+      "q999": 2.18012,
+      "max": 2.196,
+      "mean": 1.01773
      },
-     "mosQ999InclExcluded": -0.193588,
+     "mosQ999InclExcluded": -0.0560161,
      "deciding": {
       "runs": 468,
-      "q999Nm": 2.55204,
-      "maxNm": 2.864,
-      "mosHingeReferred": -0.193588,
-      "mosRated": -0.103986,
-      "ratedNeededForHingeReferredNm": 4.25341,
-      "ratedNeededForRatedNm": 3.82807,
+      "q999Nm": 2.18012,
+      "maxNm": 2.196,
+      "mosHingeReferred": -0.0560161,
+      "mosRated": 0.048871,
+      "ratedNeededForHingeReferredNm": 3.63354,
+      "ratedNeededForRatedNm": 3.27018,
       "needsBiggerServo": {
        "hingeReferred": true,
-       "rated": true
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 2.864,
-        "staticNm": 2.864,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 4.24711
-       },
        {
         "peakNm": 2.196,
         "staticNm": 1.597,
@@ -4068,6 +4057,17 @@
         "faulted": true,
         "crashed": true,
         "maxLoadGStep": 2.16775
+       },
+       {
+        "peakNm": 1.846,
+        "staticNm": 1.547,
+        "group": "G10",
+        "scenario": "turbulence severe from 0°",
+        "status": "invalid-model-domain",
+        "envLabel": "6.5 m/s from 0°, turb. severe",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 3.19674
        }
       ]
      },
@@ -4124,7 +4124,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "0bf82977a8c1181598a1f9823981",
+      "key": "112e8548b6ccff1bb332660f5624",
       "group": "G12",
       "scenario": "fail front rotor 0 (tilt right) w90",
       "crashed": true
@@ -4171,36 +4171,25 @@
      "inclExcluded": {
       "n": 468,
       "median": 0.984,
-      "q99": 1.79523,
-      "q999": 2.74304,
-      "max": 3.437,
-      "mean": 0.99525
+      "q99": 1.76691,
+      "q999": 1.95053,
+      "max": 1.951,
+      "mean": 0.990015
      },
-     "mosQ999InclExcluded": -0.249737,
+     "mosQ999InclExcluded": 0.0550962,
      "deciding": {
       "runs": 468,
-      "q999Nm": 2.74304,
-      "maxNm": 3.437,
-      "mosHingeReferred": -0.249737,
-      "mosRated": -0.166374,
-      "ratedNeededForHingeReferredNm": 4.57173,
-      "ratedNeededForRatedNm": 4.11456,
+      "q999Nm": 1.95053,
+      "maxNm": 1.951,
+      "mosHingeReferred": 0.0550962,
+      "mosRated": 0.172329,
+      "ratedNeededForHingeReferredNm": 3.25089,
+      "ratedNeededForRatedNm": 2.9258,
       "needsBiggerServo": {
-       "hingeReferred": true,
-       "rated": true
+       "hingeReferred": false,
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 3.437,
-        "staticNm": 3.437,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 4.24711
-       },
        {
         "peakNm": 1.951,
         "staticNm": 1.178,
@@ -4222,6 +4211,17 @@
         "faulted": false,
         "crashed": true,
         "maxLoadGStep": 2.09049
+       },
+       {
+        "peakNm": 1.863,
+        "staticNm": 1.091,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 6 from 90°",
+        "status": "mission-fail",
+        "envLabel": "12 m/s from 90°, gust 6 m/s",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.10695
        }
       ]
      },
@@ -4278,7 +4278,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "13d872086293001cc245b5d0e5ae",
+      "key": "01c5735bbdf32a055b0931bb14bf",
       "group": "G10",
       "scenario": "turbulence severe from 90°",
       "crashed": false
@@ -4296,10 +4296,10 @@
     "deciding": {
      "needsBiggerServo": {
       "hingeReferred": true,
-      "rated": true
+      "rated": false
      },
-     "minMoSHingeReferred": -0.249737,
-     "minMoSRated": -0.166374
+     "minMoSHingeReferred": -0.0560161,
+     "minMoSRated": 0.048871
     },
     "info": {
      "needsBiggerServo": {
@@ -4375,7 +4375,7 @@
       "q99": 3.16958,
       "q999": 3.55016,
       "max": 3.5758,
-      "mean": 1.80389
+      "mean": 1.8039
      },
      "worst": {
       "n": 3.5758,
@@ -4799,47 +4799,25 @@
      "inclExcluded": {
       "n": 468,
       "median": 0.989,
-      "q99": 1.656,
-      "q999": 68.6635,
-      "max": 88.751,
-      "mean": 1.26209
+      "q99": 1.63925,
+      "q999": 1.95166,
+      "max": 1.968,
+      "mean": 0.978814
      },
-     "mosQ999InclExcluded": -0.970028,
+     "mosQ999InclExcluded": 0.0544897,
      "deciding": {
       "runs": 468,
-      "q999Nm": 68.6635,
-      "maxNm": 88.751,
-      "mosHingeReferred": -0.970028,
-      "mosRated": -0.966697,
-      "ratedNeededForHingeReferredNm": 114.439,
-      "ratedNeededForRatedNm": 102.995,
+      "q999Nm": 1.95166,
+      "maxNm": 1.968,
+      "mosHingeReferred": 0.0544897,
+      "mosRated": 0.171655,
+      "ratedNeededForHingeReferredNm": 3.25276,
+      "ratedNeededForRatedNm": 2.92748,
       "needsBiggerServo": {
-       "hingeReferred": true,
-       "rated": true
+       "hingeReferred": false,
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 88.751,
-        "staticNm": 88.751,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 92.4035
-       },
-       {
-        "peakNm": 45.737,
-        "staticNm": 45.737,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 60.6541
-       },
        {
         "peakNm": 1.968,
         "staticNm": 1.968,
@@ -4850,6 +4828,28 @@
         "faulted": true,
         "crashed": true,
         "maxLoadGStep": 2.27043
+       },
+       {
+        "peakNm": 1.933,
+        "staticNm": 1.121,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "status": "invalid-model-domain",
+        "envLabel": "6.5 m/s from 90°, turb. severe",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 3.06873
+       },
+       {
+        "peakNm": 1.656,
+        "staticNm": 1.192,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 0 from 180°",
+        "status": "mission-fail",
+        "envLabel": "12 m/s from 180°",
+        "faulted": false,
+        "crashed": true,
+        "maxLoadGStep": 1.84697
        }
       ]
      },
@@ -4906,7 +4906,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "01ab33b69e9e120c4e44941259dd",
+      "key": "002e57b5ea336e1aab6894004dc0",
       "group": "G12",
       "scenario": "fail back rotor 2 (lift right) w90",
       "crashed": true
@@ -4953,47 +4953,25 @@
      "inclExcluded": {
       "n": 468,
       "median": 0.9705,
-      "q99": 1.73466,
-      "q999": 67.9643,
-      "max": 88.043,
-      "mean": 1.25001
+      "q99": 1.734,
+      "q999": 1.76499,
+      "max": 1.779,
+      "mean": 0.969861
      },
-     "mosQ999InclExcluded": -0.969719,
+     "mosQ999InclExcluded": 0.166012,
      "deciding": {
       "runs": 468,
-      "q999Nm": 67.9643,
-      "maxNm": 88.043,
-      "mosHingeReferred": -0.969719,
-      "mosRated": -0.966355,
-      "ratedNeededForHingeReferredNm": 113.274,
-      "ratedNeededForRatedNm": 101.947,
+      "q999Nm": 1.76499,
+      "maxNm": 1.779,
+      "mosHingeReferred": 0.166012,
+      "mosRated": 0.295569,
+      "ratedNeededForHingeReferredNm": 2.94165,
+      "ratedNeededForRatedNm": 2.64749,
       "needsBiggerServo": {
-       "hingeReferred": true,
-       "rated": true
+       "hingeReferred": false,
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 88.043,
-        "staticNm": 88.042,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 92.4035
-       },
-       {
-        "peakNm": 45.048,
-        "staticNm": 45.048,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 60.6541
-       },
        {
         "peakNm": 1.779,
         "staticNm": 1.125,
@@ -5004,6 +4982,28 @@
         "faulted": false,
         "crashed": false,
         "maxLoadGStep": 2.54626
+       },
+       {
+        "peakNm": 1.749,
+        "staticNm": 1.014,
+        "group": "G8",
+        "scenario": "wind 12 m/s from 90°",
+        "status": "mission-fail",
+        "envLabel": "12 m/s from 90°",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.90279
+       },
+       {
+        "peakNm": 1.736,
+        "staticNm": 1.274,
+        "group": "G9",
+        "scenario": "hover 12 m/s + gust 6 from 90°",
+        "status": "mission-fail",
+        "envLabel": "12 m/s from 90°, gust 6 m/s",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 2.03215
        }
       ]
      },
@@ -5060,7 +5060,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "1bb423cb0c154419456150e09b7f",
+      "key": "02a951d38f49b613538948cdebc9",
       "group": "G8",
       "scenario": "wind 12 m/s from 45°",
       "crashed": false
@@ -5077,11 +5077,11 @@
    "servoVerdict": {
     "deciding": {
      "needsBiggerServo": {
-      "hingeReferred": true,
-      "rated": true
+      "hingeReferred": false,
+      "rated": false
      },
-     "minMoSHingeReferred": -0.970028,
-     "minMoSRated": -0.966697
+     "minMoSHingeReferred": 0.0544897,
+     "minMoSRated": 0.171655
     },
     "info": {
      "needsBiggerServo": {
@@ -5153,25 +5153,25 @@
     "inclExcluded": {
      "noCrash": {
       "n": 403,
-      "median": 1.72849,
-      "q99": 3.50957,
-      "q999": 334.04,
-      "max": 555.96,
-      "mean": 3.1966
+      "median": 1.72453,
+      "q99": 3.09694,
+      "q999": 3.84008,
+      "max": 3.91914,
+      "mean": 1.82041
      },
      "worst": {
-      "n": 555.96,
-      "nStep": 92.4035,
-      "group": "S",
-      "scenario": "swirl on: G5 22 m/s",
+      "n": 3.91914,
+      "nStep": 3.93385,
+      "group": "G10",
+      "scenario": "turbulence moderate from 90°",
       "status": "invalid-model-domain",
-      "envLabel": "calm",
+      "envLabel": "6.5 m/s from 90°, turb. moderate",
       "faulted": false,
       "finished": true,
       "quadChutes": 1,
-      "maxAttitudeDeg": 67.5086
+      "maxAttitudeDeg": 36.8267
      },
-     "runsAboveN2": 1
+     "runsAboveN2": 0
     },
     "capacity": {
      "mos": -0.000233075,
@@ -5563,48 +5563,26 @@
      "mosQ999NoCrash": 0.158873,
      "inclExcluded": {
       "n": 468,
-      "median": 0.987,
-      "q99": 1.73363,
-      "q999": 22.7395,
-      "max": 40.889,
-      "mean": 1.09219
+      "median": 0.9865,
+      "q99": 1.69587,
+      "q999": 1.8038,
+      "max": 1.808,
+      "mean": 1.00452
      },
-     "mosQ999InclExcluded": -0.909497,
+     "mosQ999InclExcluded": 0.140927,
      "deciding": {
       "runs": 468,
-      "q999Nm": 22.7395,
-      "maxNm": 40.889,
-      "mosHingeReferred": -0.909497,
-      "mosRated": -0.899441,
-      "ratedNeededForHingeReferredNm": 37.8992,
-      "ratedNeededForRatedNm": 34.1093,
+      "q999Nm": 1.8038,
+      "maxNm": 1.808,
+      "mosHingeReferred": 0.140927,
+      "mosRated": 0.267696,
+      "ratedNeededForHingeReferredNm": 3.00633,
+      "ratedNeededForRatedNm": 2.7057,
       "needsBiggerServo": {
-       "hingeReferred": true,
-       "rated": true
+       "hingeReferred": false,
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 40.889,
-        "staticNm": 40.889,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 61.6388
-       },
-       {
-        "peakNm": 2.025,
-        "staticNm": 2.012,
-        "group": "S",
-        "scenario": "swirl on: G5 17 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 6.24901
-       },
        {
         "peakNm": 1.808,
         "staticNm": 1.702,
@@ -5615,6 +5593,28 @@
         "faulted": false,
         "crashed": false,
         "maxLoadGStep": 2.44323
+       },
+       {
+        "peakNm": 1.799,
+        "staticNm": 1.799,
+        "group": "G12",
+        "scenario": "fail hover rotor 2 (lift right) w90",
+        "status": "mission-fail",
+        "envLabel": "6.5 m/s from 90°",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 1.74578
+       },
+       {
+        "peakNm": 1.741,
+        "staticNm": 1.025,
+        "group": "G12",
+        "scenario": "fail back rotor 1 (tilt left) calm",
+        "status": "invalid-model-domain",
+        "envLabel": "calm",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 1.87944
        }
       ]
      },
@@ -5671,7 +5671,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "06c9c98dc932df19f83366cb123c",
+      "key": "0b8746b05fdc011c637c25b75264",
       "group": "G8",
       "scenario": "wind 12 m/s from 180°",
       "crashed": false
@@ -5717,37 +5717,26 @@
      "mosQ999NoCrash": 0.000832568,
      "inclExcluded": {
       "n": 468,
-      "median": 0.983,
-      "q99": 1.83763,
-      "q999": 24.4755,
-      "max": 44.019,
-      "mean": 1.07317
+      "median": 0.9825,
+      "q99": 1.79759,
+      "q999": 2.04111,
+      "max": 2.17,
+      "mean": 0.979288
      },
-     "mosQ999InclExcluded": -0.915916,
+     "mosQ999InclExcluded": 0.0082759,
      "deciding": {
       "runs": 468,
-      "q999Nm": 24.4755,
-      "maxNm": 44.019,
-      "mosHingeReferred": -0.915916,
-      "mosRated": -0.906573,
-      "ratedNeededForHingeReferredNm": 40.7925,
-      "ratedNeededForRatedNm": 36.7133,
+      "q999Nm": 2.04111,
+      "maxNm": 2.17,
+      "mosHingeReferred": 0.0082759,
+      "mosRated": 0.120307,
+      "ratedNeededForHingeReferredNm": 3.40185,
+      "ratedNeededForRatedNm": 3.06166,
       "needsBiggerServo": {
-       "hingeReferred": true,
-       "rated": true
+       "hingeReferred": false,
+       "rated": false
       },
       "drivers": [
-       {
-        "peakNm": 44.019,
-        "staticNm": 44.019,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
-        "status": "mission-fail",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 61.6388
-       },
        {
         "peakNm": 2.17,
         "staticNm": 1.432,
@@ -5769,6 +5758,17 @@
         "faulted": false,
         "crashed": false,
         "maxLoadGStep": 1.68106
+       },
+       {
+        "peakNm": 1.88,
+        "staticNm": 1.283,
+        "group": "G10",
+        "scenario": "turbulence severe from 90°",
+        "status": "invalid-model-domain",
+        "envLabel": "6.5 m/s from 90°, turb. severe",
+        "faulted": false,
+        "crashed": false,
+        "maxLoadGStep": 3.27698
        }
       ]
      },
@@ -5825,7 +5825,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "14b9ca8eec0e6a02ace605f060cf",
+      "key": "105e25b84fd9b308b58c538a0fa3",
       "group": "G10",
       "scenario": "turbulence severe from 90°",
       "crashed": false
@@ -5842,11 +5842,11 @@
    "servoVerdict": {
     "deciding": {
      "needsBiggerServo": {
-      "hingeReferred": true,
-      "rated": true
+      "hingeReferred": false,
+      "rated": false
      },
-     "minMoSHingeReferred": -0.915916,
-     "minMoSRated": -0.906573
+     "minMoSHingeReferred": 0.0082759,
+     "minMoSRated": 0.120307
     },
     "info": {
      "needsBiggerServo": {
@@ -5922,7 +5922,7 @@
       "q99": 3.01611,
       "q999": 3.56893,
       "max": 3.61727,
-      "mean": 1.81755
+      "mean": 1.81754
      },
      "worst": {
       "n": 3.61727,
@@ -6445,7 +6445,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "1e5a23d8003446054281260c5271",
+      "key": "108ecad5191ca9126086c9a5fe67",
       "group": "G8",
       "scenario": "wind 10 m/s from 135°",
       "crashed": false
@@ -6599,7 +6599,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "0a5d70fba13113018a0ddf40148b",
+      "key": "1f64a17d5dafc416bccd2a379857",
       "group": "G12",
       "scenario": "fail front rotor 1 (tilt left) w90",
       "crashed": true
@@ -7132,7 +7132,7 @@
       "q99": 1.78829,
       "q999": 2.93452,
       "max": 3.423,
-      "mean": 0.979641
+      "mean": 0.979643
      },
      "mosQ999InclExcluded": -0.298692,
      "deciding": {
@@ -7236,7 +7236,7 @@
      "runsSaturated": 1,
      "runsOverload": 1,
      "worst": {
-      "key": "1edf35afe8a6331308b23f108e1e",
+      "key": "075eb64885c36908fdf509b6bd6b",
       "group": "G12",
       "scenario": "fail front rotor 0 (tilt right) w90",
       "crashed": true
@@ -7282,11 +7282,11 @@
      "mosQ999NoCrash": 0.0241231,
      "inclExcluded": {
       "n": 468,
-      "median": 0.9655,
+      "median": 0.965,
       "q99": 1.86399,
       "q999": 2.00672,
       "max": 2.031,
-      "mean": 0.97569
+      "mean": 0.975671
      },
      "mosQ999InclExcluded": 0.0255562,
      "deciding": {
@@ -7390,7 +7390,7 @@
      "runsSaturated": 0,
      "runsOverload": 0,
      "worst": {
-      "key": "0af550b7f6e9660d712a96711f30",
+      "key": "187734407717a813865a435d219f",
       "group": "G9",
       "scenario": "hover 12 m/s + gust 6 from 180°",
       "crashed": false
@@ -7487,7 +7487,7 @@
       "q99": 3.08616,
       "q999": 3.94012,
       "max": 3.95095,
-      "mean": 1.82618
+      "mean": 1.82621
      },
      "worst": {
       "n": 3.95095,
@@ -7905,37 +7905,26 @@
      "mosQ999NoCrash": 0.484279,
      "inclExcluded": {
       "n": 468,
-      "median": 1.9935,
-      "q99": 3.35527,
-      "q999": 264.806,
-      "max": 490.597,
-      "mean": 2.98578
+      "median": 1.9915,
+      "q99": 2.80745,
+      "q999": 5.62828,
+      "max": 7.104,
+      "mean": 1.9316
      },
-     "mosQ999InclExcluded": -0.984457,
+     "mosQ999InclExcluded": -0.268693,
      "deciding": {
       "runs": 468,
-      "q999Nm": 264.806,
-      "maxNm": 490.597,
-      "mosHingeReferred": -0.984457,
-      "mosRated": -0.982729,
-      "ratedNeededForHingeReferredNm": 441.343,
-      "ratedNeededForRatedNm": 397.209,
+      "q999Nm": 5.62828,
+      "maxNm": 7.104,
+      "mosHingeReferred": -0.268693,
+      "mosRated": -0.187437,
+      "ratedNeededForHingeReferredNm": 9.38047,
+      "ratedNeededForRatedNm": 8.44242,
       "needsBiggerServo": {
        "hingeReferred": true,
        "rated": true
       },
       "drivers": [
-       {
-        "peakNm": 490.597,
-        "staticNm": 490.597,
-        "group": "S",
-        "scenario": "swirl on: G5 15 m/s",
-        "status": "invalid-model-domain",
-        "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 579.827
-       },
        {
         "peakNm": 7.104,
         "staticNm": 7.104,
@@ -7948,15 +7937,26 @@
         "maxLoadGStep": 1.84422
        },
        {
-        "peakNm": 6.85,
-        "staticNm": 6.85,
-        "group": "S",
-        "scenario": "swirl on: G5 22 m/s",
+        "peakNm": 3.944,
+        "staticNm": 3.944,
+        "group": "G12",
+        "scenario": "fail back rotor 2 (lift right) calm",
+        "status": "mission-fail",
+        "envLabel": "calm",
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 1.39999
+       },
+       {
+        "peakNm": 3.636,
+        "staticNm": 3.636,
+        "group": "G12",
+        "scenario": "fail cruise rotor 2 (lift right) calm",
         "status": "invalid-model-domain",
         "envLabel": "calm",
-        "faulted": false,
-        "crashed": false,
-        "maxLoadGStep": 43.4025
+        "faulted": true,
+        "crashed": true,
+        "maxLoadGStep": 1.37348
        }
       ]
      },
@@ -8013,7 +8013,7 @@
      "runsSaturated": 1,
      "runsOverload": 1,
      "worst": {
-      "key": "1608ef3b7e1fda09858eac08ce63",
+      "key": "13c5f6b89aa8e709cc7ab3457a58",
       "group": "G14",
       "scenario": "tilt-jam jam back +0.5 s tilt (servo 4 tilt-tilt)",
       "crashed": true
@@ -8033,8 +8033,8 @@
       "hingeReferred": true,
       "rated": true
      },
-     "minMoSHingeReferred": -0.984457,
-     "minMoSRated": -0.982729
+     "minMoSHingeReferred": -0.268693,
+     "minMoSRated": -0.187437
     },
     "info": {
      "needsBiggerServo": {
@@ -8106,25 +8106,25 @@
     "inclExcluded": {
      "noCrash": {
       "n": 396,
-      "median": 1.59474,
-      "q99": 3.53298,
-      "q999": 8.55915,
-      "max": 11.0814,
-      "mean": 1.78496
+      "median": 1.59381,
+      "q99": 3.25565,
+      "q999": 3.85092,
+      "max": 3.93314,
+      "mean": 1.75293
      },
      "worst": {
-      "n": 11.0814,
-      "nStep": 579.827,
-      "group": "S",
-      "scenario": "swirl on: G5 15 m/s",
+      "n": 3.93314,
+      "nStep": 3.93321,
+      "group": "G10",
+      "scenario": "turbulence moderate from 90°",
       "status": "invalid-model-domain",
-      "envLabel": "calm",
+      "envLabel": "6.5 m/s from 90°, turb. moderate",
       "faulted": false,
       "finished": true,
       "quadChutes": 1,
-      "maxAttitudeDeg": 66.7728
+      "maxAttitudeDeg": 41.7711
      },
-     "runsAboveN2": 2
+     "runsAboveN2": 0
     },
     "capacity": {
      "mos": -0.000456874,
@@ -8424,59 +8424,43 @@
   },
   "ref": {
    "runs": 4,
-   "servoPeaksAboveStall": 8,
-   "byScenario": {
-    "swirl on": 8
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "wingtip-tilt": {
    "runs": 4,
-   "servoPeaksAboveStall": 8,
-   "byScenario": {
-    "swirl on": 8
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "wide-booms": {
    "runs": 3,
-   "servoPeaksAboveStall": 4,
-   "byScenario": {
-    "swirl on": 4
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "long-front-arm": {
    "runs": 3,
-   "servoPeaksAboveStall": 4,
-   "byScenario": {
-    "swirl on": 4
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "short-pods": {
    "runs": 3,
-   "servoPeaksAboveStall": 2,
-   "byScenario": {
-    "swirl on": 2
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "underslung-lift": {
    "runs": 3,
-   "servoPeaksAboveStall": 1,
-   "byScenario": {
-    "swirl on": 1
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "canted-lift": {
    "runs": 3,
-   "servoPeaksAboveStall": 4,
-   "byScenario": {
-    "swirl on": 4
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "low-boom": {
    "runs": 3,
-   "servoPeaksAboveStall": 2,
-   "byScenario": {
-    "swirl on": 2
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "tailboom-bars": {
    "runs": 3,
@@ -8485,10 +8469,8 @@
   },
   "collective-shaft": {
    "runs": 3,
-   "servoPeaksAboveStall": 2,
-   "byScenario": {
-    "swirl on": 2
-   }
+   "servoPeaksAboveStall": 0,
+   "byScenario": {}
   },
   "swap-pusher": {
    "runs": 24,

@@ -1,0 +1,60 @@
+diff --git a/src/analysis/campaign.js b/src/analysis/campaign.js
+--- a/src/analysis/campaign.js
++++ b/src/analysis/campaign.js
+@@ -46,7 +46,7 @@ import { evaluatePreset, MISSION_SENSORS } from './tradestudy.js';
+ import { checkRequirements } from './requirements.js';
+ import { makePlan, latinHypercube, drawValues, applyValues, REGISTRY as UNC_REGISTRY, commitRotorFactors, evaluateModel } from './uncertainty.js';
+ import { designAuthority } from './authority.js';
+-import { PLACEMENT_BASE, PLACEMENT_IDS, PLACEMENT_SENSITIVITY_IDS, PLACEMENTS, splitPresetId } from '../vehicle/placements.js';
++import { PLACEMENT_BASE, PLACEMENT_IDS, PLACEMENT_SENSITIVITY_IDS, PLACEMENT_COMPOSITE_IDS, PLACEMENTS, splitPresetId } from '../vehicle/placements.js';
+ 
+ // ------------------------------------------------------------------------------------------------ constants
+ /** Bump when the run executors / metric extraction change (part of every cache key, with the simulator source hash). */
+@@ -55,7 +55,7 @@ export const DESIGNS = Object.freeze(['tilt-2p2', 'quadplane', 'tailsitter-quad'
+ export const DESIGN_SHORT = Object.freeze({
+   'tilt-2p2': 'tilt-2p2', quadplane: 'quadplane', 'tailsitter-quad': 'tailsitter',
+   // placement study (E12): 'tilt-2p2@<id>' → '<id>' (only indexed, never iterated)
+-  ...Object.fromEntries([...PLACEMENT_IDS, ...PLACEMENT_SENSITIVITY_IDS].map((id) => [`${PLACEMENT_BASE}@${id}`, id])),
++  ...Object.fromEntries([...PLACEMENT_IDS, ...PLACEMENT_SENSITIVITY_IDS, ...PLACEMENT_COMPOSITE_IDS].map((id) => [`${PLACEMENT_BASE}@${id}`, id])),
+ });
+ export const DEFAULT_SEEDS = Object.freeze([0, 5, 9]);
+ /**
+diff --git a/src/vehicle/placements.js b/src/vehicle/placements.js
+--- a/src/vehicle/placements.js
++++ b/src/vehicle/placements.js
+@@ -212,6 +212,16 @@ const DEFS = [
+       p.rotors.lift.cant = 15 * DEG; p.rotors.tilt.cant = 6 * DEG;
+     } },
+ 
++  // ---- EXPLORATORY composites (PLAN.md §4.6; scratch copy only, never scored)
++  { id: 'cx-swap-under', name: 'Composite: swap-pusher + under-slung front lift', criterion: 'P+M', kind: 'composite', tailRule: true,
++    summary: 'swap-pusher with its fixed lift pair (front, x 0.42 m) hung inverted under the boom (hub z +0.10 m).', why: 'Section 4.6 composite (exploratory).',
++    hooks: { harnessKg: -0.042, harnessX: 0.44, tubeKg: -0.070, tubeX: TUBE_X },
++    deltas: (p) => { swap(0.42, -0.62, 0.08, { gearXRear: SWAP_PUSHER_GEAR_X_REAR })(p); p.rotors.lift.z = 0.10; p.rotors.lift.pusher = true; } },
++  { id: 'cx-short-under', name: 'Composite: short-pods + under-slung rear lift', criterion: 'P+M', kind: 'composite',
++    summary: 'short-pods (x 0.59 m, 18x11) with the rear lift rotors hung inverted under the boom.', why: 'Section 4.6 composite (exploratory).',
++    hooks: { harnessKg: -0.025, harnessX: 0.39, tubeKg: -0.012, tubeX: TUBE_X },
++    deltas: (p, ctx) => { p.rotors.tilt.x = 0.59; prop18(p, ctx); p.rotors.lift.z = 0.10; p.rotors.lift.pusher = true; } },
++
+   // ---- sensitivities (trim-only unless the plan flies them)
+   { id: 'ref-asbuilt', of: 'ref', name: 'Reference as built (tilt.min −20°)', criterion: '—', kind: 'sensitivity',
+     summary: 'The unclipped reference: tilt servo range −20°…100° (strike at −16°, contact at −18.75°).',
+@@ -266,6 +276,8 @@ const FROZEN = {
+   'swap-pusher':       { batteryX: 0.2105, rcgFallback: true, payloadX: -0.025, tail: { area: 0.1108, span: 0.842, finArea: 0.0629 }, tiltMin: -10, tiltMax: 100 },
+   'tailboom-bars':     { batteryX: -0.2022, tail: { area: 0.1108, span: 0.842, finArea: 0.0629 }, tiltMin: -15, tiltMax: 100 },
+   'collective-shaft':  { batteryX: -0.2692, tiltMin: -15, tiltMax: 100 },
++  'cx-swap-under':     { batteryX: 0.2105, rcgFallback: true, payloadX: -0.025, tail: { area: 0.1108, span: 0.842, finArea: 0.0629 }, tiltMin: -10, tiltMax: 100 },
++  'cx-short-under':    { batteryX: -0.1462, payloadX: 0.085, tiltMin: -14, tiltMax: 100 },
+   'ref-asbuilt':       { batteryX: -0.1859 },
+   'outer-wing-tilt':   { batteryX: -0.2017, tiltMin: -15, tiltMax: 100 },
+   'wide-booms-cs110':  { batteryX: -0.187, tiltMin: -15, tiltMax: 100 },
+@@ -316,7 +328,8 @@ for (const d of DEFS) {
+ Object.freeze(PLACEMENTS);
+ 
+ export const PLACEMENT_IDS = Object.freeze(DEFS.filter((d) => d.kind === 'primary').map((d) => d.id));
+-export const PLACEMENT_SENSITIVITY_IDS = Object.freeze(DEFS.filter((d) => d.kind !== 'primary').map((d) => d.id));
++export const PLACEMENT_SENSITIVITY_IDS = Object.freeze(DEFS.filter((d) => d.kind === 'sensitivity').map((d) => d.id));
++export const PLACEMENT_COMPOSITE_IDS = Object.freeze(DEFS.filter((d) => d.kind === 'composite').map((d) => d.id));
+ 
+ /** 'tilt-2p2@wingtip-tilt' → { base: 'tilt-2p2', placement: 'wingtip-tilt' }; 'osprey' → { base: 'osprey', placement: null }. */
+ export function splitPresetId(id) {

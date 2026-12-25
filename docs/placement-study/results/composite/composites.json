@@ -1,0 +1,170 @@
+{
+ "schema": "placement-composites-1",
+ "label": "EXPLORATORY (PLAN §4.6, D5 item 4): not pre-registered and never scored; the composites appear in no verdict file and no scorecard",
+ "base": "tilt-2p2",
+ "registry": {
+  "patch": "registry.patch",
+  "files": [
+   "src/analysis/campaign.js",
+   "src/vehicle/placements.js"
+  ],
+  "note": "applied only to a temporary copy of src/, scripts/ and package.json (scripts/placement-performance/lib.mjs compositeTree); src/vehicle/placements.js in the repository never holds the composites",
+  "adds": [
+   "two DEFS entries of kind \"composite\" with their hooks and deltas",
+   "two FROZEN entries",
+   "PLACEMENT_COMPOSITE_IDS (and PLACEMENT_SENSITIVITY_IDS filtered to kind \"sensitivity\")",
+   "the composite ids in DESIGN_SHORT"
+  ]
+ },
+ "composites": [
+  {
+   "id": "cx-swap-under",
+   "design": "tilt-2p2@cx-swap-under",
+   "name": "Composite: swap-pusher + under-slung front lift",
+   "atoms": [
+    "swap-pusher",
+    "underslung-lift"
+   ],
+   "reading": "compatible under every reading",
+   "criterion": "P+M",
+   "tailRule": true,
+   "summary": "swap-pusher with its fixed lift pair (front, x 0.42 m) hung inverted under the boom (hub z +0.10 m).",
+   "deltas": "swap-pusher deltas swap(0.42, -0.62, 0.08, { gearXRear: SWAP_PUSHER_GEAR_X_REAR }), then the underslung-lift deltas on the moved lift pair: rotors.lift.z = 0.10, rotors.lift.pusher = true",
+   "hooks": {
+    "harnessKg": -0.042,
+    "harnessX": 0.44,
+    "tubeKg": -0.07,
+    "tubeX": "TUBE_X"
+   },
+   "hooksRule": "the atoms' E11 hooks summed (underslung-lift has none)",
+   "frozen": {
+    "batteryX": 0.2105,
+    "rcgFallback": true,
+    "payloadX": -0.025,
+    "tail": {
+     "area": 0.1108,
+     "span": 0.842,
+     "finArea": 0.0629
+    },
+    "tiltMin": -10,
+    "tiltMax": 100
+   },
+   "frozenRule": "the parent atoms' solvePlacementRules results (those of swap-pusher; underslung-lift keeps the reference values), reproduced"
+  },
+  {
+   "id": "cx-short-under",
+   "design": "tilt-2p2@cx-short-under",
+   "name": "Composite: short-pods + under-slung rear lift",
+   "atoms": [
+    "short-pods",
+    "underslung-lift"
+   ],
+   "reading": "literal reading only (short-pods qualifies on the literal reading of §4.6)",
+   "criterion": "P+M",
+   "tailRule": false,
+   "summary": "short-pods (x 0.59 m, 18x11) with the rear lift rotors hung inverted under the boom.",
+   "deltas": "short-pods deltas (rotors.tilt.x = 0.59, the 18x11 front prop), then the underslung-lift deltas: rotors.lift.z = 0.10, rotors.lift.pusher = true",
+   "hooks": {
+    "harnessKg": -0.025,
+    "harnessX": 0.39,
+    "tubeKg": -0.012,
+    "tubeX": "TUBE_X"
+   },
+   "hooksRule": "the atoms' E11 hooks summed (underslung-lift has none)",
+   "frozen": {
+    "batteryX": -0.1462,
+    "payloadX": 0.085,
+    "tiltMin": -14,
+    "tiltMax": 100
+   },
+   "frozenRule": "the parent atoms' solvePlacementRules results (those of short-pods; underslung-lift keeps the reference values), reproduced"
+  }
+ ],
+ "incompatible": [
+  {
+   "atoms": [
+    "swap-pusher",
+    "short-pods"
+   ],
+   "why": "both redefine the front rotor station: the swap puts the lift pair where the short pods would put the tilt pods"
+  }
+ ],
+ "flights": {
+  "designs": [
+   "tilt-2p2@ref",
+   "tilt-2p2@cx-swap-under",
+   "tilt-2p2@cx-short-under"
+  ],
+  "seeds": [
+   1,
+   6,
+   11
+  ],
+  "groups": [
+   "P0",
+   "G5",
+   "G6",
+   "G8",
+   "G9",
+   "G12",
+   "G14"
+  ],
+  "g6": "the 45-min reference plan once per design and seed",
+  "g5": "flown at 15 / 17 / 20 / 22 m/s plus the trim speed sweep",
+  "cacheTag": "cx-explore-1",
+  "p0Tag": "placement-1-90d13ef4c686-10d0fb22",
+  "swirl": "off (base model); the E10 fix (PLAN D5 item 1) cannot reach these runs",
+  "workers": 3,
+  "workersRequested": 2,
+  "processNote": "the flights used 3 worker processes, where the lead had asked for 2; no effect on results (PLAN D5 item 4)",
+  "passes": [
+   "P0 trims: scripts/placement-campaign.js --groups P0 in the composite tree",
+   "flights",
+   "the 3 G5 trim-sweep cells, computed afterwards as trims (the first driver kept flown runs only)"
+  ],
+  "driver": "scripts/placement-performance/composite-fly.mjs",
+  "records": {
+   "file": "results.jsonl",
+   "lines": 1371,
+   "byGroupMethod": {
+    "P0 trim": 9,
+    "G5 trim": 3,
+    "G5 flown": 36,
+    "G8 flown": 279,
+    "G9 flown": 468,
+    "G12 flown": 432,
+    "G14 flown": 135,
+    "G6 flown": 9
+   },
+   "byDesign": {
+    "ref": 457,
+    "cx-swap-under": 457,
+    "cx-short-under": 457
+   }
+  }
+ },
+ "uncertainty": {
+  "file": "uncertainty.json",
+  "designs": [
+   "tilt-2p2@ref",
+   "tilt-2p2@cx-swap-under",
+   "tilt-2p2@cx-short-under"
+  ],
+  "draws": 512,
+  "seed": 26,
+  "dims": 50,
+  "dimsByScope": {
+   "shared": 21,
+   "component": 13,
+   "design": 12,
+   "placement": 4
+  },
+  "scope": "placement",
+  "level": 0.9,
+  "note": "the repository --uncertainty-run in the composite tree; a separate Latin hypercube from the decision run, so its intervals pair the composites with this run's reference only"
+ },
+ "summary": {
+  "file": "summary.json",
+  "generator": "scripts/placement-performance/composite-analyse.mjs (--check reproduces it from results.jsonl and uncertainty.json)"
+ }
+}

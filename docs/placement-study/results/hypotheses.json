@@ -1,11 +1,11 @@
 {
  "schema": "placement-hypotheses-1",
- "generated": "2026-12-25T05:12:38.934Z",
- "rule": "confirmed = class (or value) on the stated side and the stated size bound met on the measured value (D4 item 8); refuted = either fails; inconclusive = a deciding row not established or not flown",
+ "generated": "2026-12-25T06:20:06.528Z",
+ "rule": "confirmed = class (or value) on the stated side and the stated size bound met on the measured value (D4 item 8); refuted = either fails; inconclusive = a deciding row not established or not flown; a two-sided item is confirmed by any decided class when every deciding row is decided, and SW-5 (a deciding row not established) is counted inconclusive (PLAN D5 item 3)",
  "counts": {
-  "confirmed": 43,
+  "confirmed": 42,
   "refuted": 11,
-  "inconclusive": 2
+  "inconclusive": 3
  },
  "missingFromTool": [],
  "items": [
@@ -17,12 +17,13 @@
    "evidence": [
     "whkm +2.92 % [+0.05, +9.51] % → small worse",
     "mission +3.37 % [+0.74, +9.51] % → worse",
-    "E10 trim: Δ cruise +2.92 % → +0.86 % with swirl in both (shrink 2.06 pt)"
+    "E10 trim: Δ cruise +2.92 % → +0.86 % with swirl in both (shrink 2.06 pt)",
+    "E10 flown (G5, seeds 0 / 5 / 9): Δ cruise 15 m/s +6.29 → +3.85 %, 17 m/s +2.91 → +0.85 %, 22 m/s +1.96 → +0.87 % (shrink 2.44 / 2.06 / 1.09 pt)"
    ],
    "sizeCheck": "met: both classes on the stated side (+2.92 % small worse, +3.37 % worse; screening +2.6 / +3.1 %)",
    "outcome": "confirmed",
    "toolOutcome": "confirmed",
-   "note": "The aero claim holds at trim level only (2.06 pt ≥ 1.5 pt, conditional on the E10 swirl model). The flown swirl-on runs are non-physical (load spikes up to 3947 g, §1.5 of performance.md; the cause is under investigation by the lead), so there is no flown check of the aero claim."
+   "note": "The aero claim holds at trim level (2.06 pt ≥ 1.5 pt) and flown at the 17 m/s cruise point (2.06 pt; 2.44 pt at 15 m/s, 1.09 pt at 22 m/s), conditional on the E10 swirl model (PLAN §7.1). The flown check comes from the swirl-on cells re-flown after the E10 implementation fix (PLAN D5 item 1, results/swirl-fix.md); as first flown they were non-physical, and no flown check existed."
   },
   {
    "id": "WT-2",
@@ -600,10 +601,10 @@
     "G8 calm: back-transition altitude loss: worse (0.586 vs 0.319 (46 % worse; spreads [0.477, 0.726] vs [0.224, 0.475] disjoint))",
     "G8 6.5 m/s: back-transition altitude loss: not established (model domain) (0.288 vs 0.259 (10 % worse; spreads [0.004, 0.741] vs [0.000, 0.709] overlap))"
    ],
-   "sizeCheck": "two-sided: decided rows are consistent; one row undecided",
-   "outcome": "confirmed",
+   "sizeCheck": "two-sided: findings reported",
+   "outcome": "inconclusive",
    "toolOutcome": "inconclusive",
-   "note": "The tool marks SW-5 \"inconclusive\" because it reads only the 6.5 m/s row, which is not established. The calm row is decided (\"worse\", 0.586 vs 0.319 m) and the envelope is a tie. A two-sided hypothesis has no direction that these could refute, so it is marked confirmed, and the calm \"worse\" is reported as a finding (performance.md §3)."
+   "note": "SW-5 predicts no direction, so no class can confirm or refute it: it is reported as \"two-sided: findings reported\" and counted inconclusive in the tallies, as the verdict tool counts it (PLAN D5 item 3, post-hoc). Findings: the calm back-transition altitude loss is decided \"worse\" (0.586 vs 0.319 m; performance.md §3, attributed to back-tilt on the rear pair by the clip-0 sensitivity, §5.4); the G8 envelope is a tie; the 6.5 m/s row is not established (model domain)."
   },
   {
    "id": "SW-6",
@@ -789,9 +790,9 @@
     "CL1": "confirmed → refuted"
    },
    "countsIfAdopted": {
-    "confirmed": 42,
+    "confirmed": 41,
     "refuted": 12,
-    "inconclusive": 2
+    "inconclusive": 3
    }
   }
  ]

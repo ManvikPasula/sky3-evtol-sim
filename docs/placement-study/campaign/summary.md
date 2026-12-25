@@ -1,8 +1,10 @@
-# Placement campaign — tilt-2p2 motor placement (placement-1-9808d15b1863-10d0fb22)
+# Placement campaign — tilt-2p2 motor placement (placement-1-242c3ad855c7-10d0fb22)
 
 Designs: ref, wingtip-tilt, wide-booms, long-front-arm, short-pods, underslung-lift, canted-lift, low-boom, swap-pusher, tailboom-bars, collective-shaft (reference ref). Seeds: CRN 0/5/9 (G8 0/5/9, G9 0/5, G7 / G12 0/5). Cuts: none.
 
 Rules (PLAN §4.4): energy class tie if |Δ| < 1 % or the 90 % paired interval includes 0; small 1–3 %; better / worse > 3 %; inconclusive when the flown and the uncertainty-nominal Δ disagree in sign or by > 1 pt; rates: disjoint 95 % Wilson intervals; continuous: > 25 % and disjoint spreads; envelopes: decideEnvelope. No aggregate winner.
+
+Records (5849 unique runs): 5806 (5380 flown, 426 trim) carried over to placement-1-242c3ad855c7-10d0fb22 (5806 from placement-1-9808d15b1863-10d0fb22; PLAN D5 item 1: swirl-off records, which the fixed code reproduces bit for bit — results/swirl-fix.md), 43 (32 flown, 11 trim) E10 swirl-on runs re-flown under this tag (never carried), 0 (0 flown, 0 trim) other runs newly flown under this tag. No swirl-on run is carried. Carried lines in results.jsonl keep their provenance (carriedFromTag, carriedFromKey, carriedBy) and the wall time of the run that produced them.
 
 ## Scorecard (primary metrics, each variant vs ref)
 
@@ -234,14 +236,14 @@ F7 link sensitivity: the as-built reference flies the updated campaign's tilt ra
 |---|---|---|---|---|---|
 | ref | — | -1.83 | 0.00 | 0.00 | 15: 0.00 → 0.00; 17: 0.00 → 0.00; 22: 0.00 → 0.00 |
 | wingtip-tilt | — | -3.79 | 2.92 | 0.86 | 15: 6.29 → 3.85; 17: 2.91 → 0.85; 22: 1.96 → 0.87 |
-| wide-booms | — | -2.09 | 0.10 | -0.16 | 15: 0.51 → 0.28; 17: 0.11 → -0.16; 22: -0.20 → -0.33 |
+| wide-booms | — | -2.09 | 0.10 | -0.16 | 15: 0.51 → 0.29; 17: 0.11 → -0.16; 22: -0.20 → -0.33 |
 | long-front-arm | — | -1.82 | 0.28 | 0.29 | 15: 0.82 → 0.80; 17: 0.29 → 0.28; 22: 0.15 → 0.14 |
-| short-pods | — | -1.39 | 1.48 | 1.93 | 15: 0.15 → 0.66; 17: 1.46 → 1.92; 22: 3.33 → 3.83 |
+| short-pods | — | -1.39 | 1.48 | 1.93 | 15: 0.15 → 0.65; 17: 1.46 → 1.92; 22: 3.33 → 3.83 |
 | underslung-lift | — | -1.83 | 0.04 | 0.04 | 15: -0.05 → -0.05; 17: 0.03 → 0.03; 22: 0.03 → 0.03 |
 | canted-lift | — | -1.83 | 0.00 | 0.00 | 15: -0.02 → -0.02; 17: -0.00 → -0.00; 22: 0.00 → 0.00 |
 | low-boom | — | -1.87 | 1.70 | 1.66 | 15: 2.40 → 2.37; 17: 1.70 → 1.66; 22: 1.73 → 1.69 |
-| tailboom-bars | — | -1.83 | 0.10 | 0.10 | 15: 0.10 → 0.09; 17: 0.11 → 0.10; 22: 0.11 → 0.11 |
-| collective-shaft | — | -1.95 | 4.31 | 4.18 | 15: 5.92 → 5.87; 17: 4.32 → 4.20; 22: 4.88 → 4.77 |
+| tailboom-bars | — | -1.83 | 0.10 | 0.10 | 15: 0.10 → 0.08; 17: 0.11 → 0.10; 22: 0.11 → 0.11 |
+| collective-shaft | — | -1.93 | 4.31 | 4.20 | 15: 5.92 → 5.88; 17: 4.32 → 4.22; 22: 4.88 → 4.79 |
 | outer-wing-tilt | wingtip-tilt | -1.61 | 2.67 | 2.90 | trim only |
 
 Swirl is a model-form sensitivity (aero.slipstreamSwirl, E10), not in the primary runs or the uncertainty study. The pusher design (swap-pusher) is excluded: its rotors sit behind the wing. Cross-check with the Weissinger estimate and the literature in the report.

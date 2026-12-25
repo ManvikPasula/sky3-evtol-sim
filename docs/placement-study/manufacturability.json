@@ -1,30 +1,29 @@
 {
  "label": "PRELIMINARY SIZING, NOT STRUCTURAL SUBSTANTIATION (audit F27)",
  "version": "e11-3",
- "generated": "2026-12-25T01:51:37.398Z",
+ "generated": "2026-12-25T06:13:34.716Z",
  "provenance": {
   "schema": "sky3-provenance/1",
-  "generated": "2026-12-25T01:51:37.330Z",
-  "gitCommit": "a1b1036751d0d6e3e9f023dc8aafce9a485d941b",
+  "generated": "2026-12-25T06:13:34.687Z",
+  "gitCommit": "e5b951d7b96c9119ab221c5b291cc44700800867",
   "gitDirty": true,
   "gitDirtyFiles": [
-   "scripts/campaign-report.js",
-   "scripts/placement-flown-loads.js",
    "scripts/structures.js",
    "src/analysis/campaign.js",
-   "src/analysis/structures.js"
+   "src/physics/model.js",
+   "src/physics/rotor.js"
   ],
-  "codeHash": "64f537b634473bdbcf79d3ca98b21ee31bfdfeaf77d543bc95aa707e4f950db6",
+  "codeHash": "e607638daf5a5f9915cd141aa2a9e3b841f211fa4a385acebdb8bb84d7c24574",
   "codeEntries": [
    "scripts/structures.js"
   ],
   "codeFiles": {
    "scripts/campaign-report.js": "b355cd66291dceac",
    "scripts/placement-flown-loads.js": "8f16baa00175b20a",
-   "scripts/structures.js": "43d56d963ba9e654",
+   "scripts/structures.js": "7374de92b08d1ac6",
    "scripts/validate.js": "730ef4114df15a0e",
    "src/analysis/authority.js": "4ae08231742b20f1",
-   "src/analysis/campaign.js": "77c063206cf7fbde",
+   "src/analysis/campaign.js": "8f4097460ec40167",
    "src/analysis/liftingline.js": "73e2a003f18c9d0a",
    "src/analysis/performance.js": "9ab6fb24c387e166",
    "src/analysis/requirements.js": "dd1c3b1c94a2cc2f",
@@ -48,10 +47,10 @@
    "src/physics/aero.js": "aeabd8fe1f5715b9",
    "src/physics/battery.js": "b8fcadf8bf4a2c89",
    "src/physics/ground.js": "27b991669877a4ba",
-   "src/physics/model.js": "4ecdd5ddb99f64cf",
+   "src/physics/model.js": "8bee408b1cb5ac5e",
    "src/physics/motor.js": "af196edba3a66ec3",
    "src/physics/propulsion.js": "e34a67e03cc21a2e",
-   "src/physics/rotor.js": "2d2a131eb495650a",
+   "src/physics/rotor.js": "0f33efd743addaab",
    "src/sim/faults.js": "fefa58211d2a588e",
    "src/sim/mission.js": "a2807d243db92666",
    "src/sim/simulator.js": "7e4c8365ee7275ea",
@@ -1910,8 +1909,6 @@
      "long-front-arm",
      "short-pods",
      "underslung-lift",
-     "canted-lift",
-     "low-boom",
      "swap-pusher",
      "tailboom-bars",
      "collective-shaft"
@@ -1922,9 +1919,6 @@
      "wide-booms",
      "long-front-arm",
      "short-pods",
-     "underslung-lift",
-     "canted-lift",
-     "low-boom",
      "tailboom-bars",
      "collective-shaft"
     ]
@@ -1966,31 +1960,24 @@
    "collective-shaft": 9.39627
   },
   "ratedNeededDecidingNm": {
-   "ref": 1096.79,
-   "wingtip-tilt": 3479.59,
-   "wide-booms": 56.4828,
-   "long-front-arm": 633.974,
-   "short-pods": 27.2835,
-   "underslung-lift": 4.57173,
-   "canted-lift": 114.439,
-   "low-boom": 40.7925,
+   "ref": 4.25637,
+   "wingtip-tilt": 6.48247,
+   "wide-booms": 4.45254,
+   "long-front-arm": 4.07817,
+   "short-pods": 4.21845,
+   "underslung-lift": 3.63354,
+   "canted-lift": 3.25276,
+   "low-boom": 3.40185,
    "swap-pusher": 3.67308,
    "tailboom-bars": 4.89086,
-   "collective-shaft": 441.343
+   "collective-shaft": 9.38047
   },
-  "decidingClass": {
-   "ref": "far",
-   "wingtip-tilt": "far",
-   "wide-booms": "far",
-   "long-front-arm": "far",
-   "short-pods": "far",
-   "underslung-lift": "near",
-   "canted-lift": "far",
-   "low-boom": "far",
-   "swap-pusher": "same",
-   "tailboom-bars": "same",
-   "collective-shaft": "far"
+  "fittedRatedNm": {
+   "pod": 3.43,
+   "shared": 6.86
   },
+  "basesAgree": true,
+  "basisRule": "deciding = all flown runs (PLAN §5.1 LC6, D4 item 11), as registered (D5 item 2); E10-fixed campaign (D5 item 1)",
   "tiltStopRequired": [
    "ref",
    "wingtip-tilt",

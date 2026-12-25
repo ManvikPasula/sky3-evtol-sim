@@ -2584,7 +2584,10 @@ export function renderSummaryMd(sum) {
   return out.join('\n');
 }
 
-/** results.jsonl line of one run. */
+/**
+ * results.jsonl line of one run. A result carried over from an earlier cache tag (PLAN D5 item 1, scripts/placement-carry-over.js)
+ * keeps its provenance ({ carriedFromTag, carriedFromKey, carriedBy }); the field is absent on a run flown under the current tag.
+ */
 export function resultLine(spec, res) {
   const m = res?.metrics || null;
   const sc = m && spec.method === 'flown' ? scoreRun(m) : null;
@@ -2597,7 +2600,67 @@ export function resultLine(spec, res) {
     status: m ? m.status ?? null : res?.error ? 'error' : null, missionPass: m ? m.missionPass ?? null : null,
     dg1Pass: sc ? sc.passIgnoringDomain : null, domainOnly: sc ? sc.domainOnly : null, limitViolations: m ? m.limitViolations ?? null : null, vrs: m ? m.vrs ?? null : null,
     metrics: m, error: res?.error ?? null, wallS: res?.wallS ?? null,
+    ...(res?.provenance ? { provenance: res.provenance } : {}),
   };
+}
+
+// ------------------------------------------------------------------------------------------------ record provenance (D5)
+/** The rule a carried record names (PLAN D5 item 1: E10 swirl fix, swirl-off records carried over to the fixed code's tag). */
+export const PLACEMENT_CARRY_RULE = 'PLAN D5 item 1';
+/**
+ * True when a run spec, or the key fields of a cache record, switches the E10 slipstream swirl on: any key ending in
+ * 'slipstreamSwirl' (the model-form params path 'aero.slipstreamSwirl', or a nested aero object), anywhere in the object,
+ * with a value other than false / null / undefined. Conservative on purpose: such a run is never carried over from an
+ * earlier cache tag (PLAN D5 item 1), it is flown again with the fixed code.
+ */
+export function isSwirlOnSpec(x) {
+  const scan = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 8) return false;
+    for (const [k, v] of Object.entries(o)) {
+      if (/slipstreamSwirl$/.test(k) && v !== false && v != null) return true;
+      if (v && typeof v === 'object' && scan(v, depth + 1)) return true;
+    }
+    return false;
+  };
+  return scan(x, 0);
+}
+/**
+ * Record provenance of a placement run list (PLAN D5 item 1): every unique run is either carried over from an earlier cache
+ * tag (its result carries provenance.carriedFromTag), flown under the current tag (split into the E10 swirl-on cells, which
+ * the carry-over never carries — "re-flown" when anything was carried — and every other run, "newly flown"), or missing.
+ * Each class counted in total and by method (flown / trim).
+ */
+export function placementRecordProvenance(ctx, specs) {
+  const z = () => ({ total: 0, flown: 0, trim: 0 });
+  const out = { versionTag: ctx.versionTag, carried: z(), flownUnderTag: z(), swirlOnFlownUnderTag: z(), otherFlownUnderTag: z(), missing: z(), carriedFromTags: {}, carriedBy: [], swirlOnCarried: 0 };
+  const add = (o, s) => { o.total++; o[s.method === 'trim' ? 'trim' : 'flown']++; };
+  for (const s of specs) {
+    const r = ctx.results.get(s.key);
+    if (!r || !r.metrics) { add(out.missing, s); continue; }
+    const p = r.provenance;
+    if (p && p.carriedFromTag) {
+      add(out.carried, s);
+      out.carriedFromTags[p.carriedFromTag] = (out.carriedFromTags[p.carriedFromTag] || 0) + 1;
+      if (p.carriedBy && !out.carriedBy.includes(p.carriedBy)) out.carriedBy.push(p.carriedBy);
+      if (isSwirlOnSpec(s)) out.swirlOnCarried++;   // must stay 0: a swirl-on spec is never carried
+      continue;
+    }
+    add(out.flownUnderTag, s);
+    add(isSwirlOnSpec(s) ? out.swirlOnFlownUnderTag : out.otherFlownUnderTag, s);
+  }
+  return out;
+}
+/** One-paragraph markdown text of placementRecordProvenance (summary.md). */
+export function recordProvenanceText(p) {
+  if (!p) return null;
+  const n = (o) => `${o.total} (${o.flown} flown, ${o.trim} trim)`;
+  const all = p.carried.total + p.flownUnderTag.total + p.missing.total;
+  if (!p.carried.total) return `Records: all ${n(p.flownUnderTag)} flown under ${p.versionTag}${p.missing.total ? `; ${n(p.missing)} missing` : ''}.`;
+  const tags = Object.entries(p.carriedFromTags).map(([t, k]) => `${k} from ${t}`).join(', ');
+  return [`Records (${all} unique runs): ${n(p.carried)} carried over to ${p.versionTag} (${tags}; ${p.carriedBy.join(', ') || 'no rule named'}: swirl-off records, which the fixed code reproduces bit for bit — results/swirl-fix.md),`,
+    `${n(p.swirlOnFlownUnderTag)} E10 swirl-on runs re-flown under this tag (never carried), ${n(p.otherFlownUnderTag)} other runs newly flown under this tag${p.missing.total ? `, ${n(p.missing)} missing` : ''}.`,
+    p.swirlOnCarried ? `**${p.swirlOnCarried} swirl-on run(s) carry carried-over provenance: invalid (re-fly them).**` : 'No swirl-on run is carried.',
+    'Carried lines in results.jsonl keep their provenance (carriedFromTag, carriedFromKey, carriedBy) and the wall time of the run that produced them.'].join(' ');
 }
 
 // ================================================================================================ placement study (E12)
@@ -3499,6 +3562,7 @@ export function aggregatePlacement(ctx, extra = {}) {
     groupSeeds: { default: PLACEMENT_SEEDS, ...PLACEMENT_GROUP_SEEDS, G7: [0, 5], G12: [0, 5] }, rules: PLACEMENT_RULES, cuts: (ctx.placementCuts || []).map((id) => PLACEMENT_CUTS.find((c) => c.id === id)),
     primaryDefinitions: PRIMARY, groups, pairs, scorecard, strike, structures: ctx.structures ? { source: ctx.structures.source ?? null, ref: structuresOf(ctx.structures, ref) } : null,
     uncertainty: ctx.uncertainty ? { source: ctx.uncertaintySource ?? null, N: ctx.uncertainty.N ?? null, level: ctx.uncertainty.placement?.level ?? null } : null,
+    recordProvenance: placementRecordProvenance(ctx, specs),
     scoring: SCORING_TEXT, ...extra,
   };
 }
@@ -3527,6 +3591,7 @@ export function renderPlacementSummaryMd(sum) {
   out.push(`Designs: ${sum.designs.map(S).join(', ')} (reference ${S(sum.ref)}). Seeds: ${sum.seeds && sum.seeds.length ? sum.seeds.join(',') : `CRN ${PLACEMENT_SEEDS.join('/')} (G8 ${PLACEMENT_GROUP_SEEDS.G8.join('/')}, G9 ${PLACEMENT_GROUP_SEEDS.G9.join('/')}, G7 / G12 0/5)${sum.quick ? '; quick: first seed' : ''}`}. Cuts: ${sum.cuts && sum.cuts.length ? sum.cuts.map((c) => `${c.id} (${c.label})`).join('; ') : 'none'}.`, '');
   out.push(`Rules (PLAN §4.4): energy class tie if |Δ| < ${100 * sum.rules.tieFloorFrac} % or the ${100 * sum.rules.uncertaintyLevel} % paired interval includes 0; small ${100 * sum.rules.tieFloorFrac}–${100 * sum.rules.smallMaxFrac} %; better / worse > ${100 * sum.rules.smallMaxFrac} %; inconclusive when the flown and the uncertainty-nominal Δ disagree in sign or by > ${sum.rules.inconclusivePts} pt; rates: disjoint 95 % Wilson intervals; continuous: > 25 % and disjoint spreads; envelopes: decideEnvelope. No aggregate winner.`, '');
   if (!sum.uncertainty) out.push('Paired uncertainty study not attached: energy-class verdicts read "pending" (tier shown if the interval excludes 0).', '');
+  if (sum.recordProvenance) out.push(recordProvenanceText(sum.recordProvenance), '');
   out.push('## Scorecard (primary metrics, each variant vs ref)', '');
   const cls = ['better', 'small better', 'tie', 'small worse', 'worse', 'inconclusive', 'pending', 'not established', 'n/a'];
   out.push(mdTable(['variant', ...cls, 'flags', 'governing MoS', 'rubric'], Object.entries(sum.scorecard).map(([v, c]) => [S(v), ...cls.map((k) => `${c.counts[k] || 0}`), c.flags.join('; ') || '—', c.structures ? fmt(c.structures.governingMoS, 2) : '—', c.structures ? fmt(c.structures.rubricScore, 0) : '—'])), '');

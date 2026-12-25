@@ -6771,16 +6771,25 @@ __exp(__exports, { "SQRT_HALF_PI": () => SQRT_HALF_PI, "FOLD_OMEGA": () => FOLD_
 // with semi-axes R and R·|wakeDir·a|) and put tail surfaces into the wake core that geometrically lie outside it.
 //
 // Slipstream SWIRL (placement-study E10, model-form sensitivity, default OFF: model.aero.slipstreamSwirl). When the rotor
-// state carries its aerodynamic torque Q and the air density rho (physics/model.js adds them only with the switch on), the
-// wake seen by LIFTING-SURFACE strips (aero.js passes the strip's half-span vector: averaged over the strip span; drag
-// bodies never) also rotates in the rotor's sense: w_swirl = s·v_θ(r)·(a × e_r), s = rotor.spin (ω = s·Ω·a), e_r = e/|e|, with
+// state carries its aerodynamic torque Q, the air density rho and the free-stream speed V at the hub (physics/model.js adds
+// them only with the switch on), the wake seen by LIFTING-SURFACE strips (aero.js passes the strip's half-span vector:
+// averaged over the strip span; drag bodies never) also rotates in the rotor's sense: w_swirl = s·v_θ(r)·(a × e_r),
+// s = rotor.spin (ω = s·Ω·a), e_r = e/|e|, with
 //     v_θ(r) = N_b·Γ_b(r)/(2π r),   Γ_b(r) = Γ0·(x − 0.2)(1 − x) on 0.2 ≤ x = r/Rw(d) < 1 (0 inboard of 0.2),
 // r measured in the contracted wake (radius Rw(d) as for the axial wash) and the same radial / axial fades (fr·fa). Γ0 makes
-// the far-wake angular-momentum flux equal the rotor torque, ρ·U·N_b·∫Γ_b r_w dr_w = Q with U = Vn + 2vi; with the
-// contraction (Vn + vi)R² = (Vn + 2vi)Rw² this is ρ·(Vn + vi)·N_b·R²·I·Γ0 = Q, I = ∫_0.2^1 (x − 0.2)(1 − x)x dx = 0.0512,
-// so N_b cancels: v_θ = s·Q·(x − 0.2)(1 − x)/(2π·ρ·(Vn + vi)·R²·I·r). Swirl exists only DOWNSTREAM of the disk (d > 0;
-// upstream the flow is irrotational: no swirl ahead of an actuator disk) and only for vi > 0. Without Q / rho in the state
-// (switch off, controller-side states, analysis callers) the term is exactly absent and the arithmetic is unchanged.
+// the far-wake angular-momentum flux equal the rotor torque, ρ·U·N_b·∫Γ_b r_w dr_w = Q over that wake (0 ≤ r_w ≤ Rw∞), with
+// U = V + 2vi, V = |v_hub| the free-stream speed at the hub (rotor state field V) and Rw∞² = R²·(Vn + vi)/(Vn + 2vi) the
+// far-wake radius of the axial wash (Vn = max(0, Vax)). This is ρ·U·N_b·Rw∞²·I·Γ0 = Q, I = ∫_0.2^1 (x − 0.2)(1 − x)x dx
+// = 0.0512, so N_b cancels:
+//     v_θ = s·Q·(x − 0.2)(1 − x)/(2π·ρ·U·Rw∞²·I·r) = s·Q·(Vn + 2vi)(x − 0.2)(1 − x)/(2π·ρ·(V + 2vi)·(Vn + vi)·R²·I·r).
+// For an axial, non-descending inflow (V = Vn) this is s·Q·(x − 0.2)(1 − x)/(2π·ρ·(Vn + vi)·R²·I·r). U is the free-stream
+// speed V plus 2vi, not the axial component Vn plus 2vi: an edgewise rotor (Vn = 0, a lift rotor in transition) has U ≈ V and
+// a bounded coefficient (≤ 2·s·Q/(2π·ρ·V·R²·I)). With U = Vn + 2vi, as coded before, its U was 2vi; vi → 0 at the BEMT table
+// edge (μ → 0.9, table weight → 0) while the stopped-blade torque stays finite, so the coefficient had a 1/vi singularity
+// (v_θ up to 5.6 km/s at the fin behind a lift rotor spinning up at 16 m/s: the flown swirl-on runs tumbled).
+// Swirl exists only DOWNSTREAM of the disk (d > 0; upstream the flow is irrotational: no swirl ahead of an actuator disk) and
+// only for vi > 0. Without Q / rho / V in the state (switch off, controller-side states, analysis callers) the term is
+// exactly absent and the arithmetic is unchanged.
 //
 // Validation (tests/rotor.test.js, research 01 §3): APC 10×5E static CT0 0.095 / CP0 0.040 / FM 0.59 vs UIUC
 // 0.10 / 0.040–0.045 / 0.6; at J = 0.346 CT 0.0553, CP 0.0316, η 0.60 vs 0.0543, 0.0323, 0.58; APC-E 15–20″
@@ -7794,8 +7803,8 @@ function resolveWashSelector(sel, rotors, owner) {
 }
 /**
  * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model
- * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax?, name?, Q?, rho?, spin? }] (index =
- * rotor id; Q / rho / spin only for the E10 swirl term).
+ * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax?, name?, Q?, rho?, spin?, V? }] (index =
+ * rotor id; Q / rho / spin / V (free-stream speed at the hub, m/s) only for the E10 swirl term).
  * sel: wake selector (see WAKE-SELECTOR CONTRACT; a compiled mask from resolveWashSelector is the fast path; a raw
  * selector is resolved against rotorStates on every call).
  */
@@ -7808,12 +7817,16 @@ function rotorWashVelocity(rotorStates, pBody, sel) {
  */
 /** ∫_0.2^1 (x − 0.2)(1 − x)·x dx: torque integral of the E10 swirl circulation shape (see header). */
 const SWIRL_I = 0.0512;
-/** E10 swirl coefficient s·Q/(2π ρ (Vn + vi) R² I) of a rotor state (m³/s² → v_θ·r = coef·(x − 0.2)(1 − x)); 0 = no swirl. */
+/**
+ * E10 swirl coefficient s·Q/(2π ρ U Rw∞² I) of a rotor state, U = V + 2vi, Rw∞² = R²(Vn + vi)/(Vn + 2vi) (m³/s² → v_θ·r =
+ * coef·(x − 0.2)(1 − x)); 0 = no swirl. V = s.V, the free-stream speed at the hub (the whole speed, not its axial component:
+ * bounded for an edgewise rotor whose vi → 0, see header); a state without V gets no swirl. Vn = max(0, Vax).
+ */
 function swirlCoef(s, Vn) {
-  const Q = s.Q, rho = s.rho, vi = s.vi;
-  if (!(Number.isFinite(Q) && rho > 0 && vi > 0) || Q === 0) return 0;
+  const Q = s.Q, rho = s.rho, vi = s.vi, V = s.V;
+  if (!(Number.isFinite(Q) && rho > 0 && vi > 0 && Number.isFinite(V) && V >= 0) || Q === 0) return 0;
   const sp = s.spin === -1 || s.spin === 1 ? s.spin : (s.spin < 0 ? -1 : 1);
-  return (sp * Q) / (2 * Math.PI * rho * (Vn + vi) * s.R * s.R * SWIRL_I);
+  return (sp * Q * (Vn + 2 * vi)) / (2 * Math.PI * rho * (V + 2 * vi) * (Vn + vi) * s.R * s.R * SWIRL_I);
 }
 function rotorWashInto(rotorStates, pBody, sel, out, swirl) {   // swirl: as rotorWashPackedInto
   let mask = null;
@@ -7910,7 +7923,7 @@ function swirlAdd(out, p, span, h0, h1, h2, a0, a1, a2, w0, w1, w2, wa, R, vi, V
 /**
  * Packed wake field of a rotor-state list for many rotorWashPackedInto calls (the per-strip loops of one force
  * evaluation): per rotor [hub(3), axis(3), wakeDir(3), R, vi, Vn = max(0, Vax), wakeDir·axis (clamped as in
- * rotorWashInto), active (state present and |vi| > 1e-6), E10 swirl coefficient (0 without Q / rho in the state)].
+ * rotorWashInto), active (state present and |vi| > 1e-6), E10 swirl coefficient (0 without Q / rho / V in the state)].
  * A snapshot: build it after the states are final. Written into `buf` when it has the right length (WASH_STRIDE = 15 per
  * rotor), else into a new array; returned.
  */
@@ -9986,8 +9999,9 @@ function createPhysics(model) {
       return rotorWashPackedInto(P, p, washMask(sel, owner), out, swirl);
     };
   };
-  // placement-study E10 (default off): the plant's rotor states also carry torque, density and spin, so rotor.js adds the
-  // slipstream swirl seen by surface strips. Controller-side states (no Q) never get it.
+  // placement-study E10 (default off): the plant's rotor states also carry torque, density, spin and the free-stream speed at
+  // the hub (V = |v_hub|, the V of the E10 normalisation U = V + 2v_i), so rotor.js adds the slipstream swirl seen by surface
+  // strips. Controller-side states (no Q) never get it.
   const swirlOn = !!(model.aero && model.aero.slipstreamSwirl === true);
 
   // ---- moving assemblies (F07) and tilt-servo loads (F22)
@@ -10238,11 +10252,11 @@ function createPhysics(model) {
       }
       if (details) {
         rotorStates[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir, Vax: a.Vax, name: r.name };
-        if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; }
+        if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; rotorStates[i].V = vNorm(vHub); }
       } else {
         const rs = rsRec[i];
         rs.hub = hub; rs.axis = axis; rs.R = r.R; rs.vi = a.vi; rs.wakeDir = a.wakeDir; rs.Vax = a.Vax; rs.name = r.name;
-        if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; }
+        if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; rs.V = vNorm(vHub); }
       }
     }
     // ---- electrical network: simultaneous pack/bus/ESC solve at this rotor state (propulsion.solveBus), then the motor
@@ -31145,16 +31159,25 @@ __exp(__exports, { "SQRT_HALF_PI": () => SQRT_HALF_PI, "FOLD_OMEGA": () => FOLD_
 // with semi-axes R and R·|wakeDir·a|) and put tail surfaces into the wake core that geometrically lie outside it.
 //
 // Slipstream SWIRL (placement-study E10, model-form sensitivity, default OFF: model.aero.slipstreamSwirl). When the rotor
-// state carries its aerodynamic torque Q and the air density rho (physics/model.js adds them only with the switch on), the
-// wake seen by LIFTING-SURFACE strips (aero.js passes the strip's half-span vector: averaged over the strip span; drag
-// bodies never) also rotates in the rotor's sense: w_swirl = s·v_θ(r)·(a × e_r), s = rotor.spin (ω = s·Ω·a), e_r = e/|e|, with
+// state carries its aerodynamic torque Q, the air density rho and the free-stream speed V at the hub (physics/model.js adds
+// them only with the switch on), the wake seen by LIFTING-SURFACE strips (aero.js passes the strip's half-span vector:
+// averaged over the strip span; drag bodies never) also rotates in the rotor's sense: w_swirl = s·v_θ(r)·(a × e_r),
+// s = rotor.spin (ω = s·Ω·a), e_r = e/|e|, with
 //     v_θ(r) = N_b·Γ_b(r)/(2π r),   Γ_b(r) = Γ0·(x − 0.2)(1 − x) on 0.2 ≤ x = r/Rw(d) < 1 (0 inboard of 0.2),
 // r measured in the contracted wake (radius Rw(d) as for the axial wash) and the same radial / axial fades (fr·fa). Γ0 makes
-// the far-wake angular-momentum flux equal the rotor torque, ρ·U·N_b·∫Γ_b r_w dr_w = Q with U = Vn + 2vi; with the
-// contraction (Vn + vi)R² = (Vn + 2vi)Rw² this is ρ·(Vn + vi)·N_b·R²·I·Γ0 = Q, I = ∫_0.2^1 (x − 0.2)(1 − x)x dx = 0.0512,
-// so N_b cancels: v_θ = s·Q·(x − 0.2)(1 − x)/(2π·ρ·(Vn + vi)·R²·I·r). Swirl exists only DOWNSTREAM of the disk (d > 0;
-// upstream the flow is irrotational: no swirl ahead of an actuator disk) and only for vi > 0. Without Q / rho in the state
-// (switch off, controller-side states, analysis callers) the term is exactly absent and the arithmetic is unchanged.
+// the far-wake angular-momentum flux equal the rotor torque, ρ·U·N_b·∫Γ_b r_w dr_w = Q over that wake (0 ≤ r_w ≤ Rw∞), with
+// U = V + 2vi, V = |v_hub| the free-stream speed at the hub (rotor state field V) and Rw∞² = R²·(Vn + vi)/(Vn + 2vi) the
+// far-wake radius of the axial wash (Vn = max(0, Vax)). This is ρ·U·N_b·Rw∞²·I·Γ0 = Q, I = ∫_0.2^1 (x − 0.2)(1 − x)x dx
+// = 0.0512, so N_b cancels:
+//     v_θ = s·Q·(x − 0.2)(1 − x)/(2π·ρ·U·Rw∞²·I·r) = s·Q·(Vn + 2vi)(x − 0.2)(1 − x)/(2π·ρ·(V + 2vi)·(Vn + vi)·R²·I·r).
+// For an axial, non-descending inflow (V = Vn) this is s·Q·(x − 0.2)(1 − x)/(2π·ρ·(Vn + vi)·R²·I·r). U is the free-stream
+// speed V plus 2vi, not the axial component Vn plus 2vi: an edgewise rotor (Vn = 0, a lift rotor in transition) has U ≈ V and
+// a bounded coefficient (≤ 2·s·Q/(2π·ρ·V·R²·I)). With U = Vn + 2vi, as coded before, its U was 2vi; vi → 0 at the BEMT table
+// edge (μ → 0.9, table weight → 0) while the stopped-blade torque stays finite, so the coefficient had a 1/vi singularity
+// (v_θ up to 5.6 km/s at the fin behind a lift rotor spinning up at 16 m/s: the flown swirl-on runs tumbled).
+// Swirl exists only DOWNSTREAM of the disk (d > 0; upstream the flow is irrotational: no swirl ahead of an actuator disk) and
+// only for vi > 0. Without Q / rho / V in the state (switch off, controller-side states, analysis callers) the term is
+// exactly absent and the arithmetic is unchanged.
 //
 // Validation (tests/rotor.test.js, research 01 §3): APC 10×5E static CT0 0.095 / CP0 0.040 / FM 0.59 vs UIUC
 // 0.10 / 0.040–0.045 / 0.6; at J = 0.346 CT 0.0553, CP 0.0316, η 0.60 vs 0.0543, 0.0323, 0.58; APC-E 15–20″
@@ -32168,8 +32191,8 @@ function resolveWashSelector(sel, rotors, owner) {
 }
 /**
  * Air velocity induced by the rotor wakes at body point p (body frame, m/s). See header for the model
- * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax?, name?, Q?, rho?, spin? }] (index =
- * rotor id; Q / rho / spin only for the E10 swirl term).
+ * (skewed actuator-disk stream tube). rotorStates: [{ hub, axis, R, vi, wakeDir, Vax?, name?, Q?, rho?, spin?, V? }] (index =
+ * rotor id; Q / rho / spin / V (free-stream speed at the hub, m/s) only for the E10 swirl term).
  * sel: wake selector (see WAKE-SELECTOR CONTRACT; a compiled mask from resolveWashSelector is the fast path; a raw
  * selector is resolved against rotorStates on every call).
  */
@@ -32182,12 +32205,16 @@ function rotorWashVelocity(rotorStates, pBody, sel) {
  */
 /** ∫_0.2^1 (x − 0.2)(1 − x)·x dx: torque integral of the E10 swirl circulation shape (see header). */
 const SWIRL_I = 0.0512;
-/** E10 swirl coefficient s·Q/(2π ρ (Vn + vi) R² I) of a rotor state (m³/s² → v_θ·r = coef·(x − 0.2)(1 − x)); 0 = no swirl. */
+/**
+ * E10 swirl coefficient s·Q/(2π ρ U Rw∞² I) of a rotor state, U = V + 2vi, Rw∞² = R²(Vn + vi)/(Vn + 2vi) (m³/s² → v_θ·r =
+ * coef·(x − 0.2)(1 − x)); 0 = no swirl. V = s.V, the free-stream speed at the hub (the whole speed, not its axial component:
+ * bounded for an edgewise rotor whose vi → 0, see header); a state without V gets no swirl. Vn = max(0, Vax).
+ */
 function swirlCoef(s, Vn) {
-  const Q = s.Q, rho = s.rho, vi = s.vi;
-  if (!(Number.isFinite(Q) && rho > 0 && vi > 0) || Q === 0) return 0;
+  const Q = s.Q, rho = s.rho, vi = s.vi, V = s.V;
+  if (!(Number.isFinite(Q) && rho > 0 && vi > 0 && Number.isFinite(V) && V >= 0) || Q === 0) return 0;
   const sp = s.spin === -1 || s.spin === 1 ? s.spin : (s.spin < 0 ? -1 : 1);
-  return (sp * Q) / (2 * Math.PI * rho * (Vn + vi) * s.R * s.R * SWIRL_I);
+  return (sp * Q * (Vn + 2 * vi)) / (2 * Math.PI * rho * (V + 2 * vi) * (Vn + vi) * s.R * s.R * SWIRL_I);
 }
 function rotorWashInto(rotorStates, pBody, sel, out, swirl) {   // swirl: as rotorWashPackedInto
   let mask = null;
@@ -32284,7 +32311,7 @@ function swirlAdd(out, p, span, h0, h1, h2, a0, a1, a2, w0, w1, w2, wa, R, vi, V
 /**
  * Packed wake field of a rotor-state list for many rotorWashPackedInto calls (the per-strip loops of one force
  * evaluation): per rotor [hub(3), axis(3), wakeDir(3), R, vi, Vn = max(0, Vax), wakeDir·axis (clamped as in
- * rotorWashInto), active (state present and |vi| > 1e-6), E10 swirl coefficient (0 without Q / rho in the state)].
+ * rotorWashInto), active (state present and |vi| > 1e-6), E10 swirl coefficient (0 without Q / rho / V in the state)].
  * A snapshot: build it after the states are final. Written into `buf` when it has the right length (WASH_STRIDE = 15 per
  * rotor), else into a new array; returned.
  */
@@ -34360,8 +34387,9 @@ function createPhysics(model) {
       return rotorWashPackedInto(P, p, washMask(sel, owner), out, swirl);
     };
   };
-  // placement-study E10 (default off): the plant's rotor states also carry torque, density and spin, so rotor.js adds the
-  // slipstream swirl seen by surface strips. Controller-side states (no Q) never get it.
+  // placement-study E10 (default off): the plant's rotor states also carry torque, density, spin and the free-stream speed at
+  // the hub (V = |v_hub|, the V of the E10 normalisation U = V + 2v_i), so rotor.js adds the slipstream swirl seen by surface
+  // strips. Controller-side states (no Q) never get it.
   const swirlOn = !!(model.aero && model.aero.slipstreamSwirl === true);
 
   // ---- moving assemblies (F07) and tilt-servo loads (F22)
@@ -34612,11 +34640,11 @@ function createPhysics(model) {
       }
       if (details) {
         rotorStates[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir, Vax: a.Vax, name: r.name };
-        if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; }
+        if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; rotorStates[i].V = vNorm(vHub); }
       } else {
         const rs = rsRec[i];
         rs.hub = hub; rs.axis = axis; rs.R = r.R; rs.vi = a.vi; rs.wakeDir = a.wakeDir; rs.Vax = a.Vax; rs.name = r.name;
-        if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; }
+        if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; rs.V = vNorm(vHub); }
       }
     }
     // ---- electrical network: simultaneous pack/bus/ESC solve at this rotor state (propulsion.solveBus), then the motor

@@ -1,0 +1,3278 @@
+{
+ "schema": "placement-swirl-fix-1",
+ "title": "E10 slipstream swirl: defect, fix, swirl-off equality, carry-over and re-flown swirl cells",
+ "rule": "PLAN D5 item 1 (post-hoc lead decision)",
+ "generated": "2026-12-25",
+ "tags": {
+  "before": "placement-1-9808d15b1863-10d0fb22",
+  "after": "placement-1-242c3ad855c7-10d0fb22",
+  "note": "versionTag = placement-1-<code closure of the placement executors>-<executor hash>; the fix changes the code closure only"
+ },
+ "defect": {
+  "where": "src/physics/rotor.js swirlCoef",
+  "old": "coef = s·Q / (2π·ρ·(Vn + vi)·R²·I), i.e. U = Vn + 2vi with Vn = max(0, V·a) the axial inflow",
+  "definition": "PLAN §3.1 E10: U = V + 2v_i with V the free-stream speed at the rotor",
+  "mechanism": "a lift rotor in edgewise flow (back transition) has Vn = 0; spinning up through Ω ≈ 68–70 rad/s it crosses the BEMT table edge (μ → 0.9) so vi → 0+, while the stopped-blade torque stays ≈ 0.9 mN·m: the coefficient diverges as 1/vi",
+  "reproducedRun": {
+   "design": "ref",
+   "cell": "G5 17 m/s, seed 0",
+   "tS": 91.452,
+   "rotor": "lift-R",
+   "omegaRadS": 68.24,
+   "torqueNm": 0.0009,
+   "viMS": 0.0000076,
+   "coefM3S2": {
+    "t91.446": -6.2,
+    "t91.448": -12.9,
+    "t91.450": -69,
+    "t91.452": -4651
+   },
+   "swirlAtRotorMS": 5595,
+   "swirlAtFinMS": 1535,
+   "finDistanceM": 0.48,
+   "finSideForceN": -9600,
+   "yawMomentNm": 9700,
+   "loadFactorCtrlG": 121,
+   "loadFactorNextStepG": 19.3,
+   "sideslipDeg": "−2.4 → −6 in 20 ms, then −50",
+   "end": "back-transition abort (rate)"
+  },
+  "preFix": {
+   "flown": 32,
+   "pass": 8,
+   "missionFail": 13,
+   "invalidModelDomain": 11,
+   "peakLoadGStep": 3947.4,
+   "maxAttitudeDeg": 108.6,
+   "peakHingeNm": 3678.8
+  },
+  "ruledOut": [
+   "sign",
+   "units",
+   "frame",
+   "double counting",
+   "r → 0 core",
+   "RK4 stiffness"
+  ],
+  "classification": "implementation defect; the E10 definition as written is bounded (coef ≤ 2Q/(2πρVR²I) for V > 0)"
+ },
+ "fix": {
+  "files": [
+   "src/physics/model.js",
+   "src/physics/rotor.js",
+   "tests/builder-placement.test.js",
+   "tests/swirl-transition.test.js"
+  ],
+  "formula": "coef = s·Q·(Vn + 2vi) / (2π·ρ·(V + 2vi)·(Vn + vi)·R²·I), V = |v_hub|; identical to the old expression for axial, non-descending inflow (V = Vn)",
+  "codePathProof": {
+   "claim": "every changed executable line runs only with aero.slipstreamSwirl === true",
+   "changedExecutableLines": [
+    {
+     "file": "src/physics/model.js",
+     "line": 423,
+     "code": "if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; rotorStates[i].V = vNorm(vHub); }",
+     "guard": "if (swirlOn) on the same line"
+    },
+    {
+     "file": "src/physics/model.js",
+     "line": 427,
+     "code": "if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; rs.V = vNorm(vHub); }",
+     "guard": "if (swirlOn) on the same line"
+    },
+    {
+     "file": "src/physics/rotor.js",
+     "lines": [
+      1172,
+      1173,
+      1175
+     ],
+     "code": "swirlCoef body (V read, V validity check, new normalisation)",
+     "guard": "swirlCoef is called only from rotor.js 1222 (after `s.Q === undefined → continue` at 1221) and 1292 (`s.Q !== undefined ? swirlCoef(...) : 0`)"
+    }
+   ],
+   "swirlOnFlag": "src/physics/model.js 173: const swirlOn = !!(model.aero && model.aero.slipstreamSwirl === true);",
+   "qProducers": "Q is set on a wash rotor state only at model.js 423 / 427 (both inside if (swirlOn)); rsRec (model.js 141) is created without Q; controller-side states carry no Q; rotorWashVelocity callers (uncertainty.js 998) pass plant states of swirl-off models",
+   "flagSources": "builder.js 148 sets aero.slipstreamSwirl only when the parameter is === true; placements.js 75 sets it false for every placement; in the campaign only the group S E10 model form (PLACEMENT_SWIRL, campaign.js) sets it true",
+   "otherHunks": "comments only (rotor.js header and JSDoc, model.js 170–172)"
+  },
+  "tests": {
+   "tests/swirl-transition.test.js": "lift-rotor Ω sweep in the back-transition state (bounded, continuous swirl) and whole-vehicle on-vs-off increment; both fail before the fix (5549.6 m/s at Ω 69.25 rad/s; 70.9 N / 56.5 N·m at Ω 69.3) and pass after",
+   "tests/builder-placement.test.js": "E10: V carried, no V → no swirl, magnitude = definition"
+  }
+ },
+ "equality": {
+  "rule": "before any carry-over; any differing cell stops the carry-over",
+  "oldTag": "placement-1-9808d15b1863-10d0fb22",
+  "cells": 60,
+  "identical": 60,
+  "different": 0,
+  "flown": 43,
+  "trim": 17,
+  "stratifiedNew": 47,
+  "diagnosisCells": 13,
+  "workers": 3,
+  "metricLeaves": 13295,
+  "lineLeaves": 15567,
+  "comparison": "deep equality of every leaf of the results.jsonl line (exact IEEE-754 doubles, strings, booleans, nulls, array order)",
+  "excludedFields": [
+   "key (line; cache key, depends on the code tag)",
+   "wallS (line; wall clock)",
+   "metrics.authorityWallS (wall clock of the P0 authority analysis)"
+  ],
+  "rows": [
+   {
+    "group": "P0",
+    "design": "wide-booms",
+    "scenario": "trim nominal (reference-mission energy estimate)",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 66,
+    "lineLeaves": 94,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "P0",
+    "design": "canted-lift",
+    "scenario": "authority margins",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 73,
+    "lineLeaves": 97,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "P0",
+    "design": "tailboom-bars",
+    "scenario": "placement facts",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 69,
+    "lineLeaves": 93,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G5",
+    "design": "long-front-arm",
+    "scenario": "trim speed sweep",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 90,
+    "lineLeaves": 130,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G5",
+    "design": "ref",
+    "scenario": "trim speed sweep",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 90,
+    "lineLeaves": 130,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G1",
+    "design": "swap-pusher",
+    "scenario": "trim payload 2 kg",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 66,
+    "lineLeaves": 96,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G1",
+    "design": "short-pods",
+    "scenario": "flown payload 1 kg w90",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 283,
+    "lineLeaves": 323,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G2",
+    "design": "low-boom",
+    "scenario": "trim growth 0.05",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 70,
+    "lineLeaves": 100,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G2",
+    "design": "underslung-lift",
+    "scenario": "flown growth 0.3 calm",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 278,
+    "lineLeaves": 317,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G5",
+    "design": "collective-shaft",
+    "scenario": "flown 20 m/s",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 260,
+    "lineLeaves": 297,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G5",
+    "design": "swap-pusher",
+    "scenario": "flown 20 m/s",
+    "method": "flown",
+    "seed": 9,
+    "metricLeaves": 278,
+    "lineLeaves": 315,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G6",
+    "design": "low-boom",
+    "scenario": "verify reference",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 278,
+    "lineLeaves": 316,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G6",
+    "design": "ref",
+    "scenario": "verify delivery",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 477,
+    "lineLeaves": 516,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G6",
+    "design": "canted-lift",
+    "scenario": "basis B: one delivery leg",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 278,
+    "lineLeaves": 316,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G6",
+    "design": "wingtip-tilt",
+    "scenario": "trim basis",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 85,
+    "lineLeaves": 111,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G7",
+    "design": "collective-shaft",
+    "scenario": "trim -10 °C 1000 m",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 69,
+    "lineLeaves": 100,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G7",
+    "design": "wingtip-tilt",
+    "scenario": "flown -10 °C 0 m calm",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 283,
+    "lineLeaves": 323,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G7",
+    "design": "ref",
+    "scenario": "flown 40 °C 2000 m w90",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 296,
+    "lineLeaves": 336,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G8",
+    "design": "ref",
+    "scenario": "wind 8 m/s from 45°",
+    "method": "flown",
+    "seed": 9,
+    "metricLeaves": 278,
+    "lineLeaves": 316,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G8",
+    "design": "underslung-lift",
+    "scenario": "wind 12 m/s from 135°",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 284,
+    "lineLeaves": 322,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G8",
+    "design": "wingtip-tilt",
+    "scenario": "wind 8 m/s from 135°",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 283,
+    "lineLeaves": 321,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G9",
+    "design": "collective-shaft",
+    "scenario": "hover 0 m/s + gust 3.5 from 90°",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 202,
+    "lineLeaves": 244,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G9",
+    "design": "low-boom",
+    "scenario": "hover 10 m/s + gust 6 from 90°",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 221,
+    "lineLeaves": 263,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G10",
+    "design": "swap-pusher",
+    "scenario": "turbulence moderate from 90°",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 287,
+    "lineLeaves": 325,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G10",
+    "design": "tailboom-bars",
+    "scenario": "turbulence light from 0°",
+    "method": "flown",
+    "seed": 9,
+    "metricLeaves": 283,
+    "lineLeaves": 321,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G11",
+    "design": "wide-booms",
+    "scenario": "inertia+20% w90",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 286,
+    "lineLeaves": 325,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G11",
+    "design": "canted-lift",
+    "scenario": "sensors degraded calm",
+    "method": "flown",
+    "seed": 9,
+    "metricLeaves": 278,
+    "lineLeaves": 316,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G12",
+    "design": "short-pods",
+    "scenario": "fail hover rotor 1 (tilt left) calm",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 276,
+    "lineLeaves": 322,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G12",
+    "design": "wingtip-tilt",
+    "scenario": "fail front rotor 3 (lift left) calm",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 302,
+    "lineLeaves": 348,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G12",
+    "design": "tailboom-bars",
+    "scenario": "degrade 50% hover rotor 2 (lift right) w90",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 298,
+    "lineLeaves": 346,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G14",
+    "design": "swap-pusher",
+    "scenario": "tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R)",
+    "method": "flown",
+    "seed": 9,
+    "metricLeaves": 303,
+    "lineLeaves": 352,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G14",
+    "design": "ref",
+    "scenario": "tilt-slow slow ×0.25 back start tilt (servo 4 tilt-tilt-R)",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 301,
+    "lineLeaves": 351,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G14",
+    "design": "long-front-arm",
+    "scenario": "surface slow ×0.25 cruise +10 s rudder (servo 3 rudder)",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 301,
+    "lineLeaves": 351,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G14",
+    "design": "collective-shaft",
+    "scenario": "tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt)",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 274,
+    "lineLeaves": 323,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "ref-asbuilt",
+    "scenario": "wind 5 m/s from 45°",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 288,
+    "lineLeaves": 329,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "ref-asbuilt",
+    "scenario": "hover 12 m/s + gust 6 from 180°",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 214,
+    "lineLeaves": 259,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "ref-asbuilt",
+    "scenario": "degrade 50% hover rotor 1 (tilt left) w90",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 303,
+    "lineLeaves": 354,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "ref-asbuilt",
+    "scenario": "verify reference",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 283,
+    "lineLeaves": 324,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "ref-asbuilt",
+    "scenario": "placement facts",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 69,
+    "lineLeaves": 94,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "swap-pusher",
+    "scenario": "back-tilt 0°: transition test calm",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 278,
+    "lineLeaves": 316,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "swap-pusher",
+    "scenario": "pusher wake 6 %: flown 17 m/s",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 278,
+    "lineLeaves": 317,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "swap-pusher",
+    "scenario": "pusher wake 3 %: trim (evaluateModel)",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 22,
+    "lineLeaves": 52,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "canted-lift-5",
+    "scenario": "trim nominal (reference-mission energy estimate)",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 66,
+    "lineLeaves": 95,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "short-pods-16x10",
+    "scenario": "authority margins",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 70,
+    "lineLeaves": 95,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "prop-18x11-x070",
+    "scenario": "placement facts",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 69,
+    "lineLeaves": 94,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "swap-pusher-b",
+    "scenario": "trim nominal (reference-mission energy estimate)",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 66,
+    "lineLeaves": 95,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "S",
+    "design": "wide-booms-cs110",
+    "scenario": "trim nominal (reference-mission energy estimate)",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 66,
+    "lineLeaves": 95,
+    "differingLeaves": 0,
+    "diagnosisCell": false
+   },
+   {
+    "group": "G6",
+    "design": "ref",
+    "scenario": "verify reference",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 278,
+    "lineLeaves": 316,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G5",
+    "design": "wingtip-tilt",
+    "scenario": "flown 22 m/s",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 278,
+    "lineLeaves": 315,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G1",
+    "design": "tailboom-bars",
+    "scenario": "flown payload 1 kg w90",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 283,
+    "lineLeaves": 323,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G2",
+    "design": "swap-pusher",
+    "scenario": "flown growth 0.3 w90",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 283,
+    "lineLeaves": 323,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G10",
+    "design": "underslung-lift",
+    "scenario": "turbulence light from 90°",
+    "method": "flown",
+    "seed": 9,
+    "metricLeaves": 283,
+    "lineLeaves": 321,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G5",
+    "design": "ref",
+    "scenario": "flown 17 m/s",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 278,
+    "lineLeaves": 315,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G7",
+    "design": "short-pods",
+    "scenario": "flown 40 °C 3000 m calm",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 283,
+    "lineLeaves": 322,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G11",
+    "design": "low-boom",
+    "scenario": "mass+15% w90",
+    "method": "flown",
+    "seed": 0,
+    "metricLeaves": 286,
+    "lineLeaves": 325,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G8",
+    "design": "long-front-arm",
+    "scenario": "wind 5 m/s from 180°",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 283,
+    "lineLeaves": 321,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G14",
+    "design": "collective-shaft",
+    "scenario": "surface jam +5° cruise +10 s rudder (servo 3 rudder)",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 285,
+    "lineLeaves": 335,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G9",
+    "design": "wide-booms",
+    "scenario": "hover 0 m/s + gust 3.5 from 90°",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 220,
+    "lineLeaves": 262,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "G12",
+    "design": "canted-lift",
+    "scenario": "fail cruise rotor 0 (tilt right) w90",
+    "method": "flown",
+    "seed": 5,
+    "metricLeaves": 271,
+    "lineLeaves": 318,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   },
+   {
+    "group": "S",
+    "design": "outer-wing-tilt",
+    "scenario": "swirl off: trim nominal",
+    "method": "trim",
+    "seed": 0,
+    "metricLeaves": 66,
+    "lineLeaves": 96,
+    "differingLeaves": 0,
+    "diagnosisCell": true
+   }
+  ],
+  "uncertainty": {
+   "checked": "nominal + draws 0 and 1 × 11 designs",
+   "values": 429,
+   "differing": 0,
+   "note": "uncertainty.json carries no version tag and its reducer checks none; it is kept unchanged (not carried)"
+  }
+ },
+ "carryOver": {
+  "script": "scripts/placement-carry-over.js",
+  "test": "tests/placement-carry-over.test.js",
+  "rule": "PLAN D5 item 1",
+  "fromTag": "placement-1-9808d15b1863-10d0fb22",
+  "toTag": "placement-1-242c3ad855c7-10d0fb22",
+  "files": 5849,
+  "fromTagRecords": 5849,
+  "invalid": 0,
+  "otherTag": 0,
+  "carried": 5806,
+  "swirlOnNotCarried": 43,
+  "byMethod": {
+   "flown": {
+    "fromTag": 5412,
+    "carried": 5380,
+    "swirlOn": 32
+   },
+   "trim": {
+    "fromTag": 437,
+    "carried": 426,
+    "swirlOn": 11
+   }
+  },
+  "provenanceFields": [
+   "carriedFromTag",
+   "carriedFromKey",
+   "carriedBy"
+  ],
+  "checks": [
+   "every record verifies hash(fromTag | fields) = key = file name before it is carried",
+   "a swirl-on spec (any key ending in slipstreamSwirl with a value other than false / null) is never carried",
+   "an existing new-tag record is never overwritten; a second run reports 5806 already carried",
+   "old-tag records are left in place"
+  ]
+ },
+ "reaggregation": {
+  "list": {
+   "command": "node scripts/placement-campaign.js --list --cuts none",
+   "runs": 5846,
+   "toRun": 43,
+   "note": "the stage-1 listing (5846 runs; G6 stage-2 expands to 5849 in the full run); all 43 to-run cells are group S swirl-on (32 flown + 11 trim)"
+  },
+  "run": {
+   "command": "node scripts/placement-campaign.js --cuts none --workers 3",
+   "runs": 5849,
+   "executed": 43,
+   "fromCache": 5806,
+   "errors": 0
+  },
+  "recordProvenance": {
+   "versionTag": "placement-1-242c3ad855c7-10d0fb22",
+   "carried": {
+    "total": 5806,
+    "flown": 5380,
+    "trim": 426
+   },
+   "flownUnderTag": {
+    "total": 43,
+    "flown": 32,
+    "trim": 11
+   },
+   "swirlOnFlownUnderTag": {
+    "total": 43,
+    "flown": 32,
+    "trim": 11
+   },
+   "otherFlownUnderTag": {
+    "total": 0,
+    "flown": 0,
+    "trim": 0
+   },
+   "missing": {
+    "total": 0,
+    "flown": 0,
+    "trim": 0
+   },
+   "carriedFromTags": {
+    "placement-1-9808d15b1863-10d0fb22": 5806
+   },
+   "carriedBy": [
+    "PLAN D5 item 1"
+   ],
+   "swirlOnCarried": 0
+  },
+  "checks": [
+   "results.jsonl line order identical to a942938",
+   "every carried line identical to its a942938 line apart from key and provenance (wall time included)",
+   "all 43 re-flown records equal the independent re-fly of the diagnosis exactly"
+  ],
+  "countNote": "PLAN D5 item 1 says 12 trims: 11 are swirl-on and re-flown; the 12th (outer-wing-tilt swirl-off baseline) is a swirl-off spec, carried, and bit-identical in both equality checks"
+ },
+ "reflown": {
+  "totals": {
+   "flown": 32,
+   "pass": 32,
+   "beforePass": 8,
+   "peakG": 1.7171571804072083,
+   "maxAttitudeDeg": 19.870713099978868,
+   "ctrlEqualsStep": true,
+   "hingePerPodRange": [
+    0.901,
+    1.028
+   ],
+   "hingeSharedMax": 2.168
+  },
+  "perDesign": [
+   {
+    "design": "ref",
+    "runs": 4,
+    "pass": 4,
+    "peakG": 1.5826,
+    "maxAttitudeDeg": 19.8277,
+    "ownSwirlPctG5": {
+     "15": -1.9834,
+     "17": -1.8409,
+     "22": -1.7035
+    },
+    "g6OwnSwirlPct": -1.8368,
+    "hingePeakOnNm": 1.002,
+    "hingePeakOffNm": 1.002,
+    "beforePass": 0
+   },
+   {
+    "design": "wingtip-tilt",
+    "runs": 4,
+    "pass": 4,
+    "peakG": 1.4705,
+    "maxAttitudeDeg": 19.8707,
+    "ownSwirlPctG5": {
+     "15": -4.2322,
+     "17": -3.8078,
+     "22": -2.7575
+    },
+    "g6OwnSwirlPct": -3.7899,
+    "hingePeakOnNm": 1.007,
+    "hingePeakOffNm": 1.004,
+    "beforePass": 0
+   },
+   {
+    "design": "wide-booms",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.5391,
+    "maxAttitudeDeg": 19.2867,
+    "ownSwirlPctG5": {
+     "15": -2.1985,
+     "17": -2.1035,
+     "22": -1.8354
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 1.004,
+    "hingePeakOffNm": 1.003,
+    "beforePass": 1
+   },
+   {
+    "design": "long-front-arm",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.5617,
+    "maxAttitudeDeg": 19.2752,
+    "ownSwirlPctG5": {
+     "15": -2.0012,
+     "17": -1.8436,
+     "22": -1.7103
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 1.002,
+    "hingePeakOffNm": 1.003,
+    "beforePass": 0
+   },
+   {
+    "design": "short-pods",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.62,
+    "maxAttitudeDeg": 19.4985,
+    "ownSwirlPctG5": {
+     "15": -1.4979,
+     "17": -1.3964,
+     "22": -1.2291
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 1.028,
+    "hingePeakOffNm": 1.027,
+    "beforePass": 0
+   },
+   {
+    "design": "underslung-lift",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.5645,
+    "maxAttitudeDeg": 19.3092,
+    "ownSwirlPctG5": {
+     "15": -1.9815,
+     "17": -1.8428,
+     "22": -1.7053
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 1.013,
+    "hingePeakOffNm": 1.014,
+    "beforePass": 2
+   },
+   {
+    "design": "canted-lift",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.6015,
+    "maxAttitudeDeg": 19.3216,
+    "ownSwirlPctG5": {
+     "15": -1.9845,
+     "17": -1.8408,
+     "22": -1.7035
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 1.004,
+    "hingePeakOffNm": 1.003,
+    "beforePass": 1
+   },
+   {
+    "design": "low-boom",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.587,
+    "maxAttitudeDeg": 19.221,
+    "ownSwirlPctG5": {
+     "15": -2.0169,
+     "17": -1.8808,
+     "22": -1.739
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 1.002,
+    "hingePeakOffNm": 1.004,
+    "beforePass": 1
+   },
+   {
+    "design": "tailboom-bars",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.6012,
+    "maxAttitudeDeg": 19.2936,
+    "ownSwirlPctG5": {
+     "15": -1.9944,
+     "17": -1.8455,
+     "22": -1.7079
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 1.006,
+    "hingePeakOffNm": 1.003,
+    "beforePass": 3
+   },
+   {
+    "design": "collective-shaft",
+    "runs": 3,
+    "pass": 3,
+    "peakG": 1.7172,
+    "maxAttitudeDeg": 19.1995,
+    "ownSwirlPctG5": {
+     "15": -2.0247,
+     "17": -1.9397,
+     "22": -1.794
+    },
+    "g6OwnSwirlPct": null,
+    "hingePeakOnNm": 2.168,
+    "hingePeakOffNm": 2.168,
+    "beforePass": 0
+   }
+  ],
+  "cells": [
+   {
+    "design": "ref",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3951,
+    "maxLoadGStep": 1.3951,
+    "maxAttitudeDeg": 19.3001,
+    "cruiseWOn": 191.9766,
+    "cruiseWOff": 195.8612,
+    "ownSwirlPct": -1.9834,
+    "totalWhOn": 25.3467,
+    "totalWhOff": 25.4108,
+    "hingePeakNmOn": 1.002,
+    "hingePeakNmOff": 1.002,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 9.7361,
+     "hingePeakNm": 5.813
+    }
+   },
+   {
+    "design": "ref",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.374,
+    "maxLoadGStep": 1.374,
+    "maxAttitudeDeg": 19.0758,
+    "cruiseWOn": 217.7833,
+    "cruiseWOff": 221.8677,
+    "ownSwirlPct": -1.8409,
+    "totalWhOn": 25.7599,
+    "totalWhOff": 25.8363,
+    "hingePeakNmOn": 1,
+    "hingePeakNmOff": 1.002,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 19.3409,
+     "hingePeakNm": 17.52
+    }
+   },
+   {
+    "design": "ref",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.5826,
+    "maxLoadGStep": 1.5826,
+    "maxAttitudeDeg": 19.031,
+    "cruiseWOn": 353.1275,
+    "cruiseWOff": 359.2474,
+    "ownSwirlPct": -1.7035,
+    "totalWhOn": 28.0354,
+    "totalWhOff": 28.1412,
+    "hingePeakNmOn": 0.998,
+    "hingePeakNmOff": 0.998,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 99.5845,
+     "hingePeakNm": 105.393
+    }
+   },
+   {
+    "design": "ref",
+    "cell": "G6 reference plan",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.374,
+    "maxLoadGStep": 1.374,
+    "maxAttitudeDeg": 19.8277,
+    "cruiseWOn": 218.0758,
+    "cruiseWOff": 222.1563,
+    "ownSwirlPct": -1.8368,
+    "totalWhOn": 185.3337,
+    "totalWhOff": 188.4008,
+    "hingePeakNmOn": 0.901,
+    "hingePeakNmOff": 0.975,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 1554.0914,
+     "hingePeakNm": 1160.129
+    }
+   },
+   {
+    "design": "wingtip-tilt",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3652,
+    "maxLoadGStep": 1.3652,
+    "maxAttitudeDeg": 19.2603,
+    "cruiseWOn": 199.3631,
+    "cruiseWOff": 208.1734,
+    "ownSwirlPct": -4.2322,
+    "totalWhOn": 27.0226,
+    "totalWhOff": 27.184,
+    "hingePeakNmOn": 0.998,
+    "hingePeakNmOff": 1.004,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 3947.3903,
+     "hingePeakNm": 3678.808
+    }
+   },
+   {
+    "design": "wingtip-tilt",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3652,
+    "maxLoadGStep": 1.3652,
+    "maxAttitudeDeg": 19.0031,
+    "cruiseWOn": 219.6331,
+    "cruiseWOff": 228.3274,
+    "ownSwirlPct": -3.8078,
+    "totalWhOn": 27.3344,
+    "totalWhOff": 27.4982,
+    "hingePeakNmOn": 1.005,
+    "hingePeakNmOff": 1,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 6.759,
+     "hingePeakNm": 4.494
+    }
+   },
+   {
+    "design": "wingtip-tilt",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.4705,
+    "maxLoadGStep": 1.4705,
+    "maxAttitudeDeg": 19.0227,
+    "cruiseWOn": 356.1955,
+    "cruiseWOff": 366.296,
+    "ownSwirlPct": -2.7575,
+    "totalWhOn": 29.6109,
+    "totalWhOff": 29.8012,
+    "hingePeakNmOn": 1.007,
+    "hingePeakNmOff": 1.001,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 298.7846,
+     "hingePeakNm": 251.646
+    }
+   },
+   {
+    "design": "wingtip-tilt",
+    "cell": "G6 reference plan",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3652,
+    "maxLoadGStep": 1.3652,
+    "maxAttitudeDeg": 19.8707,
+    "cruiseWOn": 219.9806,
+    "cruiseWOff": 228.6459,
+    "ownSwirlPct": -3.7899,
+    "totalWhOn": 188.2348,
+    "totalWhOff": 194.7527,
+    "hingePeakNmOn": 0.993,
+    "hingePeakNmOff": 0.905,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 458.1987,
+     "hingePeakNm": 300.234
+    }
+   },
+   {
+    "design": "wide-booms",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.4065,
+    "maxLoadGStep": 1.4065,
+    "maxAttitudeDeg": 19.2867,
+    "cruiseWOn": 192.53,
+    "cruiseWOff": 196.8579,
+    "ownSwirlPct": -2.1985,
+    "totalWhOn": 25.5099,
+    "totalWhOff": 25.586,
+    "hingePeakNmOn": 1.002,
+    "hingePeakNmOff": 0.999,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.4086,
+     "hingePeakNm": 1.002
+    }
+   },
+   {
+    "design": "wide-booms",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.374,
+    "maxLoadGStep": 1.374,
+    "maxAttitudeDeg": 19.0626,
+    "cruiseWOn": 217.4323,
+    "cruiseWOff": 222.1042,
+    "ownSwirlPct": -2.1035,
+    "totalWhOn": 25.9057,
+    "totalWhOff": 25.9942,
+    "hingePeakNmOn": 0.998,
+    "hingePeakNmOff": 1.002,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 65.0814,
+     "hingePeakNm": 59.429
+    }
+   },
+   {
+    "design": "wide-booms",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.5391,
+    "maxLoadGStep": 1.5391,
+    "maxAttitudeDeg": 18.986,
+    "cruiseWOn": 351.9606,
+    "cruiseWOff": 358.5411,
+    "ownSwirlPct": -1.8354,
+    "totalWhOn": 28.1641,
+    "totalWhOff": 28.2969,
+    "hingePeakNmOn": 1.004,
+    "hingePeakNmOff": 1.003,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 4.4459,
+     "hingePeakNm": 5.212
+    }
+   },
+   {
+    "design": "long-front-arm",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3941,
+    "maxLoadGStep": 1.3941,
+    "maxAttitudeDeg": 19.2752,
+    "cruiseWOn": 193.5152,
+    "cruiseWOff": 197.467,
+    "ownSwirlPct": -2.0012,
+    "totalWhOn": 25.4801,
+    "totalWhOff": 25.5593,
+    "hingePeakNmOn": 1.001,
+    "hingePeakNmOff": 1.002,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 3.8238,
+     "hingePeakNm": 1.209
+    }
+   },
+   {
+    "design": "long-front-arm",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3704,
+    "maxLoadGStep": 1.3704,
+    "maxAttitudeDeg": 19.0548,
+    "cruiseWOn": 218.3989,
+    "cruiseWOff": 222.501,
+    "ownSwirlPct": -1.8436,
+    "totalWhOn": 25.8797,
+    "totalWhOff": 25.9626,
+    "hingePeakNmOn": 1.002,
+    "hingePeakNmOff": 1.003,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 572.8628,
+     "hingePeakNm": 696.517
+    }
+   },
+   {
+    "design": "long-front-arm",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.5617,
+    "maxLoadGStep": 1.5617,
+    "maxAttitudeDeg": 19.1053,
+    "cruiseWOn": 353.6197,
+    "cruiseWOff": 359.7729,
+    "ownSwirlPct": -1.7103,
+    "totalWhOn": 28.1261,
+    "totalWhOff": 28.2619,
+    "hingePeakNmOn": 0.995,
+    "hingePeakNmOff": 0.996,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 21.0987,
+     "hingePeakNm": 19.574
+    }
+   },
+   {
+    "design": "short-pods",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.4522,
+    "maxLoadGStep": 1.4522,
+    "maxAttitudeDeg": 19.4985,
+    "cruiseWOn": 193.224,
+    "cruiseWOff": 196.1622,
+    "ownSwirlPct": -1.4979,
+    "totalWhOn": 24.3002,
+    "totalWhOff": 24.3594,
+    "hingePeakNmOn": 0.968,
+    "hingePeakNmOff": 1.018,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 101.1218,
+     "hingePeakNm": 28.461
+    }
+   },
+   {
+    "design": "short-pods",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.4136,
+    "maxLoadGStep": 1.4136,
+    "maxAttitudeDeg": 19.357,
+    "cruiseWOn": 221.9684,
+    "cruiseWOff": 225.1119,
+    "ownSwirlPct": -1.3964,
+    "totalWhOn": 24.7606,
+    "totalWhOff": 24.8268,
+    "hingePeakNmOn": 1.028,
+    "hingePeakNmOff": 1.027,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 7.4898,
+     "hingePeakNm": 2.23
+    }
+   },
+   {
+    "design": "short-pods",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.62,
+    "maxLoadGStep": 1.62,
+    "maxAttitudeDeg": 19.344,
+    "cruiseWOn": 366.6485,
+    "cruiseWOff": 371.211,
+    "ownSwirlPct": -1.2291,
+    "totalWhOn": 27.2686,
+    "totalWhOff": 27.3681,
+    "hingePeakNmOn": 1.015,
+    "hingePeakNmOff": 1.014,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 1.6196,
+     "hingePeakNm": 1.016
+    }
+   },
+   {
+    "design": "underslung-lift",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3821,
+    "maxLoadGStep": 1.3821,
+    "maxAttitudeDeg": 19.3092,
+    "cruiseWOn": 191.8819,
+    "cruiseWOff": 195.7609,
+    "ownSwirlPct": -1.9815,
+    "totalWhOn": 25.1374,
+    "totalWhOff": 25.2001,
+    "hingePeakNmOn": 1.002,
+    "hingePeakNmOff": 1.001,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.3821,
+     "hingePeakNm": 1.002
+    }
+   },
+   {
+    "design": "underslung-lift",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3821,
+    "maxLoadGStep": 1.3821,
+    "maxAttitudeDeg": 19.0772,
+    "cruiseWOn": 217.8527,
+    "cruiseWOff": 221.9427,
+    "ownSwirlPct": -1.8428,
+    "totalWhOn": 25.5428,
+    "totalWhOff": 25.6172,
+    "hingePeakNmOn": 1.004,
+    "hingePeakNmOff": 1.003,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.3821,
+     "hingePeakNm": 1.004
+    }
+   },
+   {
+    "design": "underslung-lift",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.5645,
+    "maxLoadGStep": 1.5645,
+    "maxAttitudeDeg": 19.0867,
+    "cruiseWOn": 353.231,
+    "cruiseWOff": 359.3592,
+    "ownSwirlPct": -1.7053,
+    "totalWhOn": 27.8021,
+    "totalWhOff": 27.9182,
+    "hingePeakNmOn": 1.013,
+    "hingePeakNmOff": 1.014,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 4.2471,
+     "hingePeakNm": 3.437
+    }
+   },
+   {
+    "design": "canted-lift",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3731,
+    "maxLoadGStep": 1.3731,
+    "maxAttitudeDeg": 19.3216,
+    "cruiseWOn": 191.9376,
+    "cruiseWOff": 195.8237,
+    "ownSwirlPct": -1.9845,
+    "totalWhOn": 25.6411,
+    "totalWhOff": 25.7042,
+    "hingePeakNmOn": 1.003,
+    "hingePeakNmOff": 1.003,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.3731,
+     "hingePeakNm": 1.003
+    }
+   },
+   {
+    "design": "canted-lift",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3731,
+    "maxLoadGStep": 1.3731,
+    "maxAttitudeDeg": 19.0934,
+    "cruiseWOn": 217.7786,
+    "cruiseWOff": 221.8626,
+    "ownSwirlPct": -1.8408,
+    "totalWhOn": 26.0606,
+    "totalWhOff": 26.1307,
+    "hingePeakNmOn": 1.004,
+    "hingePeakNmOff": 1.003,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 60.6541,
+     "hingePeakNm": 45.737
+    }
+   },
+   {
+    "design": "canted-lift",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.6015,
+    "maxLoadGStep": 1.6015,
+    "maxAttitudeDeg": 19.0795,
+    "cruiseWOn": 353.1392,
+    "cruiseWOff": 359.2591,
+    "ownSwirlPct": -1.7035,
+    "totalWhOn": 28.3305,
+    "totalWhOff": 28.4322,
+    "hingePeakNmOn": 0.999,
+    "hingePeakNmOff": 1,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 92.4035,
+     "hingePeakNm": 88.751
+    }
+   },
+   {
+    "design": "low-boom",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3698,
+    "maxLoadGStep": 1.3698,
+    "maxAttitudeDeg": 19.1767,
+    "cruiseWOn": 196.5209,
+    "cruiseWOff": 200.5661,
+    "ownSwirlPct": -2.0169,
+    "totalWhOn": 25.8995,
+    "totalWhOff": 25.9664,
+    "hingePeakNmOn": 0.964,
+    "hingePeakNmOff": 1.004,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.3698,
+     "hingePeakNm": 1.007
+    }
+   },
+   {
+    "design": "low-boom",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3698,
+    "maxLoadGStep": 1.3698,
+    "maxAttitudeDeg": 18.9656,
+    "cruiseWOn": 221.3927,
+    "cruiseWOff": 225.6365,
+    "ownSwirlPct": -1.8808,
+    "totalWhOn": 26.314,
+    "totalWhOff": 26.4085,
+    "hingePeakNmOn": 1.002,
+    "hingePeakNmOff": 0.922,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 6.249,
+     "hingePeakNm": 2.025
+    }
+   },
+   {
+    "design": "low-boom",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.587,
+    "maxLoadGStep": 1.587,
+    "maxAttitudeDeg": 19.221,
+    "cruiseWOn": 359.0957,
+    "cruiseWOff": 365.4508,
+    "ownSwirlPct": -1.739,
+    "totalWhOn": 28.7235,
+    "totalWhOff": 28.8294,
+    "hingePeakNmOn": 0.999,
+    "hingePeakNmOff": 0.999,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 61.6388,
+     "hingePeakNm": 44.019
+    }
+   },
+   {
+    "design": "tailboom-bars",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3808,
+    "maxLoadGStep": 1.3808,
+    "maxAttitudeDeg": 19.2936,
+    "cruiseWOn": 192.1375,
+    "cruiseWOff": 196.0475,
+    "ownSwirlPct": -1.9944,
+    "totalWhOn": 25.1663,
+    "totalWhOff": 25.2325,
+    "hingePeakNmOn": 1.001,
+    "hingePeakNmOff": 1.002,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.381,
+     "hingePeakNm": 1.001
+    }
+   },
+   {
+    "design": "tailboom-bars",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3808,
+    "maxLoadGStep": 1.3808,
+    "maxAttitudeDeg": 19.0621,
+    "cruiseWOn": 218.0043,
+    "cruiseWOff": 222.1032,
+    "ownSwirlPct": -1.8455,
+    "totalWhOn": 25.5801,
+    "totalWhOff": 25.6558,
+    "hingePeakNmOn": 1.001,
+    "hingePeakNmOff": 1.003,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.3808,
+     "hingePeakNm": 1.001
+    }
+   },
+   {
+    "design": "tailboom-bars",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.6012,
+    "maxLoadGStep": 1.6012,
+    "maxAttitudeDeg": 19.0796,
+    "cruiseWOn": 353.5124,
+    "cruiseWOff": 359.655,
+    "ownSwirlPct": -1.7079,
+    "totalWhOn": 27.8516,
+    "totalWhOff": 27.9705,
+    "hingePeakNmOn": 1.006,
+    "hingePeakNmOff": 1.003,
+    "before": {
+     "status": "pass",
+     "maxLoadGStep": 1.5883,
+     "hingePeakNm": 1.005
+    }
+   },
+   {
+    "design": "collective-shaft",
+    "cell": "G5 15 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3755,
+    "maxLoadGStep": 1.3755,
+    "maxAttitudeDeg": 19.1995,
+    "cruiseWOn": 203.262,
+    "cruiseWOff": 207.4625,
+    "ownSwirlPct": -2.0247,
+    "totalWhOn": 27.6509,
+    "totalWhOff": 27.7187,
+    "hingePeakNmOn": 1.945,
+    "hingePeakNmOff": 1.945,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 579.8268,
+     "hingePeakNm": 490.597
+    }
+   },
+   {
+    "design": "collective-shaft",
+    "cell": "G5 17 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.3755,
+    "maxLoadGStep": 1.3755,
+    "maxAttitudeDeg": 18.9829,
+    "cruiseWOn": 226.9677,
+    "cruiseWOff": 231.4572,
+    "ownSwirlPct": -1.9397,
+    "totalWhOn": 28.0286,
+    "totalWhOff": 28.1062,
+    "hingePeakNmOn": 2.168,
+    "hingePeakNmOff": 2.168,
+    "before": {
+     "status": "mission-fail",
+     "maxLoadGStep": 21.1323,
+     "hingePeakNm": 2.171
+    }
+   },
+   {
+    "design": "collective-shaft",
+    "cell": "G5 22 m/s",
+    "outcome": "safe landing",
+    "status": "pass",
+    "maxLoadG": 1.7172,
+    "maxLoadGStep": 1.7172,
+    "maxAttitudeDeg": 18.9619,
+    "cruiseWOn": 370.0299,
+    "cruiseWOff": 376.7896,
+    "ownSwirlPct": -1.794,
+    "totalWhOn": 30.4236,
+    "totalWhOff": 30.5687,
+    "hingePeakNmOn": 2.149,
+    "hingePeakNmOff": 2.148,
+    "before": {
+     "status": "invalid-model-domain",
+     "maxLoadGStep": 43.4025,
+     "hingePeakNm": 6.85
+    }
+   }
+  ],
+  "trims": [
+   {
+    "design": "outer-wing-tilt",
+    "cruiseWBefore": 224.4095,
+    "cruiseWAfter": 224.4123,
+    "deltaW": 0.0028,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "ref",
+    "cruiseWBefore": 218.0897,
+    "cruiseWAfter": 218.0919,
+    "deltaW": 0.0022,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "wingtip-tilt",
+    "cruiseWBefore": 219.9711,
+    "cruiseWAfter": 219.9749,
+    "deltaW": 0.0039,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "wide-booms",
+    "cruiseWBefore": 217.7348,
+    "cruiseWAfter": 217.7373,
+    "deltaW": 0.0025,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "long-front-arm",
+    "cruiseWBefore": 218.7203,
+    "cruiseWAfter": 218.7226,
+    "deltaW": 0.0023,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "short-pods",
+    "cruiseWBefore": 222.2954,
+    "cruiseWAfter": 222.2971,
+    "deltaW": 0.0017,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "underslung-lift",
+    "cruiseWBefore": 218.1742,
+    "cruiseWAfter": 218.1764,
+    "deltaW": 0.0022,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "canted-lift",
+    "cruiseWBefore": 218.0944,
+    "cruiseWAfter": 218.0966,
+    "deltaW": 0.0022,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "low-boom",
+    "cruiseWBefore": 221.7071,
+    "cruiseWAfter": 221.7096,
+    "deltaW": 0.0025,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "tailboom-bars",
+    "cruiseWBefore": 218.312,
+    "cruiseWAfter": 218.3141,
+    "deltaW": 0.0022,
+    "hoverUnchanged": true
+   },
+   {
+    "design": "collective-shaft",
+    "cruiseWBefore": 227.2038,
+    "cruiseWAfter": 227.2488,
+    "deltaW": 0.045,
+    "hoverUnchanged": true
+   }
+  ]
+ },
+ "sensitivity": {
+  "source": "results/verdicts.json sensitivities.swirl (independent tool; agrees with campaign/summary.md E10 table)",
+  "rows": [
+   {
+    "design": "outer-wing-tilt",
+    "ownSwirlEffectPct": -1.6099,
+    "trimDeltaOffPct": 2.6701,
+    "trimDeltaOnPct": 2.898,
+    "flownG5": {
+     "15": {
+      "offPct": null,
+      "onPct": null
+     },
+     "17": {
+      "offPct": null,
+      "onPct": null
+     },
+     "22": {
+      "offPct": null,
+      "onPct": null
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "ref",
+    "ownSwirlEffectPct": -1.8279,
+    "trimDeltaOffPct": 0,
+    "trimDeltaOnPct": 0,
+    "flownG5": {
+     "15": {
+      "offPct": 0,
+      "onPct": 0
+     },
+     "17": {
+      "offPct": 0,
+      "onPct": 0
+     },
+     "22": {
+      "offPct": 0,
+      "onPct": 0
+     }
+    },
+    "g6ReferenceOnWh": 185.33366372627546
+   },
+   {
+    "design": "wingtip-tilt",
+    "ownSwirlEffectPct": -3.7884,
+    "trimDeltaOffPct": 2.9187,
+    "trimDeltaOnPct": 0.8634,
+    "flownG5": {
+     "15": {
+      "offPct": 6.2862,
+      "onPct": 3.8476
+     },
+     "17": {
+      "offPct": 2.9115,
+      "onPct": 0.8493
+     },
+     "22": {
+      "offPct": 1.962,
+      "onPct": 0.8688
+     }
+    },
+    "g6ReferenceOnWh": 188.23478969300098
+   },
+   {
+    "design": "wide-booms",
+    "ownSwirlEffectPct": -2.0869,
+    "trimDeltaOffPct": 0.1015,
+    "trimDeltaOnPct": -0.1626,
+    "flownG5": {
+     "15": {
+      "offPct": 0.5089,
+      "onPct": 0.2883
+     },
+     "17": {
+      "offPct": 0.1066,
+      "onPct": -0.1612
+     },
+     "22": {
+      "offPct": -0.1966,
+      "onPct": -0.3305
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "long-front-arm",
+    "ownSwirlEffectPct": -1.8215,
+    "trimDeltaOffPct": 0.2826,
+    "trimDeltaOnPct": 0.2892,
+    "flownG5": {
+     "15": {
+      "offPct": 0.8199,
+      "onPct": 0.8015
+     },
+     "17": {
+      "offPct": 0.2854,
+      "onPct": 0.2826
+     },
+     "22": {
+      "offPct": 0.1463,
+      "onPct": 0.1394
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "short-pods",
+    "ownSwirlEffectPct": -1.3897,
+    "trimDeltaOffPct": 1.4753,
+    "trimDeltaOnPct": 1.9282,
+    "flownG5": {
+     "15": {
+      "offPct": 0.1537,
+      "onPct": 0.6498
+     },
+     "17": {
+      "offPct": 1.4622,
+      "onPct": 1.9217
+     },
+     "22": {
+      "offPct": 3.3302,
+      "onPct": 3.8289
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "underslung-lift",
+    "ownSwirlEffectPct": -1.8288,
+    "trimDeltaOffPct": 0.0396,
+    "trimDeltaOnPct": 0.0388,
+    "flownG5": {
+     "15": {
+      "offPct": -0.0512,
+      "onPct": -0.0493
+     },
+     "17": {
+      "offPct": 0.0338,
+      "onPct": 0.0318
+     },
+     "22": {
+      "offPct": 0.0311,
+      "onPct": 0.0293
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "canted-lift",
+    "ownSwirlEffectPct": -1.8279,
+    "trimDeltaOffPct": 0.0022,
+    "trimDeltaOnPct": 0.0022,
+    "flownG5": {
+     "15": {
+      "offPct": -0.0192,
+      "onPct": -0.0203
+     },
+     "17": {
+      "offPct": -0.0023,
+      "onPct": -0.0022
+     },
+     "22": {
+      "offPct": 0.0033,
+      "onPct": 0.0033
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "low-boom",
+    "ownSwirlEffectPct": -1.8656,
+    "trimDeltaOffPct": 1.6978,
+    "trimDeltaOnPct": 1.6588,
+    "flownG5": {
+     "15": {
+      "offPct": 2.4021,
+      "onPct": 2.3671
+     },
+     "17": {
+      "offPct": 1.6987,
+      "onPct": 1.6573
+     },
+     "22": {
+      "offPct": 1.7268,
+      "onPct": 1.6901
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "tailboom-bars",
+    "ownSwirlEffectPct": -1.8308,
+    "trimDeltaOffPct": 0.1048,
+    "trimDeltaOnPct": 0.1019,
+    "flownG5": {
+     "15": {
+      "offPct": 0.0951,
+      "onPct": 0.0838
+     },
+     "17": {
+      "offPct": 0.1062,
+      "onPct": 0.1015
+     },
+     "22": {
+      "offPct": 0.1135,
+      "onPct": 0.109
+     }
+    },
+    "g6ReferenceOnWh": null
+   },
+   {
+    "design": "collective-shaft",
+    "ownSwirlEffectPct": -1.9337,
+    "trimDeltaOffPct": 4.311,
+    "trimDeltaOnPct": 4.1987,
+    "flownG5": {
+     "15": {
+      "offPct": 5.9232,
+      "onPct": 5.8786
+     },
+     "17": {
+      "offPct": 4.3222,
+      "onPct": 4.2172
+     },
+     "22": {
+      "offPct": 4.8831,
+      "onPct": 4.7865
+     }
+    },
+    "g6ReferenceOnWh": null
+   }
+  ],
+  "wt1AeroClaim": {
+   "trimShrinkPt": 2.0553,
+   "flownShrinkPt": {
+    "15": 2.4386,
+    "17": 2.0622,
+    "22": 1.0932
+   },
+   "threshold": 1.5
+  },
+  "g6Wh": {
+   "ref": {
+    "off": 188.4008,
+    "on": 185.3337
+   },
+   "wingtip-tilt": {
+    "off": 194.7527,
+    "on": 188.2348
+   }
+  }
+ },
+ "hingeBasis": {
+  "rule": "PLAN D4 item 11: deciding = 99.9th percentile of the per-run peak over all flown runs, group S kept; information = without group S",
+  "fos": 1.5,
+  "counts": {
+   "after": {
+    "d": {
+     "hingeReferred": 9,
+     "rated": 7,
+     "passHingeReferred": [
+      "canted-lift",
+      "low-boom"
+     ],
+     "passRated": [
+      "underslung-lift",
+      "canted-lift",
+      "low-boom",
+      "swap-pusher"
+     ]
+    },
+    "i": {
+     "hingeReferred": 9,
+     "rated": 7,
+     "passHingeReferred": [
+      "canted-lift",
+      "low-boom"
+     ],
+     "passRated": [
+      "underslung-lift",
+      "canted-lift",
+      "low-boom",
+      "swap-pusher"
+     ]
+    }
+   },
+   "before": {
+    "d": {
+     "hingeReferred": 11,
+     "rated": 10,
+     "passHingeReferred": [],
+     "passRated": [
+      "swap-pusher"
+     ]
+    },
+    "i": {
+     "hingeReferred": 9,
+     "rated": 7,
+     "passHingeReferred": [
+      "canted-lift",
+      "low-boom"
+     ],
+     "passRated": [
+      "underslung-lift",
+      "canted-lift",
+      "low-boom",
+      "swap-pusher"
+     ]
+    }
+   }
+  },
+  "rows": [
+   {
+    "design": "ref",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 584.556,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 876.834
+     },
+     "info": {
+      "q999Nm": 2.55404,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.55382,
+      "runs": 477,
+      "maxNm": 2.58,
+      "mosHingeReferred": -0.194148,
+      "mosRated": -0.104609,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.83073,
+      "ratedNeededForHingeReferredNm": 4.25637,
+      "drivers": [
+       "G12 fail back rotor 2 (lift right) w90",
+       "G12 fail cruise rotor 2 (lift right) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.55404,
+      "runs": 473,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.83106
+     }
+    }
+   },
+   {
+    "design": "ref",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 658.075,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 987.112
+     },
+     "info": {
+      "q999Nm": 2.0736,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.0718,
+      "runs": 477,
+      "maxNm": 2.286,
+      "mosHingeReferred": -0.00666087,
+      "mosRated": 0.10371,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.1077,
+      "ratedNeededForHingeReferredNm": 3.453,
+      "drivers": [
+       "G9 hover 12 m/s + gust 6 from 180°",
+       "G9 hover 12 m/s + gust 3.5 from 180°"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.0736,
+      "runs": 473,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.1104
+     }
+    }
+   },
+   {
+    "design": "wingtip-tilt",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2087.75,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 3131.63
+     },
+     "info": {
+      "q999Nm": 3.6599,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 3.65835,
+      "runs": 469,
+      "maxNm": 3.839,
+      "mosHingeReferred": -0.437452,
+      "mosRated": -0.374946,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 5.48753,
+      "ratedNeededForHingeReferredNm": 6.09725,
+      "drivers": [
+       "G14 tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R)",
+       "G12 fail cruise rotor 1 (tilt left) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 3.6599,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 5.48984
+     }
+    }
+   },
+   {
+    "design": "wingtip-tilt",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2076,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 3114
+     },
+     "info": {
+      "q999Nm": 3.89423,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 3.88948,
+      "runs": 469,
+      "maxNm": 4.445,
+      "mosHingeReferred": -0.470881,
+      "mosRated": -0.41209,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 5.83423,
+      "ratedNeededForHingeReferredNm": 6.48247,
+      "drivers": [
+       "G12 fail cruise rotor 1 (tilt left) calm",
+       "G12 fail cruise rotor 1 (tilt left) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 3.89423,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 5.84135
+     }
+    }
+   },
+   {
+    "design": "wide-booms",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 33.8897,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 50.8346
+     },
+     "info": {
+      "q999Nm": 2.45657,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.45585,
+      "runs": 468,
+      "maxNm": 2.567,
+      "mosHingeReferred": -0.162002,
+      "mosRated": -0.0688914,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.68378,
+      "ratedNeededForHingeReferredNm": 4.09309,
+      "drivers": [
+       "G12 fail hover rotor 2 (lift right) w90",
+       "G12 fail hover rotor 1 (tilt left) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.45657,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.68485
+     }
+    }
+   },
+   {
+    "design": "wide-booms",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 30.3131,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 45.4697
+     },
+     "info": {
+      "q999Nm": 2.6758,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.67153,
+      "runs": 468,
+      "maxNm": 3.337,
+      "mosHingeReferred": -0.229653,
+      "mosRated": -0.144059,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 4.00729,
+      "ratedNeededForHingeReferredNm": 4.45254,
+      "drivers": [
+       "G12 fail front rotor 0 (tilt right) w90",
+       "G8 wind 8 m/s from 90°"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.6758,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 4.0137
+     }
+    }
+   },
+   {
+    "design": "long-front-arm",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 380.385,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 570.577
+     },
+     "info": {
+      "q999Nm": 2.4478,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.4469,
+      "runs": 468,
+      "maxNm": 2.587,
+      "mosHingeReferred": -0.158936,
+      "mosRated": -0.0654842,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.67035,
+      "ratedNeededForHingeReferredNm": 4.07817,
+      "drivers": [
+       "G9 hover 12 m/s + gust 6 from 180°",
+       "G9 hover 10 m/s + gust 3.5 from 180°"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.4478,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.6717
+     }
+    }
+   },
+   {
+    "design": "long-front-arm",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 300.278,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 450.417
+     },
+     "info": {
+      "q999Nm": 1.90634,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 1.90618,
+      "runs": 468,
+      "maxNm": 1.93,
+      "mosHingeReferred": 0.0796445,
+      "mosRated": 0.199605,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.85927,
+      "ratedNeededForHingeReferredNm": 3.17697,
+      "drivers": [
+       "G10 turbulence moderate from 90°",
+       "G9 hover 12 m/s + gust 6 from 90°"
+      ]
+     },
+     "info": {
+      "q999Nm": 1.90634,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.8595
+     }
+    }
+   },
+   {
+    "design": "short-pods",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 16.2111,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 24.3167
+     },
+     "info": {
+      "q999Nm": 2.13313,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.13291,
+      "runs": 468,
+      "maxNm": 2.167,
+      "mosHingeReferred": -0.0351206,
+      "mosRated": 0.0720882,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.19936,
+      "ratedNeededForHingeReferredNm": 3.55485,
+      "drivers": [
+       "G8 wind 12 m/s from 45°",
+       "G8 wind 12 m/s from 45°"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.13313,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.19969
+     }
+    }
+   },
+   {
+    "design": "short-pods",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 16.3701,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 24.5551
+     },
+     "info": {
+      "q999Nm": 2.53166,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.53107,
+      "runs": 468,
+      "maxNm": 2.624,
+      "mosHingeReferred": -0.186904,
+      "mosRated": -0.0965602,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.7966,
+      "ratedNeededForHingeReferredNm": 4.21845,
+      "drivers": [
+       "G12 fail front rotor 0 (tilt right) w90",
+       "G8 wind 12 m/s from 45°"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.53166,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 3.7975
+     }
+    }
+   },
+   {
+    "design": "underslung-lift",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2.55204,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 3.82807
+     },
+     "info": {
+      "q999Nm": 2.18022,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.18012,
+      "runs": 468,
+      "maxNm": 2.196,
+      "mosHingeReferred": -0.0560161,
+      "mosRated": 0.048871,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.27018,
+      "ratedNeededForHingeReferredNm": 3.63354,
+      "drivers": [
+       "G12 fail front rotor 0 (tilt right) w90",
+       "G12 fail back rotor 2 (lift right) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.18022,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.27034
+     }
+    }
+   },
+   {
+    "design": "underslung-lift",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2.74304,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 4.11456
+     },
+     "info": {
+      "q999Nm": 1.95054,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 1.95053,
+      "runs": 468,
+      "maxNm": 1.951,
+      "mosHingeReferred": 0.0550962,
+      "mosRated": 0.172329,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.9258,
+      "ratedNeededForHingeReferredNm": 3.25089,
+      "drivers": [
+       "G10 turbulence severe from 90°",
+       "G8 wind 12 m/s from 180°"
+      ]
+     },
+     "info": {
+      "q999Nm": 1.95054,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.9258
+     }
+    }
+   },
+   {
+    "design": "canted-lift",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 68.6635,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 102.995
+     },
+     "info": {
+      "q999Nm": 1.95176,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 1.95166,
+      "runs": 468,
+      "maxNm": 1.968,
+      "mosHingeReferred": 0.0544897,
+      "mosRated": 0.171655,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.92748,
+      "ratedNeededForHingeReferredNm": 3.25276,
+      "drivers": [
+       "G12 fail back rotor 2 (lift right) w90",
+       "G10 turbulence severe from 90°"
+      ]
+     },
+     "info": {
+      "q999Nm": 1.95176,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.92764
+     }
+    }
+   },
+   {
+    "design": "canted-lift",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 67.9643,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 101.947
+     },
+     "info": {
+      "q999Nm": 1.76508,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 1.76499,
+      "runs": 468,
+      "maxNm": 1.779,
+      "mosHingeReferred": 0.166012,
+      "mosRated": 0.295569,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.64749,
+      "ratedNeededForHingeReferredNm": 2.94165,
+      "drivers": [
+       "G8 wind 12 m/s from 45°",
+       "G8 wind 12 m/s from 90°"
+      ]
+     },
+     "info": {
+      "q999Nm": 1.76508,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.64762
+     }
+    }
+   },
+   {
+    "design": "low-boom",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 22.7395,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 34.1093
+     },
+     "info": {
+      "q999Nm": 1.80382,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 1.8038,
+      "runs": 468,
+      "maxNm": 1.808,
+      "mosHingeReferred": 0.140927,
+      "mosRated": 0.267696,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.7057,
+      "ratedNeededForHingeReferredNm": 3.00633,
+      "drivers": [
+       "G8 wind 12 m/s from 180°",
+       "G12 fail hover rotor 2 (lift right) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 1.80382,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 2.70574
+     }
+    }
+   },
+   {
+    "design": "low-boom",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 24.4755,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 36.7133
+     },
+     "info": {
+      "q999Nm": 2.04194,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.04111,
+      "runs": 468,
+      "maxNm": 2.17,
+      "mosHingeReferred": 0.0082759,
+      "mosRated": 0.120307,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.06166,
+      "ratedNeededForHingeReferredNm": 3.40185,
+      "drivers": [
+       "G10 turbulence severe from 90°",
+       "G9 hover 10 m/s + gust 6 from 90°"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.04194,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.0629
+     }
+    }
+   },
+   {
+    "design": "swap-pusher",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2.15734,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededNm": 3.236
+     },
+     "info": {
+      "q999Nm": 2.16101,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.15734,
+      "runs": 489,
+      "maxNm": 2.232,
+      "mosHingeReferred": -0.0460457,
+      "mosRated": 0.0599492,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.236,
+      "ratedNeededForHingeReferredNm": 3.59556,
+      "drivers": [
+       "G8 wind 10 m/s from 135°",
+       "G12 fail front rotor 2 (lift right) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.16101,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.24151
+     }
+    }
+   },
+   {
+    "design": "swap-pusher",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2.20385,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededNm": 3.30577
+     },
+     "info": {
+      "q999Nm": 2.20454,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.20385,
+      "runs": 489,
+      "maxNm": 2.218,
+      "mosHingeReferred": -0.0661788,
+      "mosRated": 0.0375791,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.30577,
+      "ratedNeededForHingeReferredNm": 3.67308,
+      "drivers": [
+       "G12 fail front rotor 1 (tilt left) w90",
+       "G12 fail hover rotor 3 (lift left) calm"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.20454,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.30682
+     }
+    }
+   },
+   {
+    "design": "tailboom-bars",
+    "servo": "tilt-tilt-R",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2.93452,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 4.40178
+     },
+     "info": {
+      "q999Nm": 2.93766,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.93452,
+      "runs": 468,
+      "maxNm": 3.423,
+      "mosHingeReferred": -0.298692,
+      "mosRated": -0.220769,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 4.40178,
+      "ratedNeededForHingeReferredNm": 4.89086,
+      "drivers": [
+       "G12 fail front rotor 0 (tilt right) w90",
+       "G12 fail hover rotor 2 (lift right) w90"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.93766,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 4.40648
+     }
+    }
+   },
+   {
+    "design": "tailboom-bars",
+    "servo": "tilt-tilt-L",
+    "shared": false,
+    "stallNm": 3.087,
+    "ratedNm": 3.43,
+    "before": {
+     "deciding": {
+      "q999Nm": 2.00672,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededNm": 3.01007
+     },
+     "info": {
+      "q999Nm": 2.00687,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 2.00672,
+      "runs": 468,
+      "maxNm": 2.031,
+      "mosHingeReferred": 0.0255562,
+      "mosRated": 0.139507,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.01007,
+      "ratedNeededForHingeReferredNm": 3.34453,
+      "drivers": [
+       "G9 hover 12 m/s + gust 6 from 180°",
+       "G9 hover 10 m/s + gust 6 from 90°"
+      ]
+     },
+     "info": {
+      "q999Nm": 2.00687,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": false,
+       "rated": false
+      },
+      "ratedNeededForRatedNm": 3.01031
+     }
+    }
+   },
+   {
+    "design": "collective-shaft",
+    "servo": "tilt-tilt",
+    "shared": true,
+    "stallNm": 6.174,
+    "ratedNm": 6.86,
+    "before": {
+     "deciding": {
+      "q999Nm": 264.806,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededNm": 397.209
+     },
+     "info": {
+      "q999Nm": 5.63776,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      }
+     }
+    },
+    "after": {
+     "deciding": {
+      "q999Nm": 5.62828,
+      "runs": 468,
+      "maxNm": 7.104,
+      "mosHingeReferred": -0.268693,
+      "mosRated": -0.187437,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 8.44242,
+      "ratedNeededForHingeReferredNm": 9.38047,
+      "drivers": [
+       "G14 tilt-jam jam back +0.5 s tilt (servo 4 tilt-tilt)",
+       "G12 fail back rotor 2 (lift right) calm"
+      ]
+     },
+     "info": {
+      "q999Nm": 5.63776,
+      "runs": 465,
+      "needs": {
+       "hingeReferred": true,
+       "rated": true
+      },
+      "ratedNeededForRatedNm": 8.45664
+     }
+    }
+   }
+  ]
+ },
+ "verdictInvariance": {
+  "reference": "a942938 results/verdicts.json",
+  "compared": 1173,
+  "identical": 1159,
+  "changed": 14,
+  "changedRows": [
+   "sensitivity swirl row [\"tilt-2p2@outer-wing-tilt\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@ref\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@wingtip-tilt\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@wide-booms\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@long-front-arm\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@short-pods\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@underslung-lift\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@canted-lift\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@low-boom\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@tailboom-bars\",\"\",\"\"]",
+   "sensitivity swirl row [\"tilt-2p2@collective-shaft\",\"\",\"\"]",
+   "sensitivity swirl (other fields)",
+   "meta generated",
+   "meta versionTag"
+  ],
+  "generatorVsTool": {
+   "compared": 720,
+   "agree": 720,
+   "disagree": 0,
+   "onlyTool": 0,
+   "onlySummary": 0,
+   "numeric": 0
+  }
+ },
+ "browser": {
+  "bundle": "dist/sky3-evtol-sim.html",
+  "setup": "tilt-2p2, placement Reference, Mission: transition test 17 m/s, 20 s cruise, swirl checkbox on, Run at 16×",
+  "outcome": "mission complete, landed",
+  "phases": [
+   "takeoff",
+   "hover",
+   "front",
+   "cruise",
+   "back",
+   "land",
+   "landed"
+  ],
+  "maxLoadG": 1.3568,
+  "maxLoadGStep": 1.3568,
+  "maxAttitudeDeg": 19.4539,
+  "maxBodyRateDegS": 46.8184,
+  "quadChutes": 0,
+  "pageErrors": 0
+ },
+ "tests": {
+  "command": "npm test",
+  "tests": 730,
+  "pass": 730,
+  "fail": 0
+ }
+}

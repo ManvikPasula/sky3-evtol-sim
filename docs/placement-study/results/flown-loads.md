@@ -10,43 +10,43 @@ PLAN D4 items 10–11: the basis is the flown 99.9th percentile of the per-run p
 
 | design | servo | rated / hinge-referred N·m | deciding: runs, 99.9th N·m | deciding MoS (hinge-ref. / rated) | deciding rated needed N·m (hinge-ref. / rated) | information: runs, 99.9th N·m | information MoS (hinge-ref. / rated) | information rated needed N·m (hinge-ref. / rated) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ref | tilt-tilt-R | 3.43 / 3.09 | 477, 584.56 | −1.00 / −1.00 | 974.26 / 876.83 | 473, 2.55 | −0.19 / −0.10 | 4.26 / 3.83 |
-| ref | tilt-tilt-L | 3.43 / 3.09 | 477, 658.07 | −1.00 / −1.00 | 1096.79 / 987.11 | 473, 2.07 | −0.01 / +0.10 | 3.46 / 3.11 |
-| `wingtip-tilt` | tilt-tilt-R | 3.43 / 3.09 | 469, 2087.75 | −1.00 / −1.00 | 3479.59 / 3131.63 | 465, 3.66 | −0.44 / −0.38 | 6.10 / 5.49 |
-| `wingtip-tilt` | tilt-tilt-L | 3.43 / 3.09 | 469, 2076.00 | −1.00 / −1.00 | 3460.00 / 3114.00 | 465, 3.89 | −0.47 / −0.41 | 6.49 / 5.84 |
-| `wide-booms` | tilt-tilt-R | 3.43 / 3.09 | 468, 33.89 | −0.94 / −0.93 | 56.48 / 50.83 | 465, 2.46 | −0.16 / −0.07 | 4.09 / 3.68 |
-| `wide-booms` | tilt-tilt-L | 3.43 / 3.09 | 468, 30.31 | −0.93 / −0.92 | 50.52 / 45.47 | 465, 2.68 | −0.23 / −0.15 | 4.46 / 4.01 |
-| `long-front-arm` | tilt-tilt-R | 3.43 / 3.09 | 468, 380.38 | −0.99 / −0.99 | 633.97 / 570.58 | 465, 2.45 | −0.16 / −0.07 | 4.08 / 3.67 |
-| `long-front-arm` | tilt-tilt-L | 3.43 / 3.09 | 468, 300.28 | −0.99 / −0.99 | 500.46 / 450.42 | 465, 1.91 | +0.08 / +0.20 | 3.18 / 2.86 |
-| `short-pods` | tilt-tilt-R | 3.43 / 3.09 | 468, 16.21 | −0.87 / −0.86 | 27.02 / 24.32 | 465, 2.13 | −0.04 / +0.07 | 3.56 / 3.20 |
-| `short-pods` | tilt-tilt-L | 3.43 / 3.09 | 468, 16.37 | −0.87 / −0.86 | 27.28 / 24.56 | 465, 2.53 | −0.19 / −0.10 | 4.22 / 3.80 |
-| `underslung-lift` | tilt-tilt-R | 3.43 / 3.09 | 468, 2.55 | −0.19 / −0.10 | 4.25 / 3.83 | 465, 2.18 | −0.06 / +0.05 | 3.63 / 3.27 |
-| `underslung-lift` | tilt-tilt-L | 3.43 / 3.09 | 468, 2.74 | −0.25 / −0.17 | 4.57 / 4.11 | 465, 1.95 | +0.06 / +0.17 | 3.25 / 2.93 |
-| `canted-lift` | tilt-tilt-R | 3.43 / 3.09 | 468, 68.66 | −0.97 / −0.97 | 114.44 / 103.00 | 465, 1.95 | +0.05 / +0.17 | 3.25 / 2.93 |
-| `canted-lift` | tilt-tilt-L | 3.43 / 3.09 | 468, 67.96 | −0.97 / −0.97 | 113.27 / 101.95 | 465, 1.77 | +0.17 / +0.30 | 2.94 / 2.65 |
-| `low-boom` | tilt-tilt-R | 3.43 / 3.09 | 468, 22.74 | −0.91 / −0.90 | 37.90 / 34.11 | 465, 1.80 | +0.14 / +0.27 | 3.01 / 2.71 |
-| `low-boom` | tilt-tilt-L | 3.43 / 3.09 | 468, 24.48 | −0.92 / −0.91 | 40.79 / 36.71 | 465, 2.04 | +0.01 / +0.12 | 3.40 / 3.06 |
+| ref | tilt-tilt-R | 3.43 / 3.09 | 477, 2.55 | −0.19 / −0.10 | 4.26 / 3.83 | 473, 2.55 | −0.19 / −0.10 | 4.26 / 3.83 |
+| ref | tilt-tilt-L | 3.43 / 3.09 | 477, 2.07 | −0.01 / +0.10 | 3.45 / 3.11 | 473, 2.07 | −0.01 / +0.10 | 3.46 / 3.11 |
+| `wingtip-tilt` | tilt-tilt-R | 3.43 / 3.09 | 469, 3.66 | −0.44 / −0.37 | 6.10 / 5.49 | 465, 3.66 | −0.44 / −0.38 | 6.10 / 5.49 |
+| `wingtip-tilt` | tilt-tilt-L | 3.43 / 3.09 | 469, 3.89 | −0.47 / −0.41 | 6.48 / 5.83 | 465, 3.89 | −0.47 / −0.41 | 6.49 / 5.84 |
+| `wide-booms` | tilt-tilt-R | 3.43 / 3.09 | 468, 2.46 | −0.16 / −0.07 | 4.09 / 3.68 | 465, 2.46 | −0.16 / −0.07 | 4.09 / 3.68 |
+| `wide-booms` | tilt-tilt-L | 3.43 / 3.09 | 468, 2.67 | −0.23 / −0.14 | 4.45 / 4.01 | 465, 2.68 | −0.23 / −0.15 | 4.46 / 4.01 |
+| `long-front-arm` | tilt-tilt-R | 3.43 / 3.09 | 468, 2.45 | −0.16 / −0.07 | 4.08 / 3.67 | 465, 2.45 | −0.16 / −0.07 | 4.08 / 3.67 |
+| `long-front-arm` | tilt-tilt-L | 3.43 / 3.09 | 468, 1.91 | +0.08 / +0.20 | 3.18 / 2.86 | 465, 1.91 | +0.08 / +0.20 | 3.18 / 2.86 |
+| `short-pods` | tilt-tilt-R | 3.43 / 3.09 | 468, 2.13 | −0.04 / +0.07 | 3.55 / 3.20 | 465, 2.13 | −0.04 / +0.07 | 3.56 / 3.20 |
+| `short-pods` | tilt-tilt-L | 3.43 / 3.09 | 468, 2.53 | −0.19 / −0.10 | 4.22 / 3.80 | 465, 2.53 | −0.19 / −0.10 | 4.22 / 3.80 |
+| `underslung-lift` | tilt-tilt-R | 3.43 / 3.09 | 468, 2.18 | −0.06 / +0.05 | 3.63 / 3.27 | 465, 2.18 | −0.06 / +0.05 | 3.63 / 3.27 |
+| `underslung-lift` | tilt-tilt-L | 3.43 / 3.09 | 468, 1.95 | +0.06 / +0.17 | 3.25 / 2.93 | 465, 1.95 | +0.06 / +0.17 | 3.25 / 2.93 |
+| `canted-lift` | tilt-tilt-R | 3.43 / 3.09 | 468, 1.95 | +0.05 / +0.17 | 3.25 / 2.93 | 465, 1.95 | +0.05 / +0.17 | 3.25 / 2.93 |
+| `canted-lift` | tilt-tilt-L | 3.43 / 3.09 | 468, 1.76 | +0.17 / +0.30 | 2.94 / 2.65 | 465, 1.77 | +0.17 / +0.30 | 2.94 / 2.65 |
+| `low-boom` | tilt-tilt-R | 3.43 / 3.09 | 468, 1.80 | +0.14 / +0.27 | 3.01 / 2.71 | 465, 1.80 | +0.14 / +0.27 | 3.01 / 2.71 |
+| `low-boom` | tilt-tilt-L | 3.43 / 3.09 | 468, 2.04 | +0.01 / +0.12 | 3.40 / 3.06 | 465, 2.04 | +0.01 / +0.12 | 3.40 / 3.06 |
 | `swap-pusher` | tilt-tilt-R | 3.43 / 3.09 | 489, 2.16 | −0.05 / +0.06 | 3.60 / 3.24 | 465, 2.16 | −0.05 / +0.06 | 3.60 / 3.24 |
 | `swap-pusher` | tilt-tilt-L | 3.43 / 3.09 | 489, 2.20 | −0.07 / +0.04 | 3.67 / 3.31 | 465, 2.20 | −0.07 / +0.04 | 3.67 / 3.31 |
 | `tailboom-bars` | tilt-tilt-R | 3.43 / 3.09 | 468, 2.93 | −0.30 / −0.22 | 4.89 / 4.40 | 465, 2.94 | −0.30 / −0.22 | 4.90 / 4.41 |
 | `tailboom-bars` | tilt-tilt-L | 3.43 / 3.09 | 468, 2.01 | +0.03 / +0.14 | 3.34 / 3.01 | 465, 2.01 | +0.03 / +0.14 | 3.34 / 3.01 |
-| `collective-shaft` | tilt-tilt (shared) | 6.86 / 6.17 | 468, 264.81 | −0.98 / −0.98 | 441.34 / 397.21 | 465, 5.64 | −0.27 / −0.19 | 9.40 / 8.46 |
+| `collective-shaft` | tilt-tilt (shared) | 6.86 / 6.17 | 468, 5.63 | −0.27 / −0.19 | 9.38 / 8.44 | 465, 5.64 | −0.27 / −0.19 | 9.40 / 8.46 |
 
 | design | bigger tilt servo needed: deciding, vs hinge-referred | deciding, vs rated | information, vs hinge-referred | information, vs rated | servo margin (min MoS) deciding: hinge-ref. / rated | information: hinge-ref. / rated |
 | --- | --- | --- | --- | --- | --- | --- |
-| ref | **yes** | **yes** | **yes** | **yes** | −1.00 / −1.00 | −0.19 / −0.10 |
-| `wingtip-tilt` | **yes** | **yes** | **yes** | **yes** | −1.00 / −1.00 | −0.47 / −0.41 |
-| `wide-booms` | **yes** | **yes** | **yes** | **yes** | −0.94 / −0.93 | −0.23 / −0.15 |
-| `long-front-arm` | **yes** | **yes** | **yes** | **yes** | −0.99 / −0.99 | −0.16 / −0.07 |
-| `short-pods` | **yes** | **yes** | **yes** | **yes** | −0.87 / −0.86 | −0.19 / −0.10 |
-| `underslung-lift` | **yes** | **yes** | **yes** | no | −0.25 / −0.17 | −0.06 / +0.05 |
-| `canted-lift` | **yes** | **yes** | no | no | −0.97 / −0.97 | +0.05 / +0.17 |
-| `low-boom` | **yes** | **yes** | no | no | −0.92 / −0.91 | +0.01 / +0.12 |
+| ref | **yes** | **yes** | **yes** | **yes** | −0.19 / −0.10 | −0.19 / −0.10 |
+| `wingtip-tilt` | **yes** | **yes** | **yes** | **yes** | −0.47 / −0.41 | −0.47 / −0.41 |
+| `wide-booms` | **yes** | **yes** | **yes** | **yes** | −0.23 / −0.14 | −0.23 / −0.15 |
+| `long-front-arm` | **yes** | **yes** | **yes** | **yes** | −0.16 / −0.07 | −0.16 / −0.07 |
+| `short-pods` | **yes** | **yes** | **yes** | **yes** | −0.19 / −0.10 | −0.19 / −0.10 |
+| `underslung-lift` | **yes** | no | **yes** | no | −0.06 / +0.05 | −0.06 / +0.05 |
+| `canted-lift` | no | no | no | no | +0.05 / +0.17 | +0.05 / +0.17 |
+| `low-boom` | no | no | no | no | +0.01 / +0.12 | +0.01 / +0.12 |
 | `swap-pusher` | **yes** | no | **yes** | no | −0.07 / +0.04 | −0.07 / +0.04 |
 | `tailboom-bars` | **yes** | **yes** | **yes** | **yes** | −0.30 / −0.22 | −0.30 / −0.22 |
-| `collective-shaft` | **yes** | **yes** | **yes** | **yes** | −0.98 / −0.98 | −0.27 / −0.19 |
+| `collective-shaft` | **yes** | **yes** | **yes** | **yes** | −0.27 / −0.19 | −0.27 / −0.19 |
 
-**Verdict (deciding basis, SKY3-003).** Against the hinge-referred torque a bigger tilt servo is needed for ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `underslung-lift`, `canted-lift`, `low-boom`, `swap-pusher`, `tailboom-bars`, `collective-shaft` (passes: none); against the bare rated torque for ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `underslung-lift`, `canted-lift`, `low-boom`, `tailboom-bars`, `collective-shaft` (passes: `swap-pusher`).
+**Verdict (deciding basis, SKY3-003).** Against the hinge-referred torque a bigger tilt servo is needed for ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `underslung-lift`, `swap-pusher`, `tailboom-bars`, `collective-shaft` (passes: `canted-lift`, `low-boom`); against the bare rated torque for ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `tailboom-bars`, `collective-shaft` (passes: `underslung-lift`, `canted-lift`, `low-boom`, `swap-pusher`).
 
 **Information basis (without group S, post-hoc).** Against the hinge-referred torque: ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `underslung-lift`, `swap-pusher`, `tailboom-bars`, `collective-shaft` (passes: `canted-lift`, `low-boom`); against the rated torque: ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `tailboom-bars`, `collective-shaft` (passes: `underslung-lift`, `canted-lift`, `low-boom`, `swap-pusher`).
 
@@ -56,68 +56,68 @@ With 468–489 runs per servo the 99.9th percentile interpolates between the two
 
 | design | servo | basis | peak (static) N·m | group | scenario | status | environment | faulted / crashed | step n |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ref | tilt-tilt-R | deciding | 1030.44 (1030.43) | S | swirl on: G6 reference plan | invalid-model-domain | calm | no / no | 1554.1 |
-| ref | tilt-tilt-R | deciding | 93.71 (93.71) | S | swirl on: G5 22 m/s | invalid-model-domain | calm | no / no | 99.6 |
+| ref | tilt-tilt-R | deciding | 2.58 (2.58) | G12 | fail back rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
+| ref | tilt-tilt-R | deciding | 2.52 (2.52) | G12 | fail cruise rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
 | ref | tilt-tilt-R | information | 2.58 (2.58) | G12 | fail back rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
 | ref | tilt-tilt-R | information | 2.52 (2.52) | G12 | fail cruise rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
-| ref | tilt-tilt-L | deciding | 1160.13 (1160.13) | S | swirl on: G6 reference plan | invalid-model-domain | calm | no / no | 1554.1 |
-| ref | tilt-tilt-L | deciding | 105.39 (105.39) | S | swirl on: G5 22 m/s | invalid-model-domain | calm | no / no | 99.6 |
+| ref | tilt-tilt-L | deciding | 2.29 (2.29) | G9 | hover 12 m/s + gust 6 from 180° | invalid-model-domain | 12 m/s from 180°, gust 6 m/s | no / yes | 1.9 |
+| ref | tilt-tilt-L | deciding | 1.84 (1.61) | G9 | hover 12 m/s + gust 3.5 from 180° | invalid-model-domain | 12 m/s from 180°, gust 3.5 m/s | no / yes | 1.9 |
 | ref | tilt-tilt-L | information | 2.29 (2.29) | G9 | hover 12 m/s + gust 6 from 180° | invalid-model-domain | 12 m/s from 180°, gust 6 m/s | no / yes | 1.9 |
 | ref | tilt-tilt-L | information | 1.84 (1.61) | G9 | hover 12 m/s + gust 3.5 from 180° | invalid-model-domain | 12 m/s from 180°, gust 3.5 m/s | no / yes | 1.9 |
-| `wingtip-tilt` | tilt-tilt-R | deciding | 3660.23 (3660.23) | S | swirl on: G5 15 m/s | invalid-model-domain | calm | no / no | 3947.4 |
-| `wingtip-tilt` | tilt-tilt-R | deciding | 300.23 (300.23) | S | swirl on: G6 reference plan | invalid-model-domain | calm | no / no | 458.2 |
+| `wingtip-tilt` | tilt-tilt-R | deciding | 3.84 (3.84) | G14 | tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R) | mission-fail | 6.5 m/s from 90° | yes / yes | 2.2 |
+| `wingtip-tilt` | tilt-tilt-R | deciding | 3.45 (3.45) | G12 | fail cruise rotor 1 (tilt left) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.8 |
 | `wingtip-tilt` | tilt-tilt-R | information | 3.84 (3.84) | G14 | tilt-jam jam cruise +10 s tilt (servo 4 tilt-tilt-R) | mission-fail | 6.5 m/s from 90° | yes / yes | 2.2 |
 | `wingtip-tilt` | tilt-tilt-R | information | 3.45 (3.45) | G12 | fail cruise rotor 1 (tilt left) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.8 |
-| `wingtip-tilt` | tilt-tilt-L | deciding | 3678.81 (3678.81) | S | swirl on: G5 15 m/s | invalid-model-domain | calm | no / no | 3947.4 |
-| `wingtip-tilt` | tilt-tilt-L | deciding | 254.00 (253.99) | S | swirl on: G6 reference plan | invalid-model-domain | calm | no / no | 458.2 |
+| `wingtip-tilt` | tilt-tilt-L | deciding | 4.45 (4.45) | G12 | fail cruise rotor 1 (tilt left) calm | mission-fail | calm | yes / yes | 2.0 |
+| `wingtip-tilt` | tilt-tilt-L | deciding | 3.26 (3.26) | G12 | fail cruise rotor 1 (tilt left) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
 | `wingtip-tilt` | tilt-tilt-L | information | 4.45 (4.45) | G12 | fail cruise rotor 1 (tilt left) calm | mission-fail | calm | yes / yes | 2.0 |
 | `wingtip-tilt` | tilt-tilt-L | information | 3.26 (3.26) | G12 | fail cruise rotor 1 (tilt left) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
-| `wide-booms` | tilt-tilt-R | deciding | 59.43 (59.43) | S | swirl on: G5 17 m/s | invalid-model-domain | calm | no / no | 65.1 |
-| `wide-booms` | tilt-tilt-R | deciding | 4.74 (4.74) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 4.4 |
+| `wide-booms` | tilt-tilt-R | deciding | 2.57 (2.57) | G12 | fail hover rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.6 |
+| `wide-booms` | tilt-tilt-R | deciding | 2.33 (1.48) | G12 | fail hover rotor 1 (tilt left) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.9 |
 | `wide-booms` | tilt-tilt-R | information | 2.57 (2.57) | G12 | fail hover rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.6 |
 | `wide-booms` | tilt-tilt-R | information | 2.33 (1.48) | G12 | fail hover rotor 1 (tilt left) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.9 |
-| `wide-booms` | tilt-tilt-L | deciding | 52.31 (52.33) | S | swirl on: G5 17 m/s | invalid-model-domain | calm | no / no | 65.1 |
-| `wide-booms` | tilt-tilt-L | deciding | 5.21 (5.21) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 4.4 |
+| `wide-booms` | tilt-tilt-L | deciding | 3.34 (3.36) | G12 | fail front rotor 0 (tilt right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.9 |
+| `wide-booms` | tilt-tilt-L | deciding | 1.91 (1.06) | G8 | wind 8 m/s from 90° | mission-fail | 8 m/s from 90° | no / no | 2.2 |
 | `wide-booms` | tilt-tilt-L | information | 3.34 (3.36) | G12 | fail front rotor 0 (tilt right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.9 |
 | `wide-booms` | tilt-tilt-L | information | 1.91 (1.06) | G8 | wind 8 m/s from 90° | mission-fail | 8 m/s from 90° | no / no | 2.2 |
-| `long-front-arm` | tilt-tilt-R | deciding | 696.52 (696.52) | S | swirl on: G5 17 m/s | invalid-model-domain | calm | no / yes | 572.9 |
-| `long-front-arm` | tilt-tilt-R | deciding | 19.57 (19.57) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 21.1 |
+| `long-front-arm` | tilt-tilt-R | deciding | 2.59 (2.10) | G9 | hover 12 m/s + gust 6 from 180° | invalid-model-domain | 12 m/s from 180°, gust 6 m/s | no / no | 1.9 |
+| `long-front-arm` | tilt-tilt-R | deciding | 2.29 (2.29) | G9 | hover 10 m/s + gust 3.5 from 180° | invalid-model-domain | 10 m/s from 180°, gust 3.5 m/s | no / yes | 1.9 |
 | `long-front-arm` | tilt-tilt-R | information | 2.59 (2.10) | G9 | hover 12 m/s + gust 6 from 180° | invalid-model-domain | 12 m/s from 180°, gust 6 m/s | no / no | 1.9 |
 | `long-front-arm` | tilt-tilt-R | information | 2.29 (2.29) | G9 | hover 10 m/s + gust 3.5 from 180° | invalid-model-domain | 10 m/s from 180°, gust 3.5 m/s | no / yes | 1.9 |
-| `long-front-arm` | tilt-tilt-L | deciding | 547.54 (547.54) | S | swirl on: G5 17 m/s | invalid-model-domain | calm | no / yes | 572.9 |
-| `long-front-arm` | tilt-tilt-L | deciding | 18.07 (18.07) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 21.1 |
+| `long-front-arm` | tilt-tilt-L | deciding | 1.93 (1.02) | G10 | turbulence moderate from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. moderate | no / no | 2.8 |
+| `long-front-arm` | tilt-tilt-L | deciding | 1.88 (1.07) | G9 | hover 12 m/s + gust 6 from 90° | mission-fail | 12 m/s from 90°, gust 6 m/s | no / no | 2.0 |
 | `long-front-arm` | tilt-tilt-L | information | 1.93 (1.02) | G10 | turbulence moderate from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. moderate | no / no | 2.8 |
 | `long-front-arm` | tilt-tilt-L | information | 1.88 (1.07) | G9 | hover 12 m/s + gust 6 from 90° | mission-fail | 12 m/s from 90°, gust 6 m/s | no / no | 2.0 |
-| `short-pods` | tilt-tilt-R | deciding | 28.46 (28.45) | S | swirl on: G5 15 m/s | invalid-model-domain | calm | no / no | 101.1 |
-| `short-pods` | tilt-tilt-R | deciding | 2.23 (2.23) | S | swirl on: G5 17 m/s | mission-fail | calm | no / no | 7.5 |
+| `short-pods` | tilt-tilt-R | deciding | 2.17 (1.32) | G8 | wind 12 m/s from 45° | mission-fail | 12 m/s from 45° | no / no | 2.1 |
+| `short-pods` | tilt-tilt-R | deciding | 2.09 (1.28) | G8 | wind 12 m/s from 45° | pass | 12 m/s from 45° | no / no | 2.5 |
 | `short-pods` | tilt-tilt-R | information | 2.17 (1.32) | G8 | wind 12 m/s from 45° | mission-fail | 12 m/s from 45° | no / no | 2.1 |
 | `short-pods` | tilt-tilt-R | information | 2.09 (1.28) | G8 | wind 12 m/s from 45° | pass | 12 m/s from 45° | no / no | 2.5 |
-| `short-pods` | tilt-tilt-L | deciding | 28.41 (28.43) | S | swirl on: G5 15 m/s | invalid-model-domain | calm | no / no | 101.1 |
 | `short-pods` | tilt-tilt-L | deciding | 2.62 (2.62) | G12 | fail front rotor 0 (tilt right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.9 |
+| `short-pods` | tilt-tilt-L | deciding | 2.42 (1.63) | G8 | wind 12 m/s from 45° | mission-fail | 12 m/s from 45° | no / no | 2.1 |
 | `short-pods` | tilt-tilt-L | information | 2.62 (2.62) | G12 | fail front rotor 0 (tilt right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.9 |
 | `short-pods` | tilt-tilt-L | information | 2.42 (1.63) | G8 | wind 12 m/s from 45° | mission-fail | 12 m/s from 45° | no / no | 2.1 |
-| `underslung-lift` | tilt-tilt-R | deciding | 2.86 (2.86) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 4.2 |
 | `underslung-lift` | tilt-tilt-R | deciding | 2.20 (1.60) | G12 | fail front rotor 0 (tilt right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.8 |
+| `underslung-lift` | tilt-tilt-R | deciding | 2.16 (2.16) | G12 | fail back rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.2 |
 | `underslung-lift` | tilt-tilt-R | information | 2.20 (1.60) | G12 | fail front rotor 0 (tilt right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.8 |
 | `underslung-lift` | tilt-tilt-R | information | 2.16 (2.16) | G12 | fail back rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.2 |
-| `underslung-lift` | tilt-tilt-L | deciding | 3.44 (3.44) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 4.2 |
 | `underslung-lift` | tilt-tilt-L | deciding | 1.95 (1.18) | G10 | turbulence severe from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. severe | no / no | 3.0 |
+| `underslung-lift` | tilt-tilt-L | deciding | 1.95 (1.95) | G8 | wind 12 m/s from 180° | invalid-model-domain | 12 m/s from 180° | no / yes | 2.1 |
 | `underslung-lift` | tilt-tilt-L | information | 1.95 (1.18) | G10 | turbulence severe from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. severe | no / no | 3.0 |
 | `underslung-lift` | tilt-tilt-L | information | 1.95 (1.95) | G8 | wind 12 m/s from 180° | invalid-model-domain | 12 m/s from 180° | no / yes | 2.1 |
-| `canted-lift` | tilt-tilt-R | deciding | 88.75 (88.75) | S | swirl on: G5 22 m/s | invalid-model-domain | calm | no / no | 92.4 |
-| `canted-lift` | tilt-tilt-R | deciding | 45.74 (45.74) | S | swirl on: G5 17 m/s | mission-fail | calm | no / no | 60.7 |
+| `canted-lift` | tilt-tilt-R | deciding | 1.97 (1.97) | G12 | fail back rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
+| `canted-lift` | tilt-tilt-R | deciding | 1.93 (1.12) | G10 | turbulence severe from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. severe | no / no | 3.1 |
 | `canted-lift` | tilt-tilt-R | information | 1.97 (1.97) | G12 | fail back rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 2.3 |
 | `canted-lift` | tilt-tilt-R | information | 1.93 (1.12) | G10 | turbulence severe from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. severe | no / no | 3.1 |
-| `canted-lift` | tilt-tilt-L | deciding | 88.04 (88.04) | S | swirl on: G5 22 m/s | invalid-model-domain | calm | no / no | 92.4 |
-| `canted-lift` | tilt-tilt-L | deciding | 45.05 (45.05) | S | swirl on: G5 17 m/s | mission-fail | calm | no / no | 60.7 |
+| `canted-lift` | tilt-tilt-L | deciding | 1.78 (1.13) | G8 | wind 12 m/s from 45° | mission-fail | 12 m/s from 45° | no / no | 2.5 |
+| `canted-lift` | tilt-tilt-L | deciding | 1.75 (1.01) | G8 | wind 12 m/s from 90° | mission-fail | 12 m/s from 90° | no / no | 2.9 |
 | `canted-lift` | tilt-tilt-L | information | 1.78 (1.13) | G8 | wind 12 m/s from 45° | mission-fail | 12 m/s from 45° | no / no | 2.5 |
 | `canted-lift` | tilt-tilt-L | information | 1.75 (1.01) | G8 | wind 12 m/s from 90° | mission-fail | 12 m/s from 90° | no / no | 2.9 |
-| `low-boom` | tilt-tilt-R | deciding | 40.89 (40.89) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 61.6 |
-| `low-boom` | tilt-tilt-R | deciding | 2.02 (2.01) | S | swirl on: G5 17 m/s | mission-fail | calm | no / no | 6.2 |
+| `low-boom` | tilt-tilt-R | deciding | 1.81 (1.70) | G8 | wind 12 m/s from 180° | invalid-model-domain | 12 m/s from 180° | no / no | 2.4 |
+| `low-boom` | tilt-tilt-R | deciding | 1.80 (1.80) | G12 | fail hover rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.7 |
 | `low-boom` | tilt-tilt-R | information | 1.81 (1.70) | G8 | wind 12 m/s from 180° | invalid-model-domain | 12 m/s from 180° | no / no | 2.4 |
 | `low-boom` | tilt-tilt-R | information | 1.80 (1.80) | G12 | fail hover rotor 2 (lift right) w90 | mission-fail | 6.5 m/s from 90° | yes / yes | 1.7 |
-| `low-boom` | tilt-tilt-L | deciding | 44.02 (44.02) | S | swirl on: G5 22 m/s | mission-fail | calm | no / no | 61.6 |
 | `low-boom` | tilt-tilt-L | deciding | 2.17 (1.43) | G10 | turbulence severe from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. severe | no / no | 3.0 |
+| `low-boom` | tilt-tilt-L | deciding | 1.89 (0.97) | G9 | hover 10 m/s + gust 6 from 90° | mission-fail | 10 m/s from 90°, gust 6 m/s | no / no | 1.7 |
 | `low-boom` | tilt-tilt-L | information | 2.17 (1.43) | G10 | turbulence severe from 90° | invalid-model-domain | 6.5 m/s from 90°, turb. severe | no / no | 3.0 |
 | `low-boom` | tilt-tilt-L | information | 1.89 (0.97) | G9 | hover 10 m/s + gust 6 from 90° | mission-fail | 10 m/s from 90°, gust 6 m/s | no / no | 1.7 |
 | `swap-pusher` | tilt-tilt-R | deciding | 2.23 (1.98) | G8 | wind 10 m/s from 135° | mission-fail | 10 m/s from 135° | no / no | 3.5 |
@@ -136,12 +136,12 @@ With 468–489 runs per servo the 99.9th percentile interpolates between the two
 | `tailboom-bars` | tilt-tilt-L | deciding | 1.98 (1.11) | G9 | hover 10 m/s + gust 6 from 90° | mission-fail | 10 m/s from 90°, gust 6 m/s | no / no | 1.8 |
 | `tailboom-bars` | tilt-tilt-L | information | 2.03 (1.53) | G9 | hover 12 m/s + gust 6 from 180° | invalid-model-domain | 12 m/s from 180°, gust 6 m/s | no / no | 1.9 |
 | `tailboom-bars` | tilt-tilt-L | information | 1.98 (1.11) | G9 | hover 10 m/s + gust 6 from 90° | mission-fail | 10 m/s from 90°, gust 6 m/s | no / no | 1.8 |
-| `collective-shaft` | tilt-tilt | deciding | 490.60 (490.60) | S | swirl on: G5 15 m/s | invalid-model-domain | calm | no / no | 579.8 |
 | `collective-shaft` | tilt-tilt | deciding | 7.10 (7.10) | G14 | tilt-jam jam back +0.5 s tilt (servo 4 tilt-tilt) | mission-fail | 6.5 m/s from 90° | yes / yes | 1.8 |
+| `collective-shaft` | tilt-tilt | deciding | 3.94 (3.94) | G12 | fail back rotor 2 (lift right) calm | mission-fail | calm | yes / yes | 1.4 |
 | `collective-shaft` | tilt-tilt | information | 7.10 (7.10) | G14 | tilt-jam jam back +0.5 s tilt (servo 4 tilt-tilt) | mission-fail | 6.5 m/s from 90° | yes / yes | 1.8 |
 | `collective-shaft` | tilt-tilt | information | 3.94 (3.94) | G12 | fail back rotor 2 (lift right) calm | mission-fail | calm | yes / yes | 1.4 |
 
-Both runs that set the deciding 99.9th percentile are group-S runs for 12 of 21 servos and one of the two for 5 (scenarios: swirl on). The two bases agree within 0.5 % for 4 servos (`swap-pusher`, `tailboom-bars`). For 15 of 21 servos (ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `canted-lift`, `low-boom`, `collective-shaft`) the deciding 99.9th percentile is more than twice the largest peak without group S; their largest runs have a static torque equal to the peak and a physics-step n of 62–3947 g (§5).
+Both runs that set the deciding 99.9th percentile are group-S runs for 0 of 21 servos and one of the two for 0 (scenarios: —). The two bases agree within 0.5 % for 21 servos (ref, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `underslung-lift`, `canted-lift`, `low-boom`, `swap-pusher`, `tailboom-bars`, `collective-shaft`). 
 
 ### 1.2 Distribution (information basis) and the E11 comparison
 
@@ -205,21 +205,21 @@ Flown runs without group S, crashed runs left out (their ground impact is not an
 | `tailboom-bars` | wing root (spar-cap bending) | −0.07 | 4.31 / 6.46 | 3.95 | 0 / 0 | +0.09 |
 | `collective-shaft` | wing root (spar-cap bending) | −0.00 | 4.51 / 6.77 | 3.93 | 0 / 0 | +0.15 |
 
-**With group S kept (information).** Its E10 swirl-on runs carry non-physical loads (§5):
+**With group S kept (information).** None of its runs has a servo peak above stall (§5):
 
 | design | max no-crash n, group S kept | runs > LC2 | worst run (group, scenario, status) |
 | --- | --- | --- | --- |
-| ref | 121.07 | 2 | S, swirl on: G5 17 m/s, mission-fail |
-| `wingtip-tilt` | 61.77 | 1 | S, swirl on: G5 15 m/s, invalid-model-domain |
+| ref | 3.41 | 0 | G10, turbulence severe from 90°, invalid-model-domain |
+| `wingtip-tilt` | 3.43 | 0 | G10, turbulence severe from 0°, invalid-model-domain |
 | `wide-booms` | 4.09 | 0 | G14, surface float cruise +10 s elevator (servo 2 elevator), invalid-model-domain |
 | `long-front-arm` | 3.97 | 0 | G10, turbulence severe from 0°, invalid-model-domain |
-| `short-pods` | 44.74 | 1 | S, swirl on: G5 17 m/s, mission-fail |
+| `short-pods` | 4.05 | 0 | G10, turbulence severe from 0°, invalid-model-domain |
 | `underslung-lift` | 3.58 | 0 | G10, turbulence severe from 0°, invalid-model-domain |
-| `canted-lift` | 555.96 | 1 | S, swirl on: G5 22 m/s, invalid-model-domain |
+| `canted-lift` | 3.92 | 0 | G10, turbulence moderate from 90°, invalid-model-domain |
 | `low-boom` | 3.62 | 0 | G10, turbulence severe from 0°, invalid-model-domain |
 | `swap-pusher` | 6.58 | 1 | G10, turbulence severe from 90°, invalid-model-domain |
 | `tailboom-bars` | 3.95 | 0 | G10, turbulence severe from 0°, invalid-model-domain |
-| `collective-shaft` | 11.08 | 2 | S, swirl on: G5 15 m/s, invalid-model-domain |
+| `collective-shaft` | 3.93 | 0 | G10, turbulence moderate from 90°, invalid-model-domain |
 
 **Touchdown.** n = 1 + v²/(2 g s_eff) with the E11 s_eff (LC3 formula); LC3 is pinned to the 1.5 m/s design sink rate (SKY3-020). "v_ult" is the sink rate whose n equals the ultimate 1.5 n_L. The as-built LC3 / LC3b capacity scales the same way as LC2 (all LC3 loads ∝ n_L).
 
@@ -306,16 +306,16 @@ Body rates are not logged either, so the 2 rad/s body-rate assumption behind the
 | design | runs | servo peaks above stall | by scenario |
 | --- | --- | --- | --- |
 | `ref-asbuilt` | 233 | 0 | — |
-| ref | 4 | 8 | swirl on 8 |
-| `wingtip-tilt` | 4 | 8 | swirl on 8 |
-| `wide-booms` | 3 | 4 | swirl on 4 |
-| `long-front-arm` | 3 | 4 | swirl on 4 |
-| `short-pods` | 3 | 2 | swirl on 2 |
-| `underslung-lift` | 3 | 1 | swirl on 1 |
-| `canted-lift` | 3 | 4 | swirl on 4 |
-| `low-boom` | 3 | 2 | swirl on 2 |
+| ref | 4 | 0 | — |
+| `wingtip-tilt` | 4 | 0 | — |
+| `wide-booms` | 3 | 0 | — |
+| `long-front-arm` | 3 | 0 | — |
+| `short-pods` | 3 | 0 | — |
+| `underslung-lift` | 3 | 0 | — |
+| `canted-lift` | 3 | 0 | — |
+| `low-boom` | 3 | 0 | — |
 | `tailboom-bars` | 3 | 0 | — |
-| `collective-shaft` | 3 | 2 | swirl on 2 |
+| `collective-shaft` | 3 | 0 | — |
 | `swap-pusher` | 24 | 0 | — |
 
 A hinge peak above the stall torque in a calm, fault-free sensitivity run points to the model form of that run (e.g. the E10 swirl path), not to the design. These runs are kept in the deciding §5.1 "all flown runs" basis and left out of the post-hoc information basis (PLAN D4 item 11; §1 gives both).
