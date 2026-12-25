@@ -2,9 +2,9 @@
 
 > Simulator results, preliminary (audit F27). Every §3.4 item of PLAN.md, judged on the flown campaign and the paired uncertainty run (results/verdicts.json) with the D4 rule clarifications; structural and rubric items on structures.md / manufacturability.json (E11 with the final flown data).
 
-**56 items: 43 confirmed, 11 refuted, 2 inconclusive.**
+**56 items: 42 confirmed, 11 refuted, 3 inconclusive.**
 
-Rule (§3.4, §4.4, D4 item 8): confirmed = the §4.4 class (or the measured value, for a value-only item) is on the stated side **and** the stated size bound holds on the measured Δ; refuted = either fails; inconclusive = a deciding row is not established (model domain) or was not flown. Two-sided items are confirmed by any decided class. Size is checked on the measured value, not on the screening value. The verdict tool's own outcome is listed for comparison.
+Rule (§3.4, §4.4, D4 item 8): confirmed = the §4.4 class (or the measured value, for a value-only item) is on the stated side **and** the stated size bound holds on the measured Δ; refuted = either fails; inconclusive = a deciding row is not established (model domain) or was not flown. A two-sided item (no stated direction) is confirmed by any decided class when every deciding row is decided, and inconclusive when a deciding row is not established: SW-5's deciding row "G8 6.5 m/s back-transition altitude loss" is not established (model domain), so it is counted inconclusive and reported as "two-sided: findings reported", as the verdict tool counts it, while SP-4 and LA-4, whose rows are all decided, are confirmed (PLAN D5 item 3, clarified by D6 item 3). Size is checked on the measured value, not on the screening value. The verdict tool's own outcome is listed for comparison.
 
 ## Summary
 
@@ -17,7 +17,7 @@ Rule (§3.4, §4.4, D4 item 8): confirmed = the §4.4 class (or the measured val
 | `underslung-lift` | UL-1, UL-2, UL-3 | 3 confirmed |
 | `canted-lift` | CL-1, CL-2, CL-3, CL-4 | 4 confirmed |
 | `low-boom` | LB-1, LB-2, LB-3, LB-4, LB-5, LB-6 | 4 confirmed, 1 refuted, 1 inconclusive |
-| `swap-pusher` | SW-1, SW-2, SW-3, SW-4, SW-5, SW-6, SW-7 | 4 refuted, 3 confirmed |
+| `swap-pusher` | SW-1, SW-2, SW-3, SW-4, SW-5, SW-6, SW-7 | 4 refuted, 2 confirmed, 1 inconclusive |
 | `tailboom-bars` | TB-1, TB-2, TB-3, TB-4, TB-5 | 4 confirmed, 1 refuted |
 | `collective-shaft` | CS-1, CS-2, CS-3, CS-4, CS-5, CS-6 | 4 confirmed, 2 refuted |
 
@@ -65,7 +65,7 @@ Rule (§3.4, §4.4, D4 item 8): confirmed = the §4.4 class (or the measured val
 | SW-2 | **refuted** | refuted | not met: −4.12 % is "better", not the stated "small better" |
 | SW-3 | confirmed | confirmed | met (direction; pitch smaller than stated) |
 | SW-4 | confirmed | confirmed | met (+3.24 pt) |
-| SW-5 | confirmed | inconclusive | two-sided: decided rows are consistent; one row undecided |
+| SW-5 | **inconclusive** | inconclusive | two-sided: findings reported |
 | SW-6 | **refuted** | deferred to §5 | not met nominally (flag only under a perturbation) |
 | SW-7 | **refuted** | deferred to §5 | not met |
 | TB-1 | confirmed | confirmed | met (hover −0.76 %, mission −0.00 % tie via the D4 item 2 floor exemption) |
@@ -85,9 +85,9 @@ Rule (§3.4, §4.4, D4 item 8): confirmed = the §4.4 class (or the measured val
 ### WT-1: confirmed
 
 - **Pre-registered claim:** cruise (Wh/km) and reference-mission energy small worse or worse; aero claim: with E10 in both, Δ cruise shrinks by ≥ 1.5 pt (sensitivity, never primary)
-- **Evidence:** whkm +2.92 % [+0.05, +9.51] % → small worse; mission +3.37 % [+0.74, +9.51] % → worse; E10 trim: Δ cruise +2.92 % → +0.86 % with swirl in both (shrink 2.06 pt)
+- **Evidence:** whkm +2.92 % [+0.05, +9.51] % → small worse; mission +3.37 % [+0.74, +9.51] % → worse; E10 trim: Δ cruise +2.92 % → +0.86 % with swirl in both (shrink 2.06 pt); E10 flown (G5, seeds 0 / 5 / 9): Δ cruise 15 m/s +6.29 → +3.85 %, 17 m/s +2.91 → +0.85 %, 22 m/s +1.96 → +0.87 % (shrink 2.44 / 2.06 / 1.09 pt)
 - **Size check:** met: both classes on the stated side (+2.92 % small worse, +3.37 % worse; screening +2.6 / +3.1 %)
-- **Note:** The aero claim holds at trim level only (2.06 pt ≥ 1.5 pt, conditional on the E10 swirl model). The flown swirl-on runs are non-physical (load spikes up to 3947 g, §1.5 of performance.md; the cause is under investigation by the lead), so there is no flown check of the aero claim.
+- **Note:** The aero claim holds at trim level (2.06 pt ≥ 1.5 pt) and flown at the 17 m/s cruise point (2.06 pt; 2.44 pt at 15 m/s, 1.09 pt at 22 m/s), conditional on the E10 swirl model (PLAN §7.1). The flown check comes from the swirl-on cells re-flown after the E10 implementation fix (PLAN D5 item 1, results/swirl-fix.md); as first flown they were non-physical, and no flown check existed.
 - **Verdict tool:** confirmed
 
 ### WT-2: confirmed
@@ -408,13 +408,13 @@ Rule (§3.4, §4.4, D4 item 8): confirmed = the §4.4 class (or the measured val
 - **Size check:** met (+3.24 pt)
 - **Verdict tool:** value-only: direction consistent
 
-### SW-5: confirmed
+### SW-5: inconclusive
 
 - **Pre-registered claim:** G8 envelope and back-transition altitude loss two-sided (no direction)
 - **Evidence:** g8 10 vs 8 m/s → tie; G8 calm: back-transition altitude loss: worse (0.586 vs 0.319 (46 % worse; spreads [0.477, 0.726] vs [0.224, 0.475] disjoint)); G8 6.5 m/s: back-transition altitude loss: not established (model domain) (0.288 vs 0.259 (10 % worse; spreads [0.004, 0.741] vs [0.000, 0.709] overlap))
-- **Size check:** two-sided: decided rows are consistent; one row undecided
-- **Note:** The tool marks SW-5 "inconclusive" because it reads only the 6.5 m/s row, which is not established. The calm row is decided ("worse", 0.586 vs 0.319 m) and the envelope is a tie. A two-sided hypothesis has no direction that these could refute, so it is marked confirmed, and the calm "worse" is reported as a finding (performance.md §3).
-- **Verdict tool:** inconclusive (differs; see the note)
+- **Size check:** two-sided: findings reported
+- **Note:** A two-sided item is confirmed by any decided class when every deciding row is decided, and inconclusive when a deciding row is not established. SW-5's deciding row "G8 6.5 m/s back-transition altitude loss" is not established (model domain), so SW-5 is counted inconclusive in the tallies, as the verdict tool counts it, and reported as "two-sided: findings reported"; SP-4 and LA-4, two-sided items whose rows are all decided, are confirmed (PLAN D5 item 3, clarified by D6 item 3; post-hoc). Findings: the calm back-transition altitude loss is decided "worse" (0.586 vs 0.319 m; performance.md §3, attributed to back-tilt on the rear pair by the clip-0 sensitivity, §5.4); the G8 envelope is a tie; the 6.5 m/s row is not established (model domain).
+- **Verdict tool:** inconclusive
 
 ### SW-6: refuted
 
@@ -519,4 +519,4 @@ Rule (§3.4, §4.4, D4 item 8): confirmed = the §4.4 class (or the measured val
 
 ## Post-hoc proposal affecting this table (not applied)
 
-P2 (performance.md §12): a factor-2 size band for value-only items would refute CL-1 (yaw +0.62 % against the stated +11 %). Totals as pre-registered: 43 / 11 / 2; with P2: 42 / 12 / 2.
+P2 (performance.md §12): a factor-2 size band for value-only items would refute CL-1 (yaw +0.62 % against the stated +11 %). Totals as pre-registered: 42 / 11 / 3; with P2: 41 / 12 / 3.

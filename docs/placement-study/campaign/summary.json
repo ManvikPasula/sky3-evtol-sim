@@ -1,5 +1,5 @@
 {
- "version": "placement-1-9808d15b1863-10d0fb22",
+ "version": "placement-1-0ae9802759b9-10d0fb22",
  "campaign": "placement-1",
  "study": "tilt-2p2 motor placement (docs/placement-study/PLAN.md)",
  "ref": "tilt-2p2@ref",
@@ -14764,7 +14764,7 @@
        "-2.09",
        "0.10",
        "-0.16",
-       "15: 0.51 → 0.28; 17: 0.11 → -0.16; 22: -0.20 → -0.33"
+       "15: 0.51 → 0.29; 17: 0.11 → -0.16; 22: -0.20 → -0.33"
       ],
       [
        "long-front-arm",
@@ -14780,7 +14780,7 @@
        "-1.39",
        "1.48",
        "1.93",
-       "15: 0.15 → 0.66; 17: 1.46 → 1.92; 22: 3.33 → 3.83"
+       "15: 0.15 → 0.65; 17: 1.46 → 1.92; 22: 3.33 → 3.83"
       ],
       [
        "underslung-lift",
@@ -14812,15 +14812,15 @@
        "-1.83",
        "0.10",
        "0.10",
-       "15: 0.10 → 0.09; 17: 0.11 → 0.10; 22: 0.11 → 0.11"
+       "15: 0.10 → 0.08; 17: 0.11 → 0.10; 22: 0.11 → 0.11"
       ],
       [
        "collective-shaft",
        "—",
-       "-1.95",
+       "-1.93",
        "4.31",
-       "4.18",
-       "15: 5.92 → 5.87; 17: 4.32 → 4.20; 22: 4.88 → 4.77"
+       "4.20",
+       "15: 5.92 → 5.88; 17: 4.32 → 4.22; 22: 4.88 → 4.79"
       ],
       [
        "outer-wing-tilt",
@@ -32613,28 +32613,65 @@
   "N": 512,
   "level": 0.9
  },
+ "recordProvenance": {
+  "versionTag": "placement-1-0ae9802759b9-10d0fb22",
+  "carried": {
+   "total": 5806,
+   "flown": 5380,
+   "trim": 426
+  },
+  "flownUnderTag": {
+   "total": 43,
+   "flown": 32,
+   "trim": 11
+  },
+  "swirlOnFlownUnderTag": {
+   "total": 43,
+   "flown": 32,
+   "trim": 11
+  },
+  "otherFlownUnderTag": {
+   "total": 0,
+   "flown": 0,
+   "trim": 0
+  },
+  "missing": {
+   "total": 0,
+   "flown": 0,
+   "trim": 0
+  },
+  "carriedFromTags": {
+   "placement-1-9808d15b1863-10d0fb22": 5806
+  },
+  "carriedBy": [
+   "PLAN D5 item 1, D6 item 1"
+  ],
+  "swirlOnCarried": 0
+ },
  "scoring": "D-G1: success = the row criterion (mission criteria / hold < 2 m / safe landing) AND no operational-limit violation (battery over-current, voltage floor, cutoff, temperature, brownout; servo overload; tilt prop strike; structural load factor) AND no numerical / solver failure; DOMAIN-only runs (a rotor-model-domain flag is the only problem) are scored on the criterion, and every decision is re-taken with them counted as failures (value rows: left out) — a row whose decision changes reads \"not established (model domain)\" and is excluded from the scoreboard. VRS gate (D-G1b): descent ratio time-averaged over 20 rotor revolutions (50 revolutions = sensitivity; instantaneous, minimum descent ratio and Johnson-core exposure = diagnostics).",
- "generated": "2026-12-25T00:53:28.694Z",
+ "generated": "2026-12-25T19:36:04.824Z",
  "provenance": {
   "schema": "sky3-provenance/1",
-  "generated": "2026-12-25T00:53:28.694Z",
-  "gitCommit": "a1b1036751d0d6e3e9f023dc8aafce9a485d941b",
+  "generated": "2026-12-25T19:36:04.823Z",
+  "gitCommit": "47b612e57829de26778811b40b2c6940fc743b87",
   "gitDirty": true,
   "gitDirtyFiles": [
-   "scripts/campaign-report.js",
-   "src/analysis/campaign.js"
+   "scripts/placement-campaign.js",
+   "src/analysis/campaign.js",
+   "src/physics/model.js",
+   "src/physics/rotor.js"
   ],
-  "codeHash": "d968cab8687562b52f6b62fb900fabffb05cf09cd03583b27db97501dd233962",
+  "codeHash": "ccc3b330022f80ea7e0558187f42f34c8b9c0fab8cd6e7753fff66c886d598f0",
   "codeEntries": [
    "scripts/placement-campaign.js"
   ],
   "codeFiles": {
    "scripts/campaign-report.js": "b355cd66291dceac",
    "scripts/campaign.js": "3da353f530feecf6",
-   "scripts/placement-campaign.js": "c0cc9bb2d038e02b",
+   "scripts/placement-campaign.js": "a7b464681d11a29b",
    "scripts/validate.js": "730ef4114df15a0e",
    "src/analysis/authority.js": "4ae08231742b20f1",
-   "src/analysis/campaign.js": "77c063206cf7fbde",
+   "src/analysis/campaign.js": "17671a3785ec088c",
    "src/analysis/liftingline.js": "73e2a003f18c9d0a",
    "src/analysis/performance.js": "9ab6fb24c387e166",
    "src/analysis/requirements.js": "dd1c3b1c94a2cc2f",
@@ -32657,10 +32694,10 @@
    "src/physics/aero.js": "aeabd8fe1f5715b9",
    "src/physics/battery.js": "b8fcadf8bf4a2c89",
    "src/physics/ground.js": "27b991669877a4ba",
-   "src/physics/model.js": "4ecdd5ddb99f64cf",
+   "src/physics/model.js": "444f8e3edd337967",
    "src/physics/motor.js": "af196edba3a66ec3",
    "src/physics/propulsion.js": "e34a67e03cc21a2e",
-   "src/physics/rotor.js": "2d2a131eb495650a",
+   "src/physics/rotor.js": "eccfffcc8a5698ad",
    "src/sim/faults.js": "fefa58211d2a588e",
    "src/sim/mission.js": "a2807d243db92666",
    "src/sim/simulator.js": "7e4c8365ee7275ea",
@@ -32676,7 +32713,7 @@
   "dt": 0.002,
   "ctrlHz": 250,
   "logHz": 50,
-  "versionTag": "placement-1-9808d15b1863-10d0fb22",
+  "versionTag": "placement-1-0ae9802759b9-10d0fb22",
   "designs": [
    "tilt-2p2@ref",
    "tilt-2p2@wingtip-tilt",
@@ -32708,10 +32745,10 @@
   "quick": false,
   "cuts": []
  },
- "runtimeS": 5.705,
+ "runtimeS": 437.339,
  "runsTotal": 5849,
- "runsCached": 5849,
- "runsExecuted": 0,
+ "runsCached": 5806,
+ "runsExecuted": 43,
  "calibration": {
   "coreSPerSimS": 0.08996322563388584,
   "sPerRun": 10.304408602150538,

@@ -8,6 +8,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
+import fs from 'node:fs';
+import { PLACEMENT_IDS } from '../src/vehicle/placements.js';
 import {
   STRUCTURES_LABEL, RUBRIC, LOADS, ASSUMPTIONS,
   tubeSection, cantileverTip, cantileverUdl, torsionTwist, cantileverDeflection, cantileverResultants, cantileverStatic,
@@ -307,4 +309,52 @@ test('LC6 sim side on both D4 item 11 bases: hinge-referred and bare rated torqu
   assert.equal(rc.summary.servoFails.servos, 1);
   close(rc.hinge[0].ratedNm, 2 * 3.43, 1e-9, 'shared rated');
   assert.equal(rc.summary.servoFails.deciding.hingeReferred, 1); assert.equal(rc.summary.servoFails.deciding.rated, 0);
+});
+
+// [fixed data] PLAN D5 items 1–2 on the shipped report (scripts/structures.js --campaign on the E10-fixed campaign):
+// every servo margin and bigger-servo answer follows from its 99.9th percentile on both D4 item 11 bases, the two bases
+// agree as structures.md states, no group S run sets a deciding value, and manufacturability.json repeats the verdicts.
+test('shipped E10-fixed structures.json: both D4 item 11 bases agree and every servo verdict follows from its percentile', (t) => {
+  const file = new URL('../docs/placement-study/structures.json', import.meta.url), mfile = new URL('../docs/placement-study/manufacturability.json', import.meta.url);
+  if (!fs.existsSync(file) || !fs.existsSync(mfile)) { t.skip('no structures.json'); return; }
+  const S = JSON.parse(fs.readFileSync(file, 'utf8')), M = JSON.parse(fs.readFileSync(mfile, 'utf8'));
+  const fd = S.hingeBasis?.fixedData, A = S.hingeBasis?.agreement;
+  if (!fd || !A) { t.skip('not a run on the E10-fixed campaign'); return; }
+  assert.equal(fd.carriedByD5Item1 + fd.flownUnderFixedTag, fd.resultLines);
+  assert.ok(fd.carriedByD5Item1 > 0 && fd.flownUnderFixedTag > 0);
+  const tol = 2e-4, fos = S.method.factors.fos;   // the JSON keeps 6 significant digits
+  let maxAbs = 0, servos = 0;
+  const need = { hingeReferred: [], rated: [] };
+  for (const id of PLACEMENT_IDS) {
+    const sv = S.decision[id].servos;
+    for (const q of sv) {
+      servos++;
+      close(q.stallNm, 0.9 * q.ratedNm, 1e-4, `${id} ${q.servo}: hinge-referred = rated × η 0.9`);
+      for (const [pk, mos, mosR, b] of [[q.simPeakNm, q.simMoS, q.simMoSRated, 'deciding'], [q.simPeakInfoNm, q.simMoSInfo, q.simMoSInfoRated, 'info']]) {
+        close(1 + mos, q.stallNm / (fos * pk), tol, `${id} ${q.servo} ${b} MoS hinge-referred`);
+        close(1 + mosR, q.ratedNm / (fos * pk), tol, `${id} ${q.servo} ${b} MoS rated`);
+        assert.equal(q.biggerServo[b].hingeReferred, mos < 0, `${id} ${q.servo} ${b} hinge-referred verdict`);
+        assert.equal(q.biggerServo[b].rated, mosR < 0, `${id} ${q.servo} ${b} rated verdict`);
+      }
+      close(q.ratedNeededSim, (fos * q.simPeakNm * q.ratedNm) / q.stallNm, tol, `${id} ${q.servo} rated needed (hinge-referred check)`);
+      close(q.ratedNeededSimRated, fos * q.simPeakNm, tol, `${id} ${q.servo} rated needed (bare rated check)`);
+      assert.deepEqual(q.biggerServo.deciding, q.biggerServo.info, `${id} ${q.servo}: same answer on both bases`);
+      maxAbs = Math.max(maxAbs, Math.abs(q.simPeakNm - q.simPeakInfoNm));
+      // the group S runs stay below both runs that set the deciding percentile
+      const h = S.flownLoads.designs[id].hinge.find((x) => x.servo === q.servo), gs = fd.groupSPeaks[id]?.[q.servo];
+      assert.ok(h.deciding.drivers.length >= 2 && h.deciding.drivers.every((d) => d.group !== 'S'), `${id} ${q.servo}: no group S driver`);
+      if (gs?.maxNm != null) assert.ok(gs.maxNm < Math.min(...h.deciding.drivers.map((d) => d.peakNm)), `${id} ${q.servo}: group S peak below the drivers`);
+    }
+    for (const k of ['hingeReferred', 'rated']) if (sv.some((q) => q.biggerServo.deciding[k])) need[k].push(id);
+    close(M.flown.ratedNeededDecidingNm[id], Math.max(...sv.map((q) => q.ratedNeededSim)), 1e-5, `${id} manufacturability rated needed`);
+  }
+  assert.equal(A.servos, servos);
+  assert.equal(A.sameAnswerEveryServo, true); assert.deepEqual(A.differentAnswer, []); assert.deepEqual(A.groupSInTopTwo, []);
+  close(A.maxAbsDiffNm, maxAbs, 1e-3, 'stored max |deciding − without S|');
+  assert.ok(maxAbs <= 0.01, `D5 item 2: percentiles within 0.01 N·m (${maxAbs})`);
+  // D5 item 2: 9 of 11 against the hinge-referred torque, 7 of 11 against the rated torque, on both bases
+  assert.equal(need.hingeReferred.length, 9); assert.equal(need.rated.length, 7);
+  assert.deepEqual(PLACEMENT_IDS.filter((id) => !need.hingeReferred.includes(id)), ['canted-lift', 'low-boom']);
+  assert.deepEqual(M.flown.biggerTiltServo.deciding, need); assert.deepEqual(M.flown.biggerTiltServo.info, need);
+  assert.equal(M.flown.basesAgree, true); assert.equal(M.flown.decidingClass, undefined);
 });

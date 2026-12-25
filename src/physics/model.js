@@ -167,8 +167,9 @@ export function createPhysics(model) {
       return rotorWashPackedInto(P, p, washMask(sel, owner), out, swirl);
     };
   };
-  // placement-study E10 (default off): the plant's rotor states also carry torque, density and spin, so rotor.js adds the
-  // slipstream swirl seen by surface strips. Controller-side states (no Q) never get it.
+  // placement-study E10 (default off): the plant's rotor states also carry torque, density, spin and the free-stream speed at
+  // the hub (V = |v_hub|, the V of the E10 normalisation U = V + 2v_i), so rotor.js adds the slipstream swirl seen by surface
+  // strips. Controller-side states (no Q) never get it.
   const swirlOn = !!(model.aero && model.aero.slipstreamSwirl === true);
 
   // ---- moving assemblies (F07) and tilt-servo loads (F22)
@@ -419,11 +420,11 @@ export function createPhysics(model) {
       }
       if (details) {
         rotorStates[i] = { hub, axis, R: r.R, vi: a.vi, wakeDir: a.wakeDir, Vax: a.Vax, name: r.name };
-        if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; }
+        if (swirlOn) { rotorStates[i].Q = a.Q; rotorStates[i].rho = rho; rotorStates[i].spin = r.spin; rotorStates[i].V = vNorm(vHub); rotorStates[i].fold = a.foldFrac; }
       } else {
         const rs = rsRec[i];
         rs.hub = hub; rs.axis = axis; rs.R = r.R; rs.vi = a.vi; rs.wakeDir = a.wakeDir; rs.Vax = a.Vax; rs.name = r.name;
-        if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; }
+        if (swirlOn) { rs.Q = a.Q; rs.rho = rho; rs.spin = r.spin; rs.V = vNorm(vHub); rs.fold = a.foldFrac; }
       }
     }
     // ---- electrical network: simultaneous pack/bus/ESC solve at this rotor state (propulsion.solveBus), then the motor

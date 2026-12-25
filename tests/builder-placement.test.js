@@ -276,6 +276,7 @@ test('E10 swirl on: surface strips only, downstream only, signed by the spin dir
   const rs = on.ev.rotorStates;
   const r = rs.find((s) => s.name === 'tilt-R');
   assert.ok(r.Q > 0 && r.rho === ENV.rho && r.spin === 1, 'wake state carries Q, rho, spin');
+  near(r.V, 17, 1e-9, 'wake state carries the free-stream speed at the hub');
   // a wing strip 0.09 m inboard of the right tilt rotor axis (inboard-up rotation: upwash = −z)
   const strip = on.m.surfaces.find((s) => s.name === 'wing-R').strips.reduce((b, s) => (Math.abs(s.pos[1] - (r.hub[1] - 0.09)) < Math.abs(b.pos[1] - (r.hub[1] - 0.09)) ? s : b));
   const p = strip.pos;
@@ -290,9 +291,11 @@ test('E10 swirl on: surface strips only, downstream only, signed by the spin dir
   // upstream of the disk: no swirl
   const ahead = [r.hub[0] + 0.1, r.hub[1] - 0.09, r.hub[2]];
   assert.deepEqual(rotorWashInto(rs, ahead, null, [0, 0, 0], true), rotorWashInto(rs, ahead, null, [0, 0, 0]));
-  // states without Q (controller side): no swirl even when asked
+  // states without Q (controller side) or without the free-stream speed V: no swirl even when asked
   const noQ = rs.map(({ Q, rho, spin, ...s }) => s);
   assert.deepEqual(rotorWashInto(noQ, p, null, [0, 0, 0], true), off3);
+  const noV = rs.map(({ V, ...s }) => s);
+  assert.deepEqual(rotorWashInto(noV, p, null, [0, 0, 0], true), off3);
   // packed path identical to the unpacked one (point value and span-averaged)
   const P = packRotorWash(rs);
   assert.equal(P.length, WASH_STRIDE * rs.length);
@@ -301,14 +304,16 @@ test('E10 swirl on: surface strips only, downstream only, signed by the spin dir
     const u = rotorWashInto(rs, p, null, [0, 0, 0], sw), k = rotorWashPackedInto(P, p, null, [0, 0, 0], sw);
     for (let i = 0; i < 3; i++) near(k[i], u[i], 1e-14, `packed ≡ unpacked (${JSON.stringify(sw)})`);
   }
-  // magnitude: v_θ = Q (x − 0.2)(1 − x) / (2π ρ (Vn + vi) R² I r), r in the footprint plane, x = r / Rw(d) (here 0.2 < x < 0.8)
+  // magnitude: v_θ = Q (Vn + 2vi)(x − 0.2)(1 − x) / (2π ρ (V + 2vi)(Vn + vi) R² I r) (U = V + 2vi over the far-wake disc
+  // Rw∞² = R²(Vn + vi)/(Vn + 2vi)), V = free-stream speed at the hub, r in the footprint plane, x = r / Rw(d) (here 0.2 < x < 0.8)
   const dv = p.map((v, k) => v - r.hub[k]), wa = r.wakeDir.reduce((s, v, k) => s + v * r.axis[k], 0);
   const d = dv.reduce((s, v, k) => s + v * r.axis[k], 0) / wa;
   const e = Math.hypot(...dv.map((v, k) => v - d * r.wakeDir[k]));
   const Vn = Math.max(0, r.Vax), Rw = r.R * Math.sqrt((Vn + r.vi) / (Vn + r.vi * (1 + d / Math.hypot(r.R, d))));
   const x = e / Rw;
   assert.ok(d > 0 && x > 0.2 && x < 0.8, `test point inside the unfaded swirl annulus (d ${d}, x ${x})`);
-  const vth = (r.Q * (x - 0.2) * (1 - x)) / (2 * Math.PI * ENV.rho * (Vn + r.vi) * r.R * r.R * SWIRL_I * e);
+  near(r.V, Vn, 1e-9, 'axial, non-descending inflow: V = Vn (the edgewise fix does not change the cruise-prop swirl)');
+  const vth = (r.Q * (Vn + 2 * r.vi) * (x - 0.2) * (1 - x)) / (2 * Math.PI * ENV.rho * (r.V + 2 * r.vi) * (Vn + r.vi) * r.R * r.R * SWIRL_I * e);
   near(Math.hypot(...on3.map((v, k) => v - off3[k])), vth, 1e-9 * vth, 'swirl magnitude = definition');
 });
 
