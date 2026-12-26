@@ -1,5 +1,7 @@
 # Response to the physics audit (F01–F29)
 
+**Status:** historical review record (2026-12-23), with dated updates. The **current status of every finding** is in [§0.6](#06-current-status-per-finding-2026-12-25-code-4fc7756), checked on 2026-12-25 against code `4fc7756`. §1–§8 are the review of the 2026-12-23 tree and are kept as written; where they are now out of date, a short *Update* note points to §0 or §0.6. The current model is described in [PHYSICS.md](PHYSICS.md). Section numbers of PHYSICS.md quoted in §1–§8 refer to its layout at review time.
+
 **Audit:** [PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), reviewed revision `abd93c6`.
 **Code assessed:** `f834703` plus the uncommitted remediation tree as of 2026-12-23 11:40 UTC. **Nothing is committed yet.** Every claim below was checked against that tree, not copied from the engineers' reports. Where a report and the code disagree, this document gives what the code does now.
 **Tests on that tree:** full `npm test` gave 554 tests, 553 pass. The one failure is the expected golden spot check: `tests/integration.test.js`, tilt-2p2 'gust' against `docs/validation/mission-matrix.json`, which has to be regenerated. One test was added after that run (§7, C1), so the suite now has 555.
@@ -129,6 +131,44 @@ The lead-decision tree was committed as `d51dd7e` (2026-12-24, 01:21 UTC). This 
 | Gate A: recompute the baseline trade study | **met** | [trade-study/results.md](trade-study/results.md) (2026-12-24) and campaign-3. |
 | Freshness of generated results | **checked** | The committed code gives the same import-closure code hash as stored in the mission matrix, the robustness matrix, the trade study and campaign-3 (`campaign-3-ff53b23bee4c`). The cruise-control check and the uncertainty study carry an older hash. For the cruise-control check, the only differing files are `src/physics/motor.js` and `src/sim/faults.js`, and they changed only in comments and an error message. The uncertainty study also differs in `scripts/validate.js` and `scripts/uncertainty-study.js`. Re-evaluating its nominal point and 4 of its 512 draws with the committed code reproduced all 210 stored values exactly. |
 
+### 0.6 Current status per finding (2026-12-25, code 4fc7756)
+
+This table supersedes the status columns of §1 and the matching rows of §0.2, §0.5 and §6.1. It was checked against the code at commit `4fc7756` (the merge of the motor-placement study and the swirl fix). On that code the full test suite passes (734 tests, 0 failures). "Placement study" means the tilt-2p2 motor-placement study ([MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md)); its plant additions are listed below the table.
+
+| ID | Topic | Status now | Evidence and what is still open |
+|---|---|---|---|
+| F01 | Coupled pack/bus/ESC solve | **fixed** | `propulsion.solveBus`; PHYSICS.md §5.1. `setBatteryCurrentHint` is a no-op; `src/analysis/authority.js` still calls it (now ≈ lines 1070 and 1341), harmless. ESC regeneration policy needs bench data. |
+| F02 | Battery limits | **fixed** | `battery.limitsAt`; PHYSICS.md §5.3. The cell pulse rating and charge acceptance still need the real datasheet (audit §6 #5). |
+| F03 | Trim equilibrium | **fixed** | Includes multistart and branch tracking (G14, `trimBranches`); PHYSICS.md §11.1. |
+| F04 | Whole-system convergence | **fixed**; contact open | [verification/convergence.md](verification/convergence.md), regenerated 2026-12-23: at 2 ms, mission energy is within 0.147 % of 0.5 ms (largest case: quadplane landing hop; target 0.25 %). Sensor draws fixed (G6). On `4fc7756` all 12 design × case runs at 2 ms were flown again and every stored metric came back bit-identical (438 numbers). Still open: peak gear load converges only at first order; tailsitter friction limit at 4 ms. |
+| F05 | Nacelle drag pose | **fixed** | `aero.bodyPose`; PHYSICS.md §6.5. |
+| F06 | Hinge-induced flow | **fixed** | PHYSICS.md §2. |
+| F07 | Moving CG, inertia, momentum | **fixed** | PHYSICS.md §2. |
+| F08 | Wake selectors | **fixed** | `rotor.resolveWashSelector`; PHYSICS.md §3.3. |
+| F09 | Real prop maps, Reynolds | **needs hardware data** | Registry ranges only (audit §6 #2, #3). |
+| F10 | BEMT diagnostics, table resolution | **fixed** | Validity flags gated (PHYSICS.md §3.5). μ² interpolation in the first μ cell (G15): tilt-2p2 hover time-domain check errors are now 0.2–9.8 % (were 30–100 %) in [verification/control-authority.md](verification/control-authority.md). Rotor-table diagnostics: [verification/convergence.md](verification/convergence.md) conclusion 6. |
+| F11 | Parked, folding, windmilling rotors | **needs hardware data** | Registry ranges; stopped-blade exposure reported, not gated (audit §6 #3, #4). |
+| F12 | Rotor–rotor and rotor–wing interaction | **deferred / needs hardware data** | Rotors still do not see each other's wakes or the wing's upwash. The placement study added two partial terms: segmented tube download in the rotor wash (E1, PHYSICS.md §6.5) and an optional slipstream swirl on the surfaces behind a rotor (E10, PHYSICS.md §3.6, off by default). The swirl term had a defect that was found and fixed on 2026-12-25 (commit `4aa48d0`): it normalised by the axial inflow only, so the swirl behind an edgewise lift rotor spinning up in the back transition diverged and the flown swirl-on runs tumbled. It now uses the whole free-stream speed, and a review added a bound for folding props below their fold speed ([placement-study/results/swirl-fix.md](placement-study/results/swirl-fix.md); PHYSICS.md §3.6). The swirl-off results were shown to be unchanged. Pusher wake ingestion is a registry range only (`placement.pusherWake`). |
+| F13 | Dynamic inflow, VRS | **partly** | Time-averaged VRS gate (D-G1b, PHYSICS.md §12). No dynamic inflow. |
+| F14 | Wing lift and induced drag | **fixed (calibration adopted)** | Oswald e 0.87 / 0.91 adopted with D-G2 (PHYSICS.md §6.1, §11.3). Roll damping and aileron power from the strip model are about 19 % high at aspect ratio 8 ([verification/lifting-line.md](verification/lifting-line.md)). Polars need data (audit §6 #6). |
+| F15 | Unsteady stall, flap stall, downwash lag | **fixed (uncalibrated)** | PHYSICS.md §6.2–§6.4. Controller stall reference flap-aware (D-G17). Constants are generic. |
+| F16 | Trim vs control authority | **fixed (screening)** | §0.4 wrapper bug fixed (`authorityContext` wraps `wrench`). Regenerated 2026-12-23: insufficient / limited points 3 / 4 (tilt-2p2), 3 / 13 (quadplane), 10 / 7 (tailsitter-quad) ([verification/control-authority.md](verification/control-authority.md)). Re-running `node scripts/authority.js --no-write` on `4fc7756` reproduces the stored JSON exactly (timing and provenance aside). Back transition not screened. |
+| F17 | Installed drag budget | **fixed (tool)** | [DRAG_BUDGET.md](DRAG_BUDGET.md) regenerated 2026-12-23; re-running `node scripts/drag-budget.js` on `4fc7756` reproduces every number. Component drag still needs data (audit §6 #4, #6). |
+| F18 | Motor/ESC fidelity | **partly** | Exact energy balance (F01). Winding temperature, Rm(T) and ESC maps need data (audit §6 #2). |
+| F19 | Battery SoC semantics, thermal | **fixed (semantics)** | Initial SoC and pack temperature are simulator options (G13). RC transients, OCV(T) and hA need data (audit §6 #5). |
+| F20 | Endurance, reserve, mission equivalence | **fixed**; items 1 and 5 open | Items 2–4 done (G13, G9, G12). Open: the budget misses transients (item 1); the reference mission is time-based (item 5). |
+| F21 | Mass, CG, inertia inputs | **needs hardware data** | Builder rules of thumb (PHYSICS.md §13); weigh real parts (audit §6 #1). |
+| F22 | Loaded tilt servos | **fixed** | PHYSICS.md §7. The placement study added a shared (collective) tilt servo with a cross-shaft (E5) and compared flown hinge moments with the servo rating ([placement-study/results/flown-loads.md](placement-study/results/flown-loads.md)): on the reference design the flown 99.9th-percentile peak hinge moment is 2.55 N·m (right servo), so with a factor of safety of 1.5 the default servo has a negative margin of safety: −0.19 against its 3.09 N·m hinge torque, −0.10 against its 3.43 N·m rated torque (preliminary, simulator loads; PHYSICS.md §7). Backlash, compliance and thermal derating are not modelled (audit §6 #7). |
+| F23 | Atmosphere, turbulence, ground effect, contact | **partly** | Matched turbulence realisations (F04). Spatial gusts, installed ground effect and contact substepping are not done. |
+| F24 | Privileged truth in the estimator | **fixed** | Wind estimate and land detector from sensors only; crosswind cost accepted (D-G7). No SIL/HIL. |
+| F25 | Robustness sampling and statistics | **partly** | Common seeds, Wilson intervals, paired LHS, status rows. No boundary-seeking search. |
+| F26 | Design-specific uncertainty | **fixed** | Registry 42 entries, 81 dimensions; final 512-draw run done (G10, [uncertainty/results.md](uncertainty/results.md)): every energy and endurance pair is inconclusive. The placement study ran its own paired study (7 more registry entries, 65 dimensions, 512 draws, seed 26; PHYSICS.md §11.5). |
+| F27 | Structure, aeroelasticity | **deferred** | Not modelled in the plant. The placement study added preliminary sizing (`src/analysis/structures.js`, E11, [placement-study/structures.md](placement-study/structures.md)). It is labelled "preliminary sizing, not structural substantiation" and does not close this finding. |
+| F28 | Fault injection | **partly** | Motor faults and servo jam / slow / float; the placement study added an off-trim jam `offset` (E6) and jams of a shared tilt servo. Not done: ESC stuck-on, battery disconnect, sensor faults, fault detection. |
+| F29 | Diagnostics, provenance, gates | **core fixed**; no CI | Integrity checks and result status (PHYSICS.md §12). There is still no CI (no `.github/` directory). `node scripts/validate.js --check` exits 3 on `4fc7756`: the placement-study code changed files in the code hash of `docs/validation/*.json`. Those changes are inert for the seven original presets (every new switch is off by default), and the golden spot check in `tests/integration.test.js` still passes. |
+
+**Plant changes made by the placement study** (all default to the old behaviour; PHYSICS.md §13.2): segmented tube drag (E1), pod beams (E2), `booms.xFront` (E3), the design-level strike-free tilt range (E4), the shared tilt servo and cross-shaft (E5), the servo-jam offset (E6), the tail-boom switch (E8), the optional slipstream swirl (E10, fixed on 2026-12-25) and structure mass hooks from the preliminary sizing (E11, F9/F11 hooks).
+
 ---
 
 ## 1. Summary
@@ -165,7 +205,7 @@ The lead-decision tree was committed as `d51dd7e` (2026-12-24, 01:21 UTC). This 
 | F28 | Fault injection | partly (motor faults existed at `f834703`, after the audit revision) | **partly**: servo faults added | tailsitter: 2 losses in 32 servo-fault runs |
 | F29 | Diagnostics, provenance, gates | confirmed | **fixed** (core); CI deferred | NaN runs no longer "pass"; stale results detected |
 
-*Update (§0):* since this table was written: the F03 multistart (G14), the F04 sensor RNG (G6) and the F10 μ-kink (G15) are fixed. The F14 calibration is adopted (D-G2). The F20 open items 2–4 are done (G13, G9, G12), and the F26 final run exists (G10). The F13/F29 VRS gate (D-G1b), F15 tiltwing (D-G17) and F24 crosswind (D-G7) questions are decided. See §0.2.
+*Update (§0):* since this table was written: the F03 multistart (G14), the F04 sensor RNG (G6) and the F10 μ-kink (G15) are fixed. The F14 calibration is adopted (D-G2). The F20 open items 2–4 are done (G13, G9, G12), and the F26 final run exists (G10). The F13/F29 VRS gate (D-G1b), F15 tiltwing (D-G17) and F24 crosswind (D-G7) questions are decided. See §0.2. The F04 row's "≤ 0.09 %" and "(stale)" are superseded: the regenerated report gives ≤ 0.147 % (§0.6). The current status of every row is in §0.6.
 
 ### 1.1 Before→after, all fixes combined (three main designs)
 
@@ -219,7 +259,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
   - `src/physics/motor.js`: `escPrepare` holds the voltage-independent part; `escAtBus` / `escBusPower` hold the voltage-dependent part. The motor balance is exact, V_t·I = QΩ + I²R + K_t·I₀·Ω, and ESC loss is on the bus side.
   - `src/physics/propulsion.js` `solveBus`: root of V − E + R·(ΣP_esc(V) + P_hotel)/V on [V_lo, E], with a quadratic fast path and a bracketed Brent fallback. With no admissible root, all motoring commands are shed by one common factor k, with explicit states limited / regen-limited / brownout.
   - `src/physics/model.js` evaluation order: rotor aero → ESC prepare → bus solve → motor operating points at the final voltage.
-  - `lastIbatt` is now information only and `setBatteryCurrentHint` is a no-op. `src/analysis/authority.js` still calls it at lines 1059 and 1330; this is harmless dead code.
+  - `lastIbatt` is now information only and `setBatteryCurrentHint` is a no-op. `src/analysis/authority.js` still calls it at lines 1059 and 1330 (≈ 1070 and 1341 on `4fc7756`); this is harmless dead code.
 - **Evidence:**
   - Results no longer depend on evaluation order or history.
   - The flown power-balance residual is about 2e-12 relative.
@@ -276,7 +316,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
   1. **Sensor noise draws are still state-dependent.** `SensorModel.measure` draws RPM noise only for spinning rotors (simulator.js ≈ line 317) and AoA-vane noise only when V > 5 m/s (≈ line 370). Sensor noise therefore still depends on dt and on trajectory (§7, G6). *Update (§0):* fixed (G6): fixed draw order, 8 + n_rotors normals per tick.
   2. Peak gear load converges only at first order, because of the Kelvin–Voigt force jump at contact onset. It is 5–7 % at any dt in the tilt-2p2 gust landing, and it is not gated.
   3. Tailsitter hard level drops exceed the explicit-friction stability limit at 4 ms (6.9 °/s spurious yaw). Mission touchdowns are inside the limit.
-  - `docs/verification/convergence.md` was generated at 00:33, before the final geometry, stall and rotor changes. It must be regenerated before the gate counts as closed.
+  - `docs/verification/convergence.md` was generated at 00:33, before the final geometry, stall and rotor changes. It must be regenerated before the gate counts as closed. *Update (§0.5, §0.6):* regenerated on 2026-12-23. The largest 2 ms vs 0.5 ms energy difference is now 0.147 % (quadplane landing hop), inside the 0.25 % target.
 
 ### F29: Diagnostics, provenance and automated gates [P1, V/R]: confirmed → core fixed
 - **Verdict:** confirmed.
@@ -387,6 +427,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
 - No model change. There is only a ±2–6 % `hover.installation` registry range.
 - **Measure:** installed hover (individual and total thrust, download, power) over spacing and tilt (§6 #4).
 - **Why deferred:** a coupled wake solver is not justified until installed data show the current download model is wrong by more than the registry range.
+- *Update (§0.6):* the placement study added segmented tube download (E1) and an optional slipstream swirl (E10, off by default, defect fixed per [swirl-fix.md](placement-study/results/swirl-fix.md)). Rotor–rotor interaction is still not modelled.
 
 ### F14: Wing lift, induced drag and polars [P1, L/V]: confirmed → quantified and documented (calibration not applied)
 - **Verdict:** confirmed. `src/analysis/liftingline.js` is an independent finite-wing check: a Weissinger extended lifting line, plus a Glauert-series cross-check, with Kroo fuselage and viscous corrections.
@@ -410,7 +451,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
   - Parasite CdA_eq is 149.5 / 171.6 / 138.2 cm². *Update (§0):* 165.1 / 186.7 / 154.8 cm² at the best-estimate set (`node scripts/drag-budget.js --no-write`). The budget still closes to P_bus within 2.4e-4 W.
   - The quad−2p2 gap of 6.1 W is equivalent to 14.7 cm². Single uncertain items (stopped-rotor indexing, interference factor, gear) each span more than that.
 - **Tests:** `tests/uncertainty.test.js` (quadplane closure and removal; tilt-rotor closure, added in this review).
-- **Disposition:** the tool is fixed. `docs/DRAG_BUDGET.md` (generated 00:05, before F05) is stale and its tilt-2p2 nacelle rows are wrong. It must be regenerated (§7, G11).
+- **Disposition:** the tool is fixed. `docs/DRAG_BUDGET.md` (generated 00:05, before F05) is stale and its tilt-2p2 nacelle rows are wrong. It must be regenerated (§7, G11). *Update (§0.5, §0.6):* regenerated on 2026-12-23; it reproduces on `4fc7756`.
 - **Needs hardware data (§6 #4, #6):** component and installed drag, especially the pod, gear, booms and stopped props.
 
 ### F18: Motor/ESC fidelity [P1, L/V]: confirmed (limitation) → partly
@@ -542,7 +583,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
   - a 0.72 N·m hinge stall torque saturates 3 s in the gust case;
   - recommendation: ≥ 1.5 N·m at the hinge, ≥ 90 °/s under load.
 - **Tests:** `tests/servo-load.test.js`; momentum and energy cross-checks in `tests/moving-geometry.test.js`.
-- **Disposition:** fixed. Backlash, deadband, compliance and thermal derating are not modelled, and servo power comes from the BEC, not the propulsion bus. **Needs mechanism tests (§6 #7).**
+- **Disposition:** fixed. Backlash, deadband, compliance and thermal derating are not modelled, and servo power comes from the BEC, not the propulsion bus. **Needs mechanism tests (§6 #7).** *Update (§0.6):* the placement study added a shared (collective) tilt servo (E5). Its flown loads (many more cases, per-run peaks) give the default servo a negative margin at a factor of safety of 1.5, unlike the 3.3× above; see the F22 row of §0.6.
 
 ### F23: Atmosphere, turbulence, wind, ground effect, contact [P1/P2, L/V]: partly
 - **Done:**
@@ -588,7 +629,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
 - Not modelled.
 - New inputs a structural process can use: F22 hinge loads, physics-step load factor (F29), and peak gear load (not converged at first order, F04).
 - The simulator's 2.5 g check is a flight-load proxy, not a strength assessment.
-- **Disposition:** deferred to a separate structural and safety process (§6 #7). It must not be inferred from simulation.
+- **Disposition:** deferred to a separate structural and safety process (§6 #7). It must not be inferred from simulation. *Update (§0.6):* the placement study added preliminary sizing (`src/analysis/structures.js`), which is not substantiation.
 
 ### F28: Fault injection and contingency [P1/P2, L; safety gate]: partly (already partly addressed) → servo faults added
 - **Already addressed at `f834703`, after the audit revision:** motor/ESC 'fail' and 50 % blade 'degrade' faults (campaign group G12).
@@ -602,7 +643,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
   - communications delay;
   - fault detection and fault-tolerant control (no design has any);
   - multi-seed rates.
-- **Disposition:** partly. Hazard analysis and SIL/HIL are needed (§6 #8).
+- **Disposition:** partly. Hazard analysis and SIL/HIL are needed (§6 #8). *Update (§0.6):* off-trim jam `offset` added (placement study E6).
 
 ---
 
@@ -615,7 +656,7 @@ The mission criteria alone pass 8 of 9 runs. 96 % of the tilt-2p2 wind90 VRS exp
 | **A** (F01–F04, F29 core) | No phantom power | **Met** in code and tests (residual ≈ 2e-12 flown; energy audit 7.5e-6) | — |
 | | Documented physical limits | **Implemented**, docs not merged (*update:* merged into PHYSICS.md §5) | Merge the PHYSICS.md paragraphs; cell pulse/charge ratings from the real datasheet |
 | | Valid trim and consistent steady flight | **Met** for feasible trims (frozen-input drift tests) | Branch jumps below stall (F03 open) |
-| | Numerical error below agreed budget | **Met** (≤ 0.09 % at 2 ms vs 0.25 % target) | Regenerate `convergence.md` on the final code |
+| | Numerical error below agreed budget | **Met** (≤ 0.09 % at 2 ms vs 0.25 % target) | Regenerate `convergence.md` on the final code (*update:* regenerated 2026-12-23, ≤ 0.147 %; §0.6) |
 | | Regression suite executed on pinned commit | **Not met** | Nothing committed; suite run on the working tree (553/554, golden expected). *Update:* the reviewed tree is `19ed725`. The lead-decision changes are not yet committed, and a suite run pinned to the final commit still has to be recorded. |
 | | Recompute baseline trade study | **Not met** | Regenerate validation → trade study → campaign |
 | | **Overall A** | **Implementation complete; gate open** on commit and regeneration (mechanical) | |
@@ -759,3 +800,5 @@ node scripts/uncertainty-study.js --draws 512 --workers 3    # after G2
 ```
 
 *Update (§0):* the test count has grown since the review, so read it from `npm test`. `node scripts/validate.js --check` still exits 3 (run at the §0 update): `mission-matrix.json` is fresh, but `robustness-seeds.json` has no provenance and is stale. `physics-metrics.js all` (no `--fly`) gives the §0.3 numbers.
+
+*Update (§0.6, 2026-12-25, `4fc7756`):* `npm test` runs 734 tests, all pass (about 6 min). `node scripts/validate.js --check` exits 3, because the placement-study changes to `src/` changed the code hash; see the F29 row of §0.6. `node scripts/physics-metrics.js main` reproduces the §0.3 best-estimate column. `node scripts/drag-budget.js`, `node scripts/authority.js --no-write` and `node scripts/convergence.js --sections step --dts 2 --no-write` reproduce the stored drag budget, lifting-line check, authority screen and 2 ms convergence runs. Note that `convergence.js` has no `--help` and writes its outputs unless `--no-write` is given.

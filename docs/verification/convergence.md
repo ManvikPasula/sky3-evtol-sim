@@ -1,11 +1,25 @@
 # Numerical verification: convergence, resolution and reproducibility
 
+**Status:** current as of 2026-12-25 (code `4fc7756`). The tables were generated on 2026-12-23 on the audited
+physics. On `4fc7756` all 12 design × case runs of the step study were flown again at 2 ms
+(`--sections step --dts 2 --no-write`) and every stored metric came back bit-identical (438 numbers; the 4, 1
+and 0.5 ms runs were not re-flown), so the placement-study code (off by default) did not change them. The tilt-2p2 motor-placement variants
+([MOTOR_PLACEMENT_STUDY.md](../MOTOR_PLACEMENT_STUDY.md)) were not run through this study; they use the same
+2 ms step. The plant model itself is described in [PHYSICS.md](../PHYSICS.md) (§1 for the time step).
+
 This page answers findings F04 (whole-system convergence), F10 (BEMT solver diagnostics) and the
-reset/reproducibility part of F29 in `docs/PHYSICS_AUDIT.md`. Everything between the GENERATED markers is
+reset/reproducibility part of F29 in [PHYSICS_AUDIT.md](../PHYSICS_AUDIT.md); the response to each finding is in
+[PHYSICS_AUDIT_RESPONSE.md](../PHYSICS_AUDIT_RESPONSE.md). Everything between the GENERATED markers is
 written by `scripts/convergence.js`; the text outside them is hand-written and is kept by the script.
 
+*Words used below.* The *step* `dt` is the physics integration step (default 2 ms). *Matched inputs* means
+every run of a case sees exactly the same wind and sensor noise, so only `dt` changes. The *order* `p` says
+how fast the error shrinks when `dt` is halved (`p = 1`: halves, `p = 4`: falls 16×). *Extrema* are peak or
+minimum values, such as peak current or minimum bus voltage.
+
 ```
-node scripts/convergence.js --workers 2                    # everything, ~17 min on 2 busy cores
+node scripts/convergence.js --workers 2                    # everything: 740 s on 2 workers, ~17 min on busy cores
+node scripts/convergence.js --sections step --dts 2 --no-write   # quick re-check at 2 ms only, prints, writes nothing
 node scripts/convergence.js --sections step,contact        # one or more of step,res,seeds,contact,rotor,repro
 node scripts/convergence.js --sections res --variants table2,strips4
 ```
@@ -16,11 +30,14 @@ command, source hash) it came from. The source hash is SHA-256 over `src/` and t
 
 **Tree of the tables below.** One complete run (all six sections, 740 s on 2 workers) on the corrected physics:
 commit 19ed725 plus the uncommitted audit fixes, the D-G1/D-G1b/D-G7/D-G17 gap fixes, the final best-estimate
-parameter set of `docs/PARAMETER_SET.md` (MN501-S 63 / 45 mΩ) and the result-preserving speed-ups (source hash
+parameter set of [PARAMETER_SET.md](../PARAMETER_SET.md) (MN501-S 63 / 45 mΩ) and the result-preserving speed-ups (source hash
 82db516f4d7fd8b4, unchanged from start to end of the run, every worker pool on the same hash). After the run
 only comments, one error-message string and one UI help string changed in `src/physics/motor.js`,
 `src/sim/faults.js` and `src/vehicle/schema.js` (checked by diff); the current source hash therefore differs,
-but no number on this page depends on those edits, so the study was not re-run.
+but no number on this page depends on those edits, so the study was not re-run. *Update (2026-12-25):* the
+motor-placement study then changed `src/` again (new builder switches, the optional slipstream swirl and its
+fix, all off by default); the 2 ms re-check on `4fc7756` described in the status note reproduced every
+stored 2 ms run exactly.
 
 ## Method
 

@@ -1,3 +1,11 @@
+> **Status: current** (as of 2026-12-25, code `4fc7756`). A static screen (no flight) of the **seven presets**, from physics-audit finding F16: the roll, pitch and yaw moment and the collective thrust the actuators can still add at trim points from hover through the front transition to cruise, compared with a stated requirement, plus the open-loop modes of the bare airframe. Everything between the GENERATED markers below is written by `node scripts/authority.js` (`--help` lists the options; `--no-write` keeps this page unchanged). Only this note and the notes at the end are hand-written.
+>
+> **Freshness.** Generated on 2026-12-23 on the audited physics. Its recorded code hash no longer matches, because the motor-placement study changed files the screen imports; those changes are off or neutral for the presets. A full re-run on `4fc7756` (2026-12-26, `--designs all --no-write --json` to a scratch folder) reproduced all 16,306 numbers of `control-authority.json` exactly. `checkStale` in `scripts/validate.js` cannot judge this file: its provenance block has no entry script and no per-file hashes, so the check hashes the wrong import closure and lists every file as changed.
+>
+> **Where it is used.** The design-comparison campaign reports these margins (group G17), and the motor-placement study used the same function (`designAuthority` in `src/analysis/authority.js`) for each variant's hover authority ([MOTOR_PLACEMENT_STUDY.md](../MOTOR_PLACEMENT_STUDY.md) §2 and §7). How the controller allocates the moments: [CONTROL.md §4–§5.1](../CONTROL.md#4-control-effectiveness); the flown counterpart of the cruise rows: [cruise-control.md](cruise-control.md); method and approximations: the header of `src/analysis/authority.js` and [PHYSICS.md §11.4](../PHYSICS.md#114-control-authority-screen-audit-f16).
+>
+> **Words used below.** *Fraction* = available ÷ required moment (below 1: insufficient; below 1.5: limited). *Vc* = cruise speed. *P1 / P2* = the two phases of the tilt-rotor front transition, and *χ* = the fraction of hover-to-cruise tilt ([CONTROL.md §7.2](../CONTROL.md#72-front-transition)). *T2* = time for an unstable mode to double in size. *W* = aircraft weight; *g* in a collective margin = extra thrust as a fraction of weight.
+
 <!-- BEGIN GENERATED (scripts/authority.js) -->
 # Control authority and open-loop stability screening
 

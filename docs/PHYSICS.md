@@ -1,13 +1,53 @@
 # Plant physics
 
-This document describes the simulator's "true aircraft": every model in `src/core` and `src/physics`, its key equations and parameters, where the numbers come from, and how it is tested. It also covers the analysis tools that use the plant directly: trim, budgets, cross-checks, authority screen, uncertainty study and result status. The flight controller and sensors are in [CONTROL.md](CONTROL.md) and the interfaces are in [SPEC.md](SPEC.md). Where SPEC and the code differ, this document follows the code.
+**Status:** current as of 2026-12-25 (code `4fc7756`). This is the reference for the plant model. The numbers quoted from generated results were re-checked on that code (§1, §11.3, §11.4, §13).
 
-Run all tests with `npm test`. Each source file's header holds the longer derivations.
+This document describes the simulator's "true aircraft" (the *plant*: the physics the flight controller tries to control). It covers every model in `src/core` and `src/physics`, its key equations and parameters, where the numbers come from, and how it is tested. It also covers the analysis tools that use the plant directly: trim, budgets, cross-checks, authority screen, uncertainty study and result status. The flight controller and sensors are in [CONTROL.md](CONTROL.md) and the interfaces are in [SPEC.md](SPEC.md). Where SPEC and the code differ, this document follows the code.
+
+Run all tests with `npm test` (Node 22, no install step: the project has no npm dependencies). Each source file's header holds the longer derivations.
 
 **Read this first.**
 - Nothing here has been validated against flight data or wind-tunnel data for this aircraft.
-- The checks are analytic (conservation laws, momentum theory, textbook formulas). For props and motors they also use published manufacturer and UIUC values, as recorded in `docs/research/01-rotor-motor-battery.md`.
-- The external physics audit ([PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), findings F01–F29) and the response to it ([PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md)) changed many models below. Section numbers in the audit response refer to this document's sections as they were before the audit.
+- The checks are analytic (conservation laws, momentum theory, textbook formulas). For props and motors they also use published manufacturer and UIUC values, as recorded in [research note 01](research/01-rotor-motor-battery.md).
+- The external physics audit ([PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), findings F01–F29) and the response to it ([PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md)) changed many models below. The current status of every finding is in [§0.6 of the response](PHYSICS_AUDIT_RESPONSE.md#06-current-status-per-finding-2026-12-25-code-4fc7756). Section numbers in the body of the audit response refer to this document's sections as they were before the audit.
+- The motor-placement study ([MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md)) added builder switches for ten tilt-2p2 placement variants (§13.2) and one optional model-form term, the slipstream swirl (§3.6). Its swirl term had an implementation defect that was found and fixed ([swirl-fix.md](placement-study/results/swirl-fix.md)). The swirl is off by default, so the base model is unchanged.
+
+### Code map and data flow
+
+| Step | Where | What it does |
+|---|---|---|
+| Parameters | `src/vehicle/presets.js` `getPreset(id)` | A plain object per design: geometry, masses, props, motors, battery, control settings. `getPreset('tilt-2p2@<placement>')` applies a placement variant from `src/vehicle/placements.js` (§13.2). |
+| Build | `src/vehicle/builder.js` `buildVehicle(params)` | Turns parameters into the physics model: rotors, servos, lifting surfaces cut into strips, drag bodies, gear contacts, tilting assemblies, mass properties, and the `derived` design checks (static margin, stall speed, T/W, prop clearance, transport). |
+| Plant | `src/physics/model.js` `createPhysics(model)` | Returns `initialState`, `step(state, cmd, env, dt)` (one RK4 step), `evaluate(state, cmd, env)` (all forces with detail records), `wrench` (the same forces without the records, used for Jacobians), `massProperties`, `restingZ` (height of the CG when resting on the gear), `aeroEquilibrium` (static start values of the aerodynamic states), `actuatorWrench`, `surfacesWrench`. `setBatteryCurrentHint` is a leftover no-op (audit F01). |
+| Sub-models | `src/physics/rotor.js`, `motor.js`, `propulsion.js`, `battery.js`, `aero.js`, `ground.js`; `src/core/atmosphere.js`, `wind.js`, `integrator.js`, `math.js`, `rng.js` | Rotor tables and wakes, motor and ESC, the bus solve, pack, lifting surfaces and drag bodies, gear, air and wind, RK4, vector and quaternion maths, seeded random numbers. |
+| Driver | `src/sim/simulator.js` `Simulator`, `runMission` | Runs sensors, controller and plant together; logs; checks integrity; gives each run a result status (§12). Faults: `src/sim/faults.js` (§10). |
+| Analyses | `src/analysis/trim.js`, `performance.js`, `authority.js`, `uncertainty.js`, `liftingline.js` | Call `evaluate` / `wrench` on the same plant (§11). |
+
+**One force evaluation** (`model.js`, inside every RK4 stage) runs in this order:
+1. servo pose → CG offset and inertia of the moving assemblies (§2);
+2. pack state: open-circuit voltage from the charge drawn, resistance from temperature and charge, operating limits (§5);
+3. rotor aerodynamics from the rotor tables, with ground effect (§3);
+4. the coupled pack / bus / ESC solve, then motor currents, torques and rotor accelerations at the solved bus voltage (§4, §5.1);
+5. lifting-surface strips in the rotor wakes and the wing downwash, with the dynamic-stall states (§6);
+6. drag bodies, then gear contact (§6.5, §8);
+7. sum of forces and moments about the CG, and the state derivatives.
+
+**Conventions to know before editing:**
+- The controller never reads the plant state. It sees only sensor packets (CONTROL.md §2) and keeps its own simpler model (quasi-steady aero, no ground effect).
+- Every new model switch must default to the old behaviour, so stored results stay reproducible. The placement-study switches (§13.2) and the swirl (§3.6) follow this rule.
+- Generated result files record a code hash (§12, "Provenance"). If you change anything under `src/`, regenerate the affected results or say in the docs that they are from older code.
+
+**Regenerating the plant-level results** (run from the repository root):
+
+| Output | Command | Time (4-core machine) |
+|---|---|---|
+| all tests | `npm test` (734 tests on `4fc7756`) | about 3–3.5 min idle, 6–7 min on a shared machine |
+| [DRAG_BUDGET.md](DRAG_BUDGET.md) and [verification/lifting-line.md](verification/lifting-line.md) | `node scripts/drag-budget.js` (`--presets a,b`, `--no-write`, `--json FILE`) | about 20 s |
+| [verification/convergence.md](verification/convergence.md) and `.json` | `node scripts/convergence.js --workers 2` (`--sections step,res,seeds,contact,rotor,repro`, `--designs`, `--cases`, `--dts`, `--no-write`, `--json FILE`) | about 12–17 min |
+| [verification/control-authority.md](verification/control-authority.md) and `.json` | `node scripts/authority.js` (`--designs main`, `--no-write`, `--help`) | about 1 min |
+| the trim and budget numbers of §13.1 (printed only) | `node scripts/physics-metrics.js main` (or `all`, or a comma list of ids, which may name a placement such as `tilt-2p2@ref`; `--fly`, `--json FILE`, `--compare FILE`) | about 10 s for `main` |
+
+`scripts/convergence.js` and `scripts/physics-metrics.js` have no `--help`: an unknown flag is ignored, so `convergence.js` then starts a full run and overwrites its outputs at the end. Add `--no-write` for a trial run.
 
 ## Contents
 
@@ -48,10 +88,11 @@ Run all tests with `npm test`. Each source file's header holds the longer deriva
 - **Step:** physics `dt` defaults to 2 ms (500 Hz). The controller runs at `ctrlHz`, default 250 Hz; the decimation is derived from `ctrlHz`, and a non-integer decimation throws. The log runs at 50 Hz. RK4 lives in `core/integrator.js`; the plant uses the allocation-free `rk4StepInto` with a reusable workspace. The quaternion is re-normalised after each step.
 - **Servos** advance once per physics step, outside RK4: first-order lag `τ`, then the rate limit, then the end stops. A tilt servo's rate is further limited by its torque–speed line (§7). Inside the RK4 step the angle moves linearly from the old value to the new one, so geometry, aero forces and the tilt gyroscopic term agree at every stage. Control surfaces use `τ = 0.03 s` and 400 °/s. Tilt-servo rates are per preset, for example 90 °/s on tilt-2p2, 60 °/s on osprey and 45 °/s on the tilt-wing.
 
-**Numerical verification** (`scripts/convergence.js`, output in `docs/verification/convergence.md`):
-- At 2 ms, mission energy is within 0.09 % of the 0.5 ms solution for all designs and cases (audit F04).
+**Numerical verification** (`scripts/convergence.js`, output in [verification/convergence.md](verification/convergence.md)):
+- At 2 ms, mission energy is within 0.15 % of the 0.5 ms solution for all 12 design × case pairs; the target is 0.25 % (audit F04). The largest differences are in the landing hop: 0.147 % for the quadplane and 0.104 % for tilt-2p2. Turbulent transitions are within 0.026 %.
 - Gated extrema converge too. Peak gear load converges only at first order, because the Kelvin–Voigt contact force jumps at contact onset.
 - Wind and sensor noise do not depend on the step (§9, and CONTROL.md §2), so a change of `dt` changes only the integration.
+- The study was run on the audited code of 2026-12-23. On `4fc7756`, all 12 design × case runs at 2 ms were flown again (`--sections step --dts 2 --no-write`): every stored metric came back bit-identical (438 numbers, no difference). The placement-study code therefore did not change these results.
 
 Code: `physics/model.js`, `core/math.js`, `core/integrator.js`. Tests: `tests/math.test.js` (rotations), `tests/core.test.js` (RK4 is 4th order), `tests/convergence.test.js`.
 
@@ -128,8 +169,10 @@ Run-time outputs: thrust along the axis, H-force opposing the in-plane velocity,
 - Outside the table, or as `Ω → 0`, loads blend smoothly into a stopped-blade strip model that uses the same section polar.
 - **Folding props** blend into the drag of two folded blades, `F = -½ρ|V| V · CdA_f`, with no torque.
   - Blend weight: `smoothstep(0, 0.5, V_ax/|V|) · (1 - smoothstep(0, 40 rad/s, Ω))`. A full fold needs forward axial flow within 60° of the axis and a nearly stopped rotor; there is no fold in edgewise or reverse flow.
-  - `CdA_f` comes from the blade planform and turbulent flat-plate skin friction. Computed from the module: 3.5–3.7e-4 m² for the 18″ folding props, 2.9e-4 m² for the 16″ and 6.6e-4 m² for the 26″.
+  - `CdA_f` comes from the blade planform and turbulent flat-plate skin friction. Computed from the module: 3.5–3.7e-4 m² for the 18″ folding props, 2.9e-4 m² for the 16″ (the tilt-2p2 front props) and 6.6e-4 m² for the 26″.
+  - The blend weight is returned as `foldFrac`. The optional swirl term uses it (§3.6).
 - Nacelle and hub drag is a separate drag body (§6.5).
+- Known limitation (rotor.js header): in the μ blend band (0.7–0.9) a slowly turning edgewise rotor's loads fall toward the stopped-blade value, because the stopped-blade model ignores rotation. This happens only in brief spin-up and stop transients (|ΔT| < 2 N).
 
 ### 3.3 Oblique flow and wake
 
@@ -142,6 +185,8 @@ The wake is a skewed stream tube swept from the disk along the convection direct
 - Each component has a `washFrom` selector: `'all'` (default), `'none'`, a list of rotor ids, names or `'own'`, `{only: [...]}` or `{exclude: [...]}`.
 - Nacelles see their own rotor's slipstream.
 - No rotor's inflow contains a wake: rotors do **not** see each other's wakes.
+- Drag bodies are point bodies. A long tube (boom, rotor bar, pod beam, cross-shaft) is one body at its midpoint unless the builder splits it into segments (`structure.boomDragSegment`, §6.5). Then only the segments inside a wake see it, which matters for hover download.
+- The wake is axial only by default: it carries no swirl. The optional swirl term is in §3.6.
 
 Rotor hubs on a moving tilt assembly also see the hinge velocity `δ̇ k × (r - p)` in their air-relative velocity (audit F06).
 
@@ -172,7 +217,26 @@ Each `rotorAero` evaluation returns validity fields: `tableWeight`, `offTable`, 
 
 The simulator integrates these into weight-seconds, `∫ Σ_flagged |T_i| / (m g) dt`. The model-domain gates and the time-averaged vortex-ring gate are in §12.
 
-Tests: `tests/rotor.test.js` covers grid and build time, hover momentum theory, vortex-ring curve points, APC-E / T-Motor static data ±15 %, density scaling, the edgewise thrust rise, a dense continuity sweep, windmilling, ground effect, wake geometry, folding continuity, interpolation error, the even-in-μ hover cell and the `omegaForThrust` inversion. Also `tests/rotor-diagnostics.test.js`, `tests/wake-selection.test.js`, `tests/propulsion.test.js` and `tests/physics-model.test.js`.
+### 3.6 Slipstream swirl (optional, placement study E10)
+
+A real propeller wake also rotates, because the air takes up the reaction to the rotor torque. This rotation is called *swirl*. A wing behind a tractor prop sees it as a change of local angle of attack: up on one side of the wake, down on the other. Swirl that turns against a wingtip vortex can lower induced drag; that was one hypothesis of the wingtip-pod placement.
+
+- **Switch:** `params.aero.slipstreamSwirl` (default `false`). The builder writes it into `model.aero` only when it is `true`, so a model built without it is unchanged. The UI parameter editor shows it as "Rotor slipstream swirl on surfaces (sensitivity)" (`src/vehicle/schema.js`). Use it only as a model-form sensitivity, switched on for all compared designs together.
+- **Who sees it:** lifting-surface strips only. Drag bodies, rotors and the controller never see it. Each strip averages the swirl over its own span (midpoint rule, spacing ≤ 0.05 R), because the swirl changes sign across the wake and a single centre sample would leave a false net up- or downwash. It exists only downstream of the disc and only while the rotor produces induced flow (`vi > 0`).
+- **Shape:** the tangential velocity is `v_θ(r) = N_b Γ_b(r) / (2π r)`, with blade circulation `Γ_b ∝ (x − 0.2)(1 − x)` for `x = r/R_w` between 0.2 and 1 (zero inboard of 0.2). `R_w` is the contracted wake radius of §3.3, with the same radial and axial fades.
+- **Size:** the far-wake angular-momentum flux equals the rotor torque `Q`. The mass-flux speed is `U = V + 2 v_i`, with `V` the whole free-stream speed at the hub (not only its axial part). This gives the coefficient computed by `swirlCoef` in `rotor.js`:
+
+```
+v_θ · r = s · Q · (Vn + 2 v_i) / (2π ρ (V + 2 v_i) (Vn + v_i) R² I) · (x − 0.2)(1 − x)
+I = ∫_0.2^1 (x − 0.2)(1 − x) x dx = 0.0512 (SWIRL_I)        Vn = max(0, V_ax)        s = rotor spin sign
+```
+
+- **Plumbing:** with the switch on, `model.js` adds the torque `Q`, density, spin, hub speed `V` and fold weight to each plant rotor state. `aero.js` passes each strip's half-span vector to the wash callback. `rotorWashInto` / `rotorWashPackedInto` add the swirl in a separate pass, so the axial-wash arithmetic is untouched.
+- **Defect found and fixed (2026-12-25, commit `4aa48d0`):** the first version used the *axial* speed, `U = Vn + 2 v_i`. A lift rotor spinning up edgewise in the back transition has `Vn = 0` and `v_i → 0` at the table edge while its torque stays finite. The swirl then diverged (in the reproduced run, 5.6 km/s at the rotor and 1.5 km/s at the fin behind it), and the flown swirl-on runs tumbled. The fix uses the whole speed `V`; it is identical to the old formula in axial, non-descending flow. A review then bounded one more corner: a folding prop below its fold speed in almost no inflow. For a folding prop `swirlCoef` now uses the unfolded induced velocity `v_i / (1 − foldFrac)`. The worst swirl-to-`U` ratio over a 300,800-state sweep is then 0.937. Both fixes run only with the switch on, and the swirl-off study records were shown to be bit-identical. The full record is [placement-study/results/swirl-fix.md](placement-study/results/swirl-fix.md).
+- **Known limitation:** in edgewise flow the momentum area used is about half the disc area, so the swirl of an edgewise rotor can be up to about 2× a flux-consistent value (swirl-fix.md §15). Axial tractor props in cruise are not affected.
+- **Effect in the study:** switching it on lowers trimmed cruise power of tilt-2p2 by about 1.8 %. It shrinks the wingtip-pod cruise penalty from +2.9 % to +0.9 % at 17 m/s. It changed no primary verdict.
+
+Tests: `tests/rotor.test.js` covers grid and build time, hover momentum theory, vortex-ring curve points, APC-E / T-Motor static data ±15 %, density scaling, the edgewise thrust rise, a dense continuity sweep, windmilling, ground effect, wake geometry, folding continuity, interpolation error, the even-in-μ hover cell and the `omegaForThrust` inversion. Also `tests/rotor-diagnostics.test.js`, `tests/wake-selection.test.js`, `tests/propulsion.test.js` and `tests/physics-model.test.js`. Swirl: `tests/builder-placement.test.js` (E10 off leaves model and forces unchanged; on, it reaches surface strips only, downstream only, signed by the spin), `tests/swirl-transition.test.js` (bounded, continuous swirl over a lift-rotor speed sweep in the back-transition state; whole-vehicle swirl on vs off) and `tests/swirl-fold.test.js` (folding props below the fold speed stay at or below 2 U).
 
 ## 4. Motor and ESC
 
@@ -299,7 +363,7 @@ The pack is 6S4P Molicel P45B (`cellR0` 15 mΩ, 4.5 Ah, 45 A continuous). Comput
 | Resistance factor at -10 °C | 2.44 |
 | Heat capacity / cooling `hA` | 1.78 kJ/K / 0.93 W/K (`τ_th` ≈ 32 min) |
 | Discharge limit | 180 A continuous, enforced |
-| Hover current per cell (best estimate, §13) | tilt-2p2 39.2 A, quadplane 33.3 A, tailsitter 31.1 A |
+| Cell current at full-throttle static thrust (the SKY3-009a T/W point: 50 % charge, 15 °C, best-estimate set §13.1) | tilt-2p2 39.2 A, quadplane 33.3 A, tailsitter 31.1 A (of 45 A continuous) |
 
 The cooling coefficient (`h = 15 W/m²K`) is an assumption. The trade study regenerated with the audit fixes shows that the −10 °C pre-warmed endurance verdict of osprey (42.8 min) and tiltwing-tandem (44.6 min) against SKY3-008 (45 min) depends on it: the tilt-wing passes with an enclosed bay (hA × 0.5), the Osprey only with an insulated pack (hA × 0.25); see [TRADE_STUDY.md, pack cooling assumption](TRADE_STUDY.md#pack-cooling-assumption-ha).
 
@@ -323,7 +387,7 @@ u = V·x̂ ,  w = V·ẑ ,  α = atan2(w, u) ,  q = ½ρ(u² + w²) η
 F = q S (CL l̂ + CD d̂) ,   M = r × F + q S c Cm ŷ
 ```
 
-The spanwise velocity component is discarded. The `ω × r` term gives roll and pitch damping without extra derivatives. The hinge term `δ̇ k × (r - p)` applies only to strips on a tilting assembly (audit F06).
+The spanwise velocity component is discarded. The `ω × r` term gives roll and pitch damping without extra derivatives. The hinge term `δ̇ k × (r - p)` applies only to strips on a tilting assembly (audit F06). Because every strip gets the whole-wing lift slope and there is no spanwise load solution, the tips carry as much lift per area as the root. Roll damping and aileron power are therefore about 19 % high at aspect ratio 8; integrated lift and pitching moment are not affected at a fixed lift coefficient (estimate in the `aero.js` header; span loading compared in [verification/lifting-line.md](verification/lifting-line.md)).
 
 Coefficients use the Beard–McLain sigmoid (`M = 40 /rad`) to blend two branches:
 
@@ -343,6 +407,8 @@ x_cp = 0.325 + 0.35 |α|/π
 - **Airfoils** (2-D data at Re ≈ 3e5): SD7062 (`cl0 0.42, clmax 1.35`; main and tandem wings), MH45 (tailsitter flying wing), NACA 0009 (tails and fins).
 
 ### 6.2 Flaps and flap-dependent stall
+
+Every control surface (aileron, elevator, rudder, ruddervator, elevon, flaperon) is a flap on the strips it covers, moved by a surface servo (`τ = 0.03 s`, 400 °/s, §1). The plant has no special cruise logic: which surfaces move, and when differential thrust helps, is decided by the controller's allocation (CONTROL.md §5.1, "surfaces first" in airplane mode). The 3-D view animates the achieved servo angles (CONTROL.md §5.2).
 
 `τ = (0.7 + 0.3E) τ_thin(E)` for flap chord fraction `E`. Large deflections saturate smoothly (DATCOM `K'` fit), flap drag starts near 10° (Raymer), and a stalled flap still shifts and shortens the flat plate. The last point reduces hover download with drooped flaperons.
 
@@ -390,6 +456,7 @@ F_i = -½ρ |V| CdA_i V_i        (per local body axis i)
 ```
 
 - **Moving nacelles (audit F05):** drag bodies attached to a tilt assembly move and turn with it. The drag law is evaluated in their local axes, the force is rotated back, and the hinge velocity enters their air velocity.
+- **Segmented tubes (placement study E1):** `structure.boomDragSegment = s` (m) splits every boom, pod beam, tail boom and cross-shaft drag body into `⌈L/s⌉` equal segments, each at its own midpoint with `CdA/n`. The total drag in uniform flow is unchanged, but only the segments inside a rotor wake see the wake, so hover download on the tubes follows the wake geometry. The default `s = 0` keeps one body per tube, as for the seven presets. All eleven placement-study designs use `s = 0.05 m` (`STUDY_BOOM_DRAG_SEGMENT`). For tilt-2p2 this raises trim hover power by about 2.9 % and lowers cruise power by about 0.15 % against the unsegmented preset ([placement-study/results/performance.md](placement-study/results/performance.md) §1.6). Faired pylon struts always stay one body.
 - **Munk moment:** the fuselage also carries the free (Munk) moment, which is destabilising:
 
 ```
@@ -419,9 +486,13 @@ Tests:
 - linkage ratio 1 and efficiency 0.9, i.e. 3.09 N·m stall torque at the hinge;
 - a linear torque–speed line, `τ_avail = τ_s (V/V_nom)(1 - ω/ω_nl)`, scaled by linkage ratio and efficiency.
 
-Each step's rate is limited so that the available torque covers the previous step's static load plus `I_k·δ̈`. A load above stall back-drives the servo along the same line. `evaluate().servoLoads` reports the hinge torque, saturation, current and power per servo, and the run summary reports peaks and overload time.
+Each step's rate is limited so that the available torque covers the previous step's static load plus `I_k·δ̈`. A load above stall back-drives the servo along the same line. `evaluate().servoLoads` reports the hinge torque, saturation, current and power per servo, and the run summary reports peaks and overload time. Servo power comes from a regulated BEC (battery eliminator circuit), not from the propulsion bus.
 
-**Strike-free tilt ranges (SKY3-012).** Every tilting rotor's servo limits lie inside its strike-free range: the range in which the rotor disc keeps at least 10 mm (`TILT_STRIKE_MARGIN`) from booms, wing, tail, fuselage, gear and the other rotors' pods at every angle. The range is computed by `tiltClearanceSweep` in 0.5° steps and reported as `model.derived.propClearance.tilt` and `derived.tiltOk`.
+**Is the default servo big enough?** The audit review found a 3.3× margin: the peak *sustained* hinge moment of tilt-2p2 was 0.93 N·m over 14 validation cases. The later placement campaign flew far more cases (gusts, faults, wind) and used the per-run *peak* hinge moment. Its 99.9th percentile on the reference design (`ref`, §13.2) is 2.55 N·m on the right tilt servo and 2.07 N·m on the left. With a factor of safety of 1.5, the default servo then has a negative margin of safety: −0.19 against its 3.09 N·m hinge torque, −0.10 against its 3.43 N·m rated torque. A servo of about 3.8–4.3 N·m rated torque would be needed (the lower value ignores the linkage loss). This is preliminary sizing from simulator loads ([placement-study/results/flown-loads.md](placement-study/results/flown-loads.md) §1), not a hardware result.
+
+**Shared (collective) tilt servo (placement study E5).** `rotors.<group>.tilt.shared = true` makes one servo drive both hinges of a mirrored pair through a cross-shaft on the common pitch-hinge line. Both rotors and their assemblies are on that servo, so its hinge load is the sum of both pods' loads and there is no differential tilt. Unless the parameters give the servo's own torque, the builder doubles the default stall torque and current (speed line kept). The cross-shaft adds mass (`CROSS_SHAFT_DEFAULT`: tube, bearings, cranks, field coupling, optional fairing, servo up-size) and drag bodies, and takes part in the clearance sweep. A setting the builder cannot honour (not a mirrored pair, or a roll hinge) is ignored and listed in `derived.buildNotes`. The `collective-shaft` placement variant uses it (§13.2).
+
+**Strike-free tilt ranges (SKY3-012).** Every tilting rotor's servo limits lie inside its strike-free range: the range in which the rotor disc keeps at least 10 mm (`TILT_STRIKE_MARGIN`) from booms, wing, tail, fuselage, gear and the other rotors' pods at every angle. Pod beams and tilt cross-shafts (placement study E2, E5) count as fixed boom-type parts. The range is computed by `tiltClearanceSweep` in 0.5° steps and reported as `model.derived.propClearance.tilt` (per servo and rotor, plus the range common to all tilt servos, `strikeFreeRange`) and `model.derived.propClearance.tiltOk`. The placement variants clip their tilt limits to this range (§13.2).
 
 | Preset | Tilt servo min | Strike angle | Contact angle |
 |---|---:|---:|---:|
@@ -432,7 +503,7 @@ Each step's rate is limited so that the available torque covers the previous ste
 
 Time beyond the strike angle in flight is an operational-limit violation (`prop-strike`, §12).
 
-Tests: `tests/servo-load.test.js`, `tests/tilt-clearance.test.js`.
+Tests: `tests/servo-load.test.js`, `tests/tilt-clearance.test.js`, `tests/builder-placement.test.js` (E2 pod beams, E4 `strikeFreeRange`, E5 shared servo and cross-shaft).
 
 ## 8. Ground contact
 
@@ -484,12 +555,12 @@ Code: `sim/faults.js`. Faults are injected into the plant only. The controller k
   - `fail` opens the ESC bridge. The rotor then spins down, windmills or folds on its own aerodynamics.
   - `degrade` scales the table's `CT`, `CQ`, `CH` and `CM` (and the stopped-blade coefficients) by `k`.
 - **Servo faults (audit F28):** `{servo, kind, at}`.
-  - `servo-jam` freezes the servo at its onset position.
+  - `servo-jam` freezes the servo at its onset position. An optional `offset` (rad, placement study E6) jams it at the onset position plus the offset, clamped to the servo travel: a servo that goes off-trim by a few degrees before it seizes. A jammed shared (collective) tilt servo (§7) freezes both hinges it drives.
   - `servo-slow` scales the slew-rate limit by `rateFrac`.
   - `servo-float` applies to control surfaces only. The surface trails at its zero-hinge-moment angle, `δ = -0.5·ᾱ_local/gain` (floating ratio 0.5), and holds below 15 Pa of strip dynamic pressure. Flutter is not modelled.
 - **Trigger:** a time, or a phase plus a delay (optionally the n-th occurrence of the phase).
 
-Tests: `tests/sim-faults.test.js`.
+Tests: `tests/sim-faults.test.js`, `tests/builder-placement.test.js` (E6 jam offset).
 
 ## 11. Analyses on the plant
 
@@ -529,7 +600,7 @@ Tests: `tests/trim-equilibrium.test.js`, `tests/trim-robustness.test.js`, `tests
 - At the cruise `C_L`, the strip model's lift slope is about 4 % high and its zero-lift angle agrees within 0.15°.
 - Its earlier Oswald factors (0.80 / 0.78) overcharged lift-dependent drag by 5–9 % of wing drag power.
 - The calibrated `e` is 0.873 (tilt-2p2), 0.872 (quadplane) and 0.914 (tailsitter). It was adopted as 0.87 / 0.91 (§6.1).
-- Details: `docs/verification/lifting-line.md`.
+- Details: [verification/lifting-line.md](verification/lifting-line.md).
 
 **Drag budget.** [DRAG_BUDGET.md](DRAG_BUDGET.md) (`scripts/drag-budget.js`) books the trimmed cruise power item by item. Each body, stopped rotor and surface gets:
 - its equivalent drag area, drag power and bus-equivalent power, allocated through the rotor and motor/ESC loss chain;
@@ -551,7 +622,7 @@ Tests: `tests/liftingline.test.js`, `tests/uncertainty.test.js` (budget closure)
 
 ### 11.4 Control-authority screen (audit F16)
 
-`analysis/authority.js` (`scripts/authority.js`, output in `docs/verification/control-authority.md`) asks what a converged trim does not answer: is there enough control authority left?
+`analysis/authority.js` (`scripts/authority.js`, output in [verification/control-authority.md](verification/control-authority.md), generated on 2026-12-23; a re-run on `4fc7756` reproduces it exactly) asks what a converged trim does not answer: is there enough control authority left?
 
 **Points screened:**
 - hover: nominal, +15 % mass, and -10 °C at SOC 0.2;
@@ -581,7 +652,9 @@ Tests: `tests/authority.test.js`.
 - P(rank 1) and P(requirement met);
 - rank-based attribution.
 
-A comparison whose 90 % interval contains zero is reported as **inconclusive** and must not be presented as a ranking. Method and caveats are in `docs/uncertainty/README.md`.
+A comparison whose 90 % interval contains zero is reported as **inconclusive** and must not be presented as a ranking. Method and caveats are in [uncertainty/README.md](uncertainty/README.md); results in [uncertainty/results.md](uncertainty/results.md).
+
+**Placement-study scope.** The motor-placement study (§13.2) adds `PLACEMENT_REGISTRY` (7 more entries in `analysis/uncertainty.js`, listed in the placement section of [PARAMETER_REGISTRY.md](PARAMETER_REGISTRY.md)), for example the boom download in the rotor wake (`drag.boomDownload`) and pusher wake ingestion (`placement.pusherWake`). Its plan has 65 sampled dimensions (21 shared, 13 per component, 12 per design, 19 per placement) over the 11 placement designs. It is run by `node scripts/placement-campaign.js --uncertainty-run`; results are in [placement-study/results/](placement-study/results/).
 
 ## 12. Run status, limits and scoring
 
@@ -639,7 +712,7 @@ Parked or stopped rotors on their stopped-blade model are drag, not an extrapola
 - **Robustness of decision rows:** every decision row must hold with DOMAIN-only runs counted both as pass and as fail (`domainRobustVerdict`); otherwise it reads "not established (model domain)".
 - **Pre-registered rows:** status counts, limit exposure and VRS exposure.
 
-**Provenance.** Every generated result records git commit, code hash, `dt`, controller rate, seeds and command line. `node scripts/validate.js --check` exits 3 when a stored result is stale relative to the current code.
+**Provenance.** Every generated result records git commit, code hash, `dt`, controller rate, seeds and command line. `node scripts/validate.js --check` exits 3 when a stored result is stale relative to the current code. On `4fc7756` it does exit 3 for `docs/validation/mission-matrix.json` and `robustness-seeds.json`: the placement-study changes touched files inside their code hash (`aero.js`, `model.js`, `rotor.js`, `faults.js`, `simulator.js`, `builder.js`, `placements.js`, `presets.js`). Every new switch is off by default, and the golden spot check in `tests/integration.test.js` still matches the stored matrix, so the stored validation results still describe the seven presets. Regenerate them ([VALIDATION.md](VALIDATION.md)) to clear the flag.
 
 Tests: `tests/result-status.test.js`, `tests/scoring-vrs.test.js`.
 
@@ -658,6 +731,8 @@ Tests: `tests/result-status.test.js`, `tests/scoring-vrs.test.js`.
 | tilt-quad | 8.63 | 0.699 | 2.5 | 12.6 | 14.9 % | 4 |
 
 The 1-g stall speed is the builder's clean estimate, `sqrt(2W/(ρ0 S CLmax))`, with the 2-D airfoil `clmax` as the wing `CLmax`. The trim stall speed (`performance.js` `vStall`) is a different quantity: the lowest airspeed with a feasible wing-borne trim of the full plant, with surfaces, tail and body forces included. It is 11.4 / 11.6 / 13.1 m/s for tilt-2p2, quadplane and tailsitter. Use the trim value for operating speeds and the builder value only as a reference.
+
+Any preset id can carry a motor-placement variant of tilt-2p2 after an `@`, for example `getPreset('tilt-2p2@wingtip-tilt')` (§13.2).
 
 ### 13.1 Best-estimate parameter set (D-G2)
 
@@ -683,6 +758,39 @@ Computed (trim and budget, not flown) at 15 °C:
 
 The tailsitter verdict assumes faired gear (about 0.0025 m²). The break-even gear drag area is 0.0053 m² against tilt-2p2 and 0.0042 m² against the quadplane. Flown results with these parameters are in [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md), which is written by the campaign. [DESIGN_COMPARISON_REPORT.md](DESIGN_COMPARISON_REPORT.md) is the pre-audit record.
 
+### 13.2 Motor-placement variants of tilt-2p2
+
+`vehicle/placements.js` defines the designs of the motor-placement study ([MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md); pre-registered plan in [placement-study/PLAN.md](placement-study/PLAN.md)). Each one is the current tilt-2p2 preset with a few parameter changes. Load one with `getPreset('tilt-2p2@<id>')`, or pick it in the browser.
+
+| Id | Change from the reference |
+|---|---|
+| `ref` | none (the reference, with the study-wide settings below) |
+| `wingtip-tilt` | front tilt pods at the wingtips on pod beams |
+| `wide-booms` | booms at y 0.55 m instead of 0.41 m |
+| `long-front-arm` | front tilt pivots at x 0.80 m instead of 0.70 m |
+| `short-pods` | front tilt pivots at x 0.59 m, with 18x11 folding front props |
+| `underslung-lift` | rear motors hang inverted under the booms |
+| `canted-lift` | rear lift rotors canted to help yaw |
+| `low-boom` | booms 50 mm lower, so the whole tilt range is strike-free |
+| `swap-pusher` | tilting pair at the rear as pushers, fixed lift pair at the front, conventional tail on a central tail boom |
+| `tailboom-bars` | short rotor bars plus one central tail boom and a conventional tail |
+| `collective-shaft` | one servo tilts both front pods through a cross-shaft (§7), with canted rotors for hover yaw |
+
+`PLACEMENT_SENSITIVITY_IDS` adds sensitivity cases (for example `ref-asbuilt`, `outer-wing-tilt`, `wide-booms-cs110`, `short-pods-16x10`, `prop-18x11-x070`, `canted-lift-5/8/12`, `swap-pusher-b`).
+
+**What the builder needed for them.** Every switch defaults to the old behaviour, so the seven original presets are unchanged:
+- `structure.boomDragSegment` (E1): tubes as short drag segments, so each piece sees its own rotor wash (§6.5). The study uses 0.05 m on all 11 designs (`STUDY_BOOM_DRAG_SEGMENT`).
+- `rotors.<group>.mount` (`'wingtip'`, `'wing'`), `podBeam` (E2), `pusher`, `cant`; `booms.xFront` (E3); `tailBoom.enabled` (E8).
+- `rotors.<group>.tilt.shared` and `crossShaft` (E5, §7); `servo-jam` `offset` (E6, §10).
+- `aero.slipstreamSwirl` (E10, §3.6), off by default and a sensitivity only.
+- Structure hooks from the preliminary sizing in `analysis/structures.js` (E11): `structure.wingFactor`, `mass.harnessDelta` / `harnessX`, `mass.tubeDelta` / `tubeX`. This is preliminary sizing, not structural substantiation (audit F27); see [placement-study/structures.md](placement-study/structures.md) and [placement-study/manufacturability.md](placement-study/manufacturability.md).
+
+**Not the same numbers as the three-design comparison.** The placement `ref` design is tilt-2p2 with segmented tubes, so its trim hover power is about 2.9 % higher and its reference-mission energy about 0.2 % higher than the plain `tilt-2p2` preset of §13.1. Compare placement variants with `ref`, not with the three-design results.
+
+**Frozen rule results.** Each variant stores plain numbers from three rules, so no solver runs at load time: the battery (and if needed payload) position that restores the reference CG (R-CG), the tail size that restores the reference tail volumes (R-TAIL), and the tilt-servo limits clipped to the strike-free range (F7, §7). `tests/placements.test.js` re-runs the rules and fails if the stored numbers are stale. The builder switches are tested in `tests/builder-placement.test.js` (each one off builds the model bit-identically) and the sizing in `tests/structures.test.js`.
+
+Results and verdicts: [placement-study/results/](placement-study/results/) (the swirl defect and its fix: [swirl-fix.md](placement-study/results/swirl-fix.md)).
+
 ## 14. Fidelity and limitations
 
 **Modelled since the audit.** These were listed as missing before:
@@ -694,17 +802,18 @@ The tailsitter verdict assumes faired gear (about 0.0025 m²). The break-even ge
 - the coupled bus solve with enforced battery limits;
 - motor and servo fault injection;
 - step-independent turbulence;
-- result gating.
+- result gating;
+- placement-study additions: segmented tube drag, pod beams, shared tilt servos, the optional slipstream swirl (§3.6, §13.2).
 
 **Still not modelled:**
 
 | Area | Not modelled | Likely effect |
 |---|---|---|
-| Structure | flexibility, boom bending, vibration loads, fatigue (vibration exists only as sensor noise); servo backlash and compliance | resonance and fatigue risks are invisible, especially for large hub moments (osprey) |
+| Structure | flexibility, boom bending, vibration loads, fatigue (vibration exists only as sensor noise); servo backlash and compliance. `analysis/structures.js` gives preliminary sizing only (placement study E11), not substantiation (audit F27) | resonance and fatigue risks are invisible, especially for large hub moments (osprey) |
 | Wing aero | spanwise flow and lifting-line load distribution in the flight model (the lifting line is a cross-check only; roll damping and aileron power are about 19 % high at AR 8); circulation lag, added mass, vortex lift | transition and roll response are somewhat optimistic |
 | Flaps | do not use a flap to model an all-moving surface | |
 | Fuselage and nacelles | fuselage potential lift and side force (only per-axis cross-flow drag and the Munk couple) | |
-| Rotors | rotor–rotor and wing-to-rotor interference, blade flapping, compressibility (gated at tip Mach 0.70 instead), dynamic inflow, Reynolds variation within a table, swirl in the wake | multi-rotor losses are optimistic |
+| Rotors | rotor–rotor and wing-to-rotor interference (a pusher does not ingest the wing or boom wake; registry `placement.pusherWake`), blade flapping, compressibility (gated at tip Mach 0.70 instead), dynamic inflow, Reynolds variation within a table; wake swirl only as the optional E10 sensitivity (§3.6) | multi-rotor losses are optimistic |
 | Vortex ring state | only a mean empirical curve; no thrust fluctuation (time spent in it is gated, §12) | fast vertical descent looks safer than it is; the gate keeps such runs out of the pass count |
 | Stopped rotors | parking azimuth averaged (no "aligned" drag benefit) | |
 | Electrical | winding inductance, motor and ESC temperature, battery RC transients, ageing, cell imbalance; no pulse rating for the P45B (the enforced limit equals the continuous rating) | high-current sag timing and overheating are not captured |
@@ -733,4 +842,4 @@ Several errors affect one design more than another, which an all-designs-at-once
 - **Rotor data:** checked against published static data only to ±15 %.
 - **Prop selection:** a pitch change alone moved the pre-audit mission energy by about 3–6 % (`trade-study/results.md`, prop-pitch matching).
 
-The uncertainty study (§11.5) propagates these inputs with correlated sampling. A paired difference whose 90 % interval contains zero is inconclusive and is not a ranking; see `docs/uncertainty/results.md` and the updated comparison report. Flown missions confirm the method against this model, not the model itself. Bench data for the chosen props, and flight data, would settle the order. Until then, choosing between these designs is a team decision that should weigh this uncertainty; the model's ranking alone does not settle it.
+The uncertainty study (§11.5) propagates these inputs with correlated sampling. A paired difference whose 90 % interval contains zero is inconclusive and is not a ranking; see [uncertainty/results.md](uncertainty/results.md) and the updated comparison report ([DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md)). For the tilt-2p2 placement variants the same rule applies; see [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md). Flown missions confirm the method against this model, not the model itself. Bench data for the chosen props, and flight data, would settle the order. Until then, choosing between these designs is a team decision that should weigh this uncertainty; the model's ranking alone does not settle it.
