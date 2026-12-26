@@ -6,7 +6,7 @@ What has been checked, how, what passed, what failed, and what none of it proves
 
 **Read this first.** There is no flight-test, wind-tunnel or bench data for Sky 3-1 in this repository. Everything here is *verification* (the code solves its equations correctly) and *closed-loop robustness inside the model* (the controller flies the simulated aircraft). Agreement with a real aircraft is not demonstrated.
 
-This edition is regenerated on the corrected physics: the audit fixes of `PHYSICS_AUDIT.md` (F01–F29), the follow-up gap fixes and lead decisions of `PHYSICS_AUDIT_RESPONSE.md` §7 (G1–G22, D-G1 … D-G17) and the best-estimate parameter set of `PARAMETER_SET.md`. The previous edition (committed matrix of 2026-12-22: 97/105 and 391/420, mission criteria only) is superseded. Section 4 lists every result that changed and why.
+This edition is regenerated on the corrected physics: the audit fixes of `PHYSICS_AUDIT.md` (F01–F29), the follow-up gap fixes (`PHYSICS_AUDIT_RESPONSE.md` §7.2, G1–G22) and its five lead decisions (§0.1: D-G1, D-G1b, D-G2, D-G7, D-G17) and the best-estimate parameter set of `PARAMETER_SET.md`. The previous edition (committed matrix of 2026-12-22: 97/105 and 391/420, mission criteria only) is superseded. Section 4 lists every result that changed and why.
 
 | Result set | File | Headline |
 |---|---|---|
@@ -456,7 +456,7 @@ Node 22, no dependencies. Run from the repository root.
 
 | Numbers | Command | Wall time |
 |---|---|---|
-| Test count and results | `npm test` | 734 tests in 66 files: 419 s with 2 test files at a time on a shared 4-core machine (2026-12-26); the 53-file suite of the matrix took 420 s |
+| Test count and results | `npm test` | 734 tests in 66 files: 163 s on an idle 4-core machine and 419 s with 2 test files at a time on a shared one (both 2026-12-26); the 53-file suite of the matrix took 420 s |
 | One test file | `node --test tests/integration.test.js` | seconds to minutes |
 | Mission matrix | `node scripts/validate.js all --workers 2` | recorded run: 610 s (2 workers, shared machine) |
 | Seed sweep | `node scripts/validate.js all --seeds 0,5,9,13 --workers 2` | recorded run: 1754 s (2 workers, shared machine) |

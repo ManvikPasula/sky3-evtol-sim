@@ -137,7 +137,7 @@ This table supersedes the status columns of §1 and the matching rows of §0.2, 
 
 | ID | Topic | Status now | Evidence and what is still open |
 |---|---|---|---|
-| F01 | Coupled pack/bus/ESC solve | **fixed** | `propulsion.solveBus`; PHYSICS.md §5.1. `setBatteryCurrentHint` is a no-op; `authority.js` still calls it (now ≈ lines 1070 and 1341), harmless. ESC regeneration policy needs bench data. |
+| F01 | Coupled pack/bus/ESC solve | **fixed** | `propulsion.solveBus`; PHYSICS.md §5.1. `setBatteryCurrentHint` is a no-op; `src/analysis/authority.js` still calls it (now ≈ lines 1070 and 1341), harmless. ESC regeneration policy needs bench data. |
 | F02 | Battery limits | **fixed** | `battery.limitsAt`; PHYSICS.md §5.3. The cell pulse rating and charge acceptance still need the real datasheet (audit §6 #5). |
 | F03 | Trim equilibrium | **fixed** | Includes multistart and branch tracking (G14, `trimBranches`); PHYSICS.md §11.1. |
 | F04 | Whole-system convergence | **fixed**; contact open | [verification/convergence.md](verification/convergence.md), regenerated 2026-12-23: at 2 ms, mission energy is within 0.147 % of 0.5 ms (largest case: quadplane landing hop; target 0.25 %). Sensor draws fixed (G6). On `4fc7756` all 12 design × case runs at 2 ms were flown again and every stored metric came back bit-identical (438 numbers). Still open: peak gear load converges only at first order; tailsitter friction limit at 4 ms. |

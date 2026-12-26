@@ -122,7 +122,7 @@ Dates are the commit dates (UTC). Each row names the commits and the document to
 | 2026-12-22 | `f834703` | **External physics audit** received (29 findings, F01–F29), with a before/after metrics script. The owner asked for the fixes and a re-run comparison | [PHYSICS_AUDIT.md](PHYSICS_AUDIT.md) |
 | 2026-12-22 | (request) | The owner asked for a second study: about ten motor placements of the 2+2 tilt-rotor, chosen to fly better or to be easier to build, with structures and manufacturability, all of them selectable in the browser | [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md) §1.1 |
 | 2026-12-23 | `19ed725` | **Audit fixes**: coupled pack–bus–ESC solve, battery limits, trim equilibrium, moving geometry, dynamic stall, faults, result-status gating, and **cruise flown on the control surfaces** with animated surfaces in the 3-D view (the owner's request of that day). Also the PDF exporter, the drag budget, the parameter registry, the uncertainty study, and the motor-placement study's pre-registration (PLAN.md, committed before any placement design existed) | [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md), [placement-study/PLAN.md](placement-study/PLAN.md) |
-| 2026-12-24 | `d51dd7e` | Audit gaps closed (G1–G22) and lead decisions D-G1 … D-G17, the **best-estimate parameter set** (D-G2), strike-free tilt limits on the presets, speed-ups; validation matrix, seed sweep, trade study, uncertainty study and verification pages regenerated | [PARAMETER_SET.md](PARAMETER_SET.md), [VALIDATION.md](VALIDATION.md) |
+| 2026-12-24 | `d51dd7e` | Audit gaps G1–G22 worked through (some stay open or only partly done: [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md) §0.2 and §0.5) and the five lead decisions (D-G1, D-G1b, D-G2, D-G7, D-G17), among them the **best-estimate parameter set** (D-G2), strike-free tilt limits on the presets, speed-ups; validation matrix, seed sweep, trade study, uncertainty study and verification pages regenerated | [PARAMETER_SET.md](PARAMETER_SET.md), [VALIDATION.md](VALIDATION.md) |
 | 2026-12-24 | `812be87`, `fd4365a` | Motor-placement study build: 11-design registry, simulator extensions E1–E12, structures module, the browser's Motor placement selector; CPU calibration (no cuts needed, deviation D3) | [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md) §10 |
 | 2026-12-24 | `c907801` | **Updated three-design comparison** on the audited physics (campaign-3: 2,924 records in 17 groups), report and PDF | [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md), [campaign-updated/](campaign-updated/README.md) |
 | 2026-12-24 | `d95fe8a`, `a1b1036` | `main` merged into the placement branch; report tooling, structures and manufacturability analysis, rule clarifications (D4) | |
@@ -138,10 +138,10 @@ These are the findings that changed results. Each one is described fully in the 
 - **The physics audit** ([PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), response [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md); current status of each finding in [§0.6](PHYSICS_AUDIT_RESPONSE.md#06-current-status-per-finding-2026-12-25-code-4fc7756)). The main fixes:
   - **Electrics:** the pack, bus and motor controllers (ESCs) are solved together at every step (F01). The battery's current limit, voltage floor and charge acceptance are enforced (F02). The battery state is the conserved charge, which removed a cold-pack artefact that had cost several minutes of endurance at −10 °C (F19).
   - **Trim:** a trim counts only if the rotors and the bus are in equilibrium inside the battery limits (F03).
-  - **Geometry and aerodynamics:** the CG and inertia move with tilting parts (F05–F07); dynamic stall, flap-dependent stall and downwash lag are modelled (F15); tilt-servo hinge loads and torque limits are modelled (F22).
+  - **Geometry and aerodynamics:** tilting parts now turn their drag bodies with them (F05), add the tilt-induced local flow (F06) and move the CG and inertia (F07); dynamic stall, flap-dependent stall and downwash lag are modelled (F15); tilt-servo hinge loads and torque limits are modelled (F22).
   - **Scoring:** every run gets a result status (F29, section 5.6). An operational-limit violation is not a pass, and runs whose only problem is the rotor-model domain are counted both ways (lead decision D-G1).
-  - **Effect:** the quadplane and tailsitter now miss T/W ≥ 1.8 (SKY3-009a), and the tilt-wing fails most of the closed-loop matrix. These are results, not regressions to tune away.
-- **The best-estimate parameter set** (D-G2, [PARAMETER_SET.md](PARAMETER_SET.md)): Oswald efficiency 0.87 (0.91 tailsitter) from a lifting-line check, corrected motor winding resistances, fully turbulent body friction, and a battery-position CG re-balance. It moves absolute numbers more than any code change did.
+  - **Effect:** together with the best-estimate parameter set (its corrected MN501-S winding resistance is what causes the T/W misses), the quadplane and tailsitter now miss T/W ≥ 1.8 (SKY3-009a), and the tilt-wing fails most of the closed-loop matrix. These are results, not regressions to tune away.
+- **The best-estimate parameter set** (D-G2, [PARAMETER_SET.md](PARAMETER_SET.md)): Oswald efficiency 0.87 (0.91 tailsitter; the tandem tilt-wing keeps 0.80) from a lifting-line check, corrected motor winding resistances, fully turbulent body friction, and a battery-position CG re-balance. It moves absolute numbers more than any code change did.
 - **Cruise on control surfaces** (`control.fwDiffThrust: 'auto'`, [CONTROL.md](CONTROL.md) §5.1). Surfaces fly the aircraft in airplane mode; on `tilt-2p2` the surfaces make 99–100 % of the roll, pitch and yaw moment in calm cruise ([verification/cruise-control.md](verification/cruise-control.md)).
 - **The prop-strike finding.** A clearance sweep over the whole tilt range showed that the `tilt-2p2` front props hit their own booms when tilted back beyond about −18.75°, inside the old −20° servo limit, and the controller used that range in every back transition. The presets now fly a strike-free servo range (−15° to 100° for `tilt-2p2`). [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md) §8.
 - **The E10 swirl defect.** The optional slipstream-swirl model (`aero.slipstreamSwirl`, off by default) scaled the swirl with the axial inflow only, so it blew up for an edgewise lift rotor (up to 5,595 m/s at the rotor) and the swirl-on runs tumbled. It was fixed in `4aa48d0` and bounded for folding props. Swirl-off results were unchanged, which was proved before any record was reused. [swirl-fix.md](placement-study/results/swirl-fix.md).
@@ -159,7 +159,7 @@ Source: [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS
 
 What the studies show:
 - **Energy order:** tilt-2p2 < quadplane < tailsitter at the design point (reference mission 188.0 / 190.2 / 196.7 Wh in trim; 187.6 / 190.2 / 195.6 Wh flown). But **no energy, endurance or cruise-power difference is established**: every paired 90 % interval in the uncertainty study includes zero. P(rank 1) on energy is 50 / 36 / 15 %.
-- **Landing gear decides the tailsitter comparison.** The energy lead of tilt-2p2 and the quadplane over the tailsitter holds only with faired gear legs (about 0.0025 m² drag area). With the drawn legs unfaired, the tailsitter needs about 11 % less energy than tilt-2p2.
+- **Landing gear decides the tailsitter comparison.** The energy lead of tilt-2p2 and the quadplane over the tailsitter holds only with faired gear legs (about 0.0025 m² drag area). With the drawn legs unfaired (about 0.0121 m² drag area), tilt-2p2 needs about 11 % more energy than the tailsitter (219.2 against 196.7 Wh).
 - **Requirements:** tilt-2p2 is the only one of the three without a hard requirement failure. Its SKY3-009a grade is a warning (T/W 1.83 at take-off, 1.75 at the landing state). The quadplane (T/W 1.76) and the tailsitter (T/W 1.77, and one 4.08 m gust-hold run) fail.
 - **What is resolved by the uncertainty study:** only the tailsitter's lower hover power (−137 W against tilt-2p2), its lower take-off mass (0.83–0.84 kg less) and its higher stall speed.
 - **Robustness:** tilt-2p2 and the quadplane pass all their 6.5 m/s wind transitions on the mission criteria; the tailsitter passes 9 of 30. Most wind comparisons between tilt-2p2 and the quadplane are "not established (model domain)", because their landings in wind sit at the edge of the rotor model's vortex-ring region.
@@ -176,10 +176,10 @@ Source: [TRADE_STUDY.md](TRADE_STUDY.md). tilt-2p2 ranks first under all four we
 Source: [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md) (5,849 records; each variant compared pairwise with the reference `ref`).
 
 - **No placement is better than the reference on both performance and manufacturing.**
-- Two placements cut hover power clearly: `short-pods` (−5.3 %, all of it from the larger 18×11 front props it forces) and `swap-pusher` (−4.1 %, from less mass and less boom download). Both lose most of the reference's survivable motor failures.
+- Two placements cut hover power clearly: `short-pods` (−5.3 %, all of it from the larger 18×11 front props it forces) and `swap-pusher` (−4.1 %, from less mass and less boom download). Both also lose most of the reference's survivable motor failures, but that verdict is "not established (model domain)".
 - None is decided better on mission energy, cruise energy, endurance, wind envelopes or fault tolerance.
 - No placement scores decidedly better on manufacturability; `wingtip-tilt`, `wide-booms` and `collective-shaft` score decidedly worse. `wingtip-tilt` (the owner's own example) and `collective-shaft` fail SKY3-009a and are "disqualifying unless fixed".
-- **Common to every design, the reference included:** a mechanical tilt stop at the flown servo limit, a bench test of the tilt-servo holding stiffness, a larger tilt servo for 9 of the 11 designs (about 4.3 N·m rated for the reference; about 6.5 N·m covers every design), and quicker field assembly (the reference needs about 11.5 min against the 7.5 min of SKY3-015).
+- **Common to every design, the reference included:** a mechanical tilt stop at the flown servo limit, a bench test of the tilt-servo holding stiffness, a larger tilt servo for 9 of the 11 designs (about 4.3 N·m rated for the reference; about 6.5 N·m rated per pod covers every design, 9.4 N·m for the shared servo of `collective-shaft`), and quicker field assembly (the reference needs about 11.5 min against the 7.5 min of SKY3-015).
 
 The structures and manufacturability numbers are preliminary screening, not clearance to fly.
 
@@ -351,10 +351,11 @@ Run everything from the repository root with **Node 22**. Times were measured on
 | Develop | `npm start`, then open <http://localhost:8080> | `node scripts/serve.js 9000` or `PORT=9000 npm start` for another port (`PORT` wins if both are given) |
 | Use offline | open `dist/sky3-evtol-sim.html` | one self-contained file; rebuild it after any change (section 7.6) |
 | Debug in the browser console | `window.sky3` | for example `sky3.trimCheck(17)`, `sky3.designText()` |
+| Screenshots or scripted use | `SMOKE_OUT=<scratch-folder> node scripts/ui-smoke.js` | saves screenshots of the app; in your own Playwright script, wait until `window.sky3 && window.sky3.sim && !document.querySelector('#boot')` is true (as `ui-smoke.js` does), and check that no "Physics: MOCK" chip is shown |
 
 ### 7.2 Run the tests
 
-- `npm test`: 734 tests in 66 files. About **3.5 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 3 min.
+- `npm test`: 734 tests in 66 files. About **3–3.5 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 30–40 s on an idle machine and up to 3 min when the machine is shared.
 - One file: `node --test tests/vehicle.test.js`.
 - The golden test in `tests/integration.test.js` re-flies one matrix cell and must reproduce `docs/validation/mission-matrix.json` exactly. A physics or control change that moves results fails it until the matrix is regenerated.
 
@@ -366,6 +367,8 @@ node scripts/run-mission.js tilt-2p2@low-boom circuit --wind 6.5 --winddir 180  
 ```
 
 Options: `--wind` (m/s), `--winddir` (from-direction in degrees, default 90), `--gust` (m/s), `--temp` (°C), `--cruise` (m/s), `--cruiseTime` (s, default 30), `--maxTime` (s, default 300), `--sensors realistic|ideal|degraded`, `--csv out.csv`, `--trace`; the first argument may be `all`. Caveats ([CONTROL.md](CONTROL.md) §12): the `--cruiseTime 30` default replaces each mission's own cruise length (so `endurance-sample` flies 30 s unless you pass `--cruiseTime 600`), and the `--maxTime 300` default cuts off the longer plan missions (raise it for `delivery` or `inspection`). It prints no result status (use `validate.js` for that) and has no `--help`.
+
+Reading its last line: `finished=true crashed=false` means the mission ran to the end without a crash; it is **not** a full pass, because the mission criteria are applied only by `validate.js`. `total … Wh` is the battery energy used. `nz a..b (airborne c..d)` is the body load factor in g: the first range includes gear contact (for example the touchdown spike), the airborne range does not. The ±2.5 g mission criterion uses the airborne values, so `nz 0.13..2.54 (airborne 0.74..1.39)` is within it.
 
 Mission types: `transition-test`, `hover-gust`, `circuit`, `endurance-sample`, `delivery`, `inspection`, `go-around`, `survey`, `hover-endurance` (plus `manual`). An unknown name silently flies `transition-test`. [CONTROL.md](CONTROL.md) §14.1 explains each.
 
@@ -386,7 +389,7 @@ Mission types: `transition-test`, `hover-gust`, `circuit`, `endurance-sample`, `
 |---|---|---|
 | Trade study, quick (trim only) | `node scripts/trade-study.js --quick --no-write --workers 2` | about 16 s |
 | Trade study, full | `node scripts/trade-study.js --workers 2` | 674 s recorded. Run the seed sweep first: the study reads `robustness-seeds.json` and drops `transitionRobustness` when it is stale (or pass `--allow-stale-validation`) |
-| Three-design campaign: plan only | `node scripts/campaign.js --list` | instant; prints 2,923 runs and the CPU estimate |
+| Three-design campaign: plan only | `node scripts/campaign.js --list` | instant; prints 2,923 first-stage runs plus 2 stage-2 plan flights, and the CPU estimate. The committed `results.jsonl` holds 2,924 records (2,921 first-stage runs and 3 plan records) |
 | Three-design campaign: full | `node scripts/campaign.js --workers 3` | about 2 h 23 min on 3 workers (recorded). Default 2 workers, `--out docs/campaign-updated`, cache `.campaign-cache/`. On today's code the tag differs from the committed results, so every run is flown again |
 | Campaign report from committed results | `node scripts/campaign-report.js --in docs/campaign-updated` | under 1 s; rebuilds `tables.md` and the generated figures byte-identically |
 | Placement campaign: plan only | `node scripts/placement-campaign.js --list --cuts none --workers 3` | about 1 s |
@@ -421,6 +424,7 @@ The hand-written status notes at the top of generated Markdown files are lost wh
 These have no `--help`. An unknown flag is ignored and the script runs:
 - `validate.js` (full matrix; overwrites `docs/validation/`), `convergence.js` (full study; overwrites its outputs), `fw-control-check.js` (flies all 7 presets), `run-mission.js`, `physics-metrics.js`, `campaign-report.js` (regenerates in place), `placement-deltas.js` (prints all deltas; harmless).
 - `placement-flown-loads.js` and `structures.js` run and **overwrite committed placement outputs**. `placement-performance/generate.mjs` regenerates its outputs. `placement-gear-sensitivity.js` rejects `--help` with an error.
+- `bundle.js` rebuilds `dist/sky3-evtol-sim.html`. `serve.js` takes `--help` as the port number: it stops with a bad-port error, or starts the server if `PORT` is set. `ui-smoke.js` runs the whole smoke test.
 
 Read the usage comment at the top of each script instead.
 
@@ -429,6 +433,7 @@ Read the usage comment at the top of each script instead.
 - **Bundle:** `npm run bundle` (same as `node scripts/bundle.js`) writes `dist/sky3-evtol-sim.html` in under 1 s. Options: `--out FILE`, `--strip`, `--artifact` (a build for sandboxed hosts that shows export text to copy instead of downloading). The file is 3,751 KiB (about 3.7 MiB) of a 4 MiB limit. No test checks that the committed copy matches the sources, so **rebuild it after any change to `src/`, `index.html` or `vendor/`**.
 - **Browser smoke test:** `node scripts/ui-smoke.js` (68 checks; starts its own server) or `--bundle` (75 checks against the single file). Needs Playwright and Chromium. Its frame-gap check is timing-sensitive, so run it on an otherwise idle machine.
 - **PDF:** `node scripts/md-to-pdf.js docs/MOTOR_PLACEMENT_STUDY.md docs/MOTOR_PLACEMENT_STUDY.pdf`. Needs Playwright and Chromium (`--html out.html` writes the HTML if they are missing). Relative links become links to the project's GitHub repository; pass `--repo-url URL` for a fork. Other options: `--paper Letter|A4`, `--meta "line under the title"`.
+- **If a script says Playwright is not installed:** Playwright must be resolvable by `require()`. If it is installed globally, prefix the command with `NODE_PATH=$(npm root -g)`, for example `NODE_PATH=$(npm root -g) node scripts/md-to-pdf.js docs/X.md docs/X.pdf`. Otherwise install it outside the repository; never add it to `package.json`. The same applies to `ui-smoke.js`.
 
 ### 7.9 Add something
 
@@ -436,6 +441,7 @@ Read the usage comment at the top of each script instead.
 |---|---|---|
 | a preset | `src/vehicle/presets.js`, `schema.js`, `src/ui/panels.js`; tests and scripts that count 7 presets; regenerate matrices and the trade study | [SPEC.md §3.5](SPEC.md#35-how-to-add-a-preset-a-placement-variant-or-a-parameter) |
 | a placement variant | `src/vehicle/placements.js` (entry, id list, frozen rule results); tests that list ids and count 11 | [SPEC.md §3.5](SPEC.md#35-how-to-add-a-preset-a-placement-variant-or-a-parameter), [placement-study/README.md](placement-study/README.md) |
+| a new value for an existing preset (motor KV, battery size, a weighed mass) | the preset's entry in `src/vehicle/presets.js`; the shared `MOTORS`, `PROPS` and `P45B` tables change every preset that uses them; re-balance `battery.x`; expect the placement and golden tests to fail (section 8.8) | [SPEC.md §3.5](SPEC.md#35-how-to-add-a-preset-a-placement-variant-or-a-parameter), "Changing a value of an existing preset" |
 | a parameter | builder default (read with `??`), preset values, a `schema.js` entry; re-freeze placements if a tilt-2p2 value moved; registry entry if it is uncertain | [SPEC.md §3.5](SPEC.md#35-how-to-add-a-preset-a-placement-variant-or-a-parameter) |
 | a requirement check | `checkRequirements` in `src/analysis/requirements.js` (one row per id, `n/a` with a note when an input is missing); thresholds in `REQ` and the hard-fail rules in `hardFailures` (`src/analysis/tradestudy.js`); tests in `tests/analysis.test.js`. The Analysis tab and the trade study pick it up | [TRADE_STUDY.md](TRADE_STUDY.md#compliance-matrix) |
 | a mission criterion or run status | `LIMITS` and `evaluateRun` in `scripts/validate.js`; `resultChecks` and `RESULT_LIMITS` in `src/sim/simulator.js`. This changes every result hash and campaign tag | [VALIDATION.md](VALIDATION.md) §2.3–§2.4 |
@@ -460,7 +466,7 @@ Each comparison row is decided by a fixed rule, not by judgement after seeing th
 
 ### 8.3 Deviations are labelled
 
-Anything decided after the first study flight goes into a dated **Deviations** section (PLAN.md D1–D6), marked *pre-flight*, *during the flights* or *post-hoc*. Analyses that were not pre-registered are labelled as such: "reported, not scored", "exploratory", "never scored" (for example the two composite placements). Lead decisions on the audit are numbered D-G1 … D-G17 ([PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md) §7).
+Anything decided after the first study flight goes into a dated **Deviations** section (PLAN.md D1–D6), marked *pre-flight*, *during the flights* or *post-hoc*. Analyses that were not pre-registered are labelled as such: "reported, not scored", "exploratory", "never scored" (for example the two composite placements). There are five lead decisions on the audit: D-G1, D-G1b, D-G2, D-G7 and D-G17. Each is named after the audit gap (G1–G22) it settles. They are listed in [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md) §0.1; the gaps themselves are in §7.2.
 
 ### 8.4 No aggregate winner
 
@@ -481,6 +487,26 @@ Designs are flown on **common random numbers** (the same turbulence and sensor s
 ### 8.7 Records are not rewritten
 
 As-run records (research notes, the external audit, PLAN.md, finished reports' results, generated outputs) are kept as written. Corrections go in a short dated note at the top, or in a new document. Results are regenerated with the named script, never edited.
+
+**Never edit these by hand** (regenerate them with the script in section 7.6, or as stated):
+- `docs/validation/*`, `docs/trade-study/*`, `docs/uncertainty/results.*`, `docs/verification/*` (convergence, control authority, cruise control, lifting line). `convergence.md` is the one exception that keeps hand-written text outside its generated markers.
+- `docs/PARAMETER_REGISTRY.md` and `docs/DRAG_BUDGET.md` (apart from the status note at the top, which is lost on regeneration).
+- In `docs/campaign-updated/` and `docs/campaign/`: `results.jsonl`, `summary.*`, `tables.md`, `figures/`, `probe.json` and the generated block of `probe.md` (its pre-registration text above the block is a hand-written record). The READMEs and `CHANGES.md` are hand-written.
+- In `docs/placement-study/`: every file except the hand-written records listed in its [README](placement-study/README.md#kinds-of-file) (PLAN.md, `results/swirl-fix.*`, the composite README, `composites.json`, `registry.patch` and the `figures/ui-*.png` screenshots).
+- `dist/sky3-evtol-sim.html`: rebuild it with `npm run bundle`.
+- `vendor/`: the vendored three.js r160. Replace it only as a whole, with its licence.
+
+JSON, JSONL and SVG outputs carry no header naming their generator; the [placement-study README](placement-study/README.md#file-map) and section 7.6 name it.
+
+### 8.8 When the main design changes after a finished study
+
+The finished studies were flown on today's `tilt-2p2`. Two tests tie the current code to the committed placement-study outputs: `tests/placements.test.js` re-runs the CG, tail and strike-free rules and compares them with the frozen numbers in `src/vehicle/placements.js`, and `tests/placement-performance.test.js` re-trims every placement design and compares the result byte for byte with `results/performance.*` and `results/hypotheses.*`. The golden test in `tests/integration.test.js` does the same for one `tilt-2p2` cell of the validation matrix. So any change to a `tilt-2p2` value (for example a new motor or battery after weighing real parts) makes `npm test` fail.
+
+There are only these ways forward; which one is a **team (lead) decision**:
+1. **Re-run the study.** Regenerate the placement study in the order of its [README](placement-study/README.md#regenerate-in-order) (about 20 core-hours without a cache, about 7 h on 3 workers), re-freeze the placement rules and log a dated deviation in PLAN.md. The report's numbers then need a new edition.
+2. **Keep the study as the record of the old design.** Change the lock tests in a deliberate, documented code change: for example, let the placement designs build from a frozen copy of the `tilt-2p2` parameters of `4fc7756` (where the study was made) instead of the live preset, or limit the lock tests to that copy. Then add a status note to the report saying that its numbers are for the earlier `tilt-2p2`.
+
+There is no other path today: the committed outputs cannot simply be edited to match, and the placement campaign cannot re-aggregate from the committed `results.jsonl` without its cache (section 10.3). The validation matrix, by contrast, is regenerated as part of any physics or preset change (section 7.4).
 
 ---
 
@@ -536,7 +562,7 @@ The documentation review of 2026-12-26 changed no code. It found these issues; e
 - The placement campaign cannot re-aggregate from the committed `results.jsonl`; it reads only the (git-ignored) cache.
 - There is no committed placement freeze script (SPEC §3.5 has a one-liner).
 - Stale code comments: the tailsitter transition header in `src/control/vtol.js`, the swirl comment in `src/physics/rotor.js` (mixes the rotor and fin speeds), the `tiltRate` comment in `src/vehicle/presets.js`, the normalisation comment in `src/ui/analysisView.js`, the `docs/campaign/` mention in `scripts/uncertainty-study.js`, the `--out docs/campaign` claim in `scripts/campaign-probe.js`, dated process instructions in the `placement-verdicts.js` help text.
-- `setBatteryCurrentHint` in `src/physics/model.js` does nothing, but `scripts/authority.js` still calls it.
+- `setBatteryCurrentHint` in `src/physics/model.js` does nothing, but `src/analysis/authority.js` (the authority screen) still calls it.
 
 ---
 
@@ -549,7 +575,7 @@ The documentation review of 2026-12-26 changed no code. It found these issues; e
 | CdA | drag area: drag coefficient × reference area (m²); drag = ½ ρ V² CdA |
 | CG | centre of gravity |
 | CRN | common random numbers: every design is flown with the same seeds, so a difference is not seed noise |
-| D-G1, D-G2, … | lead decisions taken during the audit response (D-G1 scoring both ways, D-G2 the best-estimate parameter set) |
+| D-G1, D-G1b, D-G2, D-G7, D-G17 | the five lead decisions of the audit response, each named after the audit gap it settles (D-G1 scoring both ways, D-G1b the time-averaged vortex-ring gate, D-G2 the best-estimate parameter set, D-G7 wind-estimate resets, D-G17 the flap-aware stall reference); [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md) §0.1 |
 | D1–D6 | the dated deviations of the placement study's PLAN.md |
 | DOMAIN-only | a run whose only problem is the rotor-model validity gate |
 | Download | the downward push of a rotor's wash on the structure below it, which the rotor must lift too |
@@ -558,7 +584,8 @@ The documentation review of 2026-12-26 changed no code. It found these issues; e
 | ESC | electronic speed controller of a motor |
 | F01–F29 | the findings of the external physics audit |
 | FRD / NED | body frame (forward, right, down) / world frame (north, east, down) |
-| G1–G17 | the scenario groups of the three-design campaign (payload, mass, pack, size, speed, missions, temperature, wind transitions, hover hold, turbulence, mismatch, motor failure, …) |
+| G1–G17 (campaign) | the scenario groups of the three-design campaign (payload, mass, pack, size, speed, missions, temperature, wind transitions, hover hold, turbulence, mismatch, motor failure, …). Not the same as the audit gaps below |
+| G1–G22 (audit gaps) | open items found after the physics audit ([PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md) §7.2; status in §0.2 and §0.5). The lead decisions (D-G1, D-G2, …) are named after them. Not the same as the campaign scenario groups |
 | Hover thrust polygon | the region in which the CG must lie so that every rotor can share the hover load with positive thrust |
 | INDI | incremental nonlinear dynamic inversion: the inner loop asks only for the change in force and moment from what the aircraft is doing now |
 | L1 | the airplane-mode path-following guidance law |
@@ -569,7 +596,7 @@ The documentation review of 2026-12-26 changed no code. It found these issues; e
 | Moment-balanced T/W | the T/W at which the first rotor saturates when the rotors share the hover load so that the pitch and roll moments balance; lower than the plain static T/W |
 | MTOW | maximum take-off mass (kg) |
 | OCV | open-circuit voltage of the battery |
-| Oswald *e* | span-efficiency factor in the induced-drag formula; 0.87 for the main wings in the best-estimate set |
+| Oswald *e* | span-efficiency factor in the induced-drag formula; in the best-estimate set 0.87 for the main wings, 0.91 for the tailsitter and 0.80 for the tandem tilt-wing |
 | P / M / P+M | why a placement variant was chosen: performance, manufacturability, or both |
 | Plant | the simulated aircraft that the controller flies |
 | Quad-chute | an automatic abort from a transition or airplane mode back to hover mode |

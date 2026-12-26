@@ -41,7 +41,7 @@ Run all tests with `npm test` (Node 22, no install step: the project has no npm 
 
 | Output | Command | Time (4-core machine) |
 |---|---|---|
-| all tests | `npm test` (734 tests on `4fc7756`) | about 6 min |
+| all tests | `npm test` (734 tests on `4fc7756`) | about 3–3.5 min idle, 6–7 min on a shared machine |
 | [DRAG_BUDGET.md](DRAG_BUDGET.md) and [verification/lifting-line.md](verification/lifting-line.md) | `node scripts/drag-budget.js` (`--presets a,b`, `--no-write`, `--json FILE`) | about 20 s |
 | [verification/convergence.md](verification/convergence.md) and `.json` | `node scripts/convergence.js --workers 2` (`--sections step,res,seeds,contact,rotor,repro`, `--designs`, `--cases`, `--dts`, `--no-write`, `--json FILE`) | about 12–17 min |
 | [verification/control-authority.md](verification/control-authority.md) and `.json` | `node scripts/authority.js` (`--designs main`, `--no-write`, `--help`) | about 1 min |

@@ -155,12 +155,12 @@ ctx = { vBody, omega, windBody, rho, servoPos, washAt /* (pBody, halfSpan?) => r
 ```
 
 Per strip, in short (PHYSICS.md §6):
-1. Air-relative velocity of the strip (position turned by its tilt servo, if any): `V = vBody + ω×r − windBody − washAt(r)`, plus the hinge velocity `δ̇ k × (r − p)` for tilting strips (F05).
+1. Air-relative velocity of the strip (position turned by its tilt servo, if any): `V = vBody + ω×r − windBody − washAt(r)`, plus the hinge velocity `δ̇ k × (r − p)` for tilting strips (F06).
 2. In-plane components give α over the full ±180° range and the dynamic pressure `q = ½ ρ V² η`. Downwash from the wing is a vertical flow deflection, faded to 0 below 2 m/s and lagged by `τ_d = l_t/V` when `model.aero.downwashLag` is on.
 3. Coefficients: an attached-flow model (lift slope, induced drag `CL²/(π e AR)`, flap lift and the thin-airfoil flap moment `flapMomentFactor`) is blended into a flat-plate model with the Beard & McLain sigmoid (`BLEND_M`). The stall edge depends on the flap angle (`flapStall`). A first-order dynamic-stall state delays separation (`model.aero.dynamicStall`).
 4. Force `F = q·area·(CL l̂ + CD d̂)` in the strip plane; moment `r×F + q·area·chord·Cm·ŷ`.
 
-Drag bodies: `F_i = −½ ρ |V| CdA_i V_i` in the body's local axes, plus the optional Munk moment. A body on a tilt assembly moves and turns with it (F06).
+Drag bodies: `F_i = −½ ρ |V| CdA_i V_i` in the body's local axes, plus the optional Munk moment. A body on a tilt assembly moves and turns with it (F05).
 
 Moments from `surfaceForces` and `bodyDragForces` are about the airframe origin O; `model.js` moves them to the instantaneous CG.
 
@@ -407,6 +407,15 @@ Exports: `PLACEMENTS`, `PLACEMENT_IDS`, `PLACEMENT_SENSITIVITY_IDS`, `PLACEMENT_
 3. Any change to a tilt-2p2 value, or to builder mass or geometry rules, can make the frozen placement numbers stale. The test 'frozen R-CG / R-TAIL / F7 numbers are not stale' in `tests/placements.test.js` then fails with "frozen numbers are stale — re-freeze and log the change in PLAN.md Deviations": re-run the freeze one-liner above for each design it names, update `FROZEN`, and record why the numbers moved.
 4. If the parameter is uncertain and should enter the uncertainty study, add an entry to `REGISTRY` (or `PLACEMENT_REGISTRY`) in `src/analysis/uncertainty.js` (guarded by `tests/uncertainty.test.js`), then regenerate the registry document with two commands **in this order**: `node scripts/uncertainty-study.js --registry-only` (rewrites the whole file and drops the placement section), then `node scripts/placement-campaign.js --registry` (puts the placement section back between its markers).
 5. Changing a value of the best-estimate set is a decision: record it as PARAMETER_SET.md did (D-G2).
+
+**Changing a value of an existing preset** (for example the motor KV, the battery size, or a mass after weighing real parts).
+1. **Find the field.** Each preset is one entry of `PRESETS` in `src/vehicle/presets.js`. Some of its values come from **shared tables** in the same file: `MOTORS` (motor constants: `Kv`, winding resistance `Rm`, no-load current `I0`, `Imax`, mass), `PROPS`, and the cell `P45B` (cell capacity `cellAh`, resistance `cellR0`, cell mass, cutoff voltage, current limit). The battery of a preset is `battery: { ...P45B, S, P, x, z }`: `S` cells in series, `P` in parallel, `x`/`z` its position. `tilt-2p2` uses `'MN501-S KV360'` for both rotor groups; the quadplane's lift rotors use it too.
+   - Editing a shared table changes **every** preset that uses it. To change one preset only, override the field in its entry (for example `motor: { ...motor('MN501-S KV360'), Kv: 380, Rm: … }`) or add a new key to `MOTORS`. A KV change usually also changes `Rm` (about ∝ Kv⁻² for the same stator; see the `MOTORS` header comment).
+2. **Try it first in the app.** Load the preset, change the value in the Vehicle tab (groups Motor and Battery) and look at the derived metrics and the Analysis tab. Edits are not stored; export the design to keep them.
+3. **Keep the balance.** A different mass moves the CG. Re-balance `battery.x` to keep the static margin, as decision D-G2 did ([PARAMETER_SET.md](PARAMETER_SET.md); the lines marked "re-balanced" in `presets.js`). Update `massBudget` (the builder compares the built mass with it, `derived.massVsBudget`) and the card texts (`summary`, `pros`, `cons` hold hand-written numbers).
+4. **Expect tests to fail on purpose.** A trial change of `tilt-2p2` from 6S4P to 6S5P (2026-12-26) failed 7 tests: four in `tests/placements.test.js` (the build and clearance checks of every design, R-CG, 'frozen numbers are not stale', the study-wide settings), the reproduction test of `tests/placement-performance.test.js` (it re-trims every placement design against the committed study outputs), the golden test in `tests/integration.test.js` (it re-flies `tilt-2p2` `gust` against `docs/validation/mission-matrix.json`) and 'setByPath + rebuild' in `tests/vehicle.test.js` (it sets `battery.P = 5` as "more battery", which is then no change). What to do about the finished placement study is a team decision: [PROJECT_GUIDE.md §8.8](PROJECT_GUIDE.md#88-when-the-main-design-changes-after-a-finished-study). If the study is kept current, re-freeze `FROZEN` (one-liner above) and log a PLAN.md deviation.
+5. **Regenerate and update.** In order: the validation matrix and seed sweep (`validate.js`), the trade study, then the other studies that include the preset (drag budget, uncertainty study, verification pages, campaigns as needed). Update the numbers quoted in the README preset table, PROJECT_GUIDE §2.1 and the reports' status notes, then run `npm run bundle`.
+6. Record why the value changed (a measured part, a new datasheet), as PARAMETER_SET.md did.
 
 ---------------------------------------------------------------------------------------------
 ## 4. Control (`src/control/`)

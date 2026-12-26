@@ -33,7 +33,7 @@ Data flow: `getPreset(id)` → `buildVehicle(params)` → `createPhysics(model)`
 | Task | Command | Time |
 |---|---|---|
 | Dev server | `npm start` → http://localhost:8080 (`node scripts/serve.js 9000` or `PORT=9000`) | instant |
-| All tests | `npm test` | 734 tests, ~3.5 min idle, 6–7 min shared |
+| All tests | `npm test` | 734 tests, ~3–3.5 min idle, 6–7 min shared |
 | One test file | `node --test tests/vehicle.test.js` | seconds to minutes |
 | One mission | `node scripts/run-mission.js tilt-2p2 transition-test` | ~11 s |
 | One validation cell | `node scripts/validate.js tilt-2p2 --cases calm --no-write --workers 1` | ~12 s |
@@ -43,8 +43,10 @@ Data flow: `getPreset(id)` → `buildVehicle(params)` → `createPhysics(model)`
 | Trim metrics | `node scripts/physics-metrics.js main` (or `all`, or `tilt-2p2@ref`) | ~7 s |
 | Campaign plans | `node scripts/campaign.js --list`; `node scripts/placement-campaign.js --list --cuts none --workers 3` | ~1 s |
 | Bundle | `npm run bundle` (`--out`, `--strip`, `--artifact`) | <1 s |
-| Browser smoke test | `node scripts/ui-smoke.js` (or `--bundle`); needs Playwright + Chromium | minutes |
+| Browser smoke test | `node scripts/ui-smoke.js` (or `--bundle`); needs Playwright + Chromium; `SMOKE_OUT=<scratch-folder>` saves screenshots | minutes |
 | PDF | `node scripts/md-to-pdf.js docs/X.md docs/X.pdf`; needs Playwright + Chromium | ~1 s+ |
+
+Playwright must be resolvable by `require()`. If it is installed globally and the PDF or smoke script says it is missing, prefix the command with `NODE_PATH=$(npm root -g)`; otherwise install it outside the repository (never into `package.json`).
 
 Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs/VALIDATION.md](docs/VALIDATION.md) §7, [docs/PHYSICS.md](docs/PHYSICS.md) (regeneration table), [docs/placement-study/README.md](docs/placement-study/README.md).
 
@@ -95,7 +97,7 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 
 ## Gotchas learned in this project
 
-- **`--help` is not safe everywhere.** No `--help` (an unknown flag is ignored and the script runs): `validate.js` (runs the full matrix, overwrites `docs/validation/`), `convergence.js` (full study, overwrites `docs/verification/convergence.*`), `fw-control-check.js` (flies all presets), `run-mission.js`, `physics-metrics.js`, `campaign-report.js`, `placement-flown-loads.js` and `structures.js` (both **overwrite committed placement outputs**), `placement-performance/generate.mjs`. `placement-gear-sensitivity.js` rejects `--help`. Read the header comment instead.
+- **`--help` is not safe everywhere.** No `--help` (an unknown flag is ignored and the script runs): `validate.js` (runs the full matrix, overwrites `docs/validation/`), `convergence.js` (full study, overwrites `docs/verification/convergence.*`), `fw-control-check.js` (flies all presets), `run-mission.js`, `physics-metrics.js`, `campaign-report.js`, `placement-flown-loads.js` and `structures.js` (both **overwrite committed placement outputs**), `placement-performance/generate.mjs`, `placement-deltas.js` (prints every delta; harmless), `bundle.js` (rebuilds `dist/`), `serve.js` (takes `--help` as the port: it crashes, or starts the server if `PORT` is set) and `ui-smoke.js` (runs the smoke test). `placement-gear-sensitivity.js` rejects `--help`. Read the header comment instead.
 - **Many scripts overwrite `docs/` by default** (`validate.js`, `trade-study.js`, `authority.js`, `drag-budget.js`, `convergence.js`, `uncertainty-study.js`, the placement scripts). Use `--no-write` or `--out <scratch-folder>` for experiments.
 - `drag-budget.js` rewrites `docs/DRAG_BUDGET.md` **and** `docs/verification/lifting-line.md` completely (no generated markers).
 - `uncertainty-study.js` (full run or `--registry-only`) rewrites `docs/PARAMETER_REGISTRY.md` **without** the placement section: always follow with `node scripts/placement-campaign.js --registry`.
@@ -112,7 +114,8 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 - `authority.js` writes its own provenance, so `checkStale` always calls `control-authority.json` stale.
 - `md-to-pdf.js` rewrites relative links to the project's GitHub repository; pass `--repo-url` for a fork.
 - `serve.js`: the `PORT` variable wins over the port argument. `ui-smoke.js` has a timing-sensitive frame-gap check: run it on an idle machine.
-- `setBatteryCurrentHint` in `src/physics/model.js` is a no-op (still called by `scripts/authority.js`).
+- `setBatteryCurrentHint` in `src/physics/model.js` is a no-op (still called by `src/analysis/authority.js`, the authority screen).
+- **The finished placement study is locked to today's `tilt-2p2`.** `tests/placements.test.js` and `tests/placement-performance.test.js` compare the current preset with the committed study outputs, so any change to a `tilt-2p2` value fails them. Re-running the study or changing the lock tests is a team decision (PROJECT_GUIDE §8.8).
 - The bundle is 3,751 KiB (about 3.7 MiB) of its 4 MiB limit (`scripts/bundle.js` fails above it).
 
 ## Where to look first
@@ -123,6 +126,7 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 | controller behaviour, tuning, missions | `docs/CONTROL.md` §1, §11–§14, §17 |
 | a failing validation case | `docs/VALIDATION.md` §2–§3, `scripts/validate.js` (`CASES`, `LIMITS`, `evaluateRun`) |
 | a preset, parameter or placement | `docs/SPEC.md` §3 and §3.5 |
+| a value of an existing preset (motor KV, battery size, a mass) | `docs/SPEC.md` §3.5, "Changing a value of an existing preset"; PROJECT_GUIDE §8.8 |
 | a requirement grade | `src/analysis/requirements.js` header, PROJECT_GUIDE §2.3, `docs/TRADE_STUDY.md` |
 | the design decision | `docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md` §2, `docs/MOTOR_PLACEMENT_STUDY.md` "At a glance", `docs/TRADE_STUDY.md` "Decision guide" |
 | re-running a campaign or study | `docs/campaign-updated/README.md`, `docs/placement-study/README.md`, `docs/uncertainty/README.md` |
