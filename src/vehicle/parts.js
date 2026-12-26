@@ -1,5 +1,5 @@
 // CAD parts pipeline: measured / CAD-exported components into the vehicle model, and the model's components out to the
-// drone-com centre-of-mass calculator (https://github.com/MightyMark3/drone-com) and back.
+// drone-com centre-of-mass calculator (a separate repository) and back.
 //
 //   Fusion 360 ──ExportDroneCOM.py──▶ drone-com JSON ◀──▶ drone-com app (drag parts, optimise the CG)
 //                                         │  ▲

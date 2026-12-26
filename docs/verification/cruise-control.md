@@ -1,5 +1,9 @@
 # Cruise control policy: surfaces first, differential thrust only where it is the better or only effector
 
+> **Status: current** (as of 2026-12-25, code `4fc7756`). Verification page for the airplane-mode effector policy on the **seven presets**, flown closed-loop. The tables were generated on 2026-12-23 on the audited physics (provenance below). The freshness check (`checkStale` in `scripts/validate.js`) now calls them stale, because the motor-placement study changed 9 of the files this script imports (`aero.js`, `model.js`, `motor.js`, `rotor.js`, `faults.js`, `simulator.js`, `builder.js`, `presets.js` and the new `placements.js`). Those changes are off or neutral for the presets. A re-run on `4fc7756` (2026-12-26, written to a scratch folder) of the cruise and motor-out windows of all seven presets matched all 1,047 compared values; the turn, climb, crosswind and `'on'` rows were not re-run. Regenerate the page (command below) after any control or physics change.
+>
+> How the policy works, in plain terms: [CONTROL.md §5.1](../CONTROL.md#51-airplane-mode-surfaces-first-controlfwdiffthrust). The motor-placement variants of tilt-2p2 are not in these tables: they all keep the tilt-2p2 surfaces and this policy ([MOTOR_PLACEMENT_STUDY.md §1.4](../MOTOR_PLACEMENT_STUDY.md#14-control-surfaces-on-every-variant)), and `node scripts/fw-control-check.js tilt-2p2@<id>` flies one. Words used below: **stage 1 / stage 2** = the surfaces-first solve and the differential-thrust back-up; **R** = the airplane-mode moment requirement (inertia × a minimum angular acceleration); **β** = sideslip angle.
+
 This page measures, in closed-loop 6-DOF flight, how the airplane-mode (wing-borne) controller of every preset makes
 its roll, pitch and yaw moments: from the control surfaces, or from differential thrust of a mirror pair of rotors.
 Everything between the GENERATED markers is written by `scripts/fw-control-check.js --out docs/verification`; the text
@@ -23,8 +27,8 @@ node scripts/fw-control-check.js main --scenarios cruise,turn                   
 - Stage 2 is one solve that never leaves a larger weighted error than surfaces alone; differential thrust is released
   with τ = 0.5 s. `'off'` is PX4's `VT_FW_DIFTHR_EN = 0`; `'on'` is the former single weighted allocation that used
   differential thrust on every axis (flown here as the comparison).
-- Cruise trim (`trim.js` fwTrim), the authority margins (`docs/verification/control-authority.md`, cruise rows) and the
-  cruise motor-out trim use the same policy.
+- Cruise trim (`src/analysis/trim.js` `fwTrim`), the authority margins ([control-authority.md](control-authority.md), cruise rows)
+  and the cruise motor-out trim use the same policy.
 
 ## Scenarios
 
@@ -153,7 +157,8 @@ Values: preset default (control.fwDiffThrust, 'auto' on every preset) / 'on'; Δ
 
 Run of 2026-12-23 on the corrected physics and the final best-estimate parameter set (provenance above). After the
 run only comments and message strings changed in `src/physics/motor.js` and `src/sim/faults.js` (checked by diff), so
-the tables stand; `checkStale` reports the file as stale for that reason only.
+the tables stand; at that time `checkStale` reported the file as stale for that reason only. (At `4fc7756` it also
+lists the motor-placement study's changes; see the status note at the top.)
 
 1. **Normal wing-borne flight is flown on the surfaces.** On the five designs with a rudder (tilt-2p2, Osprey,
    quadplane, tilt-tri, tilt-quad) the surfaces make 91–100 % of the roll, pitch and yaw moments in cruise, the 30°
@@ -179,7 +184,7 @@ the tables stand; `checkStale` reports the file as stale for that reason only.
    rotor of their only running pair (fw abort on rate / pitch error 2.2–2.8 s after the failure, β 33–43° rms in that time) and then hit the
    ground at 14–17 m/s in hover mode under either policy: they hover on the same rotors, so a cruise motor-out is
    also a loss of a lift rotor. This agrees with the authority screening's motor-out verdict ("convert": no
-   feasible cruise trim, `control-authority.md`); the closed-loop result adds that the conversion is not
+   feasible cruise trim, [control-authority.md](control-authority.md)); the closed-loop result adds that the conversion is not
    survivable either. The quadplane has a single centre-line cruise rotor and is not tested here (its motor-out
    case is a glide or a lift-rotor recovery, outside this script).
 5. **Cruise trim vs flight.** The flown window power is 0.9–3.9 % below the fwTrim power at the same airspeed. The

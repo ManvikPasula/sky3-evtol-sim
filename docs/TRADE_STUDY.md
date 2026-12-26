@@ -1,5 +1,7 @@
 # Sky 3-1 configuration trade study
 
+> **Status: current** (as of 2026-12-25, code `4fc7756`). Covers the **seven presets** only: one set of physics, missions and environment for all, scored under four weight profiles, with the SKY3 requirement checks. Results generated 2026-12-24 on the audited physics. Code changes since then (the motor-placement study) are switched off for the presets, so the numbers stand; see [Reproducing](#reproducing) before you re-run it. The motor-placement variants of tilt-2p2 are compared in [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md), and the wide-coverage comparison of the three main designs is [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md).
+
 This explains how the seven presets were compared, what came out, and what the team still has to decide. All numbers are from [trade-study/results.md](trade-study/results.md) / `results.json` and [validation/](validation/) unless a line says otherwise.
 
 **Corrected physics (December 2026).** Every number below was regenerated after the physics-audit fixes (findings F01–F29 of [PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), see [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md)), the gap fixes decided after the integration review (D-G1 scoring, D-G1b time-averaged VRS gate, D-G7 estimator resets, D-G17 tilt-wing stall reference, prop-strike-free tilt ranges) and on the single best-estimate parameter set of [PARAMETER_SET.md](PARAMETER_SET.md) (D-G2). [Old vs new](#old-vs-new-corrected-physics) lists every change of more than 1 % against the previous study (commit dd254aa, the physics audited at f834703) with its cause. The design-level input uncertainty is in [uncertainty/](uncertainty/README.md): read the decision guide together with it.
@@ -22,7 +24,7 @@ Short names used below: tilt-2p2, quadplane, tailsitter (`tailsitter-quad`), til
 
 | Item | Same for every design |
 |---|---|
-| Physics and controller code | one 6-DOF model, one controller (per-preset gains and schedules where the airframe needs them) |
+| Physics and controller code | one 6-DOF model, one controller (per-preset gains and schedules where the airframe needs them); in airplane mode every design flies on its control surfaces, with differential thrust only where the surfaces are too weak (`control.fwDiffThrust: 'auto'`, [verification/cruise-control.md](verification/cruise-control.md)) |
 | Pack | 24 Molicel P45B cells (6S4P; Osprey 8S3P) |
 | Payload | 1.5 kg |
 | Environment | 15 °C field, calm, for energy figures; wind and temperature cases as stated |
@@ -109,6 +111,8 @@ A design with any hard failure ranks behind all designs without one. Its score i
 | tilt-wing (HF) | 8.47 | 252.3 | +34 % | 23.9 | 228 | 304 | 1121 | 6.21 | +8 % |
 
 Cruise is about 89 to 91 % of mission energy, so cruise power decides the order.
+
+**Two sets of mission-energy numbers.** This table is the full study: the take-off, transitions and landing are flown. The quick, trim-only study (`--quick`, also used by [PARAMETER_SET.md](PARAMETER_SET.md), the [uncertainty study](uncertainty/README.md) and the summary of [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md)) estimates those segments from the power curve and gives 188.0 / 190.2 / 196.7 Wh for tilt-2p2 / quadplane / tailsitter. The two differ by up to 1.1 Wh (0.6 %) and give the same order.
 
 The study re-flies the full 45-minute mission for the top three on every run (`--spot-checks`): tilt-2p2 187.9 Wh, quadplane 190.4 Wh and tailsitter 195.8 Wh, within 0.11 % of the table. Flown steady cruise matched the trim to 0.1 W (222.5 / 226.9 / 236.7 W).
 
@@ -219,6 +223,13 @@ Shares are rounded separately, so they may not add up to the total in the last d
 | 020 touchdown ≤ 1.5 m/s | pass | pass | pass | pass | pass | pass | pass |
 
 SKY3-003, 005, 006, 010, 011, 013, 015 and 018 cannot be evaluated in a flight-physics simulation. 016 passes only in the sense that the simulator has both modes. 002 refers to the study's calm mission; wind results are in the wind-transition column above.
+
+How closely the grades follow the team's requirements document (Rev 1; some numbers there are still provisional):
+
+- **001** asks for 45 min of fixed-wing flight "in gusts up to 6.5 m/s". The grade uses calm-air endurance at the field temperature. The extra energy of cruising in wind is not in the grade. The flown campaign covers wind energy only through its G8 transition missions ([DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md)).
+- **004** grades the flown peak load factor and the 10 m/s gust load against ±2.5 g. It is not a structural check; the preliminary structures screening of the placement study is separate ([placement-study/structures.md](placement-study/structures.md)).
+- **020** grades the touchdown speed only. Payload ground clearance at full gear deflection and the 0.1 % damage probability are not modelled.
+- The thresholds themselves (45 min, T/W 1.8, ±2.5 g, −10 to +40 °C, 10 m/s gusts, 1.5 kg payload, 300 × 200 mm bay, 1.5 m/s touchdown) are written in more than one place: `REQ` near the top of `src/analysis/tradestudy.js` (hard fails and scoring), literal numbers inside `checkRequirements` in `src/analysis/requirements.js` (the grades), and `TRUNK` in `src/vehicle/builder.js` (the sedan-trunk check). If the team revises the document, change every place.
 
 Why the failures happen:
 
@@ -428,3 +439,18 @@ node scripts/trade-study.js --workers 2       # reads robustness-seeds.json, rew
 ```
 
 Run them in that order after any change to the controller or physics, then update the numbers in this file and the README by hand. A sweep generated by other code is not scored (`--allow-stale-validation` overrides, and the results then say so). The full trade study took 674 s on 2 workers (869 s when another 2-worker job shared the machine) (code hash 5daf201306a6b202, generated 2026-12-24T01:16:40.415Z).
+
+**Before you re-run it at `4fc7756`.** `node scripts/validate.js --check` reports the sweep as stale, because the motor-placement study edited files the sweep's code hash covers (the edits are switched off for the presets and the sweep still reproduces: [VALIDATION.md](VALIDATION.md#freshness-at-4fc7756)). A re-run of `trade-study.js` now would therefore drop `transitionRobustness` from the robustness profile. Regenerate the sweep first, as above, or pass `--allow-stale-validation`.
+
+Other useful forms (flags from the header of `scripts/trade-study.js`; `--help` prints the first part of that header, and an unknown flag stops the script with an error):
+
+```sh
+node scripts/trade-study.js --quick --no-write             # trim-only metrics, a few seconds per preset; prints the summary, writes nothing
+node scripts/trade-study.js --presets tilt-2p2,quadplane   # a subset (only the seven preset ids are accepted)
+node scripts/trade-study.js --out <folder>                 # write results.md / results.json somewhere else
+node scripts/trade-study.js --spot-checks none             # skip the three 45-min flown spot checks (about 3–4 min each)
+```
+
+**In the browser.** The Analysis tab runs the same code (`src/analysis/tradestudy.js` in a Web Worker): *Quick study (static)* or *Full study (fly missions)* with 1 or 4 gust seeds, live weight sliders, and a design-set selector for the presets, the 11 motor-placement designs (`tilt-2p2@<id>`) or both. The browser ranks placements with the trade-study weights, not with the placement study's pre-registered rules.
+
+**Where the method lives in the code.** `src/analysis/tradestudy.js` (header: evaluation, normalisations, `WEIGHT_PROFILES`, `CRITERIA`, hard-fail policy in `hardFailures`, rank robustness, sensitivity cases; `CRITERIA` also defines `thrustToWeight`, which no profile weights because T/W enters as a hard fail), `src/analysis/requirements.js` (`checkRequirements`: the SKY3-001 … SKY3-020 grades), `src/analysis/performance.js` (power curve, endurance, reference mission, cold-soak model) and `src/analysis/trim.js` (trim against the full model). Tests: `tests/analysis.test.js`, `tests/g9-budget-fields.test.js`, `tests/trim-*.test.js`.

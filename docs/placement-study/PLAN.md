@@ -1,5 +1,7 @@
 # Motor-placement study for the 2+2 tilt-rotor: pre-registration
 
+> **Study complete (note added 2026-12-25; the pre-registration text below is unchanged).** The results are in the report [MOTOR_PLACEMENT_STUDY.md](../MOTOR_PLACEMENT_STUDY.md) ([PDF](../MOTOR_PLACEMENT_STUDY.pdf)). Everything decided after this plan was written is recorded at the end of this file: the [Deviations D1–D6](#deviations) (D1–D3 before any study flight, D4 during the flights, D5 and D6 after the results were read) and the [Review changes](#review-changes-adversarial-review-2026-12-23-before-any-study-flight). The study code and data are on `main` since commit 4fc7756; [README.md](README.md) maps every study file.
+
 **Status:** PRE-REGISTRATION. Written 2026-12-23, before any placement variant is flown in this study. The selection, parameter deltas, fairness rules, hypotheses, decision rules, structural method and manufacturability rubric weights below are fixed. Anything decided after the first study flight goes in a dated "Deviations" section at the end of this file, with the reason. The study does not overwrite the original text.
 
 **Pre-flight revision (2026-12-23, still before any study flight).** A consistency review against the three lens proposals, the current fault model (`src/sim/faults.js`) and the current schema made these changes, so they are not Deviations:

@@ -1,6 +1,6 @@
 # Sky 3-1 motor-placement study: ten ways to place the four motors of the tilt-2p2
 
-**Status: final, 2026-12-25.** Every result is in: the flown campaign (5,849 runs), the paired uncertainty study, the preliminary structures and manufacturability reports, and the performance analysis. The study found a defect in the simulator's optional propeller-swirl model. It was fixed, a review of the fix tightened it once more, and the affected cells were flown again; every swirl result in this report comes from the re-flown cells (section 4.12). Numbers labelled **"screening estimate, before flights"** come from quick trims in the pre-registration ([placement-study/PLAN.md](placement-study/PLAN.md)); they motivated the hypotheses and are **not** study results. The structural numbers are preliminary sizing, not clearance to fly (section 1.6).
+**Status: final, 2026-12-25.** Every result is in: the flown campaign (5,849 runs), the paired uncertainty study, the preliminary structures and manufacturability reports, and the performance analysis. The study found a defect in the simulator's optional propeller-swirl model. It was fixed, a review of the fix tightened it once more, and the affected cells were flown again; every swirl result in this report comes from the re-flown cells (section 4.12). Numbers labelled **"screening estimate, before flights"** come from quick trims in the pre-registration ([placement-study/PLAN.md](placement-study/PLAN.md)); they motivated the hypotheses and are **not** study results. The structural numbers are preliminary sizing, not clearance to fly (section 1.6). The study code and data were merged into `main` in commit 4fc7756; [placement-study/README.md](placement-study/README.md) maps every study file and explains how to regenerate it.
 
 The main design is the **tilt-2p2**: two front tilt rotors (they tilt from hover to cruise) and two rear lift rotors (they stop in cruise), on twin booms with an H-tail. The study keeps those four motors, their props, the battery, the payload and the controller, and moves the motors around. Each of the ten placements was chosen because it should either fly better (**P**) or be easier and more robust to build (**M**); two were chosen for both (**P+M**). Every placement is compared pairwise with the same reference airframe. There is **no overall winner**: the report gives a scorecard per variant and the team decides (PLAN §4.4).
 
@@ -1273,7 +1273,7 @@ Without back-tilt on the rear pair, the calm altitude loss falls by 0.27 m. That
 
 ## 9. Testing each variant in the browser simulator
 
-Everything in this section was checked in the running app (`node scripts/serve.js` and Chromium through Playwright, 2026-12-24) on this branch. The screenshots below were taken in that session.
+Everything in this section was checked in the running app (`node scripts/serve.js` and Chromium through Playwright, 2026-12-24) on the study branch `placement-study`. The screenshots below were taken in that session. After the merge into `main` (4fc7756), the placement list, the panel, the URL-hash examples of section 9.6 and the design-JSON round trip were checked again on 2026-12-26 and behaved as described.
 
 ### 9.1 Start the app
 
@@ -1626,6 +1626,8 @@ node scripts/bundle.js                                       # single-file build
 # this report
 node scripts/md-to-pdf.js docs/MOTOR_PLACEMENT_STUDY.md
 ```
+
+The order of these steps, what each one reads and writes, how the run cache and its code tag work, and when a carry-over is allowed are explained in [placement-study/README.md](placement-study/README.md).
 
 How each command was checked on the final code and data (2026-12-25). Commands that would overwrite committed outputs were run with `--no-write` or `--out` to a temporary folder, or not re-run where noted:
 

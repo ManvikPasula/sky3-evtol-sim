@@ -1,5 +1,7 @@
 # E10 slipstream swirl: defect, fixes and re-flown swirl cells
 
+**Status: final record (2026-12-25, code on `main` at 4fc7756), written by hand.** How the study found and fixed a defect in the optional E10 propeller-swirl model, and why the other 5,806 records could be reused. The fixed code is in `src/physics/rotor.js` (`swirlCoef`) and `src/physics/model.js`. Read the report [MOTOR_PLACEMENT_STUDY.md](../../MOTOR_PLACEMENT_STUDY.md) section 4.12 for the short version; the study's file map is [README.md](../README.md).
+
 This note records PLAN D5 item 1 and D6 items 1–2, post-hoc lead decisions. It covers:
 
 - the implementation defect that made every flown E10 swirl-on run non-physical;

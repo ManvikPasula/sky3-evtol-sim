@@ -1,5 +1,7 @@
 # Tailsitter controller-sensitivity probe (NOT SCORED)
 
+> **Status: historical record** (probe-1, campaign-2 code, 2026-12-22), flown on the pre-audit physics. Superseded by the re-run on the audited physics, [campaign-updated/probe.md](../campaign-updated/probe.md). Reproducible only on commit `0e6c1bb`; see [README.md](README.md).
+
 **Question.** How much of the tailsitter's robustness deficit in the campaign (G8 transition mission: 3/15 passes at the
 6.5 m/s operations wind; climb-aways at 8–12 m/s in G8 and G9) comes from this simulator's controller strategy and
 tuning, and how much from the configuration itself?

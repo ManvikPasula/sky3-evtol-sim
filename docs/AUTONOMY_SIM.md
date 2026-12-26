@@ -1,5 +1,7 @@
 # Autonomy simulator: sensors, PX4 SITL, mission maps, CAD parts, thermal and flown loads
 
+> **Status: current** (as of 2026-12-26, code `dd84fb1`). Covers the opt-in autonomy features: raw sensors (`src/sensors/`), mission maps (`src/sim/missionMap.js`), external controllers and PX4 SITL (`src/px4/`), CAD parts (`src/vehicle/parts.js`), the thermal network (`src/physics/thermal.js`) and flown loads (`src/analysis/flownLoads.js`). All are off by default, so no preset or stored result moves.
+
 The 6-DOF plant can be used as a simulator for autonomy code. Every feature in this guide is opt-in, and with none of them enabled the simulator behaves exactly as before.
 
 | Feature | What it gives you | Entry points |
@@ -8,7 +10,7 @@ The 6-DOF plant can be used as a simulator for autonomy code. Every feature in t
 | PX4 SITL | lockstep MAVLink HIL bridge: PX4 flies the sky3 plant. Generated airframe file, mission and geofence upload | `scripts/px4-sitl.js`, `src/px4/` |
 | Mission maps | geodetic home, terrain, obstacles, geofence, wind, GNSS outages and a mission. Flown by the built-in controller or by PX4 | `missionMap` option, `maps/`, `src/sim/missionMap.js` |
 | External control | in-process autonomy code gets the raw sensor packet every control tick and returns actuator commands | `control: 'external'`, `externalController` |
-| CAD parts / CG calculator | Fusion 360 → [drone-com](https://github.com/MightyMark3/drone-com) → sim (mass, CG, inertia, tilt assemblies, sensor mounts) and back | `params.parts`, `scripts/parts.js`, `src/vehicle/parts.js` |
+| CAD parts / CG calculator | Fusion 360 → drone-com (a separate repository) → sim (mass, CG, inertia, tilt assemblies, sensor mounts) and back | `params.parts`, `scripts/parts.js`, `src/vehicle/parts.js` |
 | Thermal | winding, stator, ESC, battery core and surface, and bay air temperatures, driven by the plant's losses and the local airflow | `thermal` option, `scripts/thermal-study.js`, `src/physics/thermal.js` |
 | Flown loads | boom and wing root bending, torsion and shear, gear load factor and gyroscopic moments from the flown time history. Margins against the structures sizing, rainflow fatigue | `loads` option, `scripts/flown-loads.js`, `src/analysis/flownLoads.js` |
 
@@ -103,12 +105,12 @@ Tested with PX4 v1.18 (`px4_sitl_default`, no Gazebo needed).
 1. Build PX4 SITL once: `git clone --recursive https://github.com/PX4/PX4-Autopilot && cd PX4-Autopilot && make px4_sitl_default`. This follows PX4's own setup; its Python requirements are listed in `Tools/setup/requirements.txt`.
 2. Generate the airframe. This writes `22100_sky3_<preset>` into `build/px4_sitl_default/etc/init.d-posix/airframes/`:
    ```bash
-   node scripts/px4-sitl.js airframe tilt-2p2 --px4 ~/PX4-Autopilot --map maps/stanford-oval.json
+   node scripts/px4-sitl.js airframe tilt-2p2 --px4 <PX4-Autopilot> --map maps/stanford-oval.json
    ```
    The file holds the control-allocation geometry from the model: rotor positions and axes, moment coefficients and tilt servos. It also has the surface torques from a cruise evaluation, the hover throttle, transition and fixed-wing airspeeds, and the EKF2 IMU and GNSS offsets.
 3. Fly. `--launch` starts PX4 against the bridge. `--auto` uploads the map's mission and fence over MAVLink, arms the vehicle and starts the mission:
    ```bash
-   node scripts/px4-sitl.js run tilt-2p2 --map maps/stanford-oval.json --launch --px4 ~/PX4-Autopilot --auto --speed 0 --out run.json
+   node scripts/px4-sitl.js run tilt-2p2 --map maps/stanford-oval.json --launch --px4 <PX4-Autopilot> --auto --speed 0 --out run.json
    ```
    Add `--thermal` and/or `--loads` to run those monitors while PX4 flies. `--parts file.json` flies a CAD-modified vehicle.
    Without `--auto`, connect QGroundControl on UDP 14550, or MAVSDK, MAVROS or the ROS 2 uXRCE-DDS bridge on PX4's onboard link (UDP 14540), and fly with your own autonomy stack.

@@ -1,6 +1,6 @@
 # Sky 3-1 design comparison: tilt-2p2, quadplane, tailsitter-quad
 
-> **Historical record.** This report reflects the simulator before the external physics audit ([PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), response in [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md)) and the builder's nominal parameters. Its numbers and verdicts are superseded. The current comparison is [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md) ([PDF](DESIGN_COMPARISON_UPDATED_PHYSICS.pdf)).
+> **Historical record (2026-12-22), superseded.** This was the first wide-coverage comparison of the three main designs (campaign-2: 1,613 runs in 13 scenario groups, data in [campaign/](campaign/README.md)). It reflects the simulator before the external physics audit ([PHYSICS_AUDIT.md](PHYSICS_AUDIT.md), response in [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md)) and the builder's nominal parameters. Its numbers and verdicts are superseded. The current comparison is [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md) ([PDF](DESIGN_COMPARISON_UPDATED_PHYSICS.pdf)), and [campaign-updated/CHANGES.md](campaign-updated/CHANGES.md) explains every verdict that changed and why. The commands in section 5 reproduce this report only on its own commit (`0e6c1bb`): on today's code the same scripts fly campaign-3 and write to `docs/campaign-updated/`.
 
 **Tilt-2p2 (main design: two front tilt rotors, two rear lift rotors).** The front rotors lift in hover and tilt forward for cruise, so there is no separate pusher and only the two rear rotors ride along stopped. It is efficient in cruise, has the highest summed T/W of the three (its front rotors saturate first, finding 4), a gradually vectored transition and a CG that tolerates payload changes. The costs are two tilt mechanisms (servo, pivot, wiring through a moving joint) to build stiff and maintain, front props that compromise between hover and cruise (the highest hover power of the three), and less mature autopilot support than a quadplane. Losing a rear rotor is fatal without fault-tolerant control. In the campaign it tied the quadplane as the most robust design and used 1–3 % less energy on cruise missions but 1–3 % more on short hops and hover-heavy plans (ties under the 3 % rule). Its weak spot was hover in 10 m/s crosswinds or tailwinds, where this controller has no weathervane mode.
 
@@ -628,6 +628,8 @@ The full method and the decision rules, fixed before any result was looked at, a
 - The presets are hand-sized, not optimised. This compares these three builds, not the best possible version of each concept.
 
 **Reproduce.**
+
+*Note added 2026-12-25: these commands are for commit `0e6c1bb` (`git checkout 0e6c1bb` first). On later code `scripts/campaign.js` runs campaign-3 and defaults to `--out docs/campaign-updated`; see [campaign/README.md](campaign/README.md).*
 
 ```sh
 node scripts/campaign.js --list                 # runs per group and estimated CPU time; runs nothing
