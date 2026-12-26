@@ -1,5 +1,7 @@
 # Sky 3-1 eVTOL Simulator: Physics Verification, Validation & Remediation Plan
 
+> **Status (added 2026-12-25):** historical record. This is the external physics audit of revision `abd93c6` (2026-12-22), kept as received. Its findings F01–F29 are answered in [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md); the current status of every finding is in [§0.6 of the response](PHYSICS_AUDIT_RESPONSE.md#06-current-status-per-finding-2026-12-25-code-4fc7756). The current model is described in [PHYSICS.md](PHYSICS.md). File paths and line numbers below refer to the audited revision, and some scripts and tests it proposes (for example `scripts/verify-physics.js`) were never created under those names.
+
 **Repository:** [ManvikPasula/sky3-evtol-sim](https://github.com/ManvikPasula/sky3-evtol-sim)  
 **Reviewed revision:** `abd93c6e6f08da7086d72e67875999c08d1bb4fa` (main tree retrieved during the audit)  
 **Review date:** December 22, 2026  

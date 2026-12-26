@@ -1,5 +1,7 @@
 # 01: Rotor, motor, ESC and battery models, with validation data
 
+> **Status (added 2026-12-25):** historical research record of 2026-12-21, written before the simulator code. It is kept as written, apart from the "Correction (current code)" notes added on 2026-12-22. The current model and its parameter values are in [PHYSICS.md](../PHYSICS.md): §3 rotors, §4 motor and ESC, §5 battery. Where this note and PHYSICS.md differ, PHYSICS.md and the code are right. Changed later and not shown below: the physics-audit fixes ([PHYSICS_AUDIT_RESPONSE.md](../PHYSICS_AUDIT_RESPONSE.md)), such as the coupled pack / bus / ESC solve (F01), the enforced battery limits and charge semantics (F02, F19) and the loaded tilt servos (F22); the best-estimate parameter set ([PARAMETER_SET.md](../PARAMETER_SET.md)), for example the MN501-S winding resistances; and the optional rotor slipstream swirl of the motor-placement study ([PHYSICS.md](../PHYSICS.md) §3.6).
+
 Scope: propulsion and energy models for the Sky 3-1 browser 6-DOF sim (7 presets). This file gives equations, default parameters and validation targets the code can test against.
 
 **Provenance tags used throughout:**

@@ -1,5 +1,7 @@
 # Tailsitter controller-sensitivity probe — RE-RUN ON THE AUDITED PHYSICS (NOT SCORED)
 
+> **Status: current** (probe-2, flown 2026-12-24 on the campaign-3 code; not scored). Summarised in [DESIGN_COMPARISON_UPDATED_PHYSICS.md §3.15](../DESIGN_COMPARISON_UPDATED_PHYSICS.md#315-the-tailsitter-probe-not-scored). Re-run with `node scripts/campaign-probe.js --workers 3 --out docs/campaign-updated` after the campaign; it needs `results.jsonl` and fills only the generated block below.
+
 **This is a re-run.** The probe of `docs/campaign/probe.md` (probe-1, campaign code campaign-2, 2026-12-22) is flown
 again, unchanged in its candidates, cells, seeds and rules, against the campaign-3 records in
 `docs/campaign-updated/results.jsonl`, i.e. on the physics after the physics audit (coupled bus / motor solve, battery

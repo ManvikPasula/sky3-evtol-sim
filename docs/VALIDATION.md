@@ -1,5 +1,7 @@
 # Sky 3-1 simulator: verification and validation
 
+> **Status: current** (as of 2026-12-25, code `4fc7756`). Covers the test suite, the closed-loop mission matrix and seed sweep of the **seven presets** (`scripts/validate.js`), what fails and why, and the model limits behind every verdict. The matrix results were generated on 2026-12-24 on the audited physics. They still reproduce on the current code, but the automatic freshness check reports them as stale for a known, harmless reason: see [Freshness at `4fc7756`](#freshness-at-4fc7756). The motor-placement variants are not part of this matrix; their flown evidence is in [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md).
+
 What has been checked, how, what passed, what failed, and what none of it proves.
 
 **Read this first.** There is no flight-test, wind-tunnel or bench data for Sky 3-1 in this repository. Everything here is *verification* (the code solves its equations correctly) and *closed-loop robustness inside the model* (the controller flies the simulated aircraft). Agreement with a real aircraft is not demonstrated.
@@ -8,7 +10,7 @@ This edition is regenerated on the corrected physics: the audit fixes of `PHYSIC
 
 | Result set | File | Headline |
 |---|---|---|
-| Unit / property / integration tests | `tests/*.test.js` | 591/591 pass (53 files) |
+| Unit / property / integration tests | `tests/*.test.js` | 734/734 pass (66 files) on `4fc7756`, re-run 2026-12-26; 591/591 (53 files) when the matrix was generated (section 1) |
 | Mission matrix, seed 0 | [`validation/mission-matrix.md`](validation/mission-matrix.md) / `.json` | **64/105 PASS**; 84/105 with the 20 DOMAIN-only runs counted as passes; mission criteria 87/105 |
 | Seed sweep (0, 5, 9, 13) | [`validation/robustness-seeds.md`](validation/robustness-seeds.md) / `.json` | **248/420 PASS**; 334/420 with the 86 DOMAIN-only runs counted as passes; mission criteria 344/420 |
 | Trade study (scores, ranks, requirement grades) | [`trade-study/results.md`](trade-study/results.md) / `.json` | see that file and [`TRADE_STUDY.md`](TRADE_STUDY.md) |
@@ -34,9 +36,23 @@ This edition is regenerated on the corrected physics: the audit fixes of `PHYSIC
 - **Reproducibility check.** The matrix was first generated at 2026-12-23 16:58 (code hash `64acc5b1…`). Between the two runs only comments changed, in `src/physics/motor.js` and `src/sim/faults.js` (the only two per-file hashes that differ). The 00:35 matrix reproduces every value of the 16:58 matrix exactly: 0 differences over all 105 records, wall-clock fields excluded.
 - The golden test (`tests/integration.test.js`, tilt-2p2 `gust` must reproduce `mission-matrix.json` exactly) passes against the new matrix (section 1).
 
+### Freshness at `4fc7756`
+
+`node scripts/validate.js --check` now prints `STALE` for both result files (exit code 3). This is expected and does not mean the numbers are wrong:
+
+- **Why it says stale.** The check compares a hash of every file that `validate.js` imports. The motor-placement study (commits `812be87` to `4aa48d0`) changed 8 of those files: `src/physics/aero.js`, `model.js`, `rotor.js`, `src/sim/faults.js`, `simulator.js`, `src/vehicle/builder.js`, `presets.js`, and the new `placements.js`.
+- **Why the numbers still stand.** Every one of those changes is an extension that is off or neutral for the seven presets: segmented boom drag (E1), wing pod beams (E2), a boom front extension (E3), a tilt-range clearance sweep (E4), a shared tilt servo with a cross-shaft (E5), an optional offset for a jammed servo plus a log of where it stopped (E6), the placement registry (E7) and the optional slipstream-swirl term (E10: `aero.slipstreamSwirl`, default off). The list is in [placement-study/PLAN.md](placement-study/PLAN.md) §2.4. `tests/builder-placement.test.js` checks that every preset builds exactly as it did without them.
+- **Evidence.**
+  - The placement study re-flew `validate.js` on the 7 presets (calm, `wind90`, `gust`; seed 0) and got results bit-identical to `mission-matrix.json` (7,006 values; PLAN deviation D2 item 11).
+  - The two later E10 swirl fixes (`4aa48d0`) change only code that runs with swirl on.
+  - A spot check on `4fc7756` during the 2026-12-25 documentation review (tilt-2p2 and tailsitter-quad, `calm` and `gust`, 4 runs, written to a scratch folder) matched the committed matrix in all 1,234 compared values (wall-clock fields excluded).
+- **What to do.** Regenerate both files (section 7) the next time physics or control code changes, or before quoting a `FRESH` status. Until then `scripts/trade-study.js` treats the sweep as stale and drops the `transitionRobustness` criterion unless you pass `--allow-stale-validation` ([TRADE_STUDY.md](TRADE_STUDY.md#reproducing)).
+
 ## 1. Test suite
 
-`npm test` runs `node --test` over 53 files (591 tests). Last full run: 591/591 pass, 2026-12-23 17:39 UTC, 420 s wall on the shared machine. It ran on the code of the matrix except for the comment-only edits in `motor.js`, `faults.js` and `src/vehicle/schema.js`; no test file has changed since. After both result files were regenerated, `tests/integration.test.js` (16 tests, including the golden seed-0 check against the new `mission-matrix.json`), `tests/result-status.test.js` (8) and `tests/scoring-vrs.test.js` (4) were run again on the final code: 28/28 pass (83 s).
+`npm test` runs `node --test` over every `tests/*.test.js` file. **Now (code `4fc7756`): 66 files, 734 tests, all passing.** The motor-placement study's final run gave 734/734 ([placement-study/results/swirl-fix.md](placement-study/results/swirl-fix.md) §13.7), and the 2026-12-26 documentation review re-ran the whole suite on `4fc7756`: 734/734 pass, 0 fail, 419 s wall (`node --test --test-concurrency=2 "tests/**/*.test.js"` on a 4-core machine shared with other jobs). The placement study added the last 13 files of the table (143 tests) and changed no older test file, so the per-file counts of the first 53 files still hold.
+
+**When the matrix was generated:** 53 files, 591 tests. Full run: 591/591 pass, 2026-12-23 17:39 UTC, 420 s wall on the shared machine. It ran on the code of the matrix except for the comment-only edits in `motor.js`, `faults.js` and `src/vehicle/schema.js`. After both result files were regenerated, `tests/integration.test.js` (16 tests, including the golden seed-0 check against the new `mission-matrix.json`), `tests/result-status.test.js` (8) and `tests/scoring-vrs.test.js` (4) were run again on the final code: 28/28 pass (83 s).
 
 | File (`tests/`) | Tests | What it verifies |
 |---|---:|---|
@@ -93,8 +109,22 @@ This edition is regenerated on the corrected physics: the audit fixes of `PHYSIC
 | `ui-panels.test.js` | 4 | Environment/mission form mapping |
 | `ui-plots.test.js` | 11 | Chart ticks, ring buffer, downsampling |
 | `ui-scene.test.js` | 7 | Scene helpers |
+| *Added by the motor-placement study* | | |
+| `placements.test.js` | 11 | Placement registry (`src/vehicle/placements.js`): all 11 designs build and pass clearance, transport, packaging and the strike-free tilt check; parameter deltas are the plan's; `tilt-2p2@<id>` ids round-trip through `getPreset` |
+| `builder-placement.test.js` | 14 | Builder and physics extensions E1–E6, E10: each one is off or neutral by default, so the 7 presets build bit-identically |
+| `swirl-transition.test.js` | 2 | E10 slipstream swirl stays bounded when an edgewise lift rotor crosses the rotor-table edge (regression test for the swirl defect fixed in `4aa48d0`) |
+| `swirl-fold.test.js` | 1 | E10 swirl of a folding prop below its fold speed is bounded (the second swirl fix) |
+| `structures.test.js` | 15 | Preliminary structures (`src/analysis/structures.js`): beam and torsion models against closed forms, load-case formulas, manufacturability rubric |
+| `placement-campaign.test.js` | 20 | Placement campaign design set, common random numbers, decision rules, uncertainty scope `placement`; the three-design campaign is untouched |
+| `placement-verdicts.test.js` | 44 | `scripts/placement-verdicts.js`, the independent implementation of the placement decision rules, on hand-made inputs |
+| `placement-carry-over.test.js` | 4 | Carry-over of swirl-off cache records to the fixed code's tag; a swirl-on record is never carried |
+| `placement-flown-loads.test.js` | 6 | Flown loads against the structural load cases (synthetic fixtures) |
+| `placement-figures.test.js` | 11 | Placement figure tooling on synthetic data |
+| `placement-performance.test.js` | 2 | The placement performance generators reproduce the committed outputs from committed data |
+| `ui-placement.test.js` | 9 | Placement selector, URL hash, design-JSON round trip, trade-study design sets |
+| `ui-placement-mesh.test.js` | 4 | 3-D meshes of the placement designs |
 
-Per-file counts are from the 17:39 run (test titles matched to files). The browser UI is additionally smoke-tested with `node scripts/ui-smoke.js` (add `--bundle` for the single-file build). This is not part of `npm test`.
+Per-file counts of the first 53 files are from the 17:39 run (test titles matched to files); the 13 placement-study files are counted from their `test(...)` calls, and the total matches the 734 of the final run. The browser UI is additionally smoke-tested with `node scripts/ui-smoke.js` (add `--bundle` for the single-file build). This is not part of `npm test`.
 
 ### Trim vs flown
 
@@ -119,6 +149,9 @@ Trim values: `node scripts/physics-metrics.js all` on the code of the matrix (qu
 ## 2. Closed-loop mission matrix
 
 `scripts/validate.js`: 7 presets x 15 cases, full 6-DOF at 500 Hz, controller at 250 Hz, sensor profile `realistic`.
+
+- In airplane mode every preset flies on its control surfaces (ailerons, elevator, rudder or their mixed forms). Differential thrust is added only on an axis where the surfaces are too weak or saturated, for example yaw on the rudderless tailsitter and tilt-wing (`control.fwDiffThrust: 'auto'`, the default; measured in [verification/cruise-control.md](verification/cruise-control.md)).
+- `validate.js` also flies a motor-placement variant if you give its id, for example `node scripts/validate.js tilt-2p2@wingtip-tilt --cases calm --no-write`. The committed matrix covers only the seven presets.
 
 ### 2.1 Missions
 
@@ -406,16 +439,16 @@ Results are only as good as these approximations. The audit dispositions are in 
 
 - **Aerodynamics.** Strip theory with flat-plate post-stall. Since F15 the strips carry Goman–Khrabrov separation-lag states, a flap-dependent stall window and a tail downwash lag. The constants (T1 = 3, T2 = 1 convective times; ΔCLmax ≈ 0.66 of the flap ΔCL) are generic literature values, not calibrated on these airfoils or flaps, and the tilt-wing and tailsitter verdicts depend on them (sections 3 and 4). A transient-stall result is not a safe-flight boundary.
 - **Rotors.** Precomputed blade-element/momentum tables: Glauert momentum per annulus with Prandtl tip loss, uniform inflow around the azimuth, quasi-steady (no dynamic inflow, flapping, dynamic stall, compressibility or blade flexibility), assumed blade geometry and section data. The F10 validity flags make the use outside the table, in the vortex-ring band, on the windmill branch and above tip Mach 0.70 visible and gate it (section 2.4); they do not make the model valid there. Converted rotors at high incidence remain the least certain.
-- **Interference.** Rotor wash reaches the surfaces, but there is no rotor–rotor or wing-on-rotor interference and no swirl (F12, deferred).
+- **Interference.** Rotor wash reaches the surfaces, but there is no rotor–rotor or wing-on-rotor interference (F12, deferred). Slipstream swirl exists only as an optional term (`aero.slipstreamSwirl`, default off), added by the placement study as a sensitivity; the matrix flies without it. Its first implementation was wrong for edgewise rotors and was fixed in `4aa48d0` ([MOTOR_PLACEMENT_STUDY.md §4.12](MOTOR_PLACEMENT_STUDY.md#412-the-e10-swirl-defect-found-by-the-study-fixed-in-the-simulator)).
 - **Stopped lift rotors** are averaged over the parking azimuth (F11; parking orientation cannot be studied) and their drag is a registry range, not data.
-- **Geometry.** Moving tilt assemblies now move the CG, the inertia and the drag bodies, and their relative angular momentum is carried (F05–F07). The airframe is rigid: no bending, flutter, whirl flutter or blade loads (F27).
+- **Geometry.** Moving tilt assemblies now move the CG, the inertia and the drag bodies, and their relative angular momentum is carried (F05–F07). The airframe is rigid: no bending, flutter, whirl flutter or blade loads (F27). The placement study added a preliminary structural screening (`src/analysis/structures.js`, [placement-study/structures.md](placement-study/structures.md)); it runs after the flights and does not feed back into the flight model.
 - **Actuators.** Tilt servos follow a torque–speed–voltage line with Newton–Euler hinge moments (F22); backlash, deadband, compliance and thermal derating are not modelled. Control surfaces have no hinge-moment model.
 - **Electrics.** The pack, bus, ESC and motor are one simultaneous solve with exact energy balance (F01) and explicit limits (F02). There is no motor or ESC thermal model and the winding resistance does not change with temperature (F18). The battery has one lumped thermal state; RC transients and OCV(T) need bench data (F19).
 - **Ground contact** converges only at first order in the gear peak load (F23); touchdown speeds and tilts are robust, gear loads are not a decision metric.
 - **Estimator.** See section 5: errors added to truth, wind and landing detection from measured signals, no EKF, GNSS dropout, magnetometer disturbance or SIL/HIL.
 - **Inputs.** Section data, drag areas, motor constants and masses come from listings, a lifting-line check and engineering judgement (`PARAMETER_SET.md`, `PARAMETER_REGISTRY.md`). The rotor and motor models are checked against published static data only to the +-15 % tolerance of `rotor.test.js` and `motor.test.js`.
 
-**What this means for the configuration decision.** At the best-estimate parameter set the trimmed mission energy is 188.0 Wh (tilt-2p2), 190.2 Wh (quadplane) and 196.7 Wh (tailsitter-quad) (`PARAMETER_SET.md`). The 1.2 % gap between the two lowest is far below what anything in this document can resolve, and the tailsitter's 4.7 % deficit depends on the faired-gear drag assumption of the other two. The matrix adds two things a trim study cannot: the closed-loop transition and landing verdicts, and their model-domain exposure. Over the seed sweep tilt-2p2 and quadplane are equal in both readings (39 strict, 57 with the DOMAIN-only runs as passes, no mission failure in 60 runs each); their ranking against tailsitter-quad (49 in both readings, 11 mission failures) is not established (model domain) (section 2.7). The tilt-wing verdict depends on an uncalibrated stall constant (sections 3.1, 4.1). An error that affects one design only (its prop data, the drag of stopped lift rotors, the calibration of the stall-lag constants) is not bounded by any test here.
+**What this means for the configuration decision.** At the best-estimate parameter set the trimmed mission energy is 188.0 Wh (tilt-2p2), 190.2 Wh (quadplane) and 196.7 Wh (tailsitter-quad) (`PARAMETER_SET.md`; quick, trim-only estimate). The full trade study, which flies the take-off, transitions and landing, gives 187.6 / 190.2 / 195.6 Wh ([TRADE_STUDY.md](TRADE_STUDY.md)). The current three-design comparison is [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md). The 1.2 % gap between the two lowest is far below what anything in this document can resolve, and the tailsitter's 4.7 % deficit depends on the faired-gear drag assumption of the other two. The matrix adds two things a trim study cannot: the closed-loop transition and landing verdicts, and their model-domain exposure. Over the seed sweep tilt-2p2 and quadplane are equal in both readings (39 strict, 57 with the DOMAIN-only runs as passes, no mission failure in 60 runs each); their ranking against tailsitter-quad (49 in both readings, 11 mission failures) is not established (model domain) (section 2.7). The tilt-wing verdict depends on an uncalibrated stall constant (sections 3.1, 4.1). An error that affects one design only (its prop data, the drag of stopped lift rotors, the calibration of the stall-lag constants) is not bounded by any test here.
 
 ## 7. How to reproduce
 
@@ -423,11 +456,14 @@ Node 22, no dependencies. Run from the repository root.
 
 | Numbers | Command | Wall time |
 |---|---|---|
-| Test count and results | `npm test` | about 420 s (4 cores, shared) |
+| Test count and results | `npm test` | 734 tests in 66 files: 419 s with 2 test files at a time on a shared 4-core machine (2026-12-26); the 53-file suite of the matrix took 420 s |
+| One test file | `node --test tests/integration.test.js` | seconds to minutes |
 | Mission matrix | `node scripts/validate.js all --workers 2` | recorded run: 610 s (2 workers, shared machine) |
 | Seed sweep | `node scripts/validate.js all --seeds 0,5,9,13 --workers 2` | recorded run: 1754 s (2 workers, shared machine) |
-| Freshness of the recorded results | `node scripts/validate.js --check` | exits 0 = fresh, 3 = stale |
+| Freshness of the recorded results | `node scripts/validate.js --check` | seconds; exits 0 = fresh, 3 = stale (prints `STALE` at `4fc7756`, see [Freshness](#freshness-at-4fc7756)) |
 | One cell | `node scripts/validate.js osprey --cases wind180 --seed 5 --no-write` | 8-20 s |
+| One cell of a placement variant | `node scripts/validate.js tilt-2p2@wingtip-tilt --cases calm --no-write` | about 16 s |
+| Write to another folder (keeps `docs/` untouched) | add `--out <folder>` | |
 | Ideal sensors | add `--sensors ideal` (and `--no-write`) | |
 | Trade study | `node scripts/trade-study.js --workers 4` | |
 | Quick trade study (trim only) | `node scripts/trade-study.js --quick --no-write` | |
@@ -435,6 +471,21 @@ Node 22, no dependencies. Run from the repository root.
 | One mission with printout | `node scripts/run-mission.js tilt-2p2 transition-test --wind 6.5 --winddir 180` | seconds |
 
 - `validate.js` exits non-zero when any run fails, so the current matrix exits with an error. That is expected.
-- Without `--no-write` the scripts overwrite the files in `docs/`. Run the seed sweep before the trade study: the study reads `robustness-seeds.json` for its `transitionRobustness` criterion.
+- `validate.js` has no `--help`. An unknown flag is ignored, so `node scripts/validate.js --help` starts the full 105-run matrix and overwrites `docs/validation/` when it finishes. Read the usage comment at the top of the script instead. An unknown case name in `--cases` is dropped without a warning. Without `--workers` it uses one worker per core (at most 8).
+- **Code map.** `scripts/validate.js` holds the cases (`CASES`), the mission criteria and gate thresholds with their reasons (`LIMITS`), one run (`runCase`), the verdict (`evaluateRun`) and the provenance helpers (`codeHash`, `provenance`, `checkStale`). The run statuses and D-G1 scoring live in `src/sim/simulator.js` (`resultChecks`, `RESULT_LIMITS`, `resultStatus`, `scoreRun`, `statusCounts`). The trade study, the campaigns and the uncertainty study import `validate.js` as a library, so an edit to it changes the code hash of every result file and the campaign cache tag.
+- Without `--no-write` (or `--out`) the scripts overwrite the files in `docs/`. Run the seed sweep before the trade study: the study reads `robustness-seeds.json` for its `transitionRobustness` criterion.
 - Runs are seeded and reproducible: the matrix was generated twice on code that differs only in comments and the two agree exactly (provenance above).
 - The A/B runs of sections 3 and 4 fly one matrix cell with the same case definition, mission options, seeds and `evaluateRun` verdict as `runCase` in `scripts/validate.js`, with one model-form switch: `params.aero` `{ flapStall: false }` or `{ dynamicStall: false, flapStall: false, downwashLag: false }` (F15 off), `sensors.windEstimator: 'truth-lag'` (former wind estimate), `control.windResetHandling: false` (D-G7 off), `control.landDetector: 'truth-contact'`, `control.fwDiffThrust: 'on'`.
+
+## 8. Related verification pages
+
+| Page | What it checks | Regenerate with |
+|---|---|---|
+| [verification/convergence.md](verification/convergence.md) | Time-step convergence, rotor-solver diagnostics, reproducibility (audit F04, F10, F29) | `node scripts/convergence.js` |
+| [verification/control-authority.md](verification/control-authority.md) | Attainable control moments against requirements, open-loop stability (F16) | `node scripts/authority.js` |
+| [verification/cruise-control.md](verification/cruise-control.md) | Cruise on control surfaces, differential thrust only where needed | `node scripts/fw-control-check.js all --workers 2 --compare on --out docs/verification` |
+| [verification/lifting-line.md](verification/lifting-line.md) | Independent finite-wing check of the strip model (F14) | `node scripts/drag-budget.js` |
+| [PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md) | What was done about each audit finding F01–F29 | (hand-written) |
+| [TRADE_STUDY.md](TRADE_STUDY.md), [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md), [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md) | The design studies that use these verdicts | see each document |
+
+These pages were generated on 2026-12-23 and committed in `d51dd7e`, before the placement study. Their own provenance headers say which code produced them.

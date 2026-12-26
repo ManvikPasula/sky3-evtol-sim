@@ -1,5 +1,11 @@
 # 05 · First-pass sizing of Sky 3-1 and simulation presets
 
+> **Status: historical research note** (written 2026-12-21 to 2026-12-22, before the presets were flown in the simulator; not updated since, apart from the "Correction (current code)" notes, which were last checked on 2026-12-25 against code `4fc7756`). It records the first hand-sizing pass (`05-sizing-calc.py`) from which the seven presets started. Current sources instead:
+> - preset values: [src/vehicle/presets.js](../../src/vehicle/presets.js); why each value is what it is: [PARAMETER_SET.md](../PARAMETER_SET.md) (decision D-G2) and [PHYSICS.md](../PHYSICS.md) §13;
+> - simulated mass, power, T/W and endurance: [trade-study/results.md](../trade-study/results.md) and [TRADE_STUDY.md](../TRADE_STUDY.md); the three-design comparison: [DESIGN_COMPARISON_UPDATED_PHYSICS.md](../DESIGN_COMPARISON_UPDATED_PHYSICS.md);
+> - the param tree, the builder and how to add a preset: [SPEC.md](../SPEC.md) §3.2 and §3.5;
+> - later work not covered here: the motor-placement variants of tilt-2p2 (`tilt-2p2@<id>`, [MOTOR_PLACEMENT_STUDY.md](../MOTOR_PLACEMENT_STUDY.md), [SPEC.md](../SPEC.md) §3.4) and the strike-free tilt limits.
+
 Scope: a conceptual sizing pass against the Sky 3-1 requirements (Rev 1), and a full parameter set for each of the 7 simulator presets. Every number in this note is produced by `docs/research/05-sizing-calc.py` (pure Python; `python3 05-sizing-calc.py [--all] [--json out.json]`). Change an assumption there and the tables can be regenerated.
 
 Source tags: **[S]** = taken from a manufacturer or datasheet listing found by web search (sources at the end). **[M]** = from engineering memory or a rule of thumb, so verify before buying hardware. WebFetch was blocked in this environment (arxiv.org and eprints.soton.ac.uk do not resolve), so sourced values come from search-result snippets.
@@ -207,7 +213,7 @@ FRD axes with origin at the wing-root quarter chord. The tilt-wing uses the fron
 >
 > | Preset | Current |
 > |---|---|
-> | 2+2 | rear 20×6.5 on MN501-S **KV360**; front tilt −20…+100° |
+> | 2+2 | rear 20×6.5 on MN501-S **KV360**; front tilt −15…+100° (clipped to the strike-free range; the as-built −20° is the `tilt-2p2@ref-asbuilt` sensitivity design) |
 > | Osprey | nacelle rotor hub z ≈ −0.28 m in the built model, pivot offset 0.17 m; tilt −15…+105° |
 > | Tri | front props **20×10**; V-tail at x = −1.24 m; rear yaw tilt ±25° |
 > | Tailsitter | the **upper** pair (18×8) folds in cruise; the **lower** pair (18×11) keeps running |
@@ -337,7 +343,7 @@ Common settings:
 
 ## 7. Sanity-check targets and decision guidance
 
-> Correction (current code): the targets and recommendation below predate the simulator and are not current. The simulated energy, endurance, T/W and requirement grades are in `docs/trade-study/results.md`, and several differ from the tables below (e.g. quadplane endurance is 66.1 min vs 67.2 min for the 2+2, 1.6 % less rather than about 4 %). The Osprey, tailsitter and tilt-wing findings are now measured in closed loop (`docs/VALIDATION.md`). The configuration decision is left to the team (`docs/TRADE_STUDY.md`).
+> Correction (current code): the targets and recommendation below predate the simulator and are not current. The simulated energy, endurance, T/W and requirement grades are in `docs/trade-study/results.md`, and several differ from the tables below (e.g. on code `4fc7756` the quadplane endurance is 65.4 min vs 65.9 min for the 2+2, about 0.8 % less rather than about 4 %). The Osprey, tailsitter and tilt-wing findings are now measured in closed loop (`docs/VALIDATION.md`). The configuration decision is left to the team (`docs/TRADE_STUDY.md`).
 
 **Sim validation targets (±15 %):**
 - MAIN at 8.2 kg: hover 1.15 kW / 57 A. Cruise 17 m/s: 190 W electrical, 4220 rpm front props, α_fuse ≈ +2°. P_el(V) curve flat between 15 and 18 m/s, rising about 35 % by 22 m/s.

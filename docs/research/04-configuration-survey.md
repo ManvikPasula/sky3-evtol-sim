@@ -1,5 +1,10 @@
 # 04: Fixed-wing VTOL configuration survey for Sky 3-1 (3-20 kg MTOW)
 
+> **Status: historical research note** (written 2026-12-21 to 2026-12-22, before the simulator existed; not updated since, apart from the "Correction (current code)" notes). It surveys real fixed-wing VTOL aircraft and gives the first-order reasons behind the seven simulator presets. Its trade-study numbers are hand estimates, not simulator results. Current sources instead:
+> - the presets as built: [src/vehicle/presets.js](../../src/vehicle/presets.js) and [SPEC.md](../SPEC.md) §3.2; their values and reasons: [PARAMETER_SET.md](../PARAMETER_SET.md) and [PHYSICS.md](../PHYSICS.md) §13;
+> - simulated comparisons: [TRADE_STUDY.md](../TRADE_STUDY.md) with [trade-study/results.md](../trade-study/results.md) (all seven presets) and [DESIGN_COMPARISON_UPDATED_PHYSICS.md](../DESIGN_COMPARISON_UPDATED_PHYSICS.md) (tilt-2p2, quadplane, tailsitter-quad in closed loop);
+> - where to put the four tilt-2p2 rotors: [MOTOR_PLACEMENT_STUDY.md](../MOTOR_PLACEMENT_STUDY.md) (ten placement variants, [SPEC.md](../SPEC.md) §3.4).
+
 **Scope:** real aircraft, published specs, academic comparisons, and a first-order trade study for the seven simulator presets.
 **Tags used on numbers:**
 - **[S]** sourced: from manufacturer pages, datasheets, papers or news, cited inline.

@@ -1,5 +1,9 @@
 # Parameter set: one best estimate for every design (decision record D-G2)
 
+> **Status: decision record, values current** (as of 2026-12-25, code `4fc7756`). Written 2026-12-23 on code `19ed725` plus the uncommitted working tree of that day, then reviewed (§11). The decision text is kept as written. The §3 best-estimate numbers were re-run on `4fc7756` and reproduce to the printed digit (tilt-2p2: cruise 222.5 W, hover 1117 W, mission energy 188.0 Wh, endurance 65.8 min, static T/W 1.829, static margin 15.31 %; quadplane and tailsitter-quad and all battery positions also match). The values now live in [src/vehicle/presets.js](../src/vehicle/presets.js) and [src/vehicle/builder.js](../src/vehicle/builder.js); their ranges in [PARAMETER_REGISTRY.md](PARAMETER_REGISTRY.md) (generated from `src/analysis/uncertainty.js`). The §10 follow-ups have a status line each. The §9 and §11.5 golden-test failure is resolved: the seed-0 spot check in `tests/integration.test.js` passes on `4fc7756`.
+>
+> **Later additions not covered here.** The motor-placement study added the placement designs `tilt-2p2@<id>` ([SPEC.md](SPEC.md) §3.4, [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md)) and the `PLACEMENT_REGISTRY` uncertainty entries (the "Placement study scope" section of the registry). Its study-wide settings (segmented boom drag, explicit neutral switches) apply only to those designs, not to the seven presets of this record. Where the frames, parameter paths and how to add a parameter are explained: [SPEC.md](SPEC.md) §0 and §3.
+
 This record documents the move from the old builder nominal values to a single **best-estimate parameter set** that every preset is evaluated at. It answers audit G2: the old uncertainty registry was one-sided, so "the registry medians" and "the builder nominal" described two different aircraft.
 
 - **Owner of the values:** `src/vehicle/presets.js` (numeric parameter values only), `src/vehicle/builder.js` (default numbers), `src/analysis/uncertainty.js` (registry), `docs/PARAMETER_REGISTRY.md` (generated).
@@ -454,12 +458,16 @@ The flown steady powers move as the trimmed ones do:
 ## 10. Follow-ups
 
 **Generated documents that still show the old values** (owners regenerate them):
+
+> **Status 2026-12-25:** all four items below are done. DRAG_BUDGET.md shows the fuselage at 0.00370 m²; verification/lifting-line.md shows e (model) 0.87 / 0.91; the uncertainty-study outputs use 81 dimensions; the PHYSICS.md motor table shows 0.063 / 0.045 Ω.
+
 - `docs/DRAG_BUDGET.md` (`scripts/drag-budget.js`): fuselage 0.0025 → 0.0037 m².
 - `docs/verification/lifting-line.md`: the "e (model)" column still shows 0.80 / 0.82 / 0.78. Its recommendation is now applied.
 - The uncertainty-study outputs under `docs/uncertainty/`: 82 → 81 dimensions, with the old registry.
 - `docs/PHYSICS.md` motor table (MN501-S KV300 0.045 Ω, KV360 0.031 Ω): now 0.063 / 0.045 Ω (review §11.2).
 
 **Design specification needed (review §11.3):** the landing gear of the tilt-2p2 and the quadplane must be specified as faired (≈ 0.0025 m², e.g. streamlined struts or short skids). Bare round legs reverse the tailsitter energy comparison.
+*Status 2026-12-25: open (a team decision). The condition is carried in [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md) §1.4, but the gear itself is still not specified.*
 
 **Bench items that would replace judgement with data** (audit §6):
 - 4-wire R_m and the I_0(ω) curve of the MN501-S KV300/KV360 and MN505-S KV320 (the listings conflict; the final values 63 / 45 / 38 mΩ rest on the per-variant tables, §11.2);
@@ -468,6 +476,7 @@ The flown steady powers move as the trimmed ones do:
 - a glide-polar or tunnel measurement of e and of the pod, nacelle, stopped/indexed-prop and gear drag. These drag items decide the tilt-2p2 vs quadplane energy ranking (§7).
 
 **Tiltwing e:** the tandem tiltwing's e has no applicable check. A two-wing lifting-line calibration would close it.
+*Status 2026-12-25: open; both tiltwing wings still use e = 0.80.*
 
 ## 11. Review (adversarial review of D-G2)
 
@@ -557,7 +566,7 @@ Old builder nominal → final, all D-G2 items together: tilt-2p2 hover +25.6 W, 
 
 ### 11.4 Independent recomputation
 
-Script: `/tmp/claude-0/s/457721941625/scratchpad/wf2/g2review/indep.mjs`; outputs `run1.json`, `run2.json`, `gear2.json`, `gear4.86.json` in the same folder.
+Script: an independent scratch script written for the review, with its own output files. Neither is kept in the repository; the table below is the record.
 
 | Row | Engineer (§7 before the review) | Review script |
 |---|---|---|

@@ -1,5 +1,7 @@
 # Design-comparison campaign — method and reproduction
 
+> **Status: historical record (campaign-2, 2026-12-22), superseded by [campaign-updated/](../campaign-updated/README.md) (campaign-3).** The results in this folder were flown on the pre-audit physics with the builder's nominal parameters and are not regenerated. They back the historical report [DESIGN_COMPARISON_REPORT.md](../DESIGN_COMPARISON_REPORT.md). The **method** below (groups G1–G13, common random numbers, sensors, decision rules, envelope rule, composed energy, cache) is still the base that campaign-3 builds on, so this file stays the method reference. The commands and defaults in "Reproduce" are those of commit `0e6c1bb`; on today's code the same scripts run campaign-3 and write to `docs/campaign-updated/`.
+
 Compares the three Sky 3-1 candidates — **tilt-2p2 (main design)**, **quadplane** and **tailsitter-quad** — over a wide
 grid of aircraft variants, mission plans and environments. Each design flies at its own design cruise speed
 (tailsitter 18 m/s, the others 17 m/s) unless a group varies the speed. Off-design variants keep each design's own
@@ -32,6 +34,8 @@ Outputs: `docs/campaign/results.jsonl`, `summary.json`, `summary.md`.
 > include the physics source hash.
 
 ## Reproduce
+
+*Note added 2026-12-25: to reproduce this folder, check out commit `0e6c1bb` first. On later code the defaults below differ: `--out` defaults to `docs/campaign-updated` and the code tag is campaign-3, so every run is flown again. Do not point today's scripts at `--out docs/campaign`: they would overwrite this record with results from the current physics.*
 
 ```sh
 node scripts/campaign.js --list                     # expansion: runs per group and estimated CPU time, runs nothing

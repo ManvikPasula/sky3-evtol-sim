@@ -1,5 +1,7 @@
 # Configuration trade study — results
 
+> **Generated file** (`node scripts/trade-study.js`; do not edit by hand). Status: current for the seven presets as of 2026-12-25 (code `4fc7756`): later code changes are switched off for the presets. Explanation, method and decision guide: [TRADE_STUDY.md](../TRADE_STUDY.md).
+
 Provenance: git 19ed725a21bd + uncommitted changes in 16 of its files, code hash 5daf201306a6b202 (import closure of scripts/trade-study.js, 32 files), node v22.23.5, dt 0.002, ctrlHz 250, seeds 0,5,9,13; command `node scripts/trade-study.js --workers 2`.
 
 Generated 2026-12-24T01:16:40.415Z by `node scripts/trade-study.js` (FULL: flown transition-test mission and hover-gust missions from 90° and 0°); field temperature 15 °C, 7 presets, 674 s wall time on 2 worker(s). Method: header of `src/analysis/tradestudy.js`; requirement grading: `src/analysis/requirements.js`. All numbers: `results.json`.

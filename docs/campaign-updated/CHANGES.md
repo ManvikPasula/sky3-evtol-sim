@@ -1,5 +1,7 @@
 # Campaign-3 vs campaign-2: what changed in the design comparison, and why
 
+> **Status:** as-run record (2026-12-24), current. It explains why the verdicts of the historical [DESIGN_COMPARISON_REPORT.md](../DESIGN_COMPARISON_REPORT.md) changed in [DESIGN_COMPARISON_UPDATED_PHYSICS.md](../DESIGN_COMPARISON_UPDATED_PHYSICS.md). The attribution runs were made in scratch copies of the tree that are not in the repository; §1 lists exactly how each copy differed from the code.
+
 This file compares every pre-registered decision row of the previous campaign (`docs/campaign/summary.json`,
 campaign-2, code tag `campaign-2-f0467c611aab`, physics at commit f834703) with the re-run on the audited physics
 (`docs/campaign-updated/summary.json`, campaign-3, code tag `campaign-3-ff53b23bee4c`). For every row whose outcome
@@ -30,7 +32,7 @@ Each step changes one thing; the outcome of a row is compared step by step.
   seeds**. The decomposition is sequential, so a row that depends on two changes at once is attributed to the step
   where its outcome actually moved (both steps are listed when it moved twice).
 - **D is a re-flight, not a re-score.** It ran the current tree with the old parameter values in a source copy
-  (`/tmp/claude-0/s/457721941625/scratchpad/wf2/run/rescore/D-oldparam`, cache `cache-oldparam`; 1,613 runs, 0 errors,
+  (a scratch copy outside the repository, `rescore/D-oldparam`, cache `cache-oldparam`; 1,613 runs, 0 errors,
   wall 35 min on 2 workers after a 1-worker start; code tag `campaign-3-1c925f01aa24`). Its grid is the campaign-2 grid
   run for run (campaign-2 also had 1,613 runs). Its source differs from `src/` **only** in:
   1. `src/vehicle/presets.js`: MN501-S KV300 R_m 0.063 → 0.045 Ω and KV360 0.045 → 0.031 Ω; `WING_MAIN.e` 0.87 → 0.80
@@ -97,7 +99,7 @@ because tilt-2p2 and quadplane runs in wind carry a time-averaged VRS flag that 
   7 passes and campaign-3 has 22 (calm 5 → 16 of 16, wind 2 → 6 of 28); 16 runs went fail → pass, 13 of them old
   `back-stall`-only failures, and 1 went pass → fail. The calm back-transition stall load (median over the 40 calm G1/G2/G4/G7 tailsitter runs) fell from 0.269 to
   0.151 at the old parameter set (D), so this is physics, not parameters. Re-flights of the same 44 cells on the current
-  tree with model-form switches (`/tmp/claude-0/s/457721941625/scratchpad/wf2/run2/toggle.mjs`):
+  tree with model-form switches (scratch script `toggle.mjs`, not in the repository):
 
   | switch (current tree) | calm passes / 16 | wind passes / 28 |
   |---|---|---|
@@ -155,7 +157,7 @@ as failures. The second does almost all of the work:
   (tailsitter); in calm runs 38/239, 3/215 and 7/167.
 - **Why the flags fall on the winged hoverers (diagnostic re-flights, steady 6.5 m/s head wind, no turbulence,
   transition-test, landing descent above 3 m;
-  `/tmp/claude-0/s/457721941625/scratchpad/wf2/run2/landrot.mjs`):**
+  scratch script `landrot.mjs`, not in the repository):**
 
   | design | body pitch in the descent | rotor thrust / weight (sum) | 20-rev descent ratio per rotor | edgewise ratio μ/λh | VRS weight-seconds (gate 1.0) |
   |---|---|---|---|---|---|

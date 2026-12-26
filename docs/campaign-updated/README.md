@@ -1,5 +1,7 @@
 # Design-comparison campaign on the audited physics (campaign-3) — method notes
 
+> **Status: current** for the three-design comparison (as of 2026-12-25, code `4fc7756`). Flown 2026-12-24 on git `d51dd7e` plus the campaign-3 files, published in commit `c907801`; the report is [DESIGN_COMPARISON_UPDATED_PHYSICS.md](../DESIGN_COMPARISON_UPDATED_PHYSICS.md). **Question:** which of tilt-2p2, quadplane and tailsitter-quad works best in which scenario (payload, mass, pack, size, speed, mission plans, temperature and altitude, wind, gusts, turbulence, model error, motor and servo faults)? **Answer in short:** tilt-2p2 has the lowest nominal mission energy and is the only design without a hard requirement failure, but every energy difference between the three is inside the parameter uncertainty; the tailsitter has the lowest hover power and mass but fails most transitions in wind; 29 of the 156 scored rows are "not established" because tilt-2p2 and quadplane landings in wind reach the edge of the rotor model's vortex-ring domain. Later code changes (the motor-placement study) are switched off for these three presets, but they change the campaign's code-version tag: see [Reproducing on today's code](#reproducing-on-todays-code).
+
 This directory holds the re-run of the design comparison — **tilt-2p2 (main design)**, **quadplane** and
 **tailsitter-quad** — on the physics after the physics audit. The original campaign (campaign-2) stays in
 `docs/campaign/`, unchanged, as the record of the earlier physics. Its method document,
@@ -41,6 +43,16 @@ tailsitter. The two quick smokes (119 runs, 2 workers) ran at 0.92× and 1.35× 
 4-core load average at ≈ 5 and ≈ 6.5. At the heavier load the full run takes **≈ 3 h 13 min on 3 workers**. `--list`
 prints both numbers. The two smokes gave bit-identical results (same metrics from a fresh cache).
 **Actual:** 2 h 23 min 41 s on 3 workers, with 7.12 h of summed per-run wall time (see "Run record").
+
+### Reproducing on today's code
+
+*Added 2026-12-25 (code `4fc7756`).*
+
+- **The cache does not travel.** `.campaign-cache/` is git-ignored, so a fresh clone has no cached runs.
+- **The code-version tag has changed.** It hashes every file under `src/{core,physics,vehicle,control,sim,analysis}` (except `src/analysis/campaign.js`) plus `scripts/validate.js`. The motor-placement study edited some of them, so the tag is now `campaign-3-eada2d70ce1d` instead of `campaign-3-ff53b23bee4c`. A full re-run therefore flies all 2,924 runs again. `--list` on `4fc7756` estimates 2 h 23 min on 3 workers, or about 3 h 13 min on a busy machine (old cache entries are simply not matched, because the tag is part of every run key). The placement-study edits are off or neutral for the three presets, so the results should come out the same; that has been checked for the validation matrix ([VALIDATION.md](../VALIDATION.md#freshness-at-4fc7756)), not for the campaign.
+- **Report only.** `node scripts/campaign-report.js --in docs/campaign-updated` needs no flights. Run on `4fc7756`, it rewrote `figures/` and `tables.md` byte-for-byte identical to the committed files.
+- **The placement study reuses this runner.** `scripts/placement-campaign.js` drives the same worker pool and cache code with its own cache folder (`.campaign-cache/placement`), its own design list and its own output folder (`docs/placement-study/campaign/`). It does not touch this folder.
+- `campaign-report.js` has no `--help`: any unknown argument is ignored and the report is regenerated.
 
 ## Run record (2026-12-24, UTC)
 
@@ -204,7 +216,7 @@ the pre-registration of `docs/campaign/probe.md` copied verbatim and marked as a
 - the selection keeps the pre-registered seeds 0/5/9;
 - the confirmation keeps the fresh seeds 17/23.
 
-`--out docs/campaign` reproduces the original probe against the campaign-2 records.
+`--out docs/campaign` reproduces the original probe against the campaign-2 records. *(Note added 2026-12-25: only on the campaign-2 code, commit `0e6c1bb`. On later code it would fly the current physics and overwrite the historical `docs/campaign/probe.*`.)*
 
 ## Sanity audit of the results (run engineer)
 

@@ -1,6 +1,16 @@
 # Flight control
 
+> **Status: current** (as of 2026-12-25, code `4fc7756`). Covers the simulated autopilot (`src/control/`), the sensor and navigation-error model (`src/sim/simulator.js`), the missions it flies and how a run is classified (`src/sim/mission.js`, `scripts/validate.js`), the parameters you can change, and how the same controller flies the motor-placement variants. The results quoted in §13 were generated before the placement study (mission matrix 2026-12-24, airplane-mode check and authority screen 2026-12-23). They still reproduce on `4fc7756`, although the freshness checks report them as stale for a known, harmless reason (§13).
+
 How the simulated autopilot works: `src/control`, the sensor model in `src/sim/simulator.js`, and the parameters you can change. The plant it flies is described in [PHYSICS.md](PHYSICS.md). Where [SPEC.md](SPEC.md) and the code differ, this document follows the code.
+
+**New here?** Read §1 (architecture), §5.1 (how airplane mode uses the control surfaces), §7 (transitions), §14 (missions and how a run is scored) and §13 (what the results show and what they do not). §16 lists every physics-audit change that touched the controller and where it is described. Words used throughout:
+- **INDI** (incremental nonlinear dynamic inversion): the inner loop asks only for the *change* in force and moment from what the aircraft is doing now (§3).
+- **WLS** (weighted least squares) **allocation**: turns the wanted force and moment into rotor thrusts and servo angles, trading off axes by weight when the actuators run out (§5).
+- **TECS** (total energy control system) and **L1**: the airplane-mode speed/height loop and the path-following law (§6.2).
+- **MC / FW**: multicopter (hover) mode and fixed-wing (airplane) mode. A **front transition** goes from MC to FW; a **back transition** goes from FW to MC.
+- **Quad-chute**: an automatic abort from a transition or airplane mode back to multicopter mode (§9.3).
+- **Plant**: the simulated aircraft (physics). The controller has its own *nominal* copy of the vehicle model, which can differ from the plant (mismatch cases, faults).
 
 The controller is a research-style design modelled on PX4 / ArduPilot practice. It is **not** PX4 or ArduPilot: gains and behaviour will not carry over one-to-one, and several pieces (INDI, WLS allocation, the tailsitter and tilt-wing logic, the protections below) would be custom flight software (relevant to SKY3-005).
 
@@ -19,6 +29,10 @@ The controller is a research-style design modelled on PX4 / ArduPilot practice. 
 11. [Parameters](#11-parameters)
 12. [Tuning](#12-tuning)
 13. [Tests, results and limits](#13-tests-results-and-limits)
+14. [Missions, start state, faults and run outcome](#14-missions-start-state-faults-and-run-outcome)
+15. [Motor-placement variants and the swirl model](#15-motor-placement-variants-and-the-swirl-model)
+16. [Physics-audit changes in the controller](#16-physics-audit-changes-in-the-controller)
+17. [Code map](#17-code-map)
 
 ## 1. Architecture
 
@@ -50,7 +64,7 @@ The controller sees only the sensor and navigation outputs of section 2. Since t
 
 The true wind and the true gear contact are logged only.
 
-The controller keeps its own **nominal** vehicle model. In mismatch runs the plant differs from it, and plant-side faults (rotor and servo, PHYSICS.md §10) are never reported to it. Its rotor-thrust estimate has no ground effect.
+The controller keeps its own **nominal** vehicle model. In mismatch runs the plant differs from it, and plant-side faults (rotor and servo, PHYSICS.md §10, §14 below) are never reported to it. Its rotor-thrust estimate has no ground effect, and its effectiveness model never includes the optional slipstream swirl (§15).
 
 ## 2. Sensors and navigation errors
 
@@ -59,7 +73,7 @@ Profiles:
 - `ideal`: truth, no noise, no delay;
 - `degraded` (campaign profile C): IMU noise and vibration ×2, tilt error 0.6°, heading 4°, horizontal position 2.5 m, height 1.5 m, pitot scale 5 %.
 
-Select a profile with `--sensors`, `opts.sensors` or `SKY3_SENSORS`.
+Select a profile with `--sensors` (scripts), `opts.sensors` (`runMission`) or the `SKY3_SENSORS` environment variable. The profiles are defined in `SENSOR_PROFILES` in `src/sim/simulator.js`.
 
 | Signal | Realistic error model (1σ) |
 |---|---|
@@ -297,7 +311,7 @@ The aircraft follows a straight track at hold altitude. The airspeed target is `
 
 ### 7.4 Partial-conversion cruise (opt-in)
 
-`control.cruiseTiltDeg > 0` holds the tilts that many degrees short of airplane mode (tilt-rotor and tilt-wing only), so the rotors carry part of the weight. It is **off in every preset** (default 0) and is not scored. It is in the parameter editor as an advanced option for the tilt designs (`control.cruiseTiltDeg`, 0–75°). After fixed-wing entry the tilt slews to the target at `cruiseTiltRateDeg` (10 °/s). The trade study flies it for the osprey at 56°: mean cruise power 292 → 209 W and reference-mission energy 244.6 → 182.7 Wh (`trade-study/results.md`, which also gives nacelle-drag-corrected figures).
+`control.cruiseTiltDeg > 0` holds the tilts that many degrees short of airplane mode (tilt-rotor and tilt-wing only), so the rotors carry part of the weight. It is **off in every preset** (default 0) and is not scored. It is in the parameter editor as an advanced option for the tilt designs (`control.cruiseTiltDeg`, 0–75°). After fixed-wing entry the tilt slews to the target at `cruiseTiltRateDeg` (10 °/s). The trade study's flown check uses it for the osprey at `cruiseTiltDeg` 55° (tilt servo at 35°; the rotors carry about 20 % of the weight): mean cruise power 296 → 226 W (trim 296 → 225 W) and flown reference-mission energy 247.7 → 195.2 Wh ([trade-study/results.md](trade-study/results.md), "Conversion-cruise variant"). Because the plant moves each nacelle's drag body with its tilt (audit F05), the trims already include the tilted-nacelle drag; the "nacelle drag rotated" columns there equal the plain ones.
 
 ## 8. Wind handling
 
@@ -341,7 +355,9 @@ Active in front, fixed-wing and back. Triggers:
 
 Action: multicopter mode at once, hover setpoint at the braking point, weathervane on. A commanded step that the aircraft is clearing does not count. Disable with `transition.qcAttitude: false`. These catch the departure itself; the altitude abort only reacts to its consequence.
 
-A quad-chute is not a guaranteed save: in the osprey downwind cases (seeds 5 and 9) it fires and the aircraft still hits the ground.
+The event names show the trigger: `front-transition-abort`, `fw-abort` or `back-transition-abort`, with reason `pitch-error`, `roll-error`, `roll` or `rate`. Two other aborts use the same event names: `front-transition-abort` with reason `timeout` or `altitude` (§7.2), and `fw-abort` with reason `altitude-error` or `min-altitude` (§9.2). A back transition that runs past `backTimeout` simply hands over to hover, with no abort event. The mission matrix counts any abort event as a failed `transitions` check (§14.4).
+
+A quad-chute is not a guaranteed save. In the osprey tail-wind case (`wind180`) it fires during the front transition on all four seeds of the seed sweep, and in three of them (seeds 0, 9 and 13) the aircraft still hits the ground ([validation/robustness-seeds.md](validation/robustness-seeds.md)).
 
 Tests: `tests/control-quadchute.test.js`, `tests/control-turbulence.test.js`.
 
@@ -410,11 +426,13 @@ Per-preset differences:
 | tiltwing-tandem | 15.5 | 0.10 | 0.17 | 1.5 | 1.5 | 1.5 | 3.0 |
 | tilt-quad | 15 | 0.45 | 0.30 | 1.0 | 2.0 | 2.0 | 1.8 |
 
-`tiltRate` is a fraction of tilt travel per second, not rad/s. Other preset values: `minTime` 3 s, `frontTimeout` and `backTimeout` 20 s, `vHover` 4 m/s, `pitchBackMax` 17°, `decelI` 0.15, `altLossAbort` 15 m, `minAltitude` 8 m, tailsitter pitch rates 40 °/s (front) and 30 °/s (back), `pitchFront` 0° (quadplane 2°).
+`tiltRate` is a fraction of tilt travel per second, not rad/s. Other preset values: `minTime` 3 s, `frontTimeout` and `backTimeout` 20 s, `vHover` 4 m/s, `pitchBackMax` 17°, `decelI` 0.15, `altLossAbort` 15 m, `minAltitude` 8 m, tailsitter pitch rates 40 °/s (front) and 30 °/s (back), `pitchFront` 0° (quadplane 2°), `liftRampDown` 1.5 s (tailsitter-quad and tilt-quad 1.0 s).
+
+The presets build their transition block with the `transition()` helper in `src/vehicle/presets.js`, whose base values differ from `DEFAULT_TRANSITION` in `src/control/vtol.js` (for example `minTime` 3 s against 2 s, `frontTimeout` 20 s against 25 s, `pitchFront` 0° against 2°). A vehicle built without a preset transition block gets the `vtol.js` defaults.
 
 `tiltSchedule` is a list of `[airspeed, χ]` points. If absent it is built from `vBlend`, `vTrans` and `tiltP1`; only the tilt-wing preset gives its own. `vBlend` therefore has no effect on the quadplane, the tailsitter or the tilt-wing. The tilt-wing's `btTiltDur` (3.0 s) only sets how fast χ returns to hover in multicopter mode; see section 7.3.
 
-The tilt servos' travel is limited to each rotor's strike-free range (PHYSICS.md §7): tilt-2p2 -15°, tilt-tri -12°, tilt-quad -14° front / -9° rear on the hover side.
+The tilt servos' travel is limited to each rotor's strike-free range (PHYSICS.md §7): tilt-2p2 -15°, tilt-tri -12°, tilt-quad -14° front / -9° rear on the hover side (the osprey's nacelles also stop at -15°). The tilt-tri also has a rear yaw-tilt servo (roll hinge, ±25°). These tilts are allocator columns (`allocate: true`). The tilt-wing's wing tilt is not: it runs from -5° to 100° (90° in hover, 0° in cruise) and follows the schedule and the hover lean logic of §10.
 
 ### 11.3 Policy and A/B switches (audit fixes)
 
@@ -438,10 +456,24 @@ The A/B switches exist to measure what an audit change cost or gained. They are 
 ```bash
 node scripts/run-mission.js tilt-2p2 transition-test --wind 6.5 --winddir 180 --trace   # wind from 180°
 node scripts/run-mission.js tilt-2p2 hover-gust --wind 6.5
+node scripts/run-mission.js tilt-2p2@wingtip-tilt transition-test                      # a motor-placement variant (§15)
 node scripts/validate.js tilt-2p2 --no-write --workers 2
 node scripts/validate.js tilt-2p2 --seeds 0,5,9,13 --cases wind0,wind90,wind180 --no-write --workers 2
+node scripts/fw-control-check.js tilt-2p2 --scenarios cruise,motorout                  # airplane-mode effector shares
+node scripts/authority.js --designs tilt-2p2 --no-write                               # control-authority screen
 npm test
 ```
+
+Notes on `scripts/run-mission.js` (it has no `--help`; the options are in its header comment):
+- Arguments: `[presetId|all] [missionType]` (defaults `tilt-2p2`, `transition-test`). Options: `--wind` (m/s), `--winddir` (direction the wind comes **from**, degrees; default **90**, a crosswind on the default northbound track), `--temp` (°C), `--cruise` (m/s), `--cruiseTime` (s, default 30), `--maxTime` (s, default 300), `--sensors` (`realistic`, `ideal` or `degraded`), `--gust` (m/s), `--csv <file>`, `--trace`.
+- It always passes `--maxTime` (300 s by default) to `runMission`, which overrides `runMission`'s own limit (400 s, or a plan-based estimate for the long plan missions of §14). A `delivery` or `inspection` run is therefore cut off unless you raise `--maxTime`; check `finished=` in the output.
+- It always passes `--cruiseTime` (30 s by default) as well, so `endurance-sample` flies 30 s of cruise, not its 600 s default, unless you set `--cruiseTime`.
+- It prints energy, touchdown and phase data but not the run's result status (§14). Use `scripts/validate.js` for a classified run.
+- Placement ids (`tilt-2p2@<id>`) work; the header line prints the base preset's name.
+
+Notes on the two check scripts:
+- `scripts/fw-control-check.js [ids|main|all]` takes `--policy`, `--scenarios`, `--seed`, `--workers`, `--sensors realistic|ideal`, `--compare POLICY`, `--json FILE`, `--out DIR` and `--quiet`. It has **no `--help`**: unknown flags are ignored, and with no design id the script flies all seven presets (several minutes). `--out docs/verification` rewrites the generated part of [verification/cruise-control.md](verification/cruise-control.md). Placement ids work (a 2026-12-26 check of `tilt-2p2@collective-shaft` cruise ran normally).
+- `scripts/authority.js` takes `--designs all|main|id,id`, `--dv`, `--no-td`, `--no-rate`, `--out DIR`, `--no-write`, `--json FILE`, and `--help` prints its header. Without `--no-write` it rewrites [verification/control-authority.md](verification/control-authority.md) and its JSON.
 
 Most parameters are also editable in the browser UI. For scripted overrides, `runCase(preset, case, sensors, seed, { control, transition })` in `scripts/validate.js` applies them on top of a preset.
 
@@ -466,25 +498,47 @@ Do not tune quad-chute thresholds or pass criteria to make a failing case pass.
 
 ## 13. Tests, results and limits
 
-Unit and closed-loop tests: `tests/attitude`, `mc`, `fw`, `allocator`, `integration` and `control-*` (`.test.js`).
+**Tests** (`tests/*.test.js`; `npm test` runs them all, 734 tests in 66 files on `4fc7756`, see [VALIDATION.md §1](VALIDATION.md#1-test-suite)):
 
-The closed-loop matrix (`validation/mission-matrix.md`, `validation/robustness-seeds.md`) defines the pass criteria.
+| Area | Files |
+|---|---|
+| Controller building blocks | `attitude`, `mc`, `fw`, `allocator` (WLS against brute-force references), `fw-surfaces` (airplane-mode surfaces-first policy, §5.1) |
+| Closed loop | `integration` (full missions; includes the golden check that tilt-2p2 `gust` reproduces `validation/mission-matrix.json` exactly), `control-cruise`, `control-navigation`, `control-quadchute`, `control-turbulence`, `control-estimator-stall` |
+| Sensors and wind estimate | `sensors-estimation` |
+| Run outcome | `result-status`, `scoring-vrs` (§14) |
+| Simulator features | `sim-missions` (plan missions flown to completion), `sim-start-state` (G6 noise order, G13 start charge and pack temperature), `sim-faults` (rotor faults, `degraded` sensors) |
+| Authority screen | `authority` (audit F16) |
+| Placement variants and swirl | `builder-placement` (every preset builds exactly as before the placement code), `swirl-transition`, `swirl-fold` (§15) |
+
+The closed-loop matrix (`validation/mission-matrix.md`, `validation/robustness-seeds.md`) defines the pass criteria. The criteria, the statuses and every gate are in [VALIDATION.md §2.3–§2.4](VALIDATION.md#23-mission-criteria-limits-in-validatejs-unchanged); §14 below summarises them.
 
 **Result status (since the audit, PHYSICS.md §12).** Every run now gets one status: NUMERIC, SOLVER, DOMAIN, FAIL, LIMIT or PASS.
-- A run that meets every mission criterion but breaks an operational limit is LIMIT, not a pass. Operational limits are battery current, voltage, charge and temperature, brownout, tilt-servo overload and prop strike; the structural load-factor check counts the same way.
+- A run that meets every mission criterion but breaks an operational limit is LIMIT, not a pass. Operational limits are battery current, voltage and temperature, brownout, tilt-servo overload and prop strike; the structural load-factor check counts the same way.
 - DOMAIN-only runs are counted both ways (D-G1).
 - The vortex-ring gate uses the descent ratio averaged over 20 rotor revolutions (D-G1b).
 
-The matrix files carry their provenance; `node scripts/validate.js --check` reports when they are stale.
+**Freshness.** The matrix files carry their provenance; `node scripts/validate.js --check` reports when they are stale. On `4fc7756` it prints `STALE` (exit code 3) for both files. This is expected: the motor-placement study changed files that `validate.js` imports, but every change is off or neutral for the seven presets. The study re-flew the presets (calm, `wind90`, `gust`, seed 0) bit-identical to `mission-matrix.json` (7,006 values), and a 2026-12-25 spot check matched 1,234 values. Details: [VALIDATION.md, "Freshness at `4fc7756`"](VALIDATION.md#freshness-at-4fc7756). Regenerate both files the next time control or physics code changes.
 
-**Seed-0 matrix with the audit fixes**, at the time of writing (`validation/mission-matrix.md`, generated 2026-12-23):
-- 64 of 105 runs PASS (strict) and 84 of 105 with the 20 DOMAIN-only runs counted as passes. 87 of 105 meet the mission criteria, and 4 broke an operational limit or the load-factor limit.
-- **tilt-2p2, quadplane, tilt-tri, tilt-quad:** the three wind cases and the 90° gust case are DOMAIN, from time-averaged vortex-ring exposure; the mission criteria pass. The -10 °C case is LIMIT (`batt-voltage-floor`) for tilt-2p2, quadplane and tilt-quad.
-- **tailsitter-quad:** FAIL in head wind and crosswind (back-transition balloon and stall).
-- **osprey:** FAIL downwind and in the CG cases.
+The two verification pages are in the same position: their recorded code hash no longer matches, but a re-run on `4fc7756` (2026-12-26, written to a scratch folder) reproduced them. The full authority screen (`scripts/authority.js --designs all --no-write --json …`) matched `control-authority.json` in all 16,306 numeric values. The airplane-mode check (cruise and motor-out windows of all seven presets) matched `cruise-control.json` in all 1,047 compared values; its turn, climb, crosswind and `'on'`-policy rows were not re-run.
+
+**Seed-0 matrix with the audit fixes** ([validation/mission-matrix.md](validation/mission-matrix.md), generated 2026-12-24):
+- 64 of 105 runs PASS (strict) and 84 of 105 with the 20 DOMAIN-only runs counted as passes. 87 of 105 meet the mission criteria, and 4 broke an operational limit or the load-factor limit. Status counts: PASS 64, LIMIT 3, FAIL 18, DOMAIN 20.
+- **tilt-2p2, quadplane, tilt-tri, tilt-quad:** the three wind cases and the 90° gust case are DOMAIN, from time-averaged vortex-ring exposure; the mission criteria pass. The -10 °C case is LIMIT (`batt-voltage-floor`) for tilt-2p2, quadplane and tilt-quad. (The tilt-wing's -10 °C run breaks the same limit; its FAIL tag hides it, which is the fourth limit violation.)
+- **tailsitter-quad:** FAIL in head wind (back-transition balloon and stall) and crosswind (an airplane-mode quad-chute, `fw-abort` reason `rate`, so the back-transition checks have no value).
+- **osprey:** DOMAIN-only in the head-wind, crosswind and both gust cases. FAIL downwind (a front-transition quad-chute followed by a crash), with forward CG (a front-transition quad-chute on pitch error, so there is no cruise or back transition to score) and with aft CG (touchdown at 17.2° tilt against the 15° limit).
 - **tiltwing-tandem:** FAIL in every case except the two gust cases, all with back-transition stall.
 
-The file is authoritative, and the campaign regenerates it. [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md) gives the scored comparison of the three main designs.
+**Seed sweep, seeds 0, 5, 9 and 13** ([validation/robustness-seeds.md](validation/robustness-seeds.md), generated 2026-12-24): 248 of 420 runs PASS (strict) and 334 of 420 with the 86 DOMAIN-only runs counted as passes. 344 of 420 meet the mission criteria, and 18 broke an operational limit or the load-factor limit. Status counts: PASS 248, LIMIT 10, FAIL 73, DOMAIN 89. The pattern per design is broadly the same as at seed 0:
+- the osprey fails the tail-wind and both CG cases on all four seeds;
+- the -10 °C LIMIT hits 3 of 4 seeds for tilt-2p2 and quadplane and all 4 for tilt-quad;
+- the tailsitter also fails some seeds of `gust0`, `mismatch-mass` and `mismatch-cg-aft`, and passes the head wind on one seed;
+- the tilt-wing passes only the two gust cases on every seed (and the head wind on one).
+
+The files are authoritative, and the campaign regenerates them. [VALIDATION.md](VALIDATION.md) §3 explains every remaining failure. [DESIGN_COMPARISON_UPDATED_PHYSICS.md](DESIGN_COMPARISON_UPDATED_PHYSICS.md) gives the scored comparison of the three main designs, and [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md) the flown results of the placement variants.
+
+**Airplane-mode control check** ([verification/cruise-control.md](verification/cruise-control.md), `scripts/fw-control-check.js`): with the default `'auto'` policy, the five designs with a rudder make 91–100 % of their roll, pitch and yaw moments with the surfaces in cruise, turns, climbs and a turbulent crosswind, and never engage stage 2. The rudderless tailsitter and tilt-wing give yaw to differential thrust. After a cruise motor failure, tilt-2p2, tilt-tri and tilt-quad stay wing-borne on the rudder; the osprey, tailsitter and tilt-wing abort to hover and then hit the ground, because their cruise rotors are also lift rotors. The quadplane is not tested for motor-out there (its single centre-line pusher has no pair to unbalance).
+
+**Control-authority screen** ([verification/control-authority.md](verification/control-authority.md), `scripts/authority.js`, audit F16): attainable roll, pitch and yaw moment at trim points from hover to cruise, as a fraction of a stated requirement (a stabilisation floor plus a gust). A fraction below 1 is "insufficient". It is static: it says where the actuators run short, not whether the closed loop survives. Main points: for most designs the worst point is in the transition corridor; tilt-2p2 is short in pitch at the end of the conversion (fraction 0.63) and in hover yaw only in the cold, low-charge case (0.98); the quadplane is short in hover yaw (0.61; its 0.10 roll entry at 14.5 m/s is a margin-solver failure, see the notes at the end of that page); the osprey is short in pitch at most transition points. The motor-placement study used the same screen (`designAuthority` in `src/analysis/authority.js`) for the hover authority of each variant.
 
 **Before the audit fixes** (superseded, for reference only): 97 of 105 seed-0 runs and 391 of 420 four-seed runs passed. At that time there was no status gating, the wind estimate was a lagged copy of the true wind, and the battery current limit was not enforced.
 
@@ -493,11 +547,129 @@ Limits of this evidence:
 - Passing is in simulation, against this plant model and these error models. There is no hardware-in-the-loop or flight data.
 - Four turbulence seeds are a small sample.
 - Turbulence is uniform over the airframe.
-- Rotor and servo faults can be injected (PHYSICS.md §10), but the matrix has no failure cases; the campaign flies them separately.
+- Rotor and servo faults can be injected (PHYSICS.md §10, §14 below), but the matrix has no failure cases; the campaigns fly them separately.
+- There is **no fault detection and no re-allocation**: the controller is never told about a fault and keeps its nominal model. What happens after a fault is what INDI, the WLS allocator and the quad-chute do with the sensor data.
 - Several protections were developed against the failures this matrix found, so the matrix is not an independent test of them.
+- The seven presets have hand-set gains (§11.1). The placement variants all fly the tilt-2p2 gains unchanged (no per-variant tuning, §15). A variant that fails might pass with tuning; the studies do not test that.
 - **Missing controller functions:**
   - there is no sideslip or lateral-acceleration loop: after a motor failure, sideslip drifts to wherever the transient leaves it;
   - there is no wind estimate in hover;
   - the fixed-wing entry can pull up hard (up to about 2.4 g has been seen);
   - stage-2 differential thrust cannot raise the collective.
-- The osprey forward-CG case departed in the front transition on all four seeds before the audit (the quad-chute aborted it). The aft-CG case touched down at 16–19° tilt against a 15° limit.
+- The osprey forward-CG case departs in the front transition on all four seeds, both before and after the audit (the quad-chute aborts it). The aft-CG case touches down at 16–17° tilt on three of the four seeds, against a 15° limit (16–19° before the audit).
+
+## 14. Missions, start state, faults and run outcome
+
+### 14.1 Mission types (`src/sim/mission.js`)
+
+`buildMission(type, missionOpts)` turns a mission type into a list of items; `MISSION_TYPES` lists the types with a one-line description each. An unknown type name silently builds `transition-test`, so check the spelling.
+
+| Type | What it flies | Used by |
+|---|---|---|
+| `transition-test` (default) | take-off to 30 m, hover 4 s, front transition, cruise (default 40 s), back transition, hover 4 s, land | the mission matrix (cruise 30 s, 60 s in the calm and mismatch cases), most tests, browser app |
+| `hover-gust` | take-off to 20 m, position hold (default 60 s; the matrix uses 40 s), land | the matrix `gust` and `gust0` cases, browser app |
+| `circuit` | take-off, hover 3 s, transition, cruise out, loiter (default 80 m radius, 60 s), cruise back, back transition, land at the pad | browser app |
+| `endurance-sample` | take-off, transition, long cruise (default 600 s), back transition, land | browser app (with time acceleration) |
+| `delivery` | per leg: take-off, hover 3 s, transition, cruise to the stop, back transition, reposition, land there (default 3 legs × 3 km) | campaigns, browser app |
+| `inspection` | take-off, then for each station: transition, cruise, back transition, hover on station (default 3 stations 2 km apart, 120 s each); cruise home, land | campaigns, browser app |
+| `go-around` | take-off, transition, cruise (the approach), back transition, hover 2 s, then a rejected landing: re-transition, cruise 30 s, back transition, land | campaigns, browser app |
+| `survey` | take-off, transition, loiter circle (default radius 120 m, 300 s), back transition, land | campaigns, browser app |
+| `hover-endurance` | take-off, long position hold over the pad (default 300 s), land on the pad | campaigns, browser app |
+| `manual` | no items (the `Simulator` handles this name; `buildMission` does not): nothing is flown automatically; the sticks or `Simulator.command()` fly the aircraft | `scripts/fw-control-check.js`; the browser app's Manual flight uses its own manual mode on top of `transition-test` |
+
+The five types from `delivery` to `hover-endurance` are the **plan** types (`PLAN_MISSION_TYPES`), added for the design-comparison campaign. For them `runMission` sets its time limit to 1.5 × the plan's estimated time + 300 s (at least 400 s); for the others the limit is 400 s. A caller can override it with `opts.maxTime` (see the `run-mission.js` caveat in §12).
+
+Item types: `takeoff`, `hover` (optional hold point), `front-transition` (`transitionHeading` `'track'` or `'into-wind'`), `cruise` (by duration or distance, or a leg `from` → `to` that ends where the back transition must start, `stopLead: 'auto'`), `loiter`, `back-transition`, `goto`, `land` (optional `landAt` for the touchdown-position metric) and `wait`. The header of `mission.js` defines every field. The sequencer only tracks progress; the controller's mode manager executes each item and reports when it is done.
+
+### 14.2 Start state
+
+- Every run starts **on the ground**, resting on its landing gear, motors stopped (the tailsitter stands nose-up). The heading is `missionOpts.heading` (default 0, north).
+- `initialSoc` (0–1, default 1 = full) and `packTempC` (default: the ambient temperature) set the battery's starting charge and temperature (audit G13). The matrix `cold` case starts with a full pack soaked at -10 °C.
+- Navigation position and height errors start at zero at arming; the take-off point is the origin of the mission frame (NED metres: x north, y east, z down).
+
+### 14.3 Faults (`src/sim/faults.js`)
+
+`runMission(model, { faults: [...] })` injects plant-only faults, each triggered at a time (`at: { t }`) or a set time into a flight phase (`at: { phase, after }`, phases `takeoff`, `hover`, `front`, `cruise`, `back`, `land`).
+- Rotor faults: `'fail'` (motor or ESC stops driving; the rotor spins down or windmills) and `'degrade'` (the rotor makes only a fraction `thrustFrac` of its thrust and torque).
+- Servo faults (audit F28, F22): `'servo-jam'`, `'servo-slow'` and `'servo-float'`.
+- The controller is not told (§13, limits). It sees the fault only through RPM telemetry, servo position feedback, the IMU and the air data.
+
+### 14.4 How a run is classified
+
+`Simulator` gates every run on its own checks (`resultChecks`, thresholds `RESULT_LIMITS` in `src/sim/simulator.js`); `scripts/validate.js` adds the mission criteria (`LIMITS`). The run gets the first status that applies, in this order (`RESULT_STATUSES`):
+
+| Tag | Status | Meaning in one line |
+|---|---|---|
+| NUMERIC | numerical-failure | the model produced a non-finite or impossible state; the run stops; not a valid prediction |
+| SOLVER | solver-nonconvergence | an inner solve (bus power balance, rotor table) missed its tolerance under load; not a valid prediction |
+| DOMAIN | invalid-model-domain | the rotor model was used outside its validated range (off the table, vortex ring averaged over 20 revolutions, windmill branch, tip Mach above 0.70) for more than 1 weight-second; a stopped, parked rotor on its own stopped-blade model does not count |
+| FAIL | mission-fail | a mission criterion failed: not finished or crashed; touchdown sink rate or speed above 1.5 m/s, or tilt above 15°; load factor outside ±2.5 g; transition altitude loss or balloon of 3 m or more; any abort event; back-transition wing stall load above 0.25; cruise speed margin below 1.15 `V_s`; gust-hold error of 4 m or more; steady-state power, RPM or servo ripple (calm and mismatch cases) |
+| LIMIT | operational-limit-violation | the hardware could not have done it (battery current, voltage or temperature, brownout, tilt-servo overload, prop strike) |
+| PASS | pass | none of the above |
+
+A **weight-second** is the thrust of the flagged rotors, as a fraction of the aircraft weight, integrated over time: 1 weight-second is the whole weight carried by an out-of-range rotor model for 1 s. Only the first status is the tag, so a FAIL or DOMAIN tag can hide a limit violation; `validate.js` then adds "+ LIMIT" to the tag, and every failed check is kept in the run's `reasons`.
+
+Where each part lives:
+- **Simulator level.** Every `runMission` summary carries `summary.resultStatus` from `resultChecks` and `resultStatus`. It applies only the crash/finished check and the NUMERIC, SOLVER, DOMAIN and LIMIT gates, and it says `ok` (not `pass`) when they all hold, because the mission criteria are not applied there.
+- **Mission criteria.** `scripts/validate.js` `runCase(preset, case, sensors, seed)` flies one matrix case and grades it; `evaluateRun(summary, caseInfo, { gates })` grades any summary with the same criteria. `caseInfo` is a case name or `{ mission, steady, transitionChecks }`; `transitionChecks: true` applies the transition checks to the plan missions, using their worst front and back transition. `gates: 'mission'` gives the pre-audit verdict (mission criteria only), for A/B comparisons.
+- **Scoring** (`scoreRun`, decision D-G1): a LIMIT or a load-factor failure is never a pass; a DOMAIN-only run (mission criteria pass, no limit broken) is reported both as a fail and as a pass (`domainRobustVerdict`); NUMERIC and SOLVER runs are "invalid" (no usable prediction), counted as fails in pass counts and reported separately.
+
+`validate.js` prints the tags (and `ERROR` for a run that threw an exception). The full definitions are in [PHYSICS.md §12](PHYSICS.md#12-run-status-limits-and-scoring) and [VALIDATION.md §2.3–§2.4](VALIDATION.md#23-mission-criteria-limits-in-validatejs-unchanged); this section only summarises them. The pass criteria are also listed, with their reasons, in the header comment of `scripts/validate.js`.
+
+## 15. Motor-placement variants and the swirl model
+
+The motor-placement study ([MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md), plan [placement-study/PLAN.md](placement-study/PLAN.md)) flies ten rearrangements of the tilt-2p2 rotors and a reference. They are presets named `tilt-2p2@<id>`, built by `getPreset` from `src/vehicle/placements.js`:
+- **Primary designs** (`PLACEMENT_IDS`): `ref`, `wingtip-tilt`, `wide-booms`, `long-front-arm`, `short-pods`, `underslung-lift`, `canted-lift`, `low-boom`, `swap-pusher`, `tailboom-bars`, `collective-shaft`.
+- **Sensitivity designs** (`PLACEMENT_SENSITIVITY_IDS`), for example `ref-asbuilt` (the unclipped -20° front tilt limit) and `outer-wing-tilt`.
+
+How the controller handles them:
+- **Same controller, same gains** (PLAN §3.2 rule F5, "no per-variant tuning"). Gains, allocation weights, limits, quad-chute thresholds and mission logic are identical. As for every preset, the controller's internal model is the variant's own built model. The gains are bandwidths, and INDI multiplies the wanted angular acceleration by each variant's own inertia, so the loop shape carries over.
+- **Control surfaces:** every variant keeps the tilt-2p2 ailerons, elevator and rudder, and flies airplane mode surfaces-first (§5.1). `swap-pusher` and `tailboom-bars` have one central fin on a tail boom instead of twin fins.
+- **Tilt range:** every variant flies only the strike-free part of its tilt-servo travel (rule F7; for example -15° for `ref`, -14° for `short-pods`, -10° for `swap-pusher`, and a wider -28° for `low-boom`, whose booms sit lower). This is a servo-limit setting, so the allocator simply sees a narrower or wider tilt band.
+- **`collective-shaft`:** one servo drives both front pods through a cross-shaft (`tilt.shared` in the builder), so the allocator gets one tilt column and has no differential tilt. Canted rotors (rear 15°, front 6°) replace the hover yaw that differential tilt gave.
+- **Hover authority** of each variant (yaw, roll, collective) is reported in MOTOR_PLACEMENT_STUDY.md §2 and §7, from the same screen as [verification/control-authority.md](verification/control-authority.md).
+
+**Slipstream swirl (extension E10).** `aero.slipstreamSwirl` (default off; a model-form sensitivity only) adds the rotating part of a propeller slipstream to the surfaces behind it. It exists **only in the plant**: in `src/physics/model.js` only the plant's rotor states carry the torque that the swirl needs, and the controller's states never do. The controller's effectiveness matrix (§4) and its surface-authority estimate (§5.1) therefore never include swirl, even when it is switched on. The study found a defect in the first version: the swirl was divided by the axial inflow through the disc, which goes to nearly zero for an edgewise lift rotor in the back transition. The swirl diverged, and only 8 of the 32 flown swirl-on runs passed. The fix scales by the free-stream speed `U = V + 2 v_i` (`v_i` = induced velocity), as the plan defined. A second fix, for a folding prop below its fold speed, weights the swirl by how far the blades are unfolded, so folded blades add none. Both run only with swirl on, so no primary result changed. Story and numbers: [MOTOR_PLACEMENT_STUDY.md §4.12](MOTOR_PLACEMENT_STUDY.md#412-the-e10-swirl-defect-found-by-the-study-fixed-in-the-simulator); regression tests `tests/swirl-transition.test.js` and `tests/swirl-fold.test.js`.
+
+To fly a variant: `node scripts/run-mission.js tilt-2p2@wingtip-tilt transition-test`, or pick it in the browser app's placement selector (MOTOR_PLACEMENT_STUDY.md §9).
+
+## 16. Physics-audit changes in the controller
+
+The physics audit ([PHYSICS_AUDIT.md](PHYSICS_AUDIT.md)) and its follow-up ([PHYSICS_AUDIT_RESPONSE.md](PHYSICS_AUDIT_RESPONSE.md)) changed these controller and simulator behaviours. Each one is described where it lives:
+
+| Item | Change | Where |
+|---|---|---|
+| F24 | wind estimate from measured signals instead of a lagged true wind | §2 |
+| F24 | land and lift-off detection from measured signals (PX4-style land detector) | §6.1 |
+| D-G7 | wind-estimate reset published as a counter and delta; the controller shifts its air-velocity filters | §2 |
+| G6 | sensor noise drawn in a fixed order every tick | §2 |
+| F07 | moving-assembly compensation `M_asm` in INDI | §3 |
+| D-G17 | flap-aware angle-of-attack ceiling and tilt-wing stall reference | §9.2, §10 |
+| F16 | control-authority and stability screen (analysis, not a controller change) | [verification/control-authority.md](verification/control-authority.md), PHYSICS.md §11.4 |
+| F29, F02, D-G1, D-G1b | result status, limit gating and scoring | §13, §14.4 |
+| F28, F22 | plant-only servo faults; tilt-servo overload as an operational limit | §14.3 |
+| G13 | start charge and pack temperature | §14.2 |
+| A/B switches | the old behaviours stay available for comparison only | §11.3 |
+
+Later changes that are not audit items: the airplane-mode surfaces-first policy and the 3-D surface animation (§5.1, §5.2, [verification/cruise-control.md](verification/cruise-control.md)); the optional partial-conversion cruise (§7.4); the strike-free tilt ranges of the presets (SKY3-012, PHYSICS.md §7, §11.2 here) and of the placement variants (rule F7, §15); the placement variants and the swirl model (§15).
+
+## 17. Code map
+
+| File | What it holds |
+|---|---|
+| `src/control/controller.js` | `FlightController`: mode manager, INDI, transition logic, protections, land detector, airplane-mode allocation (`_allocateFw`) |
+| `src/control/allocator.js` | `wlsAlloc` (active-set WLS) and a pseudo-inverse reference |
+| `src/control/effectiveness.js` | effectiveness matrix (§4), surface authority and the shared airplane-mode policy constants (`FW_POLICY`, `parseFwDiffThrust`) |
+| `src/control/attitude.js` | attitude and rate law, thrust vector to attitude setpoint |
+| `src/control/mc.js` | multicopter position and velocity loops, manual stick mapping |
+| `src/control/fw.js` | TECS, L1 guidance, coordinated turn |
+| `src/control/vtol.js` | `DEFAULT_CONTROL`, `DEFAULT_TRANSITION`, tilt schedules |
+| `src/sim/simulator.js` | `Simulator`, `runMission`, sensor model (`SensorModel`, `SENSOR_PROFILES`), model mismatch (`perturbPlantModel`), result checks and statuses (`resultChecks`, `RESULT_LIMITS`, `RESULT_STATUSES`, `scoreRun`, `domainRobustVerdict`) |
+| `src/sim/mission.js` | mission types, `buildMission`, `MissionSequencer` |
+| `src/sim/faults.js` | plant-side rotor and servo faults |
+| `src/vehicle/presets.js`, `placements.js` | the seven presets and the placement variants (`getPreset`) |
+| `src/analysis/trim.js`, `authority.js` | cruise trim and the authority screen (both use the same airplane-mode policy) |
+| `scripts/run-mission.js` | one headless mission (§12) |
+| `scripts/validate.js` | mission matrix and seed sweep (`CASES`, `LIMITS`, `runCase`, `evaluateRun`); `--check` for freshness (`checkStale`, `provenance`) |
+| `scripts/fw-control-check.js` | airplane-mode surface versus differential-thrust shares |
+| `scripts/authority.js` | control-authority screen |
