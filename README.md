@@ -10,7 +10,7 @@ A browser-based 6-DOF physics and flight-control simulator for the Stanford Stud
 
 | Goal | How |
 |---|---|
-| Just use it | Open `dist/sky3-evtol-sim.html` in a browser. It is one self-contained file and works offline. |
+| Just use it | Open `dist/sky3-evtol-sim.html` in a browser. It is one self-contained file and works offline. Or access https://sky3-evtol-sim.vercel.app/. |
 | Develop | `npm start`, then open <http://localhost:8080>. Another port: `node scripts/serve.js 9000` or `PORT=9000 npm start`. |
 | Test | `npm test`: 734 tests in 66 files, about 3–3.5 min on an idle 4-core machine (6–7 min when it is shared). Use Node 22: `package.json` says `>=18`, but the test script's glob pattern needs Node 21 or later, and only Node 22 was tested. |
 | Rebuild the single file | `npm run bundle` after any change to `src/`, `index.html` or `vendor/`. No test checks that the committed `dist/` file is up to date. |
