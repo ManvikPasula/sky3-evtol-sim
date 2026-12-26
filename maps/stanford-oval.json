@@ -1,0 +1,37 @@
+{
+  "format": "sky3-mission-map",
+  "version": 1,
+  "name": "Stanford foothills demo",
+  "description": "Example operating area west of the Stanford campus: three-waypoint survey circuit with a loiter, terrain (two Gaussian hills), a radio mast and a building, an inclusion geofence with a 120 m ceiling, light wind and a 20 s GNSS outage. Coordinates and obstacles are illustrative, not surveyed.",
+  "home": { "lat": 37.4275, "lon": -122.1697, "alt": 30 },
+  "environment": { "tempC": 18, "wind": { "speed": 3, "dirDeg": 290, "turbulence": "none" } },
+  "terrain": {
+    "type": "hills",
+    "hills": [
+      { "n": 900, "e": -600, "height": 45, "radius": 250 },
+      { "n": -300, "e": -1200, "height": 70, "radius": 400 }
+    ]
+  },
+  "obstacles": [
+    { "name": "radio mast", "type": "cylinder", "n": 450, "e": 350, "radius": 3, "height": 40 },
+    { "name": "hangar", "type": "box", "n": -60, "e": 80, "size": [40, 25, 12], "yawDeg": 20 }
+  ],
+  "geofence": {
+    "polygon": [[-700, -1600], [1500, -1600], [1500, 900], [-700, 900]],
+    "maxAltM": 120,
+    "action": "rtl"
+  },
+  "gnssOutages": [{ "t0": 400, "t1": 420, "type": "outage" }],
+  "mission": {
+    "cruiseSpeed": 17,
+    "takeoffAlt": 25,
+    "items": [
+      { "type": "takeoff", "alt": 25 },
+      { "type": "waypoint", "n": 800, "e": 0, "alt": 60 },
+      { "type": "waypoint", "n": 800, "e": -900, "alt": 90 },
+      { "type": "loiter", "n": 300, "e": -900, "radius": 100, "time": 60, "alt": 90 },
+      { "type": "waypoint", "n": 0, "e": -400, "alt": 60 },
+      { "type": "land", "n": 0, "e": 0 }
+    ]
+  }
+}

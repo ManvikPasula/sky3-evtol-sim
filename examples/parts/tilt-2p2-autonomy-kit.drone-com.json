@@ -1,0 +1,25 @@
+{
+  "format": "drone-com",
+  "version": 1,
+  "name": "tilt-2p2 autonomy kit (CAD avionics, payload and battery)",
+  "target": { "mode": "thrust", "x": 0, "y": 0, "z": 0 },
+  "sky3": {
+    "origin": [0, 0, 0],
+    "replaceGroups": ["battery", "payload", "avionics"],
+    "note": "Positions in mm, x forward, y left, z up, origin at the sim datum (front wing-root quarter chord). Open in drone-com to drag parts; import with node scripts/parts.js report tilt-2p2 <file>."
+  },
+  "components": [
+    { "name": "Pixhawk 6X flight controller (IMU)", "role": "imu", "mass": 100, "pos": [355, 0, -38], "rot": [0, 0, 0], "size": [84, 44, 33], "shape": "box", "color": "#3b8ea5", "on": true, "material": "aluminium", "area": 15000 },
+    { "name": "GNSS puck on mast", "role": "gnss", "mass": 33, "pos": [300, 0, 75], "rot": [0, 0, 0], "size": [50, 50, 15], "shape": "cylinder", "color": "#3b8ea5", "on": true },
+    { "name": "Compass (in GNSS puck)", "role": "mag", "mass": 2, "pos": [300, 0, 72], "rot": [0, 0, 0], "size": [10, 10, 3], "shape": "box", "color": "#3b8ea5", "on": true },
+    { "name": "GNSS mast (carbon tube)", "role": "structure", "group": "avionics", "mass": 18, "pos": [300, 0, 20], "rot": [0, 0, 0], "size": [10, 10, 110], "shape": "cylinder", "color": "#555b66", "on": true },
+    { "name": "Jetson Orin Nano companion computer", "role": "avionics", "mass": 176, "pos": [240, 0, -45], "rot": [0, 0, 0], "size": [100, 79, 30], "shape": "box", "color": "#3b8ea5", "on": true, "area": 26000 },
+    { "name": "Telemetry radio", "role": "radio", "mass": 30, "pos": [400, 35, -30], "rot": [0, 0, 0], "size": [55, 26, 12], "shape": "box", "color": "#3b8ea5", "on": true },
+    { "name": "Power module + harness", "role": "wiring", "group": "avionics", "mass": 60, "pos": [330, -30, -55], "rot": [0, 0, 0], "size": [60, 30, 20], "shape": "box", "color": "#999999", "on": true },
+    { "name": "Downward lidar rangefinder", "role": "rangefinder", "mass": 5, "pos": [330, 0, -95], "rot": [0, 0, 0], "size": [35, 21, 15], "shape": "box", "color": "#3b8ea5", "on": true },
+    { "name": "Gimbal camera", "role": "payload", "mass": 116, "pos": [180, 0, -110], "rot": [0, 0, 0], "size": [55, 55, 70], "shape": "box", "color": "#7a5cd6", "on": true },
+    { "name": "Sample container (payload)", "role": "payload", "mass": 900, "pos": [60, 0, -75], "rot": [0, 0, 0], "size": [200, 120, 80], "shape": "box", "color": "#7a5cd6", "on": true },
+    { "name": "6S2P 21700 Li-ion pack", "role": "battery", "mass": 1790, "pos": [-170, 0, -82], "rot": [0, 0, 0], "size": [140, 92, 72], "shape": "box", "color": "#f2b134", "on": true, "area": 59000,
+      "inertia": [[2036000, 0, 1500], [0, 3697000, 0], [1500, 0, 4186000]] }
+  ]
+}

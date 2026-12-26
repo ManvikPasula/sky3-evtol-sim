@@ -89,6 +89,23 @@ Any flight key switches to Manual mode. The flight controller still stabilises t
 - **CSV** (top bar): 50 Hz telemetry log.
 - **JSON** (top bar): design parameters, environment, mission, derived model data, summary and events.
 
+## Autonomy simulator (sensors, PX4, maps, CAD, thermal, loads)
+
+The plant doubles as a simulator for autonomy code ([docs/AUTONOMY_SIM.md](docs/AUTONOMY_SIM.md)). Everything is opt-in:
+
+- **Raw sensors:** `sensorSuite: 'realistic'` gives IMU, baro, WMM magnetometer, GNSS with latency, airspeed and rangefinder, with mounting, drift, noise and faults.
+- **Mission maps:** `missionMap: json` adds geodetic home, terrain, obstacles, geofence, wind and GNSS outages; see `maps/stanford-oval.json`.
+- **In-process autonomy code:** `control: 'external'` with `externalController(sensors, sim, dt)`.
+- **PX4 SITL** in lockstep over MAVLink HIL, with a generated airframe and mission upload:
+
+  ```bash
+  node scripts/px4-sitl.js run tilt-2p2 --map maps/stanford-oval.json --launch --px4 ~/PX4-Autopilot --auto
+  ```
+
+- **CAD parts** from Fusion 360 through the [drone-com](https://github.com/MightyMark3/drone-com) CG calculator: `params.parts`, `scripts/parts.js`.
+- **Thermal network** for motors, ESCs, battery and bay, driven by losses and airflow: `thermal: true`, `scripts/thermal-study.js`.
+- **Flown structural loads** with margins against the E11 sizing and rainflow fatigue: `loads: true`, `scripts/flown-loads.js`.
+
 ## Motor-placement study
 
 [docs/MOTOR_PLACEMENT_STUDY.md](docs/MOTOR_PLACEMENT_STUDY.md) ([PDF](docs/MOTOR_PLACEMENT_STUDY.pdf)) compares ten ways to place the four motors of the `tilt-2p2` against the reference layout, with performance and preliminary structures and manufacturability results for each. It names no overall winner: each placement has a scorecard and the team decides. The pre-registration, with its recorded deviations, is [docs/placement-study/PLAN.md](docs/placement-study/PLAN.md); the data are in [docs/placement-study/](docs/placement-study/).
@@ -166,7 +183,11 @@ Full method, compliance matrix and sensitivities: [docs/TRADE_STUDY.md](docs/TRA
 |---|---|---|
 | `node scripts/validate.js [presetId\|all]` | closed-loop robustness matrix with result status (seed-0 run: about 530 s on 2 workers) | `--cases all\|env\|mismatch\|calm,wind0,...` `--seed K` or `--seeds 0,5,9,13` `--sensors realistic\|ideal\|degraded` `--workers N` `--out DIR` `--no-write` `--check` |
 | `node scripts/trade-study.js` | full trade study (674 s on 2 workers) | `--quick` `--presets all\|id1,id2` `--gust-seeds 0,5,9,13` `--temp C` `--samples N` `--conversion-cruise-s S` `--workers N` `--out DIR` `--no-write` `--help` |
-| `node scripts/run-mission.js [presetId\|all] [missionType]` | one headless mission with phase table | `--wind 6.5` `--winddir 90` `--gust 3.5` `--temp 15` `--cruise 18` `--cruiseTime 30` `--maxTime 300` `--sensors realistic\|ideal` `--csv out.csv` `--trace` |
+| `node scripts/run-mission.js [presetId\|all] [missionType]` | one headless mission with phase table | `--wind 6.5` `--winddir 90` `--gust 3.5` `--temp 15` `--cruise 18` `--cruiseTime 30` `--maxTime 300` `--sensors realistic\|ideal` `--map maps/x.json` `--parts parts.json` `--csv out.csv` `--trace` |
+| `node scripts/px4-sitl.js airframe\|run\|plan [presetId]` | PX4 SITL: generated airframe, lockstep MAVLink HIL bridge, map mission upload ([docs/AUTONOMY_SIM.md](docs/AUTONOMY_SIM.md)) | `--px4 DIR` `--map F` `--launch` `--auto` `--speed 1\|0` `--sensors P` `--parts F` `--thermal` `--loads` `--out F` |
+| `node scripts/parts.js export\|report\|params [presetId] [parts.json]` | CAD parts pipeline and the drone-com CG calculator | `--out F` `--replace g1,g2\|*` `--origin x,y,z` `--json` |
+| `node scripts/thermal-study.js [presetId] [missionType]` | motor, ESC, battery and bay temperatures against limits | `--temp C` `--sweep 15,25,35` `--hover S` `--map F` `--parts F` `--esc bay\|slipstream` `--inlet CM2` `--soak C` `--trace S` `--csv F` `--json` |
+| `node scripts/flown-loads.js [presetId] [missionType]` | flown root bending / torsion / shear, margins against the E11 sizing, rainflow fatigue | `--map F` `--parts F` `--wind V` `--winddir D` `--turb T` `--gust V` `--seed K` `--csv F` `--json` |
 | `node scripts/bundle.js` | build `dist/sky3-evtol-sim.html` | `--out FILE` `--strip` |
 | `node scripts/ui-smoke.js` | browser smoke test (needs Playwright + Chromium) | `--bundle`; set `SMOKE_OUT=DIR` for screenshots |
 | `node scripts/serve.js [port]` | static dev server | `PORT` environment variable |
@@ -193,11 +214,14 @@ Notes:
 | Path | Contents |
 |---|---|
 | `src/core/` | math, atmosphere, wind (Dryden), filters, RNG, integrator |
-| `src/physics/` | aero strips (with dynamic stall and downwash lag), rotor BEMT tables, motor/ESC, battery (limits, thermal), coupled bus solve, ground contact, 6-DOF assembly with moving assemblies |
+| `src/physics/` | aero strips (with dynamic stall and downwash lag), rotor BEMT tables, motor/ESC, battery (limits, thermal), coupled bus solve, ground contact, 6-DOF assembly with moving assemblies, propulsion / battery thermal network (`thermal.js`) |
 | `src/control/` | control allocator, attitude, multicopter and fixed-wing loops, transition state machine |
-| `src/vehicle/` | the 7 presets, builder, mass properties, parameter schema |
-| `src/sim/` | simulator (sensor, wind-estimate and navigation error models, result status), missions, rotor and servo faults |
-| `src/analysis/` | trim, performance and budgets, trade study, requirements checks, campaign, control-authority screen, lifting line, parameter registry and uncertainty study |
+| `src/vehicle/` | the 7 presets, builder, mass properties, parameter schema, CAD parts pipeline (`parts.js`) |
+| `src/sim/` | simulator (sensor, wind-estimate and navigation error models, result status, external control), missions, mission maps, rotor and servo faults |
+| `src/sensors/` | raw sensor suite: IMU, barometer, magnetometer (WMM), GNSS, airspeed, rangefinder; noise processes and geodesy |
+| `src/px4/` | MAVLink v2 codec, PX4 airframe generator, lockstep SITL bridge, MAVLink client (mission / fence upload) |
+| `src/analysis/` | trim, performance and budgets, trade study, requirements checks, campaign, control-authority screen, lifting line, parameter registry and uncertainty study, structures, flown loads (`flownLoads.js`) |
+| `maps/`, `examples/parts/` | example mission map (Stanford, terrain, obstacles, geofence) and an example CAD parts file |
 | `src/ui/`, `index.html` | browser app |
 | `scripts/`, `tests/` | CLI tools, unit and integration tests |
 | `docs/` | specification, physics audit and response, research notes, validation, verification, uncertainty, campaign and trade-study reports |
@@ -277,6 +301,7 @@ The four-seed robustness matrix (seeds 0 / 5 / 9 / 13, 420 runs) gives 248/420 s
 - [docs/campaign-updated/](docs/campaign-updated/README.md): campaign-3 on the audited physics: what changed from campaign-2 and why, run record, results (`results.jsonl`, `summary.md`, `tables.md`, `figures/`), every campaign-2 decision row against campaign-3 with its cause ([`CHANGES.md`](docs/campaign-updated/CHANGES.md)) and the re-run probe (`probe.md`)
 - [docs/campaign/](docs/campaign/README.md): campaign method and pre-registered decision rules (still in force for campaign-3), the pre-audit campaign-2 results (`summary.md`, `tables.md`, `figures/`) and the unscored tailsitter tuning probe (`probe.md`)
 - [docs/TRADE_STUDY.md](docs/TRADE_STUDY.md): method, results and decision guide
+- [docs/AUTONOMY_SIM.md](docs/AUTONOMY_SIM.md): using the plant as an autonomy simulator: sensor suite, PX4 SITL, mission maps, in-process external control, CAD parts and the CG calculator, thermal, flown loads
 - [docs/SPEC.md](docs/SPEC.md): conventions and module interfaces
 - [docs/PHYSICS.md](docs/PHYSICS.md): physics models, analyses on the plant, result status and scoring, fidelity limits
 - [docs/CONTROL.md](docs/CONTROL.md): flight controller, wind estimate, land detector, airplane-mode surface policy and transition logic

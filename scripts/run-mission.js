@@ -1,5 +1,7 @@
 // Headless mission runner:  node scripts/run-mission.js [presetId|all] [missionType] [--wind 6.5] [--winddir 90] [--temp 15]
 //   [--cruise 18] [--sensors realistic|ideal] [--gust 3.5] [--csv out.csv] [--trace]
+//   [--parts parts.json]  CAD / drone-com parts file (src/vehicle/parts.js; see scripts/parts.js)
+//   [--map maps/x.json]   mission map: home, terrain, obstacles, geofence, wind and the mission (missionType 'custom')
 // --winddir = direction the wind comes FROM (deg, 0 = north = head wind on the default northbound mission track);
 // --gust = discrete 1-cos gust amplitude (m/s, 3 s at t = 25 s, from --winddir; default 3.5 for hover-gust in wind).
 // For the full robustness matrix use scripts/validate.js.
@@ -7,12 +9,17 @@ import fs from 'node:fs';
 import { PRESETS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
 import { runMission } from '../src/sim/simulator.js';
+import { loadPartsFile } from '../src/vehicle/parts.js';
 
 const args = process.argv.slice(2);
 const flag = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : def; };
 const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--') && !['--trace'].includes(args[i - 1])));
+const partsFile = flag('parts', null);
+const mapFile = flag('map', null);
+const parts = partsFile ? loadPartsFile(partsFile) : null;
+const missionMap = mapFile ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null;
 const id = positional[0] || 'tilt-2p2';
-const missionType = positional[1] || 'transition-test';
+const missionType = missionMap ? 'custom (map)' : positional[1] || 'transition-test';
 const wind = Number(flag('wind', 0));
 const temp = Number(flag('temp', 15));
 const cruise = flag('cruise', null);
@@ -24,12 +31,15 @@ const gustAmp = flag('gust', null);
 
 const ids = id === 'all' ? PRESETS.map((p) => p.id) : [id];
 for (const pid of ids) {
-  const params = getPreset(pid);
+  const params = parts ? { ...getPreset(pid), parts } : getPreset(pid);
   const model = buildVehicle(params);
   const t0 = Date.now();
   const amp = gustAmp != null ? Number(gustAmp) : wind > 0 && missionType === 'hover-gust' ? 3.5 : 0;
   const env = { tempC: temp, wind: { meanSpeed: wind, meanDirDeg: windDir, turbulence: wind > 0 ? 'auto' : 'none', gusts: amp > 0 ? [{ tStart: 25, duration: 3, amplitude: amp, dirDeg: windDir }] : [] } };
-  const { summary, log } = runMission(model, { env, missionType, sensors: typeof sensors === 'string' ? sensors : undefined, missionOpts: { cruiseSpeed: cruise ? Number(cruise) : model.control?.cruiseSpeed, cruiseTime: Number(flag('cruiseTime', 30)) }, maxTime: Number(flag('maxTime', 300)) });
+  const opts = missionMap
+    ? { missionMap, ...(wind > 0 || flag('temp', null) ? { env } : {}), ...(flag('maxTime', null) ? { maxTime: Number(flag('maxTime')) } : {}) }
+    : { env, missionType, missionOpts: { cruiseSpeed: cruise ? Number(cruise) : model.control?.cruiseSpeed, cruiseTime: Number(flag('cruiseTime', 30)) }, maxTime: Number(flag('maxTime', 300)) };
+  const { summary, log } = runMission(model, { ...opts, sensors: typeof sensors === 'string' ? sensors : undefined });
   const wall = (Date.now() - t0) / 1000;
   console.log(`\n=== ${pid} (${model.name}) mass ${model.mass.toFixed(2)} kg — ${missionType} — sim ${summary.simTime.toFixed(1)} s in ${wall.toFixed(1)} s wall`);
   console.log(`finished=${summary.finished} crashed=${summary.crashed} ${summary.crashReason || ''} total ${summary.totalWh.toFixed(2)} Wh, touchdown vz ${summary.touchdownVz?.toFixed(2)} m/s, nz ${summary.minNz.toFixed(2)}..${summary.maxNz.toFixed(2)} (airborne ${summary.minNzAir.toFixed(2)}..${summary.maxNzAir.toFixed(2)}), sensors ${summary.sensors}`);

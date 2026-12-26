@@ -1333,3 +1333,16 @@ export function rubricWeightSensitivity(scored, refId = 'ref') {
   }
   return { perturbations: perts.map(({ key, f }) => ({ key, f })), byDesign: res };
 }
+
+/**
+ * Structural layout of a model for time-history (flown) loads, src/analysis/flownLoads.js: the member pieces with their
+ * lumped mass points (tube mass at the as-built wall) and rotors, the wing geometry, wing / fuselage items and the
+ * materials. Same assignment rules as analyzeStructures. Datum frame (body + model.cgDatum).
+ */
+export function structuralLayout(model, opts = {}) {
+  const mat = materials(opts.perturb || {});
+  const wg = wingGeom(model.params);
+  const ex = extractPieces(model, wg);
+  for (const pc of ex.pieces) pc.points = pieceMassPoints(pc, pc.wallBuilt, mat);
+  return { ...ex, wg, mat };
+}

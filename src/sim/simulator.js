@@ -58,6 +58,15 @@ import { buildVehicle } from '../vehicle/builder.js';
 import { FlightController } from '../control/controller.js';
 import { buildMission, MissionSequencer, PLAN_MISSION_TYPES, estimateMissionTime } from './mission.js';
 import { normalizeFaults, faultedRotor, rotorRoles, servoRoles, faultedServo, floatServoTarget } from './faults.js';
+import { pitotReading } from '../sensors/airdata.js';
+import { SensorSuite } from '../sensors/suite.js';
+import { ThermalModel } from '../physics/thermal.js';
+import { loadMissionMap, mapCheck, newMapStats } from './missionMap.js';
+
+// flown-loads monitor factory, registered by src/analysis/flownLoads.js on import (keeps structures.js out of the UI bundle)
+let LOADS_FACTORY = null;
+/** Register the factory behind opts.loads (src/analysis/flownLoads.js does this when imported). */
+export function registerLoadsMonitor(factory) { LOADS_FACTORY = factory; }
 
 export const DEFAULT_ENV = {
   tempC: 15, elevation: 0,
@@ -165,16 +174,8 @@ export function resolveSensorConfig(opt) {
   return cfg;
 }
 
-/**
- * Pitot-static probe along body x: airspeed reading (before scale error and noise) for the body-frame air velocity
- * `ab` of magnitude V. c(θ) = cosθ(1 + cosθ − cos²θ) = 1 − (1 − cosθ)²(1 + cosθ) ≈ 1 − θ⁴/2: flat to ≈ ±15°
- * (−0.23 % at 15°, −0.7 % at 20°), 0.97 at 30°, 0.85 at 45°, 0.63 at 60°, 0 at 90° and in reverse flow.
- */
-export function pitotReading(ab, V) {
-  if (!(V > 1e-6)) return 0;
-  const c = ab[0] / V;
-  return c > 0 ? V * c * (1 + c - c * c) : 0;
-}
+// Pitot-static probe reading: shared with the raw airspeed-sensor model (src/sensors/airdata.js).
+export { pitotReading };
 
 export class SensorModel {
   constructor(model, cfg, hz, seed = 1) {
@@ -704,7 +705,12 @@ export class Simulator {
       if (this.opts.ctrlHz != null && Math.abs(n * this.opts.dt * hz - 1) > 1e-6) throw new Error(`Simulator: ctrlHz ${hz} is not an integer decimation of dt ${this.opts.dt}`);
       this.opts.ctrlEvery = n;
     } else this.opts.ctrlEvery = Math.max(1, Math.round(this.opts.ctrlEvery));
-    this.env0 = { ...DEFAULT_ENV, ...(opts.env || {}), wind: { ...DEFAULT_ENV.wind, ...((opts.env || {}).wind || {}) } };
+    // mission map (src/sim/missionMap.js): home, terrain, obstacles, geofence, environment and — unless a mission type is
+    // given — the mission itself ('custom' items from the map)
+    this.map = opts.missionMap ? loadMissionMap(opts.missionMap) : null;
+    const mapEnv = this.map ? this.map.simEnv() : {};
+    if (this.map && opts.missionType == null) { this.opts.missionType = 'custom'; this.opts.missionOpts = { ...(opts.missionOpts || {}), items: this.map.toSimMission() }; }
+    this.env0 = { ...DEFAULT_ENV, ...mapEnv, ...(opts.env || {}), wind: { ...DEFAULT_ENV.wind, ...(mapEnv.wind || {}), ...((opts.env || {}).wind || {}) } };
     // model mismatch: the plant flies a perturbed copy, the controller keeps the nominal model (and its own
     // physics instance for the surface-effectiveness finite differences)
     this.plantPerturbation = opts.plant || null;
@@ -726,6 +732,9 @@ export class Simulator {
     this.ctrlHz = 1 / (this.opts.dt * this.opts.ctrlEvery);
     this.ctrl = new FlightController(model, this.ctrlPhysics, { rateHz: this.ctrlHz });
     this._ctrlFresh = true;   // reset() rebuilds the controller unless it was just constructed (F29 reset reproducibility)
+    // external control (see EXTERNAL CONTROL below) and the raw sensor suite (src/sensors/suite.js): both opt-in
+    if (opts.control != null && opts.control !== 'internal' && opts.control !== 'external') throw new Error(`Simulator: control must be 'internal' or 'external' (got ${opts.control})`);
+    this.external = opts.control === 'external';
     this.reset();
   }
 
@@ -757,7 +766,9 @@ export class Simulator {
   setMission(type, missionOpts = {}) {
     this.opts.missionType = type;
     this.opts.missionOpts = missionOpts;
-    this.mission = new MissionSequencer(type === 'manual' ? [] : buildMission(type, missionOpts));
+    // 'custom': missionOpts.items is the item list itself (mission.js item types), e.g. from a mission map
+    const items = type === 'manual' ? [] : type === 'custom' ? (missionOpts.items || []).map((it) => ({ ...it })) : buildMission(type, missionOpts);
+    this.mission = new MissionSequencer(items);
     this.missionStarted = false;
   }
 
@@ -808,6 +819,40 @@ export class Simulator {
     this._mon = this._newMonitor();
     this.sensors = new SensorModel(this.model, this.sensorCfg, this.ctrlHz, this.opts.seed);
     this.cmd = this.ctrl.lastCmd;
+    this.suite = null;
+    this.lastSuite = null;
+    if (this.opts.sensorSuite) {
+      const so = this.opts.sensorSuite === true ? {} : typeof this.opts.sensorSuite === 'string' ? { profile: this.opts.sensorSuite } : this.opts.sensorSuite;
+      const mo = this.map ? { home: this.map.geo.home, terrain: this.map.groundZ, gnssOutages: this.map.gnssOutages } : {};
+      this.suite = new SensorSuite(this.model, { seed: this.opts.seed, ...mo, ...so });
+    }
+    // thermal network (src/physics/thermal.js): opts.thermal = true | { …THERMAL_DEFAULTS overrides }
+    this.thermal = this.opts.thermal ? new ThermalModel(this.model, this.opts.thermal === true ? {} : this.opts.thermal) : null;
+    this.lastThermal = null;
+    // flown structural loads (src/analysis/flownLoads.js): opts.loads = true | { structures, m, keepHistory, gateFrac } |
+    // a monitor instance ({ step, summary, reset }). The config forms need src/analysis/flownLoads.js imported (it
+    // registers itself; kept out of the browser bundle). Built once per simulator (≈ 1 s) and reused across resets.
+    if (this.opts.loads) {
+      if (!this._loadsMon) {
+        const lo = this.opts.loads;
+        if (typeof lo === 'object' && typeof lo.step === 'function' && typeof lo.summary === 'function') this._loadsMon = lo;
+        else if (LOADS_FACTORY) this._loadsMon = LOADS_FACTORY(this.model, lo === true ? {} : lo);
+        else throw new Error("Simulator: opts.loads needs src/analysis/flownLoads.js — import it first (it registers the loads monitor)");
+      }
+      if (typeof this._loadsMon.reset === 'function') this._loadsMon.reset();
+      this.loads = this._loadsMon;
+    } else this.loads = null;
+    this.mapStats = this.map ? newMapStats() : null;
+    if (this.map) {
+      const span = this.model.derived && this.model.derived.span;
+      let rr = 0;
+      for (const r of this.model.rotors) rr = Math.max(rr, Math.hypot(r.hub[0], r.hub[1]) + (r.R || 0));
+      this._mapVehRadius = Math.max(span ? span / 2 : 0, rr);
+      this._mapCgHeight = Math.max(0, -this.physics.restingZ(this.state.q));
+    }
+    this._pendingEv = null;
+    this._extModeDecl = null; this._extModeNow = null; this._extFlown = false;
+    if (this.external) { this._extCmd = null; this.setExternalCommand(this._initialExternalCmd()); this.cmd = this._extCmd; }
     this.envNow = { rho: this.atmo.rho, tempC: this.env0.tempC, windNED: [0, 0, 0], battery: this.battery, g: G0 };
     this.stepCount = 0;
     this.log = [];
@@ -1045,8 +1090,8 @@ export class Simulator {
     if (f.kind === 'fail' && !this._failedRotors.includes(i)) this._failedRotors.push(i);
     const role = this.rotorRoles[i];
     f.fired = true; f.tFail = t;
-    f.phaseAtFail = this.curPhase ? this.curPhase.name : PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode;
-    f.modeAtFail = this.ctrl.mode; f.altAtFail = -this.state.pos[2]; f.airspeedAtFail = this.lastEval ? this.lastEval.airspeed : null;
+    f.phaseAtFail = this.curPhase ? this.curPhase.name : PHASE_OF_MODE[this.flightMode] || this.flightMode;
+    f.modeAtFail = this.flightMode; f.altAtFail = -this.state.pos[2]; f.airspeedAtFail = this.lastEval ? this.lastEval.airspeed : null;
     this.events.push({ t, type: 'fault', rotor: i, name: role.name, role: role.role, side: role.side, kind: f.kind, thrustFrac: f.thrustFrac, phase: f.phaseAtFail });
   }
 
@@ -1059,8 +1104,8 @@ export class Simulator {
     // jam position (E6 offset jam: onset + offset clamped to the travel; plain jam: the onset position)
     if (f.kind === 'servo-jam') f.jamPos = this.plantModel.servos[j].jamPos ?? pos;
     f.cmdAtFail = this.cmd && this.cmd.servoCmd ? this.cmd.servoCmd[j] : null;
-    f.phaseAtFail = this.curPhase ? this.curPhase.name : PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode;
-    f.modeAtFail = this.ctrl.mode; f.altAtFail = -this.state.pos[2]; f.airspeedAtFail = this.lastEval ? this.lastEval.airspeed : null;
+    f.phaseAtFail = this.curPhase ? this.curPhase.name : PHASE_OF_MODE[this.flightMode] || this.flightMode;
+    f.modeAtFail = this.flightMode; f.altAtFail = -this.state.pos[2]; f.airspeedAtFail = this.lastEval ? this.lastEval.airspeed : null;
     this._servoFaults.push(f);
     this.events.push({ t, type: 'fault', servo: j, name: role.name, role: role.role, side: role.side, kind: f.kind, rateFrac: f.rateFrac ?? null, posDeg: pos / DEG, ...(f.kind === 'servo-jam' ? { jamDeg: f.jamPos / DEG } : {}), phase: f.phaseAtFail });
   }
@@ -1106,11 +1151,23 @@ export class Simulator {
 
   // ------------------------------------------------------------------------------------------ stepping
   stepOnce() {
-    if (this.crashed) return;
+    if (!this._stepPre()) return;
+    if (this.stepCount % this.opts.ctrlEvery === 0) {
+      const ev = this._controlSense();
+      if (!ev) return;
+      this._controlDecide(ev);
+      this._controlPost(ev);
+    }
+    this._physicsStep();
+  }
+
+  /** Every physics step, before anything else: state integrity, fault triggers, environment. false = stop the step. */
+  _stepPre() {
+    if (this.crashed) return false;
     // integrity of the state the step starts from (a state set or modified from outside; the initial pack temperature may be
     // NaN = "ambient", model.js initialState)
     const bad0 = this._stateIntegrity(this.state, this.stepCount === 0);
-    if (bad0) { this._numericalFailure(bad0, 'state at step start'); return; }
+    if (bad0) { this._numericalFailure(bad0, 'state at step start'); return false; }
     if (this.faults.length) this._faultTick();
     const dt = this.opts.dt;
     const s = this.state;
@@ -1119,31 +1176,161 @@ export class Simulator {
     // its filters are exact in normalised time, so a time-varying speed never changes the turbulence variance.
     this.envNow.windNED = this.wind.sample(s.t, s.pos, undefined, dt, s.vel);
     this.envNow.rho = atmosphereFromSurfaceTemp(this.env0.tempC, this.env0.elevation, Math.max(0, -s.pos[2])).rho;
+    return true;
+  }
 
-    if (this.stepCount % this.opts.ctrlEvery === 0) {
-      const ev = this.physics.evaluate(s, this._plantCmd(this.cmd), this.envNow);
-      // a non-finite force / bus value from a finite state: stop before the controller sees it (lastEval keeps the last
-      // finite evaluation)
-      const badEv = this._evalIntegrity(ev);
-      if (badEv) { this._numericalFailure(badEv, 'control-rate evaluation'); return; }
-      this.lastEval = ev;
-      this._monitorTick(ev);
-      const sensors = this.sensors.measure(s, ev, this.envNow);
-      this.lastSensors = sensors;
-      this._missionTick(s.t);
-      this.cmd = this.ctrl.update(dt * this.opts.ctrlEvery, sensors);
-      if (this.ctrl.events.length) { this.events.push(...this.ctrl.events); this.ctrl.events.length = 0; }
-      if (this._servoFaults.length) this._servoFaultTick(ev);
-      this._trackPhase(ev);
-      this._trackFlight(ev);
-      if (this.stepCount % Math.round(1 / (this.opts.logHz * dt)) === 0) this.log.push(this._frame(ev));
-      this._checkCrash(ev);
+  /** Control tick, sensing half: plant evaluation, run monitor, navigation sensors and the raw sensor suite. */
+  _controlSense() {
+    const s = this.state;
+    const ev = this.physics.evaluate(s, this._plantCmd(this.cmd), this.envNow);
+    // a non-finite force / bus value from a finite state: stop before the controller sees it (lastEval keeps the last
+    // finite evaluation)
+    const badEv = this._evalIntegrity(ev);
+    if (badEv) { this._numericalFailure(badEv, 'control-rate evaluation'); return null; }
+    this.lastEval = ev;
+    this._monitorTick(ev);
+    const sensors = this.sensors.measure(s, ev, this.envNow);
+    this.lastSensors = sensors;
+    if (this.suite) this.lastSuite = this.suite.sample(s.t, SensorSuite.truthFrom(s, ev, this.envNow));
+    return ev;
+  }
+
+  /** Control tick, decision: the built-in mission + flight controller, or the external controller's command. */
+  _controlDecide(ev) {
+    const dtc = this.opts.dt * this.opts.ctrlEvery;
+    if (this.external) {
+      const fn = this.opts.externalController;
+      if (typeof fn === 'function') {
+        const r = fn(this.lastSuite, this, dtc);
+        if (r) this.setExternalCommand(r.cmd || r, r.mode ? { mode: r.mode } : undefined);
+      }
+      this.cmd = this._extCmd;
+      this._extModeNow = this._externalMode(ev);
+      return;
     }
-    const next = this.physics.step(s, this._plantCmd(this.cmd), this.envNow, dt);
+    this._missionTick(this.state.t);
+    this.cmd = this.ctrl.update(dtc, this.lastSensors);
+    if (this.ctrl.events.length) { this.events.push(...this.ctrl.events); this.ctrl.events.length = 0; }
+  }
+
+  /** Control tick, bookkeeping after the command is set: servo faults, phases, flight metrics, log frame, crash check. */
+  _controlPost(ev) {
+    if (this.thermal) this._thermalTick(ev);
+    if (this.loads) this.loads.step(ev, this.state);
+    if (this._servoFaults.length) this._servoFaultTick(ev);
+    this._trackPhase(ev);
+    this._trackFlight(ev);
+    if (this.stepCount % Math.round(1 / (this.opts.logHz * this.opts.dt)) === 0) this.log.push(this._frame(ev));
+    this._checkCrash(ev);
+    if (this.map && !this.crashed) {
+      const was = this.mapStats.fenceBreaches;
+      const crash = mapCheck(this.map, this.state, !!(ev.gear && ev.gear.touching), this.mapStats, this._mapVehRadius, this._mapCgHeight);
+      if (this.mapStats.fenceBreaches > was) this.events.push({ t: this.state.t, type: 'geofence-breach', pos: [...this.state.pos] });
+      if (crash) { this.crashed = true; this.crashReason = crash; this.events.push({ t: this.state.t, type: 'crash', reason: crash }); }
+    }
+  }
+
+  /** Thermal network at the control rate; with couplePack the core temperature becomes the plant's pack temperature. */
+  _thermalTick(ev) {
+    const s = this.state;
+    const dtc = this.opts.dt * this.opts.ctrlEvery;
+    const atm = atmosphereFromSurfaceTemp(this.env0.tempC, this.env0.elevation, Math.max(0, -s.pos[2]));
+    const snap = this.thermal.step(dtc, ev, atm.T - 273.15, atm.rho, { t: s.t, battTempC: s.battTempC });
+    if (this.thermal.cfg.couplePack && Number.isFinite(snap.battCore)) s.battTempC = snap.battCore;
+    if (this.thermal.events.length) { this.events.push(...this.thermal.events); this.thermal.events.length = 0; }
+    this.lastThermal = snap;
+  }
+
+  _physicsStep() {
+    const s = this.state;
+    const next = this.physics.step(s, this._plantCmd(this.cmd), this.envNow, this.opts.dt);
     // integrity + physics-step extrema / limit exposure; a non-finite or invariant-breaking result is not committed (the run
     // stops at the last finite state, status 'numerical-failure')
-    if (this._postStep(s, next, dt)) this.state = next;
+    if (this._postStep(s, next, this.opts.dt)) this.state = next;
     this.stepCount++;
+  }
+
+  // ------------------------------------------------------------------------------------------ external control
+  // EXTERNAL CONTROL (opts.control === 'external'): the built-in mission sequencer and flight controller are bypassed and
+  // the actuator command comes from outside — autonomy code in the same process (opts.externalController(sensors, sim,
+  // dt) → { rotorOmegaCmd, servoCmd } | { cmd, mode }, called every control tick with the raw sensor packet) or an
+  // autopilot over a link (the PX4 SITL bridge, src/px4/bridge.js, which uses beginControlTick / endControlTick so the
+  // command computed from the sensors at t_k is applied from t_k on, as in a lockstep Gazebo / jMAVSim co-simulation).
+  // Plant, faults, environment, run monitor, phase tracking, log and crash detection all run as usual; the flight mode
+  // they use comes from the external side (setExternalCommand(cmd, { mode })) or, without one, from the flight state
+  // (_externalMode). With opts.sensorSuite the raw sensors (src/sensors/suite.js) are sampled every control tick.
+
+  /** External control starts with rotors stopped and every servo at its initial position. */
+  _initialExternalCmd() {
+    return { rotorOmegaCmd: new Float64Array(this.model.rotors.length), servoCmd: Float64Array.from(this.state.servo || this.model.servos.map((x) => x.init || 0)) };
+  }
+
+  /** Flight mode used by the bookkeeping: the controller's, or the external side's / the inferred one. */
+  get flightMode() { return this.external ? this._extModeNow || 'ground' : this.ctrl.mode; }
+
+  /** Set the actuator command used from the next control tick on (external control). */
+  setExternalCommand(cmd, { mode } = {}) {
+    const nR = this.model.rotors.length, nS = this.model.servos.length;
+    const w = new Float64Array(nR), sv = new Float64Array(nS);
+    if (cmd && cmd.rotorOmegaCmd) for (let i = 0; i < nR; i++) w[i] = Math.max(0, Number(cmd.rotorOmegaCmd[i]) || 0);
+    if (cmd && cmd.servoCmd) for (let j = 0; j < nS; j++) sv[j] = Number(cmd.servoCmd[j]) || 0;
+    else if (this._extCmd) sv.set(this._extCmd.servoCmd);
+    this._extCmd = { ...(this._extCmd || {}), rotorOmegaCmd: w, servoCmd: sv };
+    if (mode !== undefined) this._extModeDecl = mode;
+  }
+
+  /** Declare the external autopilot's flight mode (one of PHASE_OF_MODE's keys), or null to infer it. */
+  setExternalMode(mode) { this._extModeDecl = mode || null; }
+
+  /**
+   * Flight mode under external control. Declared by the external side, else inferred: on the gear → 'ground' (rotors
+   * idle, before the first flight), 'landed' (idle after a flight), 'takeoff' (spinning before the first lift-off),
+   * 'land' (in contact after a flight); in the air → 'hover' / 'front' / 'fw' by airspeed against the model's
+   * transition speeds. Inferred contact modes never count a gentle touchdown as a crash (only impacts > 4.5 m/s and
+   * inversion near the ground do).
+   */
+  _externalMode(ev) {
+    if (this._extModeDecl) return this._extModeDecl;
+    const s = this.state, touching = !!(ev.gear && ev.gear.touching);
+    const OmRef = this.sensors.OmRef;
+    let spin = false;
+    for (let i = 0; i < s.rotorW.length; i++) if (s.rotorW[i] > 0.2 * OmRef[i]) spin = true;
+    const flown = this._airborne || this._extFlown;
+    if (-s.pos[2] > 1) this._extFlown = true;
+    if (touching) return flown ? (spin ? 'land' : 'landed') : spin ? 'takeoff' : 'ground';
+    const tr = this.model.transition || {}, V = ev.airspeed;
+    const vT = tr.vTrans || 15, vB = tr.vBlend || 0.75 * vT;
+    return V >= vT ? 'fw' : V >= vB ? 'front' : 'hover';
+  }
+
+  /**
+   * Asynchronous external control, sensing half: run the control tick up to the sensors and return the raw sensor packet
+   * (null if the run stopped). Must be followed by endControlTick(cmd). Call only on a control-tick boundary (the state
+   * after construction, reset() or endControlTick()).
+   */
+  beginControlTick() {
+    if (!this.external) throw new Error('Simulator.beginControlTick: needs opts.control = "external"');
+    if (this.stepCount % this.opts.ctrlEvery !== 0) throw new Error('Simulator.beginControlTick: not on a control-tick boundary');
+    if (this._pendingEv) throw new Error('Simulator.beginControlTick: previous tick not ended');
+    if (!this._stepPre()) return null;
+    const ev = this._controlSense();
+    if (!ev) return null;
+    this._pendingEv = ev;
+    return this.lastSuite || { t: this.state.t };
+  }
+
+  /** Asynchronous external control, second half: apply cmd (if given) and integrate to the next control tick. */
+  endControlTick(cmd, opts) {
+    const ev = this._pendingEv;
+    if (!ev) throw new Error('Simulator.endControlTick: no tick begun');
+    this._pendingEv = null;
+    if (cmd) this.setExternalCommand(cmd, opts);
+    this.cmd = this._extCmd;
+    this._extModeNow = this._externalMode(ev);
+    this._controlPost(ev);
+    this._physicsStep();
+    for (let k = 1; k < this.opts.ctrlEvery && !this.crashed; k++) this.stepOnce();
+    return !this.crashed;
   }
 
   /** Advance simulated time by dtSim (seconds). */
@@ -1345,7 +1532,7 @@ export class Simulator {
 
   /** Control-rate part of the monitor: commit the physics-step load factor, motor current peaks, rotor validity exposure. */
   _monitorTick(ev) {
-    const m = this._mon, mode = this.ctrl.mode;
+    const m = this._mon, mode = this.flightMode;
     const air = !(ev.gear && ev.gear.touching) && mode !== 'ground' && mode !== 'landed';
     const p = m.pend;
     if (air && m.airPrev && p.lg > 0) {
@@ -1441,7 +1628,7 @@ export class Simulator {
     if (avgAny) rv.vrsAvgTAny += dtc;
     for (const [k, bit] of VALIDITY_FLAGS) if (anyBits & bit) rv.tAny[k] += dtc;
     if (tipAny) rv.tAny.tipMach += dtc;
-    if (domainWs > 0) { const ph = PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode; rv.byPhase[ph] = (rv.byPhase[ph] || 0) + domainWs; }
+    if (domainWs > 0) { const ph = PHASE_OF_MODE[this.flightMode] || this.flightMode; rv.byPhase[ph] = (rv.byPhase[ph] || 0) + domainWs; }
   }
 
   _checkCrash(ev) {
@@ -1450,7 +1637,7 @@ export class Simulator {
     if (bad) { this.crashed = true; this.crashReason = 'numerical divergence (NaN)'; }
     const touching = !!(ev.gear && ev.gear.touching);
     const vmag = vNorm(s.vel);
-    const mode = this.ctrl.mode;
+    const mode = this.flightMode;
     const alt = -s.pos[2];
     if (mode === 'ground' || mode === 'landed') this._airborne = false;
     else if (alt > 1.0) this._airborne = true;
@@ -1486,7 +1673,7 @@ export class Simulator {
     this._wasTouching = touching;
     // structural check: hard upside-down near ground
     const up = qRotate(s.q, [0, 0, -1]);
-    if (!this.model.vtolType.startsWith('tail') && -s.pos[2] < 2 && up[2] > 0.3 && this.ctrl.mode !== 'ground') {
+    if (!this.model.vtolType.startsWith('tail') && -s.pos[2] < 2 && up[2] > 0.3 && this.flightMode !== 'ground') {
       this.crashed = true; this.crashReason = 'inverted near ground';
     }
     if (this.crashed) this.events.push({ t: s.t, type: 'crash', reason: this.crashReason });
@@ -1494,7 +1681,7 @@ export class Simulator {
 
   _trackPhase(ev) {
     const s = this.state;
-    const name = PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode;
+    const name = PHASE_OF_MODE[this.flightMode] || this.flightMode;
     const P = ev.Pbus;
     if (!this.curPhase || this.curPhase.name !== name) {
       if (this.curPhase) this.phases.push(this._phaseRecord(this.curPhase));
@@ -1578,7 +1765,7 @@ export class Simulator {
    * the attitude deviation from the mode's nominal attitude while airborne (no gear contact) — see _attitudeDev.
    */
   _trackFlight(ev) {
-    const s = this.state, mode = this.ctrl.mode;
+    const s = this.state, mode = this.flightMode;
     if (mode === 'hover' || mode === 'front' || mode === 'fw' || mode === 'back') this.minAltAGL = Math.min(this.minAltAGL, -s.pos[2]);
     if (ev.gear && ev.gear.touching) return;
     if (!(mode === 'takeoff' || mode === 'hover' || mode === 'front' || mode === 'fw' || mode === 'back' || mode === 'land')) return;
@@ -1753,7 +1940,7 @@ export class Simulator {
     const e = qToEuler(s.q);
     const st = this.ctrl.status;
     return {
-      t: s.t, mode: this.ctrl.mode, phase: PHASE_OF_MODE[this.ctrl.mode] || this.ctrl.mode, sub: this.ctrl.sub,
+      t: s.t, mode: this.flightMode, phase: PHASE_OF_MODE[this.flightMode] || this.flightMode, sub: this.ctrl.sub,
       pos: [...s.pos], vel: [...s.vel], q: [...s.q], euler: e.map((x) => x / DEG), omega: s.omega.map((x) => x / DEG),
       airspeed: ev.airspeed, groundspeed: Math.hypot(s.vel[0], s.vel[1]), alt: -s.pos[2], vz: -s.vel[2],
       alpha: ev.alpha / DEG, alphaWing: (ev.alphaWing ?? ev.alpha) / DEG, beta: ev.beta / DEG, nz: ev.nz,
@@ -1769,6 +1956,7 @@ export class Simulator {
       battProtection: ev.battProtection ?? 'ok', socEc: ev.socEc ?? ev.soc,
       wingLift: ev.wingLift, rotorLift: ev.rotorLift, wind: [...this.envNow.windNED], saturation: st.satFrac || 0,
       transition: st.chi ?? 0, rho: this.envNow.rho,
+      ...(this.lastThermal ? { thermal: { winding: this.lastThermal.winding, stator: this.lastThermal.stator, esc: this.lastThermal.esc, battCore: this.lastThermal.battCore, battSurf: this.lastThermal.battSurf, bay: this.lastThermal.bay } } : {}),
     };
   }
 
@@ -2026,6 +2214,13 @@ export class Simulator {
       }),
       events: this.events,
     };
+    if (this.mapStats) {
+      const { _outside, ...m } = this.mapStats;
+      out.map = { name: this.map.name, home: this.map.geo.home, ...m };
+    }
+    if (this.external) out.control = 'external';
+    if (this.thermal) { const th = this.thermal.summary(); if (th) { delete th.events; out.thermal = th; } }
+    if (this.loads) out.loads = this.loads.summary();
     // simulator-level status ('ok' where evaluateRun would say 'pass': the mission criteria are not applied here)
     const rs = resultStatus(resultChecks(out));
     out.resultStatus = { status: rs.status === 'pass' ? 'ok' : rs.status, reasons: rs.reasons, missionCriteria: 'not applied (scripts/validate.js evaluateRun)' };
@@ -2039,7 +2234,7 @@ export function runMission(model, opts = {}) {
   sim.start();
   // default maxTime: 400 s, or for the plan mission types (delivery, inspection, …) 1.5 × the plan's time estimate + 300 s
   const type = sim.opts.missionType;
-  const maxTime = opts.maxTime ?? (PLAN_MISSION_TYPES.includes(type) ? Math.max(400, 1.5 * estimateMissionTime(sim.mission.items, sim.opts.missionOpts) + 300) : 400);
+  const maxTime = opts.maxTime ?? (PLAN_MISSION_TYPES.includes(type) || type === 'custom' ? Math.max(400, 1.5 * estimateMissionTime(sim.mission.items, sim.opts.missionOpts) + 300) : 400);
   const chunk = 0.5;
   while (!sim.finished && !sim.crashed && sim.state.t < maxTime) sim.step(chunk);
   return { sim, log: sim.log, summary: sim.summary() };

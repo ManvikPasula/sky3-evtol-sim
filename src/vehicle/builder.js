@@ -98,7 +98,8 @@
 
 import { DEG, G0, clamp, vAdd, vSub, vScale, vCross, vDot, vNorm, vNormalize, rodrigues, rotateAboutPivot, m3Inverse, interp1, solveLinear } from '../core/math.js';
 import { lowSpeedCLalpha, cd90FromAR, flapTau, stallAngleForCLmax, bodyPose } from '../physics/aero.js';
-import { computeMassProperties, poseMassProperties } from './massprops.js';
+import { applyParts } from './parts.js';
+import { computeMassProperties, poseMassProperties, componentInertia } from './massprops.js';
 
 // ------------------------------------------------------------------------------------------ constants
 const RHO0 = 1.225;
@@ -1019,8 +1020,14 @@ export function buildVehicle(params) {
     const mEach = gearMass / mainPts.length;
     mainPts.forEach((q, k) => add({ name: `gear ${k}`, group: 'gear', mass: mEach, pos: [q[0], q[1], 0.5 * (q[2] + num(p.booms?.z, fusZ))], shape: 'point' }));
   }
-  // battery auto-position to a CG target (optional)
-  if (bt.autoPosition && Number.isFinite(M.cgTargetMAC)) {
+  // CAD parts (params.parts, src/vehicle/parts.js): measured / CAD-exported components replace the generated ones of the
+  // listed groups and are added to the mass model (mass, CG, inertia, moving assemblies via tiltServo)
+  const cadParts = applyParts(comps, p.parts, servos.list.map((s) => s.name));
+  // a CAD battery (role 'battery') replaces the generated pack's geometry in the 3-D view and the packaging check
+  const cadBatt = comps.find((c) => c.cad && c.role === 'battery' && Array.isArray(c.dims) && c.dims.every((v) => v > 0));
+  const battBox = cadBatt ? { pos: cadBatt.pos, dims: cadBatt.dims } : { pos: battComp.pos, dims: battDims };
+  // battery auto-position to a CG target (optional; only while the battery is a generated component)
+  if (bt.autoPosition && Number.isFinite(M.cgTargetMAC) && comps.includes(battComp)) {
     const others = comps.filter((c) => c !== battComp);
     let m0 = 0, mx = 0;
     for (const c of others) { m0 += c.mass; mx += c.mass * c.pos[0]; }
@@ -1030,7 +1037,7 @@ export function buildVehicle(params) {
     battComp.pos[0] = clamp(xB, fusAft + battDims[0] / 2 + 0.02, fusX0 - battDims[0] / 2 - 0.05);
   }
   // wiring + misc (closed form)
-  const fWM = clamp(num(M.wiringFrac, 0.04) + num(M.miscFrac, 0.02), 0, 0.5);
+  const fWM = cadParts.replacedAll ? 0 : clamp(num(M.wiringFrac, 0.04) + num(M.miscFrac, 0.02), 0, 0.5);
   {
     const known = computeMassProperties(comps);
     const mWM = (fWM / (1 - fWM)) * known.mass;
@@ -1234,8 +1241,13 @@ export function buildVehicle(params) {
     part({ id: 'gear', type: 'gear', points: pts.map((q) => q.slice()), attach, radius: 0.006 });
   }
   part({ id: 'box-payload', type: 'box', center: [p.payload.x, 0, p.payload.z], size: p.payload.bay.slice(), label: 'payload bay' });
-  part({ id: 'box-battery', type: 'box', center: battComp.pos.slice(), size: battDims.slice(), label: `battery ${bt.S}S${bt.P}P` });
+  part({ id: 'box-battery', type: 'box', center: battBox.pos.slice(), size: battBox.dims.slice(), label: `battery ${bt.S}S${bt.P}P` });
   part({ id: 'box-avionics', type: 'box', center: [p.avionics.x, 0, p.avionics.z], size: [0.16, 0.10, 0.05], label: 'avionics' });
+  // CAD parts (other than the battery, drawn above) as their bounding boxes
+  comps.forEach((c, i) => {
+    if (!c.cad || c === cadBatt || !Array.isArray(c.dims) || !c.dims.every((v) => v > 0)) return;
+    part({ id: `cad-${i}`, type: 'box', center: c.pos.slice(), size: c.dims.slice(), label: c.name, cad: true });
+  });
 
   // ---- 12. aerodynamic reference, neutral point, static margin
   const ref = {};
@@ -1348,7 +1360,14 @@ export function buildVehicle(params) {
     if (pt.points) pt.points = pt.points.map(B);
     if (pt.attach) pt.attach = pt.attach.map(B);
   }
-  const components = comps.map((c) => ({ name: c.name, group: c.group, mass: c.mass, pos: B(c.pos), shape: c.shape || 'point', dims: c.dims || (c.shape === 'panel' ? [c.chord, c.span, c.thickness] : c.shape === 'cylinder' ? [c.length, 2 * c.radius, 2 * c.radius] : null) }));
+  const components = comps.map((c) => ({
+    name: c.name, group: c.group, mass: c.mass, pos: B(c.pos), shape: c.shape || 'point', dims: c.dims || (c.shape === 'panel' ? [c.chord, c.span, c.thickness] : c.shape === 'cylinder' ? [c.length, 2 * c.radius, 2 * c.radius] : null),
+    // CAD parts keep their pipeline fields (role → sensor mounts / thermal nodes, area, material, mesh, rotor)
+    // central inertia tensor (body axes, kg·m²) so exports to the CG calculator / CAD round-trip exactly
+    inertia: componentInertia(c),
+    ...(Number.isInteger(c.tiltServo) && c.tiltServo >= 0 ? { tiltServo: c.tiltServo } : {}),
+    ...(c.cad ? { cad: true, role: c.role, area: c.area, material: c.material, mesh: c.mesh, rotor: c.rotor } : {}),
+  }));
 
   // ---- 14. model
   const battery = {
@@ -1457,7 +1476,7 @@ export function buildVehicle(params) {
   d.diskLoadingByGroup = Object.fromEntries(Object.entries(dl).map(([k, v]) => [k, v.A > 0 ? v.T / v.A : 0]));
   d.diskArea = Asum;
   d.payloadBay = { length: p.payload.bay[0], width: p.payload.bay[1], height: p.payload.bay[2] };
-  d.packaging = packagingCheck(p, battComp.pos, battDims);
+  d.packaging = packagingCheck(p, battBox.pos, battBox.dims);
   d.actuators = { motors: rotors.length, surfaceServos: servos.list.filter((s) => s.kind === 'surface').length, tiltServos: servos.list.filter((s) => s.kind === 'tilt').length };
   d.propClearance = propClearance(model);
   d.transport = transportCheck(model);

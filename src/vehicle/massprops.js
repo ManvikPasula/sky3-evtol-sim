@@ -73,6 +73,12 @@ export function componentInertia(c) {
   const m = c.mass || 0;
   const shape = c.shape || 'point';
   if (!(m > 0) || shape === 'point') return [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  if (shape === 'inertia') {
+    // explicit central inertia tensor (assembly axes, kg·m²), e.g. from CAD (src/vehicle/parts.js)
+    const I = c.inertia;
+    if (!Array.isArray(I) || I.length !== 3 || !I.every((r) => Array.isArray(r) && r.length === 3 && r.every(Number.isFinite))) throw new Error(`massprops: component ${c.name || '?'}: inertia must be a finite 3×3 array`);
+    return [0, 1, 2].map((i) => [0, 1, 2].map((j) => 0.5 * (I[i][j] + I[j][i])));
+  }
   if (shape === 'box') {
     const [lx, ly, lz] = c.dims || [0, 0, 0];
     const d = [(m * (ly * ly + lz * lz)) / 12, (m * (lx * lx + lz * lz)) / 12, (m * (lx * lx + ly * ly)) / 12];
