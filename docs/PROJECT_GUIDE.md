@@ -131,6 +131,7 @@ Dates are the commit dates (UTC). Each row names the commits and the document to
 | 2026-12-25 | `efc9c02`, `4fc7756` | Motor-placement report and PDF; the study merged into `main` | [MOTOR_PLACEMENT_STUDY.md](MOTOR_PLACEMENT_STUDY.md) |
 | 2026-12-26 | after `4fc7756` | Documentation review: status note on every document, this guide, [CLAUDE.md](../CLAUDE.md), [AGENTS.md](../AGENTS.md) | this guide |
 | 2026-12-26 | `dd84fb1` | Autonomy-simulator additions, all opt-in switches (default off, so presets and stored results do not move): raw sensor suite, mission maps, external controllers, PX4 SITL bridge, CAD parts pipeline, thermal network, flown loads and fatigue | [AUTONOMY_SIM.md](AUTONOMY_SIM.md) |
+| 2026-12-29 | after `b9ce798` | Adversarial test of the autonomy features; bugs fixed in PX4 parameters and lockstep, sensor faults and seeds, map validation and CLI wind flags, CAD part import and export, thermal steady state and pack coupling, flown-load gear forces and fatigue. Still opt-in; with the features off, flights are bit-identical. The code tag changes, so campaign caches are invalidated (rule 4) | [AUTONOMY_SIM.md](AUTONOMY_SIM.md) §8 |
 
 ### 3.2 What was found and fixed
 
@@ -206,7 +207,7 @@ The reports agree on the measurements that matter most (section 10.1): a thrust 
 | `src/ui/`, `index.html` | the browser app | `main.js` (entry, hash, keys, exports), `panels.js` (sidebar, parameter editor, gallery), `placementUi.js`, `analysisView.js` (Analysis tab, Web Worker), `scene.js`, `aircraftMesh.js`, `hud.js` (three.js view), `plots.js`, `format.js`, `coords.js`, `mock.js` (fallback back-end) |
 | `scripts/` | command-line tools (section 7) | `validate.js`, `trade-study.js`, `campaign.js`, `placement-campaign.js`, `run-mission.js`, `bundle.js`, … |
 | `scripts/placement-performance/` | placement-study performance analysis (`.mjs`) | `generate.mjs`, `composite-*.mjs`, `lib.mjs` |
-| `tests/` | 72 test files, 778 tests (`node:test`) | one file per topic, e.g. `vehicle.test.js`, `integration.test.js` |
+| `tests/` | 72 test files, 787 tests (`node:test`) | one file per topic, e.g. `vehicle.test.js`, `integration.test.js` |
 | `docs/` | all documentation and committed results | section 6 |
 | `vendor/`, `dist/`, `dev/` | vendored three.js r160; the committed single-file build; a 3-D scene test bench (`dev/scene-demo.html`) | |
 
@@ -358,7 +359,7 @@ Run everything from the repository root with **Node 22**. Times were measured on
 
 ### 7.2 Run the tests
 
-- `npm test`: 778 tests in 72 files. About **3–3.5 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 30–40 s on an idle machine and up to 3 min when the machine is shared.
+- `npm test`: 787 tests in 72 files. About **3–3.5 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 30–40 s on an idle machine and up to 3 min when the machine is shared.
 - One file: `node --test tests/vehicle.test.js`.
 - The golden test in `tests/integration.test.js` re-flies one matrix cell and must reproduce `docs/validation/mission-matrix.json` exactly. A physics or control change that moves results fails it until the matrix is regenerated.
 
@@ -400,6 +401,8 @@ Mission types: `transition-test`, `hover-gust`, `circuit`, `endurance-sample`, `
 | Uncertainty study (three designs) | `node scripts/uncertainty-study.js --draws 512 --workers 2` | about 16 min (985 s recorded); the default is 256 draws, the committed results use 512. Smoke test: `--quick --draws 4 --no-write` (about 19 s) |
 | Key trim metrics | `node scripts/physics-metrics.js main` (or `all`, or ids such as `tilt-2p2@ref`) | about 7 s (`all` about 11 s) |
 
+Autonomy tools (all write only where `--out`/`--csv` say, never into `docs/`): `node scripts/px4-sitl.js airframe|run|plan` (PX4 SITL), `node scripts/parts.js export|report|params` (CAD parts), `node scripts/thermal-study.js` (temperatures) and `node scripts/flown-loads.js` (flown loads, about 30 s for the Stanford map). `px4-sitl.js` with no command prints its header; none of the four has a `--help` flag (an unknown flag is ignored and the script runs, which writes nothing unless `--out`, `--csv` or `--px4` is given). Flags and outputs: [AUTONOMY_SIM.md](AUTONOMY_SIM.md) and the README command table.
+
 `--help` is safe on `trade-study.js`, `campaign.js`, `campaign-probe.js`, `uncertainty-study.js`, `authority.js`, `drag-budget.js`, `placement-campaign.js`, `placement-carry-over.js`, `placement-verdicts.js` and `placement-figures.js`. It is **not** safe on the others (section 7.7).
 
 ### 7.6 Regenerate each study's outputs
@@ -433,7 +436,7 @@ Read the usage comment at the top of each script instead.
 
 ### 7.8 Build the single file and export a PDF
 
-- **Bundle:** `npm run bundle` (same as `node scripts/bundle.js`) writes `dist/sky3-evtol-sim.html` in under 1 s. Options: `--out FILE`, `--strip`, `--artifact` (a build for sandboxed hosts that shows export text to copy instead of downloading). The file is 4,030 KiB (about 3.9 MiB) of a 4 MiB limit. No test checks that the committed copy matches the sources, so **rebuild it after any change to `src/`, `index.html` or `vendor/`**.
+- **Bundle:** `npm run bundle` (same as `node scripts/bundle.js`) writes `dist/sky3-evtol-sim.html` in under 1 s. Options: `--out FILE`, `--strip`, `--artifact` (a build for sandboxed hosts that shows export text to copy instead of downloading). The file is 4,059 KiB (about 3.96 MiB) of a 4 MiB limit. No test checks that the committed copy matches the sources, so **rebuild it after any change to `src/`, `index.html` or `vendor/`**.
 - **Browser smoke test:** `node scripts/ui-smoke.js` (68 checks; starts its own server) or `--bundle` (75 checks against the single file). Needs Playwright and Chromium. Its frame-gap check is timing-sensitive, so run it on an otherwise idle machine.
 - **PDF:** `node scripts/md-to-pdf.js docs/MOTOR_PLACEMENT_STUDY.md docs/MOTOR_PLACEMENT_STUDY.pdf`. Needs Playwright and Chromium (`--html out.html` writes the HTML if they are missing). Relative links become links to the project's GitHub repository; pass `--repo-url URL` for a fork. Other options: `--paper Letter|A4`, `--meta "line under the title"`.
 - **If a script says Playwright is not installed:** Playwright must be resolvable by `require()`. If it is installed globally, prefix the command with `NODE_PATH=$(npm root -g)`, for example `NODE_PATH=$(npm root -g) node scripts/md-to-pdf.js docs/X.md docs/X.pdf`. Otherwise install it outside the repository; never add it to `package.json`. The same applies to `ui-smoke.js`.

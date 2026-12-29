@@ -330,6 +330,8 @@ Values are SI and angles are radians; the UI shows degrees through `format.unitC
 
 Other builder exports: `estimateStaticThrust`, `staticThrustToWeight`, `tiltClearanceSweep`, `transportCheck`, `TRUNK`, `AERO_DEFAULTS`, `TILT_SERVO_DEFAULT`, `CROSS_SHAFT_DEFAULT`, `TILT_STRIKE_MARGIN`.
 
+**CAD parts (`params.parts`, opt-in).** A drone-com document (or a bare parts array) merged by `buildVehicle` through `applyParts` in `src/vehicle/parts.js`: parts replace the generated mass groups named in `replaceGroups` and can join a tilt servo's moving assembly or set sensor mounts. Absent in every preset. Format and checks: [AUTONOMY_SIM.md](AUTONOMY_SIM.md) §5.
+
 ### 3.3 Geometry parts (for the renderer; body frame, metres)
 ```js
 Part = { id, parent /* part id or null */, type, servo /* −1 or index: turns with that servo about pivot/hinge */, pivot, hinge, color, ...typeFields }

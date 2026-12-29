@@ -716,6 +716,9 @@ export function surfaceForces(surface, ctx, details, out) {
       if (!d.F) d.F = [0, 0, 0];
       d.pos[0] = rx; d.pos[1] = ry; d.pos[2] = rz;
       d.F[0] = fx; d.F[1] = fy; d.F[2] = fz;
+      // the strip's own pitching moment (Cm·q·S·c about its reference point, body axes): output only, for free bodies
+      if (!d.Mc) d.Mc = [0, 0, 0];
+      d.Mc[0] = mcx; d.Mc[1] = mcy; d.Mc[2] = mcz;
       d.alpha = alpha; d.CL = COEF.CL; d.CD = COEF.CD; d.Cm = COEF.Cm; d.sigma = COEF.sigma;
       d.sigmaStatic = COEF.sigmaStatic;
       d.xSep = dsOff >= 0 && dsX && !dsInit ? dsX[dsBase + dsOff + 2 * i + 1] : NaN;

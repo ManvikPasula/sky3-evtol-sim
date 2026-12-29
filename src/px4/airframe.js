@@ -190,7 +190,6 @@ export function px4AirframeFile(cfg, { id = 22100, sensors = null, extra = {} } 
   L.push('');
   p('THR_MDL_FAC', 1);
   p('MPC_THR_HOVER', Math.min(0.8, Math.max(0.1, cfg.thrHover)));
-  p('MPC_USE_HTE', 1);
   p('VT_TYPE', cfg.airframe === 4 ? 0 : cfg.airframe === 3 ? 1 : 2);
   p('VT_ARSP_TRANS', cfg.speeds.trans);
   p('VT_ARSP_BLEND', cfg.speeds.blend);
@@ -210,7 +209,6 @@ export function px4AirframeFile(cfg, { id = 22100, sensors = null, extra = {} } 
   p('FW_AIRSPD_MAX', cfg.speeds.max);
   p('ASPD_PRIMARY', 1);
   p('SENS_EN_ARSPDSIM', 0);
-  p('CBRK_AIRSPD_CHK', 0);
   // FW bank limit with margin to the failure detector's roll threshold (default 60°: an overshoot in a waypoint turn
   // with the default FW rate gains otherwise reports 'Attitude failure (roll)')
   p('FW_R_LIM', 40);
@@ -221,7 +219,8 @@ export function px4AirframeFile(cfg, { id = 22100, sensors = null, extra = {} } 
     const o = sensors.offsets, fr = cfg.frame === 'tailsitter-mc' ? (v) => [v[2], v[1], -v[0]] : (v) => v;
     const imu = fr(o.imu), gps = fr(o.gnss);
     p('EKF2_IMU_POS_X', imu[0]); p('EKF2_IMU_POS_Y', imu[1]); p('EKF2_IMU_POS_Z', imu[2]);
-    p('EKF2_GPS_POS_X', gps[0]); p('EKF2_GPS_POS_Y', gps[1]); p('EKF2_GPS_POS_Z', gps[2]);
+    // PX4 ≥ 1.15 reads the GNSS antenna offset from the sensor driver (SENS_GPS0_OFF*), not from EKF2_GPS_POS_*
+    p('SENS_GPS0_OFFX', gps[0]); p('SENS_GPS0_OFFY', gps[1]); p('SENS_GPS0_OFFZ', gps[2]);
   }
   for (const [k, v] of Object.entries(extra)) p(k, v);
   L.push('');

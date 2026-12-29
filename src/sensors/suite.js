@@ -35,6 +35,7 @@ import { GnssModel, GNSS_DEFAULTS } from './gnss.js';
 import { AirspeedModel, AIRSPEED_DEFAULTS, RangefinderModel, RANGE_DEFAULTS } from './airdata.js';
 
 export const SENSOR_NAMES = ['imu', 'baro', 'mag', 'gnss', 'airspeed', 'range'];
+export const FAULT_TYPES = ['off', 'stuck', 'bias', 'drift', 'scale', 'noise', 'jamming'];
 
 const DEFAULTS = { imu: IMU_DEFAULTS, baro: BARO_DEFAULTS, mag: MAG_DEFAULTS, gnss: GNSS_DEFAULTS, airspeed: AIRSPEED_DEFAULTS, range: RANGE_DEFAULTS };
 
@@ -86,8 +87,16 @@ export class SensorSuite {
     this.seed = Number.isFinite(opts.seed) ? opts.seed : 1;
     this.geo = opts.geo instanceof GeoReference ? opts.geo : new GeoReference(opts.home || DEFAULT_HOME);
     this.terrain = typeof opts.terrain === 'function' ? opts.terrain : null;
-    this.faults = (opts.faults || []).map((f) => ({ t0: 0, t1: Infinity, ...f }));
-    for (const f of this.faults) if (!SENSOR_NAMES.includes(f.sensor)) throw new Error(`SensorSuite: fault on unknown sensor '${f.sensor}'`);
+    // faults: { sensor, type (or kind), t0?, t1?, field?, value? }; checked here, so a typo fails at construction and
+    // not at t0 half-way through a run
+    this.faults = (opts.faults || []).map((f) => {
+      const g = { t0: 0, t1: Infinity, ...f, type: f.type ?? f.kind, sensor: f.sensor === 'rangefinder' ? 'range' : f.sensor };
+      if (!SENSOR_NAMES.includes(g.sensor)) throw new Error(`SensorSuite: fault on unknown sensor '${f.sensor}' (sensors: ${SENSOR_NAMES.join(', ')})`);
+      if (!FAULT_TYPES.includes(g.type)) throw new Error(`SensorSuite: unknown fault type '${g.type}' on ${g.sensor} (types: ${FAULT_TYPES.join(', ')})`);
+      if (g.type === 'jamming' && g.sensor !== 'gnss') throw new Error('SensorSuite: jamming applies to gnss only');
+      if (!(Number(g.t1) > Number(g.t0))) throw new Error(`SensorSuite: fault on ${g.sensor} needs t1 > t0`);
+      return g;
+    });
     this.gnssOutages = (opts.gnssOutages || []).map((g) => ({ t0: 0, t1: Infinity, ...g }));
     // default mounting: IMU in the avionics bay, mag and GNSS antenna on a mast above it, rangefinder under it
     const av = (model.components || []).find((c) => c.group === 'avionics');
@@ -116,7 +125,14 @@ export class SensorSuite {
     this.gnss = new GnssModel(c.gnss, sensorRng(seed, 'gnss'));
     this.airspeed = new AirspeedModel(c.airspeed, sensorRng(seed, 'airspeed'));
     this.range = new RangefinderModel(c.range, sensorRng(seed, 'range'));
-    this.faultRng = sensorRng(seed, 'faults');
+    // one stream per fault, salted by what the fault is (not its position in the list), so adding a fault to one
+    // sensor leaves every other sensor's and fault's noise unchanged
+    const seen = new Map();
+    this.faultRngs = this.faults.map((f) => {
+      const key = `fault:${f.sensor}:${f.type}:${f.field || ''}:${f.t0}`, k = seen.get(key) || 0;
+      seen.set(key, k + 1);
+      return sensorRng(seed, `${key}:${k}`);
+    });
     this.gates = Object.fromEntries(SENSOR_NAMES.map((s) => [s, new RateGate(c[s].enabled ? c[s].rateHz : 0)]));
     this.latest = Object.fromEntries(SENSOR_NAMES.map((s) => [s, null]));
     this._stuck = new Map();
@@ -207,7 +223,6 @@ export class SensorSuite {
   _applyFaults(s, t, m) {
     const fs = this._active(s, t);
     if (!fs.length) return m;
-    const r = this.faultRng;
     const fieldOf = (f) => (s === 'imu' ? f.field || 'gyro' : { baro: 'pressurePa', mag: 'field', gnss: 'posNED', airspeed: 'diffPressurePa', range: 'distance' }[s]);
     const apply = (x, fn, k) => (Array.isArray(x) ? x.map((v, i) => fn(v, Array.isArray(k) ? k[i] || 0 : k)) : fn(x, Array.isArray(k) ? k[0] : k));
     let o = { ...m };
@@ -226,7 +241,7 @@ export class SensorSuite {
         case 'bias': o[key] = apply(o[key], (v, k) => v + k, f.value || 0); break;
         case 'drift': o[key] = apply(o[key], (v, k) => v + k * (t - f.t0), f.value || 0); break;
         case 'scale': o[key] = apply(o[key], (v, k) => v * k, f.value ?? 1); break;
-        case 'noise': o[key] = apply(o[key], (v, k) => v + k * r.normal(), f.value || 0); break;
+        case 'noise': { const r = this.faultRngs[this.faults.indexOf(f)]; o[key] = apply(o[key], (v, k) => v + k * r.normal(), f.value || 0); break; }
         case 'jamming': break;   // handled in the GNSS model
         default: throw new Error(`SensorSuite: unknown fault type '${f.type}'`);
       }
@@ -235,6 +250,8 @@ export class SensorSuite {
         o.lat = lla.lat; o.lon = lla.lon; o.alt = lla.alt;
       }
     }
+    // a faulted rangefinder reading outside the sensor's range is not valid
+    if (s === 'range') o.valid = Number.isFinite(o.distance) && o.distance >= o.minM && o.distance <= o.maxM;
     return o;
   }
 

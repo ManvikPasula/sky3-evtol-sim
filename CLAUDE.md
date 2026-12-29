@@ -23,7 +23,7 @@ Read this first, then [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) (context, h
 | `src/analysis/` | `trim.js`, `performance.js`, `tradestudy.js`, `requirements.js`, `authority.js`, `liftingline.js`, `uncertainty.js`, `campaign.js`, `structures.js`, `flownLoads.js` |
 | `src/ui/`, `index.html` | browser app (`main.js` entry; `mock.js` fallback) |
 | `scripts/` | CLIs (validation, studies, campaigns, bundle, server, smoke test, PDF) |
-| `tests/` | 72 files, 778 tests, one file per topic |
+| `tests/` | 72 files, 787 tests, one file per topic |
 | `docs/` | documentation and **committed results** (see the document map in the guide) |
 | `vendor/`, `dist/`, `dev/` | three.js r160; committed single-file build; `dev/scene-demo.html` test bench |
 
@@ -34,7 +34,7 @@ Data flow: `getPreset(id)` → `buildVehicle(params)` → `createPhysics(model)`
 | Task | Command | Time |
 |---|---|---|
 | Dev server | `npm start` → http://localhost:8080 (`node scripts/serve.js 9000` or `PORT=9000`) | instant |
-| All tests | `npm test` | 778 tests, ~3–3.5 min idle, 6–7 min shared |
+| All tests | `npm test` | 787 tests, ~3–3.5 min idle, 6–7 min shared |
 | One test file | `node --test tests/vehicle.test.js` | seconds to minutes |
 | One mission | `node scripts/run-mission.js tilt-2p2 transition-test` | ~11 s |
 | One validation cell | `node scripts/validate.js tilt-2p2 --cases calm --no-write --workers 1` | ~12 s |
@@ -106,7 +106,7 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 - **`tilt-2p2` is not `tilt-2p2@ref`.** The study reference adds segmented boom drag; compare placement variants with `tilt-2p2@ref` only.
 - `Simulator.summary().resultStatus` says `ok` where `RESULT_STATUSES` says `pass`; mission criteria are applied only by `evaluateRun` in `scripts/validate.js`. A FAIL can hide a LIMIT (read `reasons` or use `scoreRun`).
 - The `control()` / `transition()` helpers in `src/vehicle/presets.js` have different base values from `DEFAULT_CONTROL` / `DEFAULT_TRANSITION` in `src/control/vtol.js`; the preset value is what flies.
-- An unknown mission name silently builds `transition-test` (`src/sim/mission.js`). `run-mission.js` defaults to `--maxTime 300` and `--cruiseTime 30`, which override the missions' own values (plan missions get cut off; `endurance-sample` flies 30 s).
+- An unknown mission name silently builds `transition-test` (`src/sim/mission.js`). The exception is `custom` (handled in `simulator.js`): `missionOpts.items` is the item list itself, and a `missionMap` with no `missionType` flies its mission this way. `run-mission.js` defaults to `--maxTime 300` and `--cruiseTime 30`, which override the missions' own values (plan missions get cut off; `endurance-sample` flies 30 s).
 - `fw-control-check.js --sensors` accepts only `ideal`; anything else silently becomes realistic.
 - The parameter editor shows a value only if the design holds it explicitly with the right type (`schemaFor` in `src/vehicle/schema.js`); its `configs` lists name preset ids by hand.
 - Hard-coded counts: 7 presets (`tests/vehicle.test.js`, `scripts/ui-smoke.js`, `scripts/bundle.js`), 11 placements (`tests/placements.test.js`, `tests/ui-placement.test.js`, `scripts/ui-smoke.js`).
@@ -117,7 +117,7 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 - `serve.js`: the `PORT` variable wins over the port argument. `ui-smoke.js` has a timing-sensitive frame-gap check: run it on an idle machine.
 - `setBatteryCurrentHint` in `src/physics/model.js` is a no-op (still called by `src/analysis/authority.js`, the authority screen).
 - **The finished placement study is locked to today's `tilt-2p2`.** `tests/placements.test.js` and `tests/placement-performance.test.js` compare the current preset with the committed study outputs, so any change to a `tilt-2p2` value fails them. Re-running the study or changing the lock tests is a team decision (PROJECT_GUIDE §8.8).
-- The bundle is 4,030 KiB (about 3.9 MiB) of its 4 MiB limit (`scripts/bundle.js` fails above it).
+- The bundle is 4,059 KiB (about 3.96 MiB) of its 4 MiB limit (`scripts/bundle.js` fails above it).
 
 ## Where to look first
 

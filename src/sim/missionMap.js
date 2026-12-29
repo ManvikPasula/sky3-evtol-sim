@@ -30,6 +30,7 @@
 import { GeoReference } from '../sensors/geo.js';
 import { MAV } from '../px4/mavlink.js';
 
+const MAP_KEYS = new Set(['format', 'version', 'name', 'description', 'notes', 'home', 'environment', 'terrain', 'obstacles', 'geofence', 'fence', 'gnssOutages', 'mission', 'cruiseSpeed', 'takeoffAlt', 'items']);
 const DEG = Math.PI / 180;
 
 export class MissionMap {
@@ -37,22 +38,40 @@ export class MissionMap {
     if (!json || typeof json !== 'object') throw new Error('MissionMap: expected an object');
     if (json.format && json.format !== 'sky3-mission-map') throw new Error(`MissionMap: unknown format '${json.format}'`);
     if (!json.home) throw new Error('MissionMap: home { lat, lon, alt } is required');
+    if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('MissionMap: expected a map object');
     this.json = json;
+    // unknown top-level keys are reported (a typo such as "obstacle" would otherwise be ignored without a word)
+    this.warnings = Object.keys(json).filter((k) => !MAP_KEYS.has(k)).map((k) => `unknown map key '${k}' ignored`);
+    if (json.fence && json.geofence) throw new Error("MissionMap: give 'geofence' or its alias 'fence', not both");
     this.name = json.name || 'mission map';
     this.geo = new GeoReference(json.home);
     this.environment = json.environment || null;
     this._buildTerrain(json.terrain || { type: 'flat' });
     this.obstacles = (json.obstacles || []).map((o, i) => this._obstacle(o, i));
-    this.fence = json.geofence ? {
-      polygon: (json.geofence.polygon || []).map((p) => this.ne(p)),
-      maxAltM: json.geofence.maxAltM ?? Infinity, action: json.geofence.action || 'rtl',
+    const gf = json.geofence || json.fence;
+    this.fence = gf ? {
+      polygon: (gf.polygon || []).map((p) => this.ne(p)),
+      maxAltM: gf.maxAltM ?? Infinity, action: gf.action || 'rtl',
     } : null;
+    if (this.fence && !['none', 'warn', 'hold', 'rtl', 'terminate', 'land'].includes(this.fence.action)) throw new Error(`MissionMap: unknown geofence action '${this.fence.action}'`);
     if (this.fence && this.fence.polygon.length && this.fence.polygon.length < 3) throw new Error('MissionMap: geofence polygon needs ≥ 3 vertices');
     this.gnssOutages = (json.gnssOutages || []).map((g) => ({ t0: 0, t1: Infinity, ...g }));
+    // mission: { cruiseSpeed, takeoffAlt, items } (or the same three keys at the top level)
     const m = json.mission || {};
-    this.cruiseSpeed = m.cruiseSpeed ?? 17;
-    this.takeoffAlt = m.takeoffAlt ?? 25;
-    this.items = (m.items || []).map((it) => this._item(it));
+    for (const k of ['cruiseSpeed', 'takeoffAlt', 'items']) if (json[k] !== undefined && m[k] !== undefined) throw new Error(`MissionMap: '${k}' given both at the top level and in 'mission'`);
+    this.cruiseSpeed = m.cruiseSpeed ?? json.cruiseSpeed ?? 17;
+    this.takeoffAlt = m.takeoffAlt ?? json.takeoffAlt ?? 25;
+    if (!(this.cruiseSpeed > 0) || !(this.takeoffAlt > 0)) throw new Error('MissionMap: cruiseSpeed and takeoffAlt must be positive');
+    this.items = (m.items || json.items || []).map((it) => this._item(it));
+    // the plant's ground is flat at the home ground level (terrain only enters the clearance / crash checks and the
+    // rangefinder), so a landing must be where the terrain is at that level
+    for (const it of this.items) {
+      if (it.type !== 'land' && it.type !== 'rtl') continue;
+      const p = it.type === 'rtl' ? [0, 0] : it.ne;
+      if (!p) continue;
+      const h = this.terrainHeight(p[0], p[1]);
+      if (Math.abs(h) > 0.5) throw new Error(`MissionMap: land point (${p[0].toFixed(0)}, ${p[1].toFixed(0)}) is ${h.toFixed(1)} m ${h > 0 ? 'above' : 'below'} the home ground; the simulated ground is flat at home level, so land where the terrain height is 0`);
+    }
   }
 
   /** {lat, lon} | {n, e} | [n, e] → [n, e] (m). */
@@ -78,12 +97,18 @@ export class MissionMap {
       case 'grid': {
         const H = t.heights, ds = t.spacing;
         if (!Array.isArray(H) || !H.length || !(ds > 0)) throw new Error('MissionMap: grid terrain needs heights[][] and spacing');
+        if (!H.every((r) => Array.isArray(r) && r.length === H[0].length && r.length > 0 && r.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
+          throw new Error('MissionMap: grid terrain heights must be a rectangular array of finite numbers');
+        }
         const o = t.origin ? this.ne(t.origin) : [0, 0];
         const nr = H.length, nc = H[0].length;
         raw = (n, e) => {
           const fi = Math.max(0, Math.min(nr - 1, (n - o[0]) / ds)), fj = Math.max(0, Math.min(nc - 1, (e - o[1]) / ds));
+          // a single row or column interpolates linearly along the other direction
+          if (nr === 1 && nc === 1) return H[0][0];
+          if (nr === 1) { const j = Math.min(nc - 2, Math.floor(fj)), b = fj - j; return (1 - b) * H[0][j] + b * H[0][j + 1]; }
+          if (nc === 1) { const i = Math.min(nr - 2, Math.floor(fi)), a = fi - i; return (1 - a) * H[i][0] + a * H[i + 1][0]; }
           const i = Math.min(nr - 2, Math.floor(fi)), j = Math.min(nc - 2, Math.floor(fj));
-          if (nr === 1 || nc === 1) return H[Math.round(fi)][Math.round(fj)];
           const a = fi - i, b = fj - j;
           return (1 - a) * ((1 - b) * H[i][j] + b * H[i][j + 1]) + a * ((1 - b) * H[i + 1][j] + b * H[i + 1][j + 1]);
         };
@@ -103,9 +128,10 @@ export class MissionMap {
     const c = this.ne(o);
     const base = this.terrainHeight(c[0], c[1]);
     const name = o.name || `obstacle ${i + 1}`;
-    if ((o.type || 'cylinder') === 'cylinder') return { name, type: 'cylinder', c, r: o.radius || 5, top: base + (o.height || 10), base };
+    const pos = (v, what) => { if (!(Number(v) > 0)) throw new Error(`MissionMap: ${name}: ${what} must be a positive number, got ${JSON.stringify(v)}`); return Number(v); };
+    if ((o.type || 'cylinder') === 'cylinder') return { name, type: 'cylinder', c, r: pos(o.radius ?? 5, 'radius'), top: base + pos(o.height ?? 10, 'height'), base };
     if (o.type === 'box') {
-      const [L, W, Hh] = o.size || [10, 10, 10];
+      const [L, W, Hh] = (o.size || [10, 10, 10]).map((v, k) => pos(v, `size[${k}]`));
       return { name, type: 'box', c, L, W, top: base + Hh, base, yaw: (o.yawDeg || 0) * DEG };
     }
     throw new Error(`MissionMap: unknown obstacle type '${o.type}'`);
@@ -201,6 +227,7 @@ export class MissionMap {
           const c = it.ne || pos;
           if (it.ne) { ensureFw(c); items.push({ type: 'cruise', speed: V0, from: pos, to: c, stopLead: it.radius || 80, alt: it.alt ?? hAlt }); pos = c; }
           items.push({ type: 'loiter', speed: V0, radius: it.radius || 80, duration: it.time || 60 });
+          if (it.alt != null) hAlt = it.alt;   // the next leg starts from the loiter altitude
           break;
         }
         case 'land': landAt(it.ne || pos); break;
@@ -212,17 +239,24 @@ export class MissionMap {
   }
 
   /** PX4 mission (MavClient.uploadMission items). */
+  // Same conventions as toSimMission: an item without a position acts at the current one (the previous item's), a
+  // mission without a take-off item gets one at the take-off altitude, and a landing approaches at no more than the
+  // take-off altitude
   toMavlinkMission() {
     const out = [], first = this.items.find((x) => x.ne);
-    let alt = this.takeoffAlt;
+    let alt = this.takeoffAlt, cur = [0, 0];
     const ll = (ne) => this.latlon(ne);
+    const takeoff = (a) => {
+      const tgt = first ? ll(first.ne) : this.geo.home;
+      out.push({ command: MAV.CMD_NAV_VTOL_TAKEOFF, lat: tgt.lat, lon: tgt.lon, alt: a });
+      out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: this.cruiseSpeed, param3: -1 });
+    };
+    if (this.items.length && this.items[0].type !== 'takeoff') takeoff(alt);
     for (const it of this.items) {
       switch (it.type) {
         case 'takeoff': {
           alt = it.alt ?? this.takeoffAlt;
-          const tgt = first ? ll(first.ne) : this.geo.home;
-          out.push({ command: MAV.CMD_NAV_VTOL_TAKEOFF, lat: tgt.lat, lon: tgt.lon, alt });
-          out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: this.cruiseSpeed, param3: -1 });
+          takeoff(alt);
           break;
         }
         case 'waypoint': {
@@ -230,16 +264,20 @@ export class MissionMap {
           if (Number.isFinite(it.speed)) out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: it.speed, param3: -1 });
           const p = ll(it.ne);
           out.push({ command: MAV.CMD_NAV_WAYPOINT, param2: it.acceptRadius ?? 10, lat: p.lat, lon: p.lon, alt });
+          cur = it.ne;
           break;
         }
         case 'loiter': {
-          const p = it.ne ? ll(it.ne) : null;
-          out.push({ command: MAV.CMD_NAV_LOITER_TIME, param1: it.time || 60, param3: it.radius || 80, lat: p ? p.lat : 0, lon: p ? p.lon : 0, alt: it.alt ?? alt });
+          const c = it.ne || cur, p = ll(c);
+          if (it.alt != null) alt = it.alt;
+          out.push({ command: MAV.CMD_NAV_LOITER_TIME, param1: it.time || 60, param3: it.radius || 80, lat: p.lat, lon: p.lon, alt });
+          cur = c;
           break;
         }
         case 'land': {
-          const p = ll(it.ne || [0, 0]);
-          out.push({ command: MAV.CMD_NAV_VTOL_LAND, lat: p.lat, lon: p.lon, alt });
+          const c = it.ne || cur, p = ll(c);
+          out.push({ command: MAV.CMD_NAV_VTOL_LAND, lat: p.lat, lon: p.lon, alt: Math.min(alt, this.takeoffAlt) });
+          cur = c;
           break;
         }
         case 'rtl': out.push({ command: MAV.CMD_NAV_RETURN_TO_LAUNCH, frame: MAV.FRAME_MISSION }); break;

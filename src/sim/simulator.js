@@ -45,6 +45,13 @@
 // see mission.js 'land' landAt; landings[] has every landing), quadChutes (count of quad-chute / abort events), minAltAGL
 // (lowest true CG height above ground in hover / transitions / FW), missionTimeS, maxAttitudeDeg (largest roll or pitch
 // deviation from the mode's nominal attitude, see _attitudeDev) and energyByPhaseWh.
+//
+// AUTONOMY OPTIONS (all opt-in, default off; docs/AUTONOMY_SIM.md): missionMap (a MissionMap or its JSON: home, terrain,
+// obstacles, geofence, environment, GNSS outages; with no missionType it flies the map's mission as type 'custom'),
+// sensorSuite (true | profile name | { profile, seed, faults, … }: raw sensors in sim.lastSuite every control tick),
+// control: 'external' with externalController(sensors, sim, dt) → { rotorOmegaCmd (rad/s), servoCmd (rad), mode } or
+// beginControlTick() / endControlTick(cmd) for out-of-process autopilots (PX4 bridge), thermal (true | overrides of
+// THERMAL_DEFAULTS; summary.thermal) and loads (true, after importing src/analysis/flownLoads.js; summary.loads).
 
 import { G0, DEG, qFromEuler, qToEuler, vNorm, qRotate, qRotateInv, m3Inverse, vCross, qMul, qNormalize } from '../core/math.js';
 import { atmosphereFromSurfaceTemp } from '../core/atmosphere.js';
@@ -1269,18 +1276,29 @@ export class Simulator {
   get flightMode() { return this.external ? this._extModeNow || 'ground' : this.ctrl.mode; }
 
   /** Set the actuator command used from the next control tick on (external control). */
+  // rotorOmegaCmd: rad/s per rotor (model.rotors order); servoCmd: rad per servo (model.servos order, clamped to each
+  // servo's limits by the plant). A field left out holds its previous value; a wrong length or a non-finite entry is
+  // an error (it used to become a stopped rotor without a word).
   setExternalCommand(cmd, { mode } = {}) {
     const nR = this.model.rotors.length, nS = this.model.servos.length;
     const w = new Float64Array(nR), sv = new Float64Array(nS);
-    if (cmd && cmd.rotorOmegaCmd) for (let i = 0; i < nR; i++) w[i] = Math.max(0, Number(cmd.rotorOmegaCmd[i]) || 0);
-    if (cmd && cmd.servoCmd) for (let j = 0; j < nS; j++) sv[j] = Number(cmd.servoCmd[j]) || 0;
+    const check = (a, n, what) => {
+      if (a == null || typeof a.length !== 'number' || a.length !== n) throw new Error(`Simulator: external ${what} must have ${n} entries (got ${a == null ? a : a.length})`);
+      for (let i = 0; i < n; i++) if (!Number.isFinite(Number(a[i]))) throw new Error(`Simulator: external ${what}[${i}] is ${a[i]}`);
+    };
+    if (cmd && cmd.rotorOmegaCmd != null) { check(cmd.rotorOmegaCmd, nR, 'rotorOmegaCmd'); for (let i = 0; i < nR; i++) w[i] = Math.max(0, Number(cmd.rotorOmegaCmd[i])); }
+    else if (this._extCmd) w.set(this._extCmd.rotorOmegaCmd);
+    if (cmd && cmd.servoCmd != null) { check(cmd.servoCmd, nS, 'servoCmd'); for (let j = 0; j < nS; j++) sv[j] = Number(cmd.servoCmd[j]); }
     else if (this._extCmd) sv.set(this._extCmd.servoCmd);
     this._extCmd = { ...(this._extCmd || {}), rotorOmegaCmd: w, servoCmd: sv };
-    if (mode !== undefined) this._extModeDecl = mode;
+    if (mode !== undefined) this.setExternalMode(mode);
   }
 
   /** Declare the external autopilot's flight mode (one of PHASE_OF_MODE's keys), or null to infer it. */
-  setExternalMode(mode) { this._extModeDecl = mode || null; }
+  setExternalMode(mode) {
+    if (mode && !Object.hasOwn(PHASE_OF_MODE, mode)) throw new Error(`Simulator: unknown external mode '${mode}' (modes: ${Object.keys(PHASE_OF_MODE).join(', ')})`);
+    this._extModeDecl = mode || null;
+  }
 
   /**
    * Flight mode under external control. Declared by the external side, else inferred: on the gear → 'ground' (rotors

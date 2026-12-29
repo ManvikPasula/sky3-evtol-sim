@@ -1,7 +1,10 @@
 // Headless mission runner:  node scripts/run-mission.js [presetId|all] [missionType] [--wind 6.5] [--winddir 90] [--temp 15]
 //   [--cruise 18] [--sensors realistic|ideal] [--gust 3.5] [--csv out.csv] [--trace]
 //   [--parts parts.json]  CAD / drone-com parts file (src/vehicle/parts.js; see scripts/parts.js)
-//   [--map maps/x.json]   mission map: home, terrain, obstacles, geofence, wind and the mission (missionType 'custom')
+//   [--map maps/x.json]   mission map: home, terrain, obstacles, geofence, wind and the mission (missionType 'custom').
+//                         With a map, --temp / --wind / --winddir / --gust override only those fields of the map's
+//                         environment; the positional mission, --cruise and --cruiseTime do not apply (the map has its
+//                         own mission and speeds) and --maxTime defaults to 1200 s
 // --winddir = direction the wind comes FROM (deg, 0 = north = head wind on the default northbound mission track);
 // --gust = discrete 1-cos gust amplitude (m/s, 3 s at t = 25 s, from --winddir; default 3.5 for hover-gust in wind).
 // For the full robustness matrix use scripts/validate.js.
@@ -9,7 +12,9 @@ import fs from 'node:fs';
 import { PRESETS, getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
 import { runMission } from '../src/sim/simulator.js';
-import { loadPartsFile } from '../src/vehicle/parts.js';
+import { loadPartsFile } from './lib/partsFile.js';
+import { envFromFlags } from './lib/envFlags.js';
+import { loadMissionMap } from '../src/sim/missionMap.js';
 
 const args = process.argv.slice(2);
 const flag = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : def; };
@@ -17,7 +22,12 @@ const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[
 const partsFile = flag('parts', null);
 const mapFile = flag('map', null);
 const parts = partsFile ? loadPartsFile(partsFile) : null;
-const missionMap = mapFile ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null;
+const missionMap = mapFile ? loadMissionMap(JSON.parse(fs.readFileSync(mapFile, 'utf8'))) : null;
+if (missionMap) {
+  for (const w of missionMap.warnings) console.log(`map: ${w}`);
+  const ignored = [positional[1] && 'the positional mission', flag('cruise', null) && '--cruise', flag('cruiseTime', null) && '--cruiseTime'].filter(Boolean);
+  if (ignored.length) console.log(`map: ${ignored.join(', ')} ignored (the map defines the mission)`);
+}
 const id = positional[0] || 'tilt-2p2';
 const missionType = missionMap ? 'custom (map)' : positional[1] || 'transition-test';
 const wind = Number(flag('wind', 0));
@@ -35,9 +45,11 @@ for (const pid of ids) {
   const model = buildVehicle(params);
   const t0 = Date.now();
   const amp = gustAmp != null ? Number(gustAmp) : wind > 0 && missionType === 'hover-gust' ? 3.5 : 0;
-  const env = { tempC: temp, wind: { meanSpeed: wind, meanDirDeg: windDir, turbulence: wind > 0 ? 'auto' : 'none', gusts: amp > 0 ? [{ tStart: 25, duration: 3, amplitude: amp, dirDeg: windDir }] : [] } };
+  const env = missionMap
+    ? envFromFlags(flag, { mapWind: missionMap.environment?.wind || null })
+    : { tempC: temp, wind: { meanSpeed: wind, meanDirDeg: windDir, turbulence: wind > 0 ? 'auto' : 'none', gusts: amp > 0 ? [{ tStart: 25, duration: 3, amplitude: amp, dirDeg: windDir }] : [] } };
   const opts = missionMap
-    ? { missionMap, ...(wind > 0 || flag('temp', null) ? { env } : {}), ...(flag('maxTime', null) ? { maxTime: Number(flag('maxTime')) } : {}) }
+    ? { missionMap, ...(env ? { env } : {}), maxTime: Number(flag('maxTime', 1200)) }
     : { env, missionType, missionOpts: { cruiseSpeed: cruise ? Number(cruise) : model.control?.cruiseSpeed, cruiseTime: Number(flag('cruiseTime', 30)) }, maxTime: Number(flag('maxTime', 300)) };
   const { summary, log } = runMission(model, { ...opts, sensors: typeof sensors === 'string' ? sensors : undefined });
   const wall = (Date.now() - t0) / 1000;
@@ -49,6 +61,10 @@ for (const pid of ids) {
   }
   for (const p of summary.phases) {
     console.log(`  ${p.name.padEnd(8)} t ${p.t0.toFixed(1).padStart(6)}–${p.t1.toFixed(1).padStart(6)}  E ${p.energyWh.toFixed(2).padStart(6)} Wh  Pavg ${p.avgPowerW.toFixed(0).padStart(5)} W  Ppk ${p.peakPowerW.toFixed(0).padStart(5)} W  dist ${p.distance.toFixed(0).padStart(4)} m  alt ${p.altStart.toFixed(1)}→${p.altEnd.toFixed(1)} (min ${p.altMin.toFixed(1)} max ${p.altMax.toFixed(1)})  pitch≤${p.maxPitchDeg.toFixed(0)}° roll≤${p.maxRollDeg.toFixed(0)}° Vmax ${p.vMax.toFixed(1)}`);
+  }
+  if (summary.map) {
+    const m = summary.map, f = (v) => (Number.isFinite(v) ? v.toFixed(1) : '—');
+    console.log(`  map: min terrain clearance ${f(m.minTerrainClearanceM)} m, min obstacle clearance ${f(m.minObstacleClearanceM)} m, fence breaches ${m.fenceBreaches}, max height above ground ${f(m.maxAltAGL)} m`);
   }
   if (summary.gustHold) console.log(`  gust hold: rms ${summary.gustHold.rmsM.toFixed(2)} m, max ${summary.gustHold.maxM.toFixed(2)} m, alt max ${summary.gustHold.altMaxM.toFixed(2)} m`);
   const ev = summary.events.filter((e) => !['mission-item-done'].includes(e.type)).map((e) => `${e.t.toFixed(1)}:${e.type}${e.to ? '→' + e.to : ''}${e.reason ? '(' + e.reason + ')' : ''}`);

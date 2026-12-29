@@ -141,3 +141,41 @@ test('bridge: lockstep protocol against a fake PX4 (HIL_SENSOR ↔ HIL_ACTUATOR_
   for (let i = 0; i < 4; i++) assert.ok(Math.abs(sim.state.rotorW[i] - 0.3 * cfg.rotors[i].omegaMax) < 0.05 * cfg.rotors[i].omegaMax);
   assert.ok(!sim.crashed);
 });
+
+// fake PX4 with a configurable misbehaviour; returns the bridge stats and the applied rotor speeds
+async function fakeRun(behave, { duration = 0.4, timeoutMs = 200 } = {}) {
+  const cfg = px4Config(tilt);
+  const sim = new Simulator(tilt, { control: 'external', missionType: 'manual', sensorSuite: { profile: 'ideal' } });
+  const bridge = new Px4SitlBridge(sim, cfg, { port: 0, speed: 0, actuatorTimeoutMs: timeoutMs });
+  const connected = bridge.listen();
+  await bridge.listening;
+  const enc = new MavEncoder({ sysid: 1, compid: 1 }), parser = new MavParser();
+  const sock = net.connect(bridge.server.address().port, '127.0.0.1');
+  let n = 0;
+  const reply = (usec, lvl) => {
+    const controls = new Array(16).fill(0);
+    for (let i = 0; i < 4; i++) controls[i] = lvl;
+    sock.write(enc.encode('HIL_ACTUATOR_CONTROLS', { time_usec: usec, controls, mode: MAV.MODE_FLAG_SAFETY_ARMED, flags: 1 }));
+  };
+  sock.on('data', (d) => { for (const m of parser.push(d)) if (m.name === 'HIL_SENSOR') behave(m.msg.time_usec, n++, reply); });
+  await connected;
+  const stats = await bridge.run({ duration });
+  sock.destroy(); bridge.close();
+  return { stats, sim, cfg };
+}
+
+test('bridge: a stale (duplicate) reply is not paired with the next tick', async () => {
+  // every reply is followed by a stale duplicate stamped one tick earlier with a different level: never applied
+  const { stats, sim, cfg } = await fakeRun((usec, k, reply) => { reply(usec, 0.3); if (k > 0) reply(usec - 4000, 0.9); });
+  assert.equal(stats.timeouts, 0);
+  assert.ok(stats.staleDropped > 0 || stats.ticks > 0);
+  for (let i = 0; i < 4; i++) assert.ok(sim.state.rotorW[i] < 0.5 * cfg.rotors[i].omegaMax, `rotor ${i} followed a stale reply`);
+});
+
+test('bridge: a stalled PX4 aborts the run after maxTimeouts instead of hanging', async () => {
+  const t0 = Date.now();
+  const { stats } = await fakeRun((usec, k, reply) => { if (k < 20) reply(usec, 0.3); }, { duration: 5, timeoutMs: 100 });
+  assert.match(stats.aborted || '', /stalled/);
+  assert.equal(stats.timeouts, 3);
+  assert.ok(Date.now() - t0 < 3000);
+});

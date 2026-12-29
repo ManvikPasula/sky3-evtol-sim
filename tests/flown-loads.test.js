@@ -83,3 +83,21 @@ test('FlownLoads builds for other configurations', () => {
   const tw = new FlownLoads(buildVehicle(getPreset('tiltwing-tandem')));
   assert.ok(tw.wing.rotors.length === 1, 'one front rotor on the right main wing');
 });
+
+test('flown loads: gear reaction on a vehicle with a moving CG, wing torsion includes Cm, signed fatigue, NaN-safe turning points', () => {
+  // tilt-wing on the ground (wing at 90°, CG offset from the body origin): the free bodies see the plant's gear force
+  const tw = buildVehicle(getPreset('tiltwing-tandem'));
+  const sim = new Simulator(tw, { missionType: 'hover-endurance' });
+  for (let i = 0; i < 1500; i++) sim.stepOnce();   // settled on the gear
+  const ev = sim.lastEval, fl = new FlownLoads(tw);
+  fl.loadsAt(ev, sim.state);
+  const sumN = fl._ctDetails.reduce((a, d) => a + Math.max(0, d.N), 0);
+  assert.ok(ev.gear.normalTotal > 10 && Math.abs(sumN - ev.gear.normalTotal) < 0.01 * ev.gear.normalTotal, `${sumN} vs ${ev.gear.normalTotal}`);
+  // a sign reversal is one big cycle, not two small ones: rainflow on the signed history
+  const signed = [0, 5, -5, 5, -5, 0];
+  const dS = fatigueOf(rainflow(turningPoints(signed)), 10, 100, 10).damage;
+  const dA = fatigueOf(rainflow(turningPoints(signed.map(Math.abs))), 10, 100, 10).damage;
+  assert.ok(dS > 10 * dA);
+  // a leading NaN does not void the series
+  assert.deepEqual(turningPoints([NaN, 0, 3, -2, 4]), [0, 3, -2, 4]);
+});

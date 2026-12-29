@@ -55,6 +55,13 @@ export class GnssModel {
     const pos = [p[0] + j * (eN + c.horizWhite * nd[0]), p[1] + j * (eE + c.horizWhite * nd[1]), p[2] + j * (eD + c.vertWhite * nd[2])];
     const vel = [v[0] + j * c.velNoise * nd[3], v[1] + j * c.velNoise * nd[4], v[2] + j * c.velNoiseV * nd[5]];
     const noFix = tr.outage || t < c.coldStartS;
+    // without a fix the receiver has no new solution: report the last fixed one (zeros before the first fix), never
+    // the true position, so code that ignores fixType cannot keep navigating on truth during an outage
+    if (noFix) {
+      const last = this.lastFix;
+      pos.splice(0, 3, ...(last ? last.pos : [0, 0, 0]));
+      vel.splice(0, 3, 0, 0, 0);
+    } else this.lastFix = { pos: pos.slice() };
     const lla = geo.toLla(pos);
     const gs = Math.hypot(vel[0], vel[1]);
     const meas = {

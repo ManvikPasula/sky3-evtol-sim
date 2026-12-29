@@ -31,7 +31,7 @@ export class Px4SitlBridge {
     this.sim = sim;
     this.model = sim.model;
     this.cfg = cfg;
-    this.opts = { port: 4560, host: '127.0.0.1', speed: 1, truthHz: 50, actuatorTimeoutMs: 5000, ...opts };
+    this.opts = { port: 4560, host: '127.0.0.1', speed: 1, truthHz: 50, actuatorTimeoutMs: 5000, maxTimeouts: 3, ...opts };
     this.log = this.opts.log || (() => {});
     this.fr = px4FrameTransform(this.model);
     // q_wb(px4) = q_wb(sim) ⊗ q(sim body ← px4 body)
@@ -51,9 +51,16 @@ export class Px4SitlBridge {
     this.stopped = false;
   }
 
-  /** Listen and resolve once PX4 has connected. */
+  /**
+   * Listen and resolve once PX4 has connected (or the bridge is closed first). `this.listening` resolves as soon as the
+   * port is bound and rejects if it cannot be (e.g. EADDRINUSE), so a launcher can bind before starting PX4.
+   */
   listen() {
+    let bound, failed;
+    this.listening = new Promise((res, rej) => { bound = res; failed = rej; });
+    this.listening.catch(() => {});
     return new Promise((resolve, reject) => {
+      this._connectDone = resolve;
       this.server = net.createServer((sock) => {
         if (this.socket) { sock.destroy(); return; }
         sock.setNoDelay(true);
@@ -64,14 +71,15 @@ export class Px4SitlBridge {
         sock.on('error', (e) => this.log(`socket error: ${e.message}`));
         resolve();
       });
-      this.server.on('error', reject);
-      this.server.listen(this.opts.port, this.opts.host, () => this.log(`waiting for PX4 on tcp://${this.opts.host}:${this.opts.port}`));
+      this.server.on('error', (e) => { failed(e); reject(e); });
+      this.server.listen(this.opts.port, this.opts.host, () => { bound(); this.log(`waiting for PX4 on tcp://${this.opts.host}:${this.opts.port}`); });
     });
   }
 
   close() {
     this.stopped = true;
     this._wake();
+    if (this._connectDone) { this._connectDone(); this._connectDone = null; }
     if (this.socket) this.socket.destroy();
     if (this.server) this.server.close();
   }
@@ -83,7 +91,7 @@ export class Px4SitlBridge {
         this.gotActuators = true;
         this.armed = (m.msg.mode & MAV.MODE_FLAG_SAFETY_ARMED) !== 0;
         this.actQueue.push(m.msg);
-        this._wake();
+        if (this._fresh(m.msg)) this._wake();
       } else if (m.name === 'STATUSTEXT') {
         this.stats.statustext.push({ t: this.sim.state.t, text: m.msg.text });
         this.log(`PX4: ${m.msg.text}`);
@@ -96,6 +104,11 @@ export class Px4SitlBridge {
   _send(name, msg) { if (this.socket) this.socket.write(this.enc.encode(name, msg)); }
 
   _usec(t) { return Math.round(t * 1e6) + this.t0usec; }
+
+  // In lockstep PX4 stamps HIL_ACTUATOR_CONTROLS with the time_usec of the HIL_SENSOR it answers (measured on v1.18:
+  // 7484 of 7485 replies exact), so a reply older than the last sensor packet is stale (late, or a duplicate) and must
+  // not be paired with the current tick
+  _fresh(msg) { return this.lastSentUsec == null || Number(msg.time_usec) >= this.lastSentUsec; }
 
   _sendSensors(pkt) {
     const t = this.sim.state.t, imu = pkt.imu, P = this.fr.toPx4;
@@ -113,7 +126,7 @@ export class Px4SitlBridge {
     }
     if (pkt.airspeed) { m.diff_pressure = pkt.airspeed.diffPressurePa / 100; fields |= MAV.HIL_DIFF_PRESS; }
     m.fields_updated = fields;
-    if (fields) this._send('HIL_SENSOR', m);
+    if (fields) { this._send('HIL_SENSOR', m); this.lastSentUsec = m.time_usec; }
     const g = pkt.gnss;
     if (g) {
       const v = g.velNED, gs = Math.hypot(v[0], v[1]);
@@ -152,7 +165,7 @@ export class Px4SitlBridge {
   }
 
   _waitActuators(timeoutMs) {
-    if (this.actQueue.length || this.stopped) return Promise.resolve(true);
+    if (this.actQueue.some((a) => this._fresh(a)) || this.stopped) return Promise.resolve(true);
     return new Promise((resolve) => {
       const to = setTimeout(() => { this._waiter = null; resolve(false); }, timeoutMs);
       this._waiter = () => { clearTimeout(to); resolve(true); };
@@ -160,11 +173,11 @@ export class Px4SitlBridge {
   }
 
   _commandFromQueue() {
-    if (this.actQueue.length) {
-      const last = this.actQueue[this.actQueue.length - 1];
-      this.actQueue.length = 0;
-      this.lastControls = last.controls;
-    }
+    // newest reply to the current tick; stale replies are dropped (on a timeout the previous controls are held)
+    const fresh = this.actQueue.filter((a) => this._fresh(a));
+    if (fresh.length) this.lastControls = fresh[fresh.length - 1].controls;
+    else if (this.actQueue.length) this.stats.staleDropped = (this.stats.staleDropped || 0) + this.actQueue.length;
+    this.actQueue.length = 0;
     return actuatorsToCommand(this.cfg, this.model, this.lastControls, this.armed, this.armed ? this.sim.state.servo : null);
   }
 
@@ -183,7 +196,14 @@ export class Px4SitlBridge {
       this._sendSensors(pkt);
       if (this.gotActuators) {
         const ok = await this._waitActuators(this.opts.actuatorTimeoutMs);
-        if (!ok) { this.stats.timeouts++; this.log(`no HIL_ACTUATOR_CONTROLS within ${this.opts.actuatorTimeoutMs} ms at t=${sim.state.t.toFixed(3)} s`); }
+        if (!ok) {
+          this.stats.timeouts++; this._consecTimeouts = (this._consecTimeouts || 0) + 1;
+          this.log(`no HIL_ACTUATOR_CONTROLS within ${this.opts.actuatorTimeoutMs} ms at t=${sim.state.t.toFixed(3)} s`);
+          if (this._consecTimeouts >= this.opts.maxTimeouts) {
+            this.stats.aborted = `PX4 stalled: ${this._consecTimeouts} consecutive actuator timeouts`;
+            this.log(this.stats.aborted); break;
+          }
+        } else this._consecTimeouts = 0;
       }
       const cmd = this._commandFromQueue();
       sim.endControlTick(cmd);

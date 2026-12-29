@@ -10,7 +10,13 @@ import { createRng } from '../core/rng.js';
 export function sensorRng(seed, salt) {
   let h = 0x811c9dc5;
   for (let i = 0; i < salt.length; i++) { h ^= salt.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return createRng(((h ^ Math.imul((seed >>> 0) || 1, 0x9e3779b1)) >>> 0) || 1);
+  // integer seeds 1 … 2³²−1 map as before; 0, fractional and larger seeds get their own streams (they used to collapse
+  // onto seed 1)
+  const x = Number(seed) || 0, lo = x >>> 0, hi = Math.floor(x / 4294967296) >>> 0, fr = Math.floor((x - Math.floor(x)) * 4294967296) >>> 0;
+  let s = lo;
+  if (hi || fr) s = (Math.imul(lo ^ hi, 0x85ebca6b) ^ Math.imul(fr | 1, 0xc2b2ae35)) >>> 0;
+  if (x === 0) s = 0x6a09e667;
+  return createRng(((h ^ Math.imul(s || 1, 0x9e3779b1)) >>> 0) || 1);
 }
 
 /**

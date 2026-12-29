@@ -30,7 +30,7 @@
 
 import { structuralLayout, analyzeStructures, structuresInputs, FACTORS } from './structures.js';
 import { contactForces } from '../physics/ground.js';
-import { qRotateInv } from '../core/math.js';
+import { qRotateInv, qRotate } from '../core/math.js';
 import { registerLoadsMonitor } from '../sim/simulator.js';
 
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -68,8 +68,9 @@ export function rainflow(series) {
 }
 
 /** Turning points (peaks / valleys) with a hysteresis gate (changes smaller than `gate` are ignored). */
-export function turningPoints(series, gate = 0) {
+export function turningPoints(series0, gate = 0) {
   const out = [];
+  const series = series0.filter(Number.isFinite);   // a NaN sample (e.g. at a solver failure) must not void the series
   if (!series.length) return out;
   let last = series[0], dir = 0, ext = series[0];
   out.push(last);
@@ -186,7 +187,15 @@ export class FlownLoads {
     // per-contact ground forces (body) while touching
     let ctF = null;
     if (ev.gear && ev.gear.touching && this.contacts.length) {
-      contactForces(this.contacts, state.pos, state.q, state.vel, state.omega, this._ctDetails);
+      // at the airframe points as the plant does (model.js): body origin x_O = x_cg − R c, v_O = v_cg − R (ω × c); the
+      // CG offset c of a moving assembly (tilt wing, tilting rotors) is non-zero, and the CG-based pose put the gear in
+      // the air (ċ, the offset rate while a servo moves, is neglected)
+      const c = ev.cgOffset || [0, 0, 0];
+      if (c[0] || c[1] || c[2]) {
+        const posO = sub(state.pos, qRotate(state.q, c));
+        const vO = qRotate(state.q, sub(qRotateInv(state.q, state.vel), cross(w, c)));
+        contactForces(this.contacts, posO, state.q, vO, state.omega, this._ctDetails);
+      } else contactForces(this.contacts, state.pos, state.q, state.vel, state.omega, this._ctDetails);
       ctF = this._ctDetails.map((d) => (d.N > 0 ? qRotateInv(state.q, [d.Ft[0], d.Ft[1], -d.N]) : null));
     }
     const addContacts = (idx, root, F, M) => {
@@ -211,12 +220,15 @@ export class FlownLoads {
     const secs = this.sections.map((sec) => {
       const { F, M } = pieceFree(sec);
       const Mt = dot(M, sec.e), Mb = norm(sub(M, scale(sec.e, Mt))), Fs = norm(sub(F, scale(sec.e, dot(F, sec.e))));
-      return { Mb, Mt, F: Fs, Mvec: M, Fvec: F };
+      // signed bending components about two fixed axes ⟂ the section axis (for fatigue: |M| folds sign reversals)
+      const u = sectionAxes(sec);
+      return { Mb, Mt, F: Fs, Mvec: M, Fvec: F, M1: dot(M, u[0]), M2: dot(M, u[1]) };
     });
     let wing = null;
     if (this.wing) {
       const W = this.wing, F = [0, 0, 0], M = [0, 0, 0];
-      for (const si of this.wingSurfaces) for (const sp of ev.surfaces[si].strips) { add3(F, sp.F); add3(M, cross(sub(sp.pos, W.root), sp.F)); }
+      // strip forces and the strips' own pitching moments (Cm·q·S·c: most of the root torsion in cruise)
+      for (const si of this.wingSurfaces) for (const sp of ev.surfaces[si].strips) { add3(F, sp.F); add3(M, cross(sub(sp.pos, W.root), sp.F)); if (sp.Mc) add3(M, sp.Mc); }
       for (const q of W.items) { const Fi = scale(fAt(q.r), -q.m); add3(F, Fi); add3(M, cross(sub(q.r, W.root), Fi)); }
       addContacts(this._wingContacts, W.root, F, M);
       for (const i of W.rotors) { const q = rot[i]; add3(F, q.F); add3(M, cross(sub(q.hub, W.root), q.F)); add3(M, q.M); }
@@ -241,7 +253,7 @@ export class FlownLoads {
       const pk = P.sections[i];
       if (s.Mb > pk.Mb) { pk.Mb = s.Mb; pk.tMb = t; }
       pk.Mt = Math.max(pk.Mt, Math.abs(s.Mt)); pk.F = Math.max(pk.F, s.F);
-      if (this.o.keepHistory) pk.hist.push(s.Mb);
+      if (this.o.keepHistory) { pk.hist.push(s.Mb); (pk.h1 ||= []).push(s.M1); (pk.h2 ||= []).push(s.M2); }
     });
     if (L.wing) {
       const a = Math.abs(L.wing.Mflap);
@@ -264,16 +276,17 @@ export class FlownLoads {
     const one = (id, kind, Mpeak, tPeak, Mallow, govLC, hist, extra = {}) => {
       const mos = Mallow ? Mallow / Math.max(Mpeak, 1e-9) - 1 : null;
       let fat = null;
-      if (hist && hist.length > 2 && Mallow) {
+      // hist: one signed history, or several (bending components): the most damaging one is reported
+      const hs = !hist ? [] : Array.isArray(hist[0]) ? hist : [hist];
+      if (hs.length && hs[0].length > 2 && Mallow) {
         const gate = this.o.gateFrac * Mallow;
-        const cyc = rainflow(turningPoints(hist, gate));
-        const fm = fatigueOf(cyc, dur, fos * Mallow, this.o.m);
+        const fm = hs.map((h) => fatigueOf(rainflow(turningPoints(h, gate)), dur, fos * Mallow, this.o.m)).reduce((a, b) => (b.damage > a.damage ? b : a));
         fat = { DEL: r3(fm.DEL), DEL4: r3(fm.DEL4), m: fm.m, cycles: fm.cycles, damagePerFlight: fm.damage, flightsToFailure: Number.isFinite(fm.flightsToFailure) ? Math.round(fm.flightsToFailure) : null };
       }
       return { id, kind, peakBendingNm: r3(Mpeak), t: r3(tPeak), allowableNm: r3(Mallow), mosFlown: r3(mos), governingDesignCase: govLC, fractionOfAllowable: Mallow ? r3(Mpeak / Mallow) : null, ...extra, fatigue: fat };
     };
-    const sections = this.sections.map((s, i) => one(s.id, s.kind, P.sections[i].Mb, P.sections[i].tMb, s.Mallow, s.govLC, P.sections[i].hist, { peakTorsionNm: r3(P.sections[i].Mt), peakShearN: r3(P.sections[i].F) }));
-    if (this.wing) sections.push(one('wing root (right)', 'wing', Math.abs(P.wing.Mflap), P.wing.tFlap, this.wing.Mallow, this.wing.govLC, P.wing.hist.map(Math.abs), { peakChordwiseNm: r3(P.wing.Mchord), peakTorsionNm: r3(P.wing.Mt) }));
+    const sections = this.sections.map((s, i) => one(s.id, s.kind, P.sections[i].Mb, P.sections[i].tMb, s.Mallow, s.govLC, P.sections[i].h1 ? [P.sections[i].h1, P.sections[i].h2] : null, { peakTorsionNm: r3(P.sections[i].Mt), peakShearN: r3(P.sections[i].F) }));
+    if (this.wing) sections.push(one('wing root (right)', 'wing', Math.abs(P.wing.Mflap), P.wing.tFlap, this.wing.Mallow, this.wing.govLC, P.wing.hist, { peakChordwiseNm: r3(P.wing.Mchord), peakTorsionNm: r3(P.wing.Mt) }));
     const withM = sections.filter((s) => s.mosFlown != null);
     const governing = withM.length ? withM.reduce((a, s) => (s.mosFlown < a.mosFlown ? s : a)) : null;
     const nLand = P.gearN / this.W;
@@ -290,6 +303,15 @@ export class FlownLoads {
 }
 
 function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+
+/** Two fixed unit axes ⟂ the section axis e (cached on the section). */
+function sectionAxes(sec) {
+  if (sec._u) return sec._u;
+  const e = sec.e, ref = Math.abs(e[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const c1 = cross(e, ref), n1 = norm(c1), u1 = scale(c1, 1 / n1), u2 = cross(e, u1);
+  sec._u = [u1, u2];
+  return sec._u;
+}
 
 // importing this module enables the simulator option `loads`
 registerLoadsMonitor((model, o) => new FlownLoads(model, o));

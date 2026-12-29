@@ -1022,9 +1022,11 @@ export function buildVehicle(params) {
   }
   // CAD parts (params.parts, src/vehicle/parts.js): measured / CAD-exported components replace the generated ones of the
   // listed groups and are added to the mass model (mass, CG, inertia, moving assemblies via tiltServo)
-  const cadParts = applyParts(comps, p.parts, servos.list.map((s) => s.name));
-  // a CAD battery (role 'battery') replaces the generated pack's geometry in the 3-D view and the packaging check
-  const cadBatt = comps.find((c) => c.cad && c.role === 'battery' && Array.isArray(c.dims) && c.dims.every((v) => v > 0));
+  const cadParts = applyParts(comps, p.parts, servos.list.map((s) => s.name), servos.list.map((s, j) => (s.kind === 'tilt' ? j : -1)).filter((j) => j >= 0));
+  // a CAD battery (role 'battery'; the heaviest if several) replaces the generated pack's geometry in the 3-D view and
+  // the packaging check
+  const cadBatt = comps.filter((c) => c.cad && c.role === 'battery' && Array.isArray(c.dims) && c.dims.every((v) => v > 0))
+    .reduce((a, c) => (!a || c.mass > a.mass ? c : a), null);
   const battBox = cadBatt ? { pos: cadBatt.pos, dims: cadBatt.dims } : { pos: battComp.pos, dims: battDims };
   // battery auto-position to a CG target (optional; only while the battery is a generated component)
   if (bt.autoPosition && Number.isFinite(M.cgTargetMAC) && comps.includes(battComp)) {
@@ -1365,6 +1367,7 @@ export function buildVehicle(params) {
     // CAD parts keep their pipeline fields (role → sensor mounts / thermal nodes, area, material, mesh, rotor)
     // central inertia tensor (body axes, kg·m²) so exports to the CG calculator / CAD round-trip exactly
     inertia: componentInertia(c),
+    ...(c.shape === 'cylinder' && c.axis ? { axis: Array.isArray(c.axis) ? c.axis.slice() : c.axis } : {}),
     ...(Number.isInteger(c.tiltServo) && c.tiltServo >= 0 ? { tiltServo: c.tiltServo } : {}),
     ...(c.cad ? { cad: true, role: c.role, area: c.area, material: c.material, mesh: c.mesh, rotor: c.rotor } : {}),
   }));

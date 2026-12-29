@@ -115,3 +115,36 @@ test('map: the example map mission flies to completion with the built-in control
   assert.ok(summary.map.minObstacleClearanceM > 20);
   assert.ok(summary.map.maxAltAGL > 80);
 });
+
+test('map: documented aliases, loiter altitude, PX4 export matches the sim, land on raised terrain rejected, bad input', () => {
+  const home = { lat: 37.43, lon: -122.17, alt: 30 };
+  // top-level fence / cruiseSpeed / takeoffAlt / items (the documented short form) are read
+  const short = new MissionMap({ home, fence: { polygon: [[-500, -500], [-500, 500], [500, 500], [500, -500]] }, cruiseSpeed: 16, takeoffAlt: 30,
+    items: [{ type: 'takeoff' }, { type: 'waypoint', n: 300, e: 0 }, { type: 'land' }] });
+  assert.ok(short.fence && short.fence.polygon.length === 4);
+  assert.equal(short.cruiseSpeed, 16); assert.equal(short.takeoffAlt, 30); assert.equal(short.items.length, 3);
+  assert.deepEqual(new MissionMap({ home, obstacle: [] }).warnings, ["unknown map key 'obstacle' ignored"]);
+  // a land item without a position lands at the current position in the sim AND in the PX4 mission
+  const mav = short.toMavlinkMission(), land = mav.find((x) => x.command === MAV.CMD_NAV_VTOL_LAND), wp = mav.find((x) => x.command === MAV.CMD_NAV_WAYPOINT);
+  assert.ok(Math.abs(land.lat - wp.lat) < 1e-9 && Math.abs(land.lon - wp.lon) < 1e-9);
+  assert.ok(land.alt <= short.takeoffAlt);
+  // a loiter without a position is never sent to (0, 0); a mission without take-off gets one
+  const noTo = new MissionMap({ home, mission: { items: [{ type: 'waypoint', n: 200, e: 0 }, { type: 'loiter', time: 30 }, { type: 'land' }] } });
+  const mv = noTo.toMavlinkMission();
+  assert.equal(mv[0].command, MAV.CMD_NAV_VTOL_TAKEOFF);
+  const lo = mv.find((x) => x.command === MAV.CMD_NAV_LOITER_TIME);
+  assert.ok(Math.abs(lo.lat - home.lat) < 0.01 && Math.abs(lo.lon - home.lon) < 0.01, JSON.stringify(lo));
+  // after a loiter at its own altitude the next climb starts from that altitude (no drop back to the old one)
+  const la = new MissionMap({ home, mission: { takeoffAlt: 25, items: [{ type: 'takeoff' }, { type: 'loiter', n: 300, e: 0, alt: 60, time: 10 }, { type: 'waypoint', n: 600, e: 0, alt: 62 }, { type: 'land' }] } });
+  const alts = la.toSimMission().filter((x) => x.type === 'cruise').map((x) => x.alt);
+  const iLoiter = alts.indexOf(60);
+  assert.ok(iLoiter >= 0 && alts[iLoiter + 1] >= 60, JSON.stringify(alts));
+  // the simulated ground is flat at home level: landing on a 3 m mound is refused at load time
+  assert.throws(() => new MissionMap({ home, terrain: { type: 'hills', hills: [{ n: 300, e: 0, height: 3, radius: 40 }] },
+    mission: { items: [{ type: 'takeoff' }, { type: 'waypoint', n: 300, e: 100 }, { type: 'land', n: 300, e: 0 }] } }), /flat at home level/);
+  // bad terrain grids and obstacle sizes are errors, not silent NaN / defaults
+  assert.throws(() => new MissionMap({ home, terrain: { type: 'grid', spacing: 10, heights: [[0, 1], [2]] } }), /rectangular/);
+  assert.throws(() => new MissionMap({ home, obstacles: [{ n: 50, e: 0, radius: 0 }] }), /radius must be a positive/);
+  const row = new MissionMap({ home, terrain: { type: 'grid', spacing: 10, heights: [[0, 10, 20]] } });
+  assert.ok(Math.abs(row.terrainHeight(0, 5) - 5) < 1e-9);
+});

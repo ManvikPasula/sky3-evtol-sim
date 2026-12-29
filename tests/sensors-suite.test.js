@@ -5,6 +5,7 @@ import { SensorSuite, resolveSuiteConfig } from '../src/sensors/suite.js';
 import { isaPressure, pressureAltitude } from '../src/sensors/baro.js';
 import { rayTerrain } from '../src/sensors/airdata.js';
 import { GaussMarkov } from '../src/sensors/noise.js';
+import { sensorRng } from '../src/sensors/noise.js';
 import { createRng } from '../src/core/rng.js';
 import { qFromEuler, qRotateInv, DEG } from '../src/core/math.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
@@ -210,4 +211,29 @@ test('simulator: control option validated; default stays internal', () => {
   assert.equal(sim.external, false);
   assert.equal(sim.suite, null);
   assert.throws(() => sim.beginControlTick());
+});
+
+test('faults: documented { kind } spelling works, typos fail at construction, rangefinder validity, GNSS outage holds', () => {
+  const m = buildVehicle(getPreset('tilt-2p2'));
+  // `kind` is accepted as an alias of `type`
+  const s = new SensorSuite(m, { profile: 'ideal', faults: [{ sensor: 'gnss', kind: 'off', t0: 0, t1: 5 }] });
+  assert.equal(s.faults[0].type, 'off');
+  assert.throws(() => new SensorSuite(m, { faults: [{ sensor: 'baro', type: 'stuk' }] }), /unknown fault type 'stuk'/);
+  assert.throws(() => new SensorSuite(m, { faults: [{ sensor: 'imu', type: 'jamming' }] }), /gnss only/);
+  assert.throws(() => new SensorSuite(m, { faults: [{ sensor: 'imu', type: 'bias', t0: 5, t1: 2 }] }), /t1 > t0/);
+  // integer seeds keep their streams; 0, fractional and > 2³² seeds no longer collapse onto seed 1
+  const draw = (seed) => sensorRng(seed, 'imu').normal();
+  assert.equal(new Set([draw(1), draw(0), draw(1.7), draw(2 ** 32 + 1)]).size, 4);
+});
+
+test('external control: bad commands fail loudly; a mode alone holds the rotors', () => {
+  const m = buildVehicle(getPreset('tilt-2p2'));
+  const sim = new Simulator(m, { control: 'external', missionType: 'manual', sensorSuite: 'ideal' });
+  const n = m.rotors.length;
+  assert.throws(() => sim.setExternalCommand({ rotorOmegaCmd: [600] }), /must have 4 entries/);
+  assert.throws(() => sim.setExternalCommand({ rotorOmegaCmd: new Array(n).fill(NaN) }), /is NaN/);
+  assert.throws(() => sim.setExternalMode('banana'), /unknown external mode/);
+  sim.setExternalCommand({ rotorOmegaCmd: new Array(n).fill(500) });
+  sim.setExternalCommand({ mode: 'hover' });
+  assert.deepEqual([...sim._extCmd.rotorOmegaCmd], new Array(n).fill(500));
 });

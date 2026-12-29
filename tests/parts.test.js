@@ -84,7 +84,10 @@ test('tiltServo by name joins the tilt assembly; unknown servo names are rejecte
   const a = m.assemblies.find((x) => x.name === servo);
   assert.ok(a.components.includes('pod camera'));
   assert.ok(Math.abs(a.mass - (base.assemblies.find((x) => x.name === servo).mass + 0.05)) < 1e-9);
-  assert.throws(() => buildVehicle({ ...p, parts: { items: [{ name: 'x', mass: 0.1, pos: [0, 0, 0], tiltServo: 'nope' }] } }), /unknown tilt servo/);
+  assert.throws(() => buildVehicle({ ...p, parts: { items: [{ name: 'x', mass: 0.1, pos: [0, 0, 0], tiltServo: 'nope' }] } }), /not a tilt servo/);
+  // a surface servo or an out-of-range index is not a tilt assembly either
+  assert.throws(() => buildVehicle({ ...p, parts: { items: [{ name: 'x', mass: 0.1, pos: [0, 0, 0], tiltServo: 'aileron-L' }] } }), /not a tilt servo/);
+  assert.throws(() => buildVehicle({ ...p, parts: { items: [{ name: 'x', mass: 0.1, pos: [0, 0, 0], tiltServo: 99 }] } }), /not a tilt servo/);
   assert.throws(() => applyParts([], { items: [{ name: 'x', mass: 0.1, pos: [0, 0] }] }), /pos must be/);
 });
 
@@ -115,4 +118,49 @@ test('sky3-parts format passes through; unknown formats are rejected', () => {
   const comps = doc.components.map((c) => ({ mass: c.mass, pos: c.pos, shape: 'point' }));
   const mp = computeMassProperties(comps);
   assert.ok(Math.abs(mp.cg[0] - base.cgDatum[0] * 1000) < 0.05 && Math.abs(mp.cg[2] + base.cgDatum[2] * 1000) < 0.05);
+});
+
+test('rotated CAD parts: footprint, rotor field, units, roles, bad input', () => {
+  const p = getPreset('tilt-2p2');
+  // a 250 × 92 × 60 mm pack turned 90° about z lies across the fuselage: its box (and the packaging check) turn with it
+  const pack = { name: 'pack', role: 'battery', mass: 1790, pos: [0, 0, -80], size: [250, 92, 60], rot: [0, 0, 90] };
+  const it = importParts({ components: [pack] }).items[0];
+  assert.ok(Math.abs(it.dims[0] - 0.092) < 1e-9 && Math.abs(it.dims[1] - 0.25) < 1e-9, JSON.stringify(it.dims));
+  const m = buildVehicle({ ...p, parts: importParts({ components: [pack], sky3: { replaceGroups: ['battery'] } }) });
+  assert.ok(m.derived.packaging.issues.some((s) => /battery outside fuselage \(y\)/.test(s)), JSON.stringify(m.derived.packaging));
+  // export keeps the rotor a CAD motor belongs to
+  const motor = { name: 'motor R', role: 'motor', rotor: 'tilt-R', mass: 400, pos: [300, -400, 0], size: [40, 40, 30] };
+  const m2 = buildVehicle({ ...p, parts: importParts({ components: [motor] }) });
+  const back = exportDroneCom(m2).components.find((c) => c.name === 'motor R');
+  assert.equal(back.rotor, 'tilt-R');
+  // units block: metres and kilograms
+  const si = importParts({ units: { length: 'm', mass: 'kg' }, components: [{ name: 'b', mass: 1.5, pos: [0.1, 0, 0], size: [0.1, 0.1, 0.1] }] }).items[0];
+  assert.ok(Math.abs(si.mass - 1.5) < 1e-12 && Math.abs(si.pos[0] - 0.1) < 1e-12);
+  // roles: accessories are not batteries; the first keyword in the name decides
+  assert.equal(guessRole('Battery tray (CF plate)'), 'structure');
+  assert.equal(guessRole('XT90 battery connector'), 'wiring');
+  assert.equal(guessRole('Backpack strap'), 'structure');
+  assert.equal(guessRole('Compass (in GNSS puck)'), 'mag');
+  assert.equal(guessRole('GPS + compass module'), 'gnss');
+  // replaceGroups as a string; a group that matches nothing is an error, not a silent no-op
+  assert.deepEqual(partsFromJson({ format: 'sky3-parts', items: [], replaceGroups: 'battery, payload' }).replaceGroups, ['battery', 'payload']);
+  assert.throws(() => buildVehicle({ ...p, parts: { items: [], replaceGroups: ['foo'] } }), /match no generated component/);
+  // clear errors for bad input
+  assert.throws(() => importParts({ components: [null] }), /not an object/);
+  assert.throws(() => importParts({ components: [{ name: 'n', mass: -3 }] }), /non-negative/);
+  assert.throws(() => importParts({ components: [{ name: 'n', mass: 10, inertia: [[1, 0, 0], [0, 1, 0], [0, 0, 5]] }] }), /not a physical tensor/);
+  assert.equal(importParts({ components: [{ name: 42, mass: 10 }] }).items[0].name, '42');
+  assert.equal(partsFromJson([{ name: 'a', mass: 10 }]).items.length, 1);
+});
+
+test('export: sim cylinders become drone-com cylinders along the same axis', () => {
+  const m = buildVehicle(getPreset('tilt-2p2'));
+  const boom = m.components.find((c) => c.group === 'booms');
+  const d = exportDroneCom(m).components.find((c) => c.name === boom.name);
+  // drone-com shape inertia from size + rot must match the exact tensor (the fallback after a size edit)
+  const back = importParts({ components: [{ ...d, inertia: undefined }] }).items[0].inertia;
+  const exact = importParts({ components: [d] }).items[0].inertia;
+  const rel = Math.abs(back[1][1] - exact[1][1]) / exact[1][1];
+  assert.ok(rel < 0.25, `boom Iyy from shape ${back[1][1]} vs exact ${exact[1][1]}`);
+  assert.ok(Math.abs(d.size[2] - Math.max(...d.size)) < 1e-9, `cylinder length on z: ${d.size}`);
 });

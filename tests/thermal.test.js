@@ -99,3 +99,30 @@ test('simulator: thermal network flies with the mission, couples the pack and re
   const g = r2.log[r2.log.length - 1];
   assert.ok(Math.abs(g.battTempC - g.thermal.battCore) > 1e-6);
 });
+
+test('thermal: steady state of the slow pack, bad capacities, packTempC with coupling, cell-only pack heat, plate continuity', () => {
+  const m = buildVehicle(getPreset('tilt-2p2'));
+  const ev = { airspeed: 0, rotors: m.rotors.map(() => ({ Pcopper: 8, Pnoload: 15, Pesc: 10, vi: 10, Omega: 500 })), elec: { Pohm: 12 } };
+  const th = new ThermalModel(m);
+  const ss = th.steadyState(ev, 25, 1.2);
+  assert.ok(ss.converged);
+  // a long transient from cold lands on the same temperatures (the pack's time constant is hours)
+  const tr = new ThermalModel(m);
+  for (let k = 0; k < 2000; k++) tr.step(100, ev, 25, 1.2, { t: k * 100 });
+  assert.ok(Math.abs(tr.T.bc - ss.battCore) < 0.05 && Math.abs(tr.T.bay - ss.bay) < 0.05, `${tr.T.bc} vs ${ss.battCore}`);
+  // zero / NaN heat capacity is an error, not a hang
+  assert.throws(() => new ThermalModel(m, { motors: [{ mass: 0 }] }), /heat capacity must be positive/);
+  assert.throws(() => new ThermalModel(m, { escs: [{ mass: NaN }] }), /heat capacity must be positive/);
+  // the pack starts at the plant's pack temperature (packTempC) when coupled too
+  const sim = new Simulator(m, { missionType: 'hover-gust', thermal: true, packTempC: 45, maxTime: 0.2 });
+  sim.start(); sim.step(0.1);
+  assert.ok(Math.abs(sim.state.battTempC - 45) < 0.1, `${sim.state.battTempC}`);
+  // pack heat = cell I²R: the wiring share of Pohm (I² · wiringR) stays out
+  const t2 = new ThermalModel(m);
+  t2.step(0.01, { ...ev, elec: { Pohm: 60, Ibatt: 40 } }, 25, 1.2);
+  assert.ok(Math.abs(t2.last.Pbatt - (60 - 1600 * t2.wiringR)) < 1e-9);
+  // the flat-plate correlation is continuous at the transition Reynolds number
+  const mu = airProps(25).mu, Lp = 1, vAt = (Re) => (Re * mu) / (1.2 * Lp);
+  const lo = hPlate(vAt(5e5 * 0.9999), Lp, 1.2, 25), hi = hPlate(vAt(5e5 * 1.0001), Lp, 1.2, 25);
+  assert.ok(Math.abs(hi - lo) / lo < 0.01, `${lo} → ${hi}`);
+});

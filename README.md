@@ -12,7 +12,7 @@ A browser-based 6-DOF physics and flight-control simulator for the Stanford Stud
 |---|---|
 | Just use it | Open `dist/sky3-evtol-sim.html` in a browser. It is one self-contained file and works offline. Or access https://sky3-evtol-sim.vercel.app/. |
 | Develop | `npm start`, then open <http://localhost:8080>. Another port: `node scripts/serve.js 9000` or `PORT=9000 npm start`. |
-| Test | `npm test`: 778 tests in 72 files, about 3–3.5 min on an idle 4-core machine (6–7 min when it is shared). Use Node 22: `package.json` says `>=18`, but the test script's glob pattern needs Node 21 or later, and only Node 22 was tested. |
+| Test | `npm test`: 787 tests in 72 files, about 3–3.5 min on an idle 4-core machine (6–7 min when it is shared). Use Node 22: `package.json` says `>=18`, but the test script's glob pattern needs Node 21 or later, and only Node 22 was tested. |
 | Rebuild the single file | `npm run bundle` after any change to `src/`, `index.html` or `vendor/`. No test checks that the committed `dist/` file is up to date. |
 
 If the real simulator modules fail to load in the browser, the app falls back to a mock back-end: it shows a red banner and a "Physics: MOCK" chip, and hides the placement selector.
@@ -148,7 +148,7 @@ Run from the repository root. Times are from a 4-core machine. **Most of these s
 
 | Command | Purpose | Options |
 |---|---|---|
-| `node scripts/run-mission.js [presetId\|all] [missionType]` | one headless mission with a phase table (about 11 s); accepts `tilt-2p2@<placement>`. How to read its output: [PROJECT_GUIDE §7.3](docs/PROJECT_GUIDE.md#73-fly-one-mission-from-the-command-line) | `--wind 6.5` `--winddir 90` (from) `--gust 3.5` `--temp 15` `--cruise 18` `--cruiseTime 30` `--maxTime 300` `--sensors realistic\|ideal\|degraded` `--map maps/x.json` (mission map) `--parts parts.json` (CAD parts) `--csv out.csv` `--trace`. The `--cruiseTime 30` and `--maxTime 300` defaults override the mission's own (so `endurance-sample` flies 30 s and plan missions can be cut off). Prints no result status |
+| `node scripts/run-mission.js [presetId\|all] [missionType]` | one headless mission with a phase table (about 11 s); accepts `tilt-2p2@<placement>`. How to read its output: [PROJECT_GUIDE §7.3](docs/PROJECT_GUIDE.md#73-fly-one-mission-from-the-command-line) | `--wind 6.5` `--winddir 90` (from) `--gust 3.5` `--temp 15` `--cruise 18` `--cruiseTime 30` `--maxTime 300` `--sensors realistic\|ideal\|degraded` `--map maps/x.json` (mission map) `--parts parts.json` (CAD parts) `--csv out.csv` `--trace`. The `--cruiseTime 30` and `--maxTime 300` defaults override the mission's own (so `endurance-sample` flies 30 s and plan missions can be cut off). With `--map` the map supplies the mission and environment: the mission name, `--cruise` and `--cruiseTime` are ignored, only the environment flags you give override the map, and `--maxTime` defaults to 1200. Prints no result status |
 | `node scripts/validate.js [presetId\|all]` | closed-loop matrix with result status: seed-0 matrix 610 s, four-seed sweep 1754 s on 2 workers; one cell about 12 s | `--cases all\|env\|mismatch\|calm,wind0,...` `--seed K` or `--seeds 0,5,9,13` `--sensors realistic\|ideal\|degraded` `--workers N` `--out DIR` `--no-write` `--check` |
 | `node scripts/fw-control-check.js [ids\|main\|all]` | airplane-mode moment shares of surfaces against differential thrust, flown; writes `docs/verification/cruise-control.*` only with `--out` | `--policy auto\|off\|on\|yaw` `--scenarios cruise,turn,climb,xwind,motorout` `--compare POLICY` `--seed K` `--workers N` `--sensors ideal` `--json FILE` `--quiet` `--out DIR` |
 | `node scripts/physics-metrics.js [ids\|main\|all]` | key trim and budget metrics for before/after comparisons (`main` = the three compared designs, about 7 s); accepts `tilt-2p2@<placement>` | `--fly` `--json out.json` `--compare base.json` |
@@ -171,10 +171,10 @@ Validation cases: `calm`, `wind0`, `wind90`, `wind180`, `cold`, `hot`, `gust`, `
 
 | Command | Purpose | Options |
 |---|---|---|
-| `node scripts/px4-sitl.js airframe\|run\|plan [presetId]` | PX4 SITL: generated airframe, lockstep MAVLink HIL bridge, map mission upload ([docs/AUTONOMY_SIM.md](docs/AUTONOMY_SIM.md)) | `--px4 DIR` `--map F` `--launch` `--auto` `--speed 1\|0` `--sensors P` `--parts F` `--thermal` `--loads` `--out F` |
+| `node scripts/px4-sitl.js airframe\|run\|plan [presetId]` | PX4 SITL: generated airframe, lockstep MAVLink HIL bridge, map mission upload ([docs/AUTONOMY_SIM.md](docs/AUTONOMY_SIM.md)) | `--px4 DIR` `--map F` `--launch` `--auto` `--speed 1\|0` `--duration S` `--port N` (4560 with `--launch`) `--sensors P` `--rangefinder` `--seed K` `--id N` `--parts F` `--thermal` `--loads` `--out F`. Exit 0 ok, 1 error, 2 crashed, 3 never flew, 4 PX4 stalled |
 | `node scripts/parts.js export\|report\|params [presetId] [parts.json]` | CAD parts pipeline and the drone-com CG calculator | `--out F` `--replace g1,g2\|*` `--origin x,y,z` `--json` |
 | `node scripts/thermal-study.js [presetId] [missionType]` | motor, ESC, battery and bay temperatures against limits | `--temp C` `--sweep 15,25,35` `--hover S` `--map F` `--parts F` `--esc bay\|slipstream` `--inlet CM2` `--soak C` `--trace S` `--csv F` `--json` |
-| `node scripts/flown-loads.js [presetId] [missionType]` | flown root bending / torsion / shear, margins against the E11 sizing, rainflow fatigue | `--map F` `--parts F` `--wind V` `--winddir D` `--turb T` `--gust V` `--seed K` `--csv F` `--json` |
+| `node scripts/flown-loads.js [presetId] [missionType]` | flown root bending / torsion / shear, margins against the E11 sizing, rainflow fatigue | `--map F` `--parts F` `--wind V` `--winddir D` `--turb T` `--gust V` `--temp C` `--seed K` `--csv F` `--json` |
 
 **Verification pages**
 
@@ -188,7 +188,7 @@ Validation cases: `calm`, `wind0`, `wind90`, `wind180`, `cold`, `hot`, `gust`, `
 
 | Command | Purpose | Options |
 |---|---|---|
-| `node scripts/bundle.js` (`npm run bundle`) | build `dist/sky3-evtol-sim.html` (under 1 s; 4,030 KiB, about 3.9 MiB, of its 4 MiB limit) | `--out FILE` `--strip` `--artifact` (for sandboxed hosts: shows export text to copy instead of downloading) |
+| `node scripts/bundle.js` (`npm run bundle`) | build `dist/sky3-evtol-sim.html` (under 1 s; 4,059 KiB, about 3.96 MiB, of its 4 MiB limit) | `--out FILE` `--strip` `--artifact` (for sandboxed hosts: shows export text to copy instead of downloading) |
 | `node scripts/serve.js [port]` (`npm start`) | static dev server, default port 8080 | `PORT` environment variable (wins over the argument) |
 | `node scripts/ui-smoke.js` | browser smoke test against the real modules (68 checks; needs Playwright + Chromium); run on an idle machine, its frame-gap check is timing-sensitive | `--bundle` (75 checks against the single file); `SMOKE_OUT=DIR` for screenshots. Playwright must be resolvable by `require()`: see the note below |
 | `node scripts/md-to-pdf.js <in.md> [out.pdf]` | export a Markdown report to PDF (needs Playwright + Chromium) | `--html out.html` `--paper Letter\|A4` `--meta "line under the title"` `--repo-url URL` (relative links point at the project's GitHub repository; set this for a fork) |

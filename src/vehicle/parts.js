@@ -3,7 +3,7 @@
 //
 //   Fusion 360 ──ExportDroneCOM.py──▶ drone-com JSON ◀──▶ drone-com app (drag parts, optimise the CG)
 //                                         │  ▲
-//                     importParts / loadPartsFile │  │ exportDroneCom (node scripts/parts.js export)
+//                     importParts / partsFromJson│  │ exportDroneCom (node scripts/parts.js export)
 //                                         ▼  │
 //                       params.parts ──▶ buildVehicle ──▶ mass, CG, inertia, sensor mounts, thermal parts
 //
@@ -57,6 +57,25 @@ function tensorOf(v) {
   throw new Error('parts: inertia must be a 3×3 array or { xx, yy, zz, xy, xz, yz }');
 }
 const T = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+/** XYZ Euler angles (deg) of a rotation matrix, three.js 'XYZ' convention (inverse of rotMat). */
+function eulerXYZ(R) {
+  const b = Math.asin(Math.max(-1, Math.min(1, R[0][2])));
+  let a, c;
+  if (Math.abs(R[0][2]) < 0.9999999) { a = Math.atan2(-R[1][2], R[2][2]); c = Math.atan2(-R[0][1], R[0][0]); }
+  else { a = Math.atan2(R[2][1], R[1][1]); c = 0; }
+  return [a, b, c].map((v) => +(v / D2R).toFixed(4));
+}
+// unit conversions for a document's optional `units` block (drone-com writes mm / g)
+const LEN = { mm: 1, cm: 10, m: 1000, in: 25.4 };
+const MASS = { g: 1, kg: 1000, lb: 453.59237, oz: 28.349523125 };
+function physical(I, name) {
+  const d = [I[0][0], I[1][1], I[2][2]], tol = 1e-9 * Math.max(...d.map(Math.abs), 1e-30);
+  const ok = I.every((r) => r.every(Number.isFinite)) && d.every((v) => v >= -tol)
+    && d[0] + d[1] >= d[2] - tol && d[1] + d[2] >= d[0] - tol && d[0] + d[2] >= d[1] - tol
+    && Math.abs(I[0][1] - I[1][0]) <= tol + 1e-9 * Math.abs(I[0][1]) && Math.abs(I[0][2] - I[2][0]) <= tol + 1e-9 * Math.abs(I[0][2]) && Math.abs(I[1][2] - I[2][1]) <= tol + 1e-9 * Math.abs(I[1][2]);
+  if (!ok) throw new Error(`parts: ${name}: inertia is not a physical tensor (needs a symmetric matrix with non-negative moments that satisfy the triangle inequality)`);
+  return I;
+}
 
 /**
  * drone-com document (or its component list) → params.parts.
@@ -64,31 +83,51 @@ const T = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
  * @param {{origin?:number[], replaceGroups?:string[], includeOff?:boolean}} [opts]
  */
 export function importParts(doc, opts = {}) {
-  const list = Array.isArray(doc) ? doc : doc.components;
+  const list = Array.isArray(doc) ? doc : doc && doc.components;
   if (!Array.isArray(list)) throw new Error('parts: expected a drone-com document with components[]');
   const meta = (!Array.isArray(doc) && doc.sky3) || {};
+  const u = (!Array.isArray(doc) && doc.units) || {};
+  const kL = LEN[u.length || 'mm'], kM = MASS[u.mass || 'g'];
+  if (!kL || !kM) throw new Error(`parts: unsupported units ${JSON.stringify(u)} (length: ${Object.keys(LEN).join('|')}; mass: ${Object.keys(MASS).join('|')})`);
   const o = opts.origin || meta.origin || [0, 0, 0];
+  if (!Array.isArray(o) || o.length !== 3 || !o.every(Number.isFinite)) throw new Error(`parts: origin must be 3 finite numbers (mm), got ${JSON.stringify(o)}`);
   const items = [];
   for (const [i, p] of list.entries()) {
+    if (!p || typeof p !== 'object') throw new Error(`parts: component ${i + 1} is not an object`);
     if (p.on === false && !opts.includeOff) continue;
-    const mG = Number(p.mass) || 0;
-    if (!(mG > 0)) continue;
-    const pos = p.pos || [0, 0, 0];
-    const size = p.size || [0, 0, 0];
+    const name = p.name != null ? String(p.name) : `part ${i + 1}`;
+    const mRaw = p.mass == null || p.mass === '' ? 0 : Number(p.mass);
+    if (!Number.isFinite(mRaw) || mRaw < 0) throw new Error(`parts: ${name}: mass must be a non-negative number, got ${JSON.stringify(p.mass)}`);
+    const mG = mRaw * kM;
+    if (!(mG > 0)) continue;   // zero-mass placeholders are skipped
+    const num3 = (v, what, def) => {
+      if (v == null) return def;
+      const a = Array.isArray(v) ? v.map(Number) : null;
+      if (!a || a.length !== 3 || !a.every(Number.isFinite)) throw new Error(`parts: ${name}: ${what} must be 3 finite numbers, got ${JSON.stringify(v)}`);
+      return a;
+    };
+    const pos = num3(p.pos, 'pos', [0, 0, 0]).map((v) => v * kL);
+    const size = num3(p.size, 'size', [0, 0, 0]).map((v) => Math.abs(v) * kL);
     const shape = ['box', 'cylinder', 'sphere'].includes(p.shape) ? p.shape : 'box';
+    const R = rotMat(p.rot);
     let I = tensorOf(p.inertia);
-    if (!I) {
-      const L = localInertia(shape, size, mG), R = rotMat(p.rot);
+    if (I) I = physical(I.map((r) => r.map((v) => v * kM * kL * kL)), name);
+    else {
+      const L = localInertia(shape, size, mG);
       I = mm3(mm3(R, [[L[0], 0, 0], [0, L[1], 0], [0, 0, L[2]]]), tr3(R));
     }
     const Is = mm3(mm3(T, I), T).map((r) => r.map((v) => v * 1e-9));   // g·mm² → kg·m², drone-com → sim axes
-    const role = p.role || guessRole(p.name || '');
+    const role = p.role || guessRole(name);
+    // axis-aligned extent of the rotated part (sim axes are drone-com's up to sign): used for the 3-D box, the battery
+    // bay packaging check and the thermal model, so a part turned 90° occupies its turned footprint
+    const dims = [0, 1, 2].map((r) => (Math.abs(R[r][0]) * size[0] + Math.abs(R[r][1]) * size[1] + Math.abs(R[r][2]) * size[2]) / 1000);
+    const area = p.area == null || p.area === '' ? NaN : Number(p.area) * kL * kL;
     items.push({
-      name: String(p.name || `part ${i + 1}`), group: p.group || ROLE_GROUP[role] || 'cad', role,
+      name, group: p.group || ROLE_GROUP[role] || 'cad', role,
       mass: mG / 1000,
       pos: [(pos[0] - o[0]) / 1000, -(pos[1] - o[1]) / 1000, -(pos[2] - o[2]) / 1000],
-      shape: 'inertia', inertia: Is, dims: size.map((v) => v / 1000),
-      ...(Number.isFinite(p.area) ? { area: p.area * 1e-6 } : {}),
+      shape: 'inertia', inertia: Is, dims,
+      ...(Number.isFinite(area) && area > 0 ? { area: area * 1e-6 } : {}),
       ...(p.material ? { material: p.material } : {}),
       ...(p.mesh ? { mesh: p.mesh } : {}),
       ...(p.rotor ? { rotor: p.rotor } : {}),
@@ -96,62 +135,73 @@ export function importParts(doc, opts = {}) {
       ...(p.thrust ? { thrust: true } : {}),
     });
   }
-  return { source: 'drone-com', name: doc.name, origin: o, replaceGroups: opts.replaceGroups || meta.replaceGroups || [], items };
+  return { source: 'drone-com', name: Array.isArray(doc) ? undefined : doc.name, origin: o, replaceGroups: groupList(opts.replaceGroups || meta.replaceGroups || []), items };
 }
 
-/** Role from common part names (used when a CAD export has no role field). */
+const groupList = (g) => (Array.isArray(g) ? g : typeof g === 'string' ? g.split(',') : []).map((s) => String(s).trim()).filter(Boolean);
+
+/**
+ * Role from common part names (used when a CAD export has no role field). Battery accessories (tray, connector, strap…)
+ * are not batteries; when several rules match, the keyword that comes first in the name wins ("Compass (in GNSS puck)"
+ * is a magnetometer, "GPS + compass module" a GNSS receiver).
+ */
 export function guessRole(name) {
-  const n = name.toLowerCase();
+  const n = String(name ?? '').toLowerCase();
+  if (/batt|lipo|li-?ion|\bpack\b/.test(n)) {
+    if (/connector|cable|lead|wire|xt\d+|plug/.test(n)) return 'wiring';
+    if (/tray|holder|strap|mount|bracket|cover|door|plate|box|foam|velcro/.test(n)) return 'structure';
+  }
   const rules = [
-    [/batt|lipo|li-?ion|pack/, 'battery'], [/\besc\b|speed controller/, 'esc'], [/motor/, 'motor'], [/prop(eller)?\b/, 'prop'],
+    [/batt|lipo|li-?ion|\bpack\b/, 'battery'], [/\besc\b|speed controller/, 'esc'], [/motor/, 'motor'], [/prop(eller)?\b/, 'prop'],
     [/gps|gnss|rtk/, 'gnss'], [/\bimu\b/, 'imu'], [/compass|magnetometer|\bmag\b/, 'mag'], [/lidar|rangefinder|sonar/, 'rangefinder'],
     [/flight controller|autopilot|pixhawk|\bfc\b|cube|companion|jetson|raspberry|avionics/, 'avionics'],
     [/radio|telemetry|receiver|\brx\b|vtx|antenna/, 'radio'], [/camera|gimbal|payload/, 'payload'], [/servo/, 'servo'],
     [/gear|skid|leg/, 'gear'], [/wing/, 'wing'], [/tail|fin|stab/, 'tail'], [/fuselage|body|frame|plate|arm|boom/, 'structure'],
   ];
-  for (const [re, r] of rules) if (re.test(n)) return r;
-  return 'structure';
+  let best = null;
+  for (const [re, r] of rules) { const m = re.exec(n); if (m && (!best || m.index < best.i)) best = { i: m.index, r }; }
+  return best ? best.r : 'structure';
 }
 
-/** Read a parts file: drone-com JSON, or sky3 'sky3-parts' JSON (already in sim units). Node only. */
-export function loadPartsFile(file, opts = {}) {
-  // dynamic require of fs keeps this module importable in the browser bundle
-  const fs = globalThis.process?.getBuiltinModule ? globalThis.process.getBuiltinModule('fs') : null;
-  if (!fs) throw new Error('loadPartsFile: needs Node ≥ 20.16 (process.getBuiltinModule)');
-  return partsFromJson(JSON.parse(fs.readFileSync(file, 'utf8')), opts);
-}
-
-/** Parts from parsed JSON (drone-com or sky3-parts). */
+/** Parts from parsed JSON (drone-com document, a bare drone-com component array, or sky3-parts). Reading the file is
+ *  left to the caller (scripts/lib/partsFile.js in Node, a file input in the browser). */
 export function partsFromJson(json, opts = {}) {
-  if (json.format === 'sky3-parts') return { replaceGroups: [], ...json, ...(opts.replaceGroups ? { replaceGroups: opts.replaceGroups } : {}) };
-  if (json.format === 'drone-com' || Array.isArray(json.components)) return importParts(json, opts);
-  throw new Error(`parts: unknown file format '${json.format}'`);
+  if (json && json.format === 'sky3-parts') {
+    const out = { replaceGroups: [], ...json, ...(opts.replaceGroups ? { replaceGroups: opts.replaceGroups } : {}) };
+    return { ...out, replaceGroups: groupList(out.replaceGroups) };
+  }
+  if (Array.isArray(json) || (json && (json.format === 'drone-com' || Array.isArray(json.components)))) return importParts(json, opts);
+  throw new Error(`parts: unknown file format '${json && json.format}' (expected a drone-com document or 'sky3-parts')`);
 }
 
 /**
  * Builder hook: apply params.parts to the component list `comps` (datum frame). Removes the generated components of
  * the replaced groups and appends the CAD parts. Returns { replacedAll, removed, added }.
  */
-export function applyParts(comps, parts, servoNames = []) {
-  if (!parts) return { replacedAll: false, removed: 0, added: 0 };
-  const rg = new Set(parts.replaceGroups || []);
+export function applyParts(comps, parts, servoNames = [], tiltServos = null) {
+  if (!parts) return { replacedAll: false, removed: 0, added: 0, unmatchedGroups: [] };
+  const rg = new Set(groupList(parts.replaceGroups));
   const all = rg.has('*');
+  const present = new Set(comps.map((c) => c.group));
+  const unmatchedGroups = [...rg].filter((g) => g !== '*' && !present.has(g));
+  if (unmatchedGroups.length) throw new Error(`parts: replaceGroups ${unmatchedGroups.map((g) => `'${g}'`).join(', ')} match no generated component (groups: ${[...present].sort().join(', ')}, or '*')`);
   let removed = 0;
   for (let i = comps.length - 1; i >= 0; i--) if (all || rg.has(comps[i].group)) { comps.splice(i, 1); removed++; }
   let added = 0;
+  const tilts = tiltServos || servoNames.map((_, j) => j);
   for (const it of parts.items || []) {
     if (!(it.mass > 0)) continue;
     if (!Array.isArray(it.pos) || it.pos.length !== 3 || !it.pos.every(Number.isFinite)) throw new Error(`parts: ${it.name}: pos must be 3 finite numbers (m)`);
     const c = { ...it, pos: it.pos.slice(), cad: true };
-    if (typeof c.tiltServo === 'string') {
-      const j = servoNames.indexOf(c.tiltServo);
-      if (j < 0) throw new Error(`parts: ${it.name}: unknown tilt servo '${c.tiltServo}' (have ${servoNames.join(', ')})`);
+    if (c.tiltServo != null) {
+      const j = typeof c.tiltServo === 'string' ? servoNames.indexOf(c.tiltServo) : Number.isInteger(c.tiltServo) ? c.tiltServo : -1;
+      if (!tilts.includes(j)) throw new Error(`parts: ${it.name}: '${c.tiltServo}' is not a tilt servo of this design (tilt servos: ${tilts.map((k) => servoNames[k]).join(', ') || 'none'})`);
       c.tiltServo = j;
     }
     comps.push(c);
     added++;
   }
-  return { replacedAll: all || rg.has('wiringMisc'), removed, added };
+  return { replacedAll: all || rg.has('wiringMisc'), removed, added, unmatchedGroups };
 }
 
 /**
@@ -168,10 +218,24 @@ export function exportDroneCom(model, opts = {}) {
     // model components are about the CG (body frame); back to the datum
     const pd = [c.pos[0] + cg[0], c.pos[1] + cg[1], c.pos[2] + cg[2]];
     const d = c.dims || [0.02, 0.02, 0.02];
+    // drone-com cylinders lie along their z axis: turn the sim cylinder (dims [L, 2r, 2r] along `axis`) onto it
+    let rot = [0, 0, 0], sz = d;
+    if (c.shape === 'cylinder') {
+      const ax = Array.isArray(c.axis) ? c.axis : { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[c.axis || 'x'];
+      const a = [ax[0], -ax[1], -ax[2]], n = Math.hypot(...a) || 1, z = a.map((v) => v / n);
+      // rotation taking ẑ to z (Rodrigues about ẑ × z)
+      const k = [-z[1], z[0], 0], s = Math.hypot(k[0], k[1]), cth = z[2];
+      let R = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+      if (s > 1e-12) {
+        const kx = k[0] / s, ky = k[1] / s, v = 1 - cth;
+        R = [[cth + kx * kx * v, kx * ky * v, ky * s], [kx * ky * v, cth + ky * ky * v, -kx * s], [-ky * s, kx * s, cth]];
+      } else if (cth < 0) R = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+      rot = eulerXYZ(R); sz = [d[1], d[2], d[0]];
+    }
     return {
       name: c.name, mass: +(c.mass * 1000).toFixed(3),
       pos: [+(pd[0] * 1000 + o[0]).toFixed(2), +(-pd[1] * 1000 + o[1]).toFixed(2), +(-pd[2] * 1000 + o[2]).toFixed(2)],
-      rot: [0, 0, 0], size: d.map((v) => Math.max(1, +(Math.abs(v) * 1000).toFixed(1))),
+      rot, size: sz.map((v) => Math.max(1, +(Math.abs(v) * 1000).toFixed(1))),
       shape: c.shape === 'cylinder' ? 'cylinder' : 'box', color: PAL[c.group] || '#a0a7b4', on: true, thrust: c.group === 'propulsion' && /motor/.test(c.name),
       group: c.group, ...(c.role ? { role: c.role } : {}),
       // exact central tensor (g·mm², drone-com axes) so a re-import reproduces the sim's inertia
@@ -179,6 +243,7 @@ export function exportDroneCom(model, opts = {}) {
       ...(c.area ? { area: +(c.area * 1e6).toFixed(1) } : {}),
       ...(c.material ? { material: c.material } : {}),
       ...(c.mesh ? { mesh: c.mesh } : {}),
+      ...(c.rotor ? { rotor: c.rotor } : {}),
       ...(Number.isInteger(c.tiltServo) && model.servos && model.servos[c.tiltServo] ? { tiltServo: model.servos[c.tiltServo].name } : {}),
     };
   });

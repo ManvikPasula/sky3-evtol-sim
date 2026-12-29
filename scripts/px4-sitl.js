@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // PX4 software-in-the-loop with the sky3 plant.
 //
-//   node scripts/px4-sitl.js airframe [preset] --px4 <PX4-Autopilot> [--id 22100] [--sensors realistic]
-//        writes the generated airframe into <PX4>/build/px4_sitl_default/etc/init.d-posix/airframes/ (and prints it)
+//   node scripts/px4-sitl.js airframe [preset] --px4 <PX4-Autopilot> [--id 22100] [--sensors realistic] [--map F] [--parts F]
+//        writes the generated airframe into <PX4>/build/px4_sitl_default/etc/init.d-posix/airframes/ (and prints it);
+//        with --out FILE (and no --px4) it only writes FILE
 //   node scripts/px4-sitl.js run [preset] [--map maps/stanford-oval.json] [--sensors realistic|ideal|degraded]
 //        [--speed 1|0] [--duration 900] [--port 4560] [--auto] [--launch --px4 <PX4-Autopilot>] [--out run.json]
-//        [--parts parts.json] [--thermal] [--loads]
+//        [--parts parts.json] [--thermal] [--loads] [--rangefinder] [--seed 1] [--id 22100]
 //        starts the lockstep bridge on TCP 4560 and waits for PX4. --launch starts PX4 itself (generated airframe,
 //        instance 0, output in <PX4>/build/px4_sitl_default/sky3_instance/out.log). --auto uploads the map's mission and
 //        geofence over MAVLink (UDP 14540), arms and starts it, and stops when PX4 has landed and disarmed.
+//        --port other than 4560 only without --launch (PX4 instance 0 connects to 4560). Exit codes: 0 ok, 1 error,
+//        2 crashed, 3 --auto but the vehicle never flew, 4 PX4 stalled (consecutive actuator timeouts).
 //        Without --auto, fly it from QGroundControl (UDP 14550) or your own MAVLink / ROS 2 autonomy code.
 //   node scripts/px4-sitl.js plan --map maps/x.json [--out x.plan]   QGroundControl plan of the map's mission + fence
 //
@@ -40,7 +43,7 @@ async function loadModel() {
   let params = getPreset(presetId);
   const partsFile = flag('parts', null);
   if (partsFile) {
-    const { loadPartsFile } = await import('../src/vehicle/parts.js');
+    const { loadPartsFile } = await import('./lib/partsFile.js');
     params = { ...params, parts: loadPartsFile(partsFile) };
   }
   return buildVehicle(params);
@@ -57,11 +60,16 @@ function px4Build() {
   return build;
 }
 
-function writeAirframe(model, map) {
-  const build = px4Build();
+function makeAirframe(model, map) {
   const cfg = px4Config(model, { name: `sky3_${presetId.replace(/[^A-Za-z0-9]/g, '_')}` });
   const suite = new SensorSuite(model, { profile: flag('sensors', 'realistic'), home: map ? map.geo.home : undefined });
   const af = px4AirframeFile(cfg, { id: Number(flag('id', 22100)), sensors: suite.describe(), extra: map ? map.px4Params() : {} });
+  return { cfg, af };
+}
+
+function writeAirframe(model, map) {
+  const build = px4Build();
+  const { cfg, af } = makeAirframe(model, map);
   const dir = path.join(build, 'etc', 'init.d-posix', 'airframes');
   for (const f of fs.readdirSync(dir)) if (f.startsWith(`${af.id}_`)) fs.unlinkSync(path.join(dir, f));
   fs.writeFileSync(path.join(dir, af.fileName), af.text, { mode: 0o755 });
@@ -108,10 +116,50 @@ async function run() {
   const map = loadMap();
   const speed = Number(flag('speed', 1));
   const duration = Number(flag('duration', 900));
-  let px4 = null, cfg;
-  if (flag('launch', false)) {
-    const w = writeAirframe(model, map);
-    cfg = w.cfg;
+  const port = Number(flag('port', 4560));
+  const launch = flag('launch', false);
+  if (launch && port !== 4560) throw new Error('--port must be 4560 with --launch (PX4 SITL instance 0 connects to TCP 4560)');
+  let px4 = null, cfg, w = null;
+  if (launch) { w = writeAirframe(model, map); cfg = w.cfg; } else cfg = px4Config(model, { name: `sky3_${presetId.replace(/[^A-Za-z0-9]/g, '_')}` });
+
+  if (flag('loads', false)) await import('../src/analysis/flownLoads.js');   // registers the simulator option `loads`
+  const sim = new Simulator(model, {
+    control: 'external', missionType: 'manual', seed: Number(flag('seed', 1)),
+    sensorSuite: { profile: flag('sensors', 'realistic'), ...(flag('rangefinder', false) ? { rangefinder: true } : {}) },
+    missionMap: map || undefined,
+    ...(flag('thermal', false) ? { thermal: true } : {}),
+    ...(flag('loads', false) ? { loads: true } : {}),
+  });
+  let lastPrint = 0;
+  const bridge = new Px4SitlBridge(sim, cfg, {
+    port, speed, log,
+    onTick: (s) => {
+      if (s.state.t - lastPrint >= 5) {
+        lastPrint = s.state.t;
+        const u = truthSummary(s);
+        log(`t=${u.t.toFixed(1)} alt=${u.alt.toFixed(1)} m n=${u.n.toFixed(0)} e=${u.e.toFixed(0)} V=${u.airspeed.toFixed(1)} m/s ${bridge.armed ? 'ARMED' : 'disarmed'} mode=${u.mode}`);
+      }
+    },
+  });
+  let client = null;
+  // PX4 must never outlive this script: SIGINT first, SIGKILL if it has not exited (a PX4 blocked on its simulator
+  // connection ignores SIGINT and SIGTERM)
+  const stopPx4 = async () => {
+    if (!px4 || px4.exitCode != null || px4.signalCode != null) return;
+    const exited = new Promise((r) => px4.once('exit', r));
+    px4.kill('SIGINT');
+    if (await Promise.race([exited.then(() => true), sleep(3000).then(() => false)])) return;
+    px4.kill('SIGKILL');
+    await Promise.race([exited, sleep(2000)]);
+  };
+  const cleanup = async () => { bridge.close(); if (client) client.close(); await stopPx4(); };
+  process.on('SIGINT', () => { cleanup().finally(() => process.exit(130)); });
+  process.on('SIGTERM', () => { cleanup().finally(() => process.exit(143)); });
+  runCleanup = cleanup;
+  // listen first, then start PX4, so a busy port fails before anything is launched
+  const connected = bridge.listen();
+  await bridge.listening;
+  if (launch) {
     const wd = path.join(w.build, 'sky3_instance');
     fs.mkdirSync(wd, { recursive: true });
     const out = fs.openSync(path.join(wd, 'out.log'), 'w');
@@ -121,32 +169,12 @@ async function run() {
     // remove stale parameters so the airframe defaults apply
     for (const f of ['parameters.bson', 'parameters_backup.bson']) { try { fs.unlinkSync(path.join(wd, f)); } catch { /* none */ } }
     px4 = spawn(path.join(w.build, 'bin', 'px4'), ['-i', '0', '-d', path.join(w.build, 'etc')], { cwd: wd, env, stdio: ['ignore', out, out] });
+    px4.on('exit', (code, sig) => { if (!bridge.stopped) { log(`PX4 exited (${sig || code}) before the run ended`); bridge.close(); } });
     log(`launched PX4 (pid ${px4.pid}), airframe ${w.af.fileName}, log ${path.join(wd, 'out.log')}`);
-  } else cfg = px4Config(model, { name: `sky3_${presetId.replace(/[^A-Za-z0-9]/g, '_')}` });
+  }
+  await connected;
 
-  if (flag('loads', false)) await import('../src/analysis/flownLoads.js');   // registers the simulator option `loads`
-  const sim = new Simulator(model, {
-    control: 'external', missionType: 'manual', seed: Number(flag('seed', 1)),
-    sensorSuite: { profile: flag('sensors', 'realistic') }, missionMap: map || undefined,
-    ...(flag('thermal', false) ? { thermal: true } : {}),
-    ...(flag('loads', false) ? { loads: true } : {}),
-  });
-  let lastPrint = 0;
-  const bridge = new Px4SitlBridge(sim, cfg, {
-    port: Number(flag('port', 4560)), speed, log,
-    onTick: (s) => {
-      if (s.state.t - lastPrint >= 5) {
-        lastPrint = s.state.t;
-        const u = truthSummary(s);
-        log(`t=${u.t.toFixed(1)} alt=${u.alt.toFixed(1)} m n=${u.n.toFixed(0)} e=${u.e.toFixed(0)} V=${u.airspeed.toFixed(1)} m/s ${bridge.armed ? 'ARMED' : 'disarmed'} mode=${u.mode}`);
-      }
-    },
-  });
-  const cleanup = () => { bridge.close(); if (px4) px4.kill('SIGINT'); };
-  process.on('SIGINT', () => { cleanup(); process.exit(130); });
-  await bridge.listen();
-
-  let client = null, flew = false, landedSince = null;
+  let flew = false, landedSince = null;
   if (flag('auto', false)) autoMission(map, cfg).then((c) => { client = c; }).catch((e) => log(`auto mission: ${e.message}`));
   const stats = await bridge.run({
     duration,
@@ -169,17 +197,26 @@ async function run() {
   }
   const outFile = flag('out', null);
   if (outFile) {
-    fs.writeFileSync(outFile, JSON.stringify({ stats, summary, reached: client ? client.state.reached : [], px4Text: stats.statustext, log: sim.log }, null, 0));
+    // PX4's STATUSTEXT arrives on the API link (UDP 14540), not on the simulator link
+    const px4Text = [...stats.statustext.map((s) => s.text), ...(client ? client.state.statustext : [])];
+    fs.writeFileSync(outFile, JSON.stringify({ stats, summary, reached: client ? client.state.reached : [], px4Text, log: sim.log }, null, 0));
     log(`wrote ${outFile}`);
   }
-  if (client) client.close();
-  cleanup();
-  process.exit(summary.crashed ? 2 : 0);
+  await cleanup();
+  if (stats.aborted) log(`aborted: ${stats.aborted}`);
+  if (flag('auto', false) && !flew && !summary.crashed) log('the vehicle never took off (see the PX4 messages above)');
+  process.exit(summary.crashed ? 2 : stats.aborted ? 4 : flag('auto', false) && !flew ? 3 : 0);
 }
 
 async function main() {
   if (cmd === 'airframe') {
     const model = await loadModel();
+    if (flag('out', null) && !flag('px4', process.env.PX4_ROOT || null)) {
+      const { af } = makeAirframe(model, loadMap());
+      fs.writeFileSync(flag('out'), af.text);
+      log(`wrote ${flag('out')}`);
+      return;
+    }
     const w = writeAirframe(model, loadMap());
     console.log(w.af.text);
     log(`wrote ${w.file}`);
@@ -193,8 +230,10 @@ async function main() {
     const out = flag('out', null);
     if (out) { fs.writeFileSync(out, JSON.stringify(plan, null, 2)); log(`wrote ${out}`); } else console.log(JSON.stringify(plan, null, 2));
   } else {
-    console.log(fs.readFileSync(new URL(import.meta.url)).toString().split('\n').slice(1, 17).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+    const head = fs.readFileSync(new URL(import.meta.url)).toString().split('\n').slice(1);
+    console.log(head.slice(0, head.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   }
 }
 
-main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
+let runCleanup = null;
+main().catch(async (e) => { console.error(e.stack || e.message); if (runCleanup) await runCleanup(); process.exit(1); });

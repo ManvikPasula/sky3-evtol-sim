@@ -2,7 +2,8 @@
 // src/analysis/structures.js. PRELIMINARY: simulator loads vs screening allowables, not structural substantiation.
 //
 //   node scripts/flown-loads.js [preset] [missionType] [--map maps/x.json] [--parts parts.json] [--wind 8] [--winddir 90]
-//        [--turb light|moderate|severe|auto|none] [--gust 5] [--seed 1] [--json] [--csv out.csv]
+//        [--turb light|moderate|severe|auto|none] [--gust 5] [--temp 15] [--seed 1] [--json] [--csv out.csv]
+//        With --map, each of --temp / --wind / --winddir / --turb / --gust overrides only that part of the map's environment.
 //
 // Prints, per section (boom / pod-beam / tail-boom roots, the main-wing root): peak bending moment and when it happened,
 // the allowable bending moment from the E11 limit cases, the flown margin of safety, peak torsion / shear, and the
@@ -12,11 +13,13 @@ import fs from 'node:fs';
 import { getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
 import { runMission } from '../src/sim/simulator.js';
-import { loadPartsFile } from '../src/vehicle/parts.js';
+import { loadPartsFile } from './lib/partsFile.js';
+import { envFromFlags } from './lib/envFlags.js';
+import { loadMissionMap } from '../src/sim/missionMap.js';
 import '../src/analysis/flownLoads.js';   // registers the simulator option `loads`
 
 const args = process.argv.slice(2);
-const VALUE_FLAGS = new Set(['--map', '--parts', '--wind', '--winddir', '--turb', '--gust', '--seed', '--csv']);
+const VALUE_FLAGS = new Set(['--map', '--parts', '--temp', '--wind', '--winddir', '--turb', '--gust', '--seed', '--csv']);
 const flag = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (VALUE_FLAGS.has(`--${name}`) ? args[i + 1] : true) : def; };
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && VALUE_FLAGS.has(args[i - 1])));
 const preset = pos[0] || 'tilt-2p2';
@@ -26,12 +29,14 @@ const missionType = missionMap ? undefined : pos[1] || 'delivery';
 const partsFile = flag('parts', null);
 const model = buildVehicle(partsFile ? { ...getPreset(preset), parts: loadPartsFile(partsFile) } : getPreset(preset));
 
-const wind = Number(flag('wind', 0)), dir = Number(flag('winddir', 90)), gust = Number(flag('gust', 0));
 const opts = { loads: { keepHistory: true }, seed: Number(flag('seed', 1)) };
 if (missionMap) opts.missionMap = missionMap; else opts.missionType = missionType;
-if (wind > 0 || gust > 0 || flag('turb', null)) {
-  opts.env = { wind: { meanSpeed: wind, meanDirDeg: dir, turbulence: flag('turb', wind > 0 ? 'auto' : 'none'), gusts: gust > 0 ? [{ tStart: 30, duration: 3, amplitude: gust, dirDeg: dir }] : [] } };
-}
+// only the flags given override the environment (with --map the map's own wind and temperature are kept otherwise)
+const env = envFromFlags(flag, { mapWind: missionMap ? loadMissionMap(missionMap).environment?.wind || null : null, gustAt: 30 });
+if (env) opts.env = env;
+const wind = env?.wind?.meanSpeed ?? (missionMap ? loadMissionMap(missionMap).environment?.wind?.speed ?? 0 : 0);
+const dir = env?.wind?.meanDirDeg ?? (missionMap ? loadMissionMap(missionMap).environment?.wind?.dirDeg ?? 90 : 90);
+const gust = env?.wind?.gusts?.[0]?.amplitude ?? 0;
 const t0 = Date.now();
 const { summary, sim } = runMission(model, opts);
 const L = summary.loads;

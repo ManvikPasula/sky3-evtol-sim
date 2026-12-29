@@ -68,6 +68,8 @@ The controller keeps its own **nominal** vehicle model. In mismatch runs the pla
 
 ## 2. Sensors and navigation errors
 
+This section is the built-in controller's navigation model (errors added to truth). The opt-in raw sensor suite (`sensorSuite`), external controllers (`control: 'external'`) and PX4 SITL replace the built-in controller's inputs or the controller itself; they are described in [AUTONOMY_SIM.md](AUTONOMY_SIM.md). The built-in controller does not read the raw suite or a map's GNSS outages.
+
 Profiles:
 - `realistic` (default);
 - `ideal`: truth, no noise, no delay;

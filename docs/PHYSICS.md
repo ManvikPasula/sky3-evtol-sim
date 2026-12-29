@@ -793,6 +793,8 @@ Results and verdicts: [placement-study/results/](placement-study/results/) (the 
 
 ## 14. Fidelity and limitations
 
+**Opt-in models outside the stored results.** A lumped thermal network for windings, stators, ESCs, battery and bay (`src/physics/thermal.js`) and a flown-loads monitor (`src/analysis/flownLoads.js`) can be switched on per run (`thermal`, `loads`); with `couplePack` (default) the thermal pack temperature feeds back into the battery model. Both are off in every preset and study, and their coefficients are uncalibrated estimates. See [AUTONOMY_SIM.md](AUTONOMY_SIM.md) §6–§7.
+
 **Modelled since the audit.** These were listed as missing before:
 - dynamic stall and downwash lag;
 - flap-dependent stall;

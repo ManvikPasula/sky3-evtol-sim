@@ -11720,6 +11720,9 @@ function surfaceForces(surface, ctx, details, out) {
       if (!d.F) d.F = [0, 0, 0];
       d.pos[0] = rx; d.pos[1] = ry; d.pos[2] = rz;
       d.F[0] = fx; d.F[1] = fy; d.F[2] = fz;
+      // the strip's own pitching moment (Cm·q·S·c about its reference point, body axes): output only, for free bodies
+      if (!d.Mc) d.Mc = [0, 0, 0];
+      d.Mc[0] = mcx; d.Mc[1] = mcy; d.Mc[2] = mcz;
       d.alpha = alpha; d.CL = COEF.CL; d.CD = COEF.CD; d.Cm = COEF.Cm; d.sigma = COEF.sigma;
       d.sigmaStatic = COEF.sigmaStatic;
       d.xSep = dsOff >= 0 && dsX && !dsInit ? dsX[dsBase + dsOff + 2 * i + 1] : NaN;
@@ -15143,9 +15146,11 @@ function buildVehicle(params) {
   }
   // CAD parts (params.parts, src/vehicle/parts.js): measured / CAD-exported components replace the generated ones of the
   // listed groups and are added to the mass model (mass, CG, inertia, moving assemblies via tiltServo)
-  const cadParts = applyParts(comps, p.parts, servos.list.map((s) => s.name));
-  // a CAD battery (role 'battery') replaces the generated pack's geometry in the 3-D view and the packaging check
-  const cadBatt = comps.find((c) => c.cad && c.role === 'battery' && Array.isArray(c.dims) && c.dims.every((v) => v > 0));
+  const cadParts = applyParts(comps, p.parts, servos.list.map((s) => s.name), servos.list.map((s, j) => (s.kind === 'tilt' ? j : -1)).filter((j) => j >= 0));
+  // a CAD battery (role 'battery'; the heaviest if several) replaces the generated pack's geometry in the 3-D view and
+  // the packaging check
+  const cadBatt = comps.filter((c) => c.cad && c.role === 'battery' && Array.isArray(c.dims) && c.dims.every((v) => v > 0))
+    .reduce((a, c) => (!a || c.mass > a.mass ? c : a), null);
   const battBox = cadBatt ? { pos: cadBatt.pos, dims: cadBatt.dims } : { pos: battComp.pos, dims: battDims };
   // battery auto-position to a CG target (optional; only while the battery is a generated component)
   if (bt.autoPosition && Number.isFinite(M.cgTargetMAC) && comps.includes(battComp)) {
@@ -15486,6 +15491,7 @@ function buildVehicle(params) {
     // CAD parts keep their pipeline fields (role → sensor mounts / thermal nodes, area, material, mesh, rotor)
     // central inertia tensor (body axes, kg·m²) so exports to the CG calculator / CAD round-trip exactly
     inertia: componentInertia(c),
+    ...(c.shape === 'cylinder' && c.axis ? { axis: Array.isArray(c.axis) ? c.axis.slice() : c.axis } : {}),
     ...(Number.isInteger(c.tiltServo) && c.tiltServo >= 0 ? { tiltServo: c.tiltServo } : {}),
     ...(c.cad ? { cad: true, role: c.role, area: c.area, material: c.material, mesh: c.mesh, rotor: c.rotor } : {}),
   }));
@@ -16266,13 +16272,13 @@ function transportCheck(model) {
 };
 __defs["src/vehicle/parts.js"] = function (__exports, __req, __dyn, __exp, __star) { 'use strict';
 
-__exp(__exports, { "importParts": () => importParts, "guessRole": () => guessRole, "loadPartsFile": () => loadPartsFile, "partsFromJson": () => partsFromJson, "applyParts": () => applyParts, "exportDroneCom": () => exportDroneCom, "sensorMountsFromModel": () => sensorMountsFromModel });
+__exp(__exports, { "importParts": () => importParts, "guessRole": () => guessRole, "partsFromJson": () => partsFromJson, "applyParts": () => applyParts, "exportDroneCom": () => exportDroneCom, "sensorMountsFromModel": () => sensorMountsFromModel });
 // CAD parts pipeline: measured / CAD-exported components into the vehicle model, and the model's components out to the
 // drone-com centre-of-mass calculator (a separate repository) and back.
 //
 //   Fusion 360 ──ExportDroneCOM.py──▶ drone-com JSON ◀──▶ drone-com app (drag parts, optimise the CG)
 //                                         │  ▲
-//                     importParts / loadPartsFile │  │ exportDroneCom (node scripts/parts.js export)
+//                     importParts / partsFromJson│  │ exportDroneCom (node scripts/parts.js export)
 //                                         ▼  │
 //                       params.parts ──▶ buildVehicle ──▶ mass, CG, inertia, sensor mounts, thermal parts
 //
@@ -16326,6 +16332,25 @@ function tensorOf(v) {
   throw new Error('parts: inertia must be a 3×3 array or { xx, yy, zz, xy, xz, yz }');
 }
 const T = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+/** XYZ Euler angles (deg) of a rotation matrix, three.js 'XYZ' convention (inverse of rotMat). */
+function eulerXYZ(R) {
+  const b = Math.asin(Math.max(-1, Math.min(1, R[0][2])));
+  let a, c;
+  if (Math.abs(R[0][2]) < 0.9999999) { a = Math.atan2(-R[1][2], R[2][2]); c = Math.atan2(-R[0][1], R[0][0]); }
+  else { a = Math.atan2(R[2][1], R[1][1]); c = 0; }
+  return [a, b, c].map((v) => +(v / D2R).toFixed(4));
+}
+// unit conversions for a document's optional `units` block (drone-com writes mm / g)
+const LEN = { mm: 1, cm: 10, m: 1000, in: 25.4 };
+const MASS = { g: 1, kg: 1000, lb: 453.59237, oz: 28.349523125 };
+function physical(I, name) {
+  const d = [I[0][0], I[1][1], I[2][2]], tol = 1e-9 * Math.max(...d.map(Math.abs), 1e-30);
+  const ok = I.every((r) => r.every(Number.isFinite)) && d.every((v) => v >= -tol)
+    && d[0] + d[1] >= d[2] - tol && d[1] + d[2] >= d[0] - tol && d[0] + d[2] >= d[1] - tol
+    && Math.abs(I[0][1] - I[1][0]) <= tol + 1e-9 * Math.abs(I[0][1]) && Math.abs(I[0][2] - I[2][0]) <= tol + 1e-9 * Math.abs(I[0][2]) && Math.abs(I[1][2] - I[2][1]) <= tol + 1e-9 * Math.abs(I[1][2]);
+  if (!ok) throw new Error(`parts: ${name}: inertia is not a physical tensor (needs a symmetric matrix with non-negative moments that satisfy the triangle inequality)`);
+  return I;
+}
 
 /**
  * drone-com document (or its component list) → params.parts.
@@ -16333,31 +16358,51 @@ const T = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
  * @param {{origin?:number[], replaceGroups?:string[], includeOff?:boolean}} [opts]
  */
 function importParts(doc, opts = {}) {
-  const list = Array.isArray(doc) ? doc : doc.components;
+  const list = Array.isArray(doc) ? doc : doc && doc.components;
   if (!Array.isArray(list)) throw new Error('parts: expected a drone-com document with components[]');
   const meta = (!Array.isArray(doc) && doc.sky3) || {};
+  const u = (!Array.isArray(doc) && doc.units) || {};
+  const kL = LEN[u.length || 'mm'], kM = MASS[u.mass || 'g'];
+  if (!kL || !kM) throw new Error(`parts: unsupported units ${JSON.stringify(u)} (length: ${Object.keys(LEN).join('|')}; mass: ${Object.keys(MASS).join('|')})`);
   const o = opts.origin || meta.origin || [0, 0, 0];
+  if (!Array.isArray(o) || o.length !== 3 || !o.every(Number.isFinite)) throw new Error(`parts: origin must be 3 finite numbers (mm), got ${JSON.stringify(o)}`);
   const items = [];
   for (const [i, p] of list.entries()) {
+    if (!p || typeof p !== 'object') throw new Error(`parts: component ${i + 1} is not an object`);
     if (p.on === false && !opts.includeOff) continue;
-    const mG = Number(p.mass) || 0;
-    if (!(mG > 0)) continue;
-    const pos = p.pos || [0, 0, 0];
-    const size = p.size || [0, 0, 0];
+    const name = p.name != null ? String(p.name) : `part ${i + 1}`;
+    const mRaw = p.mass == null || p.mass === '' ? 0 : Number(p.mass);
+    if (!Number.isFinite(mRaw) || mRaw < 0) throw new Error(`parts: ${name}: mass must be a non-negative number, got ${JSON.stringify(p.mass)}`);
+    const mG = mRaw * kM;
+    if (!(mG > 0)) continue;   // zero-mass placeholders are skipped
+    const num3 = (v, what, def) => {
+      if (v == null) return def;
+      const a = Array.isArray(v) ? v.map(Number) : null;
+      if (!a || a.length !== 3 || !a.every(Number.isFinite)) throw new Error(`parts: ${name}: ${what} must be 3 finite numbers, got ${JSON.stringify(v)}`);
+      return a;
+    };
+    const pos = num3(p.pos, 'pos', [0, 0, 0]).map((v) => v * kL);
+    const size = num3(p.size, 'size', [0, 0, 0]).map((v) => Math.abs(v) * kL);
     const shape = ['box', 'cylinder', 'sphere'].includes(p.shape) ? p.shape : 'box';
+    const R = rotMat(p.rot);
     let I = tensorOf(p.inertia);
-    if (!I) {
-      const L = localInertia(shape, size, mG), R = rotMat(p.rot);
+    if (I) I = physical(I.map((r) => r.map((v) => v * kM * kL * kL)), name);
+    else {
+      const L = localInertia(shape, size, mG);
       I = mm3(mm3(R, [[L[0], 0, 0], [0, L[1], 0], [0, 0, L[2]]]), tr3(R));
     }
     const Is = mm3(mm3(T, I), T).map((r) => r.map((v) => v * 1e-9));   // g·mm² → kg·m², drone-com → sim axes
-    const role = p.role || guessRole(p.name || '');
+    const role = p.role || guessRole(name);
+    // axis-aligned extent of the rotated part (sim axes are drone-com's up to sign): used for the 3-D box, the battery
+    // bay packaging check and the thermal model, so a part turned 90° occupies its turned footprint
+    const dims = [0, 1, 2].map((r) => (Math.abs(R[r][0]) * size[0] + Math.abs(R[r][1]) * size[1] + Math.abs(R[r][2]) * size[2]) / 1000);
+    const area = p.area == null || p.area === '' ? NaN : Number(p.area) * kL * kL;
     items.push({
-      name: String(p.name || `part ${i + 1}`), group: p.group || ROLE_GROUP[role] || 'cad', role,
+      name, group: p.group || ROLE_GROUP[role] || 'cad', role,
       mass: mG / 1000,
       pos: [(pos[0] - o[0]) / 1000, -(pos[1] - o[1]) / 1000, -(pos[2] - o[2]) / 1000],
-      shape: 'inertia', inertia: Is, dims: size.map((v) => v / 1000),
-      ...(Number.isFinite(p.area) ? { area: p.area * 1e-6 } : {}),
+      shape: 'inertia', inertia: Is, dims,
+      ...(Number.isFinite(area) && area > 0 ? { area: area * 1e-6 } : {}),
       ...(p.material ? { material: p.material } : {}),
       ...(p.mesh ? { mesh: p.mesh } : {}),
       ...(p.rotor ? { rotor: p.rotor } : {}),
@@ -16365,62 +16410,73 @@ function importParts(doc, opts = {}) {
       ...(p.thrust ? { thrust: true } : {}),
     });
   }
-  return { source: 'drone-com', name: doc.name, origin: o, replaceGroups: opts.replaceGroups || meta.replaceGroups || [], items };
+  return { source: 'drone-com', name: Array.isArray(doc) ? undefined : doc.name, origin: o, replaceGroups: groupList(opts.replaceGroups || meta.replaceGroups || []), items };
 }
 
-/** Role from common part names (used when a CAD export has no role field). */
+const groupList = (g) => (Array.isArray(g) ? g : typeof g === 'string' ? g.split(',') : []).map((s) => String(s).trim()).filter(Boolean);
+
+/**
+ * Role from common part names (used when a CAD export has no role field). Battery accessories (tray, connector, strap…)
+ * are not batteries; when several rules match, the keyword that comes first in the name wins ("Compass (in GNSS puck)"
+ * is a magnetometer, "GPS + compass module" a GNSS receiver).
+ */
 function guessRole(name) {
-  const n = name.toLowerCase();
+  const n = String(name ?? '').toLowerCase();
+  if (/batt|lipo|li-?ion|\bpack\b/.test(n)) {
+    if (/connector|cable|lead|wire|xt\d+|plug/.test(n)) return 'wiring';
+    if (/tray|holder|strap|mount|bracket|cover|door|plate|box|foam|velcro/.test(n)) return 'structure';
+  }
   const rules = [
-    [/batt|lipo|li-?ion|pack/, 'battery'], [/\besc\b|speed controller/, 'esc'], [/motor/, 'motor'], [/prop(eller)?\b/, 'prop'],
+    [/batt|lipo|li-?ion|\bpack\b/, 'battery'], [/\besc\b|speed controller/, 'esc'], [/motor/, 'motor'], [/prop(eller)?\b/, 'prop'],
     [/gps|gnss|rtk/, 'gnss'], [/\bimu\b/, 'imu'], [/compass|magnetometer|\bmag\b/, 'mag'], [/lidar|rangefinder|sonar/, 'rangefinder'],
     [/flight controller|autopilot|pixhawk|\bfc\b|cube|companion|jetson|raspberry|avionics/, 'avionics'],
     [/radio|telemetry|receiver|\brx\b|vtx|antenna/, 'radio'], [/camera|gimbal|payload/, 'payload'], [/servo/, 'servo'],
     [/gear|skid|leg/, 'gear'], [/wing/, 'wing'], [/tail|fin|stab/, 'tail'], [/fuselage|body|frame|plate|arm|boom/, 'structure'],
   ];
-  for (const [re, r] of rules) if (re.test(n)) return r;
-  return 'structure';
+  let best = null;
+  for (const [re, r] of rules) { const m = re.exec(n); if (m && (!best || m.index < best.i)) best = { i: m.index, r }; }
+  return best ? best.r : 'structure';
 }
 
-/** Read a parts file: drone-com JSON, or sky3 'sky3-parts' JSON (already in sim units). Node only. */
-function loadPartsFile(file, opts = {}) {
-  // dynamic require of fs keeps this module importable in the browser bundle
-  const fs = globalThis.process?.getBuiltinModule ? globalThis.process.getBuiltinModule('fs') : null;
-  if (!fs) throw new Error('loadPartsFile: needs Node ≥ 20.16 (process.getBuiltinModule)');
-  return partsFromJson(JSON.parse(fs.readFileSync(file, 'utf8')), opts);
-}
-
-/** Parts from parsed JSON (drone-com or sky3-parts). */
+/** Parts from parsed JSON (drone-com document, a bare drone-com component array, or sky3-parts). Reading the file is
+ *  left to the caller (scripts/lib/partsFile.js in Node, a file input in the browser). */
 function partsFromJson(json, opts = {}) {
-  if (json.format === 'sky3-parts') return { replaceGroups: [], ...json, ...(opts.replaceGroups ? { replaceGroups: opts.replaceGroups } : {}) };
-  if (json.format === 'drone-com' || Array.isArray(json.components)) return importParts(json, opts);
-  throw new Error(`parts: unknown file format '${json.format}'`);
+  if (json && json.format === 'sky3-parts') {
+    const out = { replaceGroups: [], ...json, ...(opts.replaceGroups ? { replaceGroups: opts.replaceGroups } : {}) };
+    return { ...out, replaceGroups: groupList(out.replaceGroups) };
+  }
+  if (Array.isArray(json) || (json && (json.format === 'drone-com' || Array.isArray(json.components)))) return importParts(json, opts);
+  throw new Error(`parts: unknown file format '${json && json.format}' (expected a drone-com document or 'sky3-parts')`);
 }
 
 /**
  * Builder hook: apply params.parts to the component list `comps` (datum frame). Removes the generated components of
  * the replaced groups and appends the CAD parts. Returns { replacedAll, removed, added }.
  */
-function applyParts(comps, parts, servoNames = []) {
-  if (!parts) return { replacedAll: false, removed: 0, added: 0 };
-  const rg = new Set(parts.replaceGroups || []);
+function applyParts(comps, parts, servoNames = [], tiltServos = null) {
+  if (!parts) return { replacedAll: false, removed: 0, added: 0, unmatchedGroups: [] };
+  const rg = new Set(groupList(parts.replaceGroups));
   const all = rg.has('*');
+  const present = new Set(comps.map((c) => c.group));
+  const unmatchedGroups = [...rg].filter((g) => g !== '*' && !present.has(g));
+  if (unmatchedGroups.length) throw new Error(`parts: replaceGroups ${unmatchedGroups.map((g) => `'${g}'`).join(', ')} match no generated component (groups: ${[...present].sort().join(', ')}, or '*')`);
   let removed = 0;
   for (let i = comps.length - 1; i >= 0; i--) if (all || rg.has(comps[i].group)) { comps.splice(i, 1); removed++; }
   let added = 0;
+  const tilts = tiltServos || servoNames.map((_, j) => j);
   for (const it of parts.items || []) {
     if (!(it.mass > 0)) continue;
     if (!Array.isArray(it.pos) || it.pos.length !== 3 || !it.pos.every(Number.isFinite)) throw new Error(`parts: ${it.name}: pos must be 3 finite numbers (m)`);
     const c = { ...it, pos: it.pos.slice(), cad: true };
-    if (typeof c.tiltServo === 'string') {
-      const j = servoNames.indexOf(c.tiltServo);
-      if (j < 0) throw new Error(`parts: ${it.name}: unknown tilt servo '${c.tiltServo}' (have ${servoNames.join(', ')})`);
+    if (c.tiltServo != null) {
+      const j = typeof c.tiltServo === 'string' ? servoNames.indexOf(c.tiltServo) : Number.isInteger(c.tiltServo) ? c.tiltServo : -1;
+      if (!tilts.includes(j)) throw new Error(`parts: ${it.name}: '${c.tiltServo}' is not a tilt servo of this design (tilt servos: ${tilts.map((k) => servoNames[k]).join(', ') || 'none'})`);
       c.tiltServo = j;
     }
     comps.push(c);
     added++;
   }
-  return { replacedAll: all || rg.has('wiringMisc'), removed, added };
+  return { replacedAll: all || rg.has('wiringMisc'), removed, added, unmatchedGroups };
 }
 
 /**
@@ -16437,10 +16493,24 @@ function exportDroneCom(model, opts = {}) {
     // model components are about the CG (body frame); back to the datum
     const pd = [c.pos[0] + cg[0], c.pos[1] + cg[1], c.pos[2] + cg[2]];
     const d = c.dims || [0.02, 0.02, 0.02];
+    // drone-com cylinders lie along their z axis: turn the sim cylinder (dims [L, 2r, 2r] along `axis`) onto it
+    let rot = [0, 0, 0], sz = d;
+    if (c.shape === 'cylinder') {
+      const ax = Array.isArray(c.axis) ? c.axis : { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[c.axis || 'x'];
+      const a = [ax[0], -ax[1], -ax[2]], n = Math.hypot(...a) || 1, z = a.map((v) => v / n);
+      // rotation taking ẑ to z (Rodrigues about ẑ × z)
+      const k = [-z[1], z[0], 0], s = Math.hypot(k[0], k[1]), cth = z[2];
+      let R = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+      if (s > 1e-12) {
+        const kx = k[0] / s, ky = k[1] / s, v = 1 - cth;
+        R = [[cth + kx * kx * v, kx * ky * v, ky * s], [kx * ky * v, cth + ky * ky * v, -kx * s], [-ky * s, kx * s, cth]];
+      } else if (cth < 0) R = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+      rot = eulerXYZ(R); sz = [d[1], d[2], d[0]];
+    }
     return {
       name: c.name, mass: +(c.mass * 1000).toFixed(3),
       pos: [+(pd[0] * 1000 + o[0]).toFixed(2), +(-pd[1] * 1000 + o[1]).toFixed(2), +(-pd[2] * 1000 + o[2]).toFixed(2)],
-      rot: [0, 0, 0], size: d.map((v) => Math.max(1, +(Math.abs(v) * 1000).toFixed(1))),
+      rot, size: sz.map((v) => Math.max(1, +(Math.abs(v) * 1000).toFixed(1))),
       shape: c.shape === 'cylinder' ? 'cylinder' : 'box', color: PAL[c.group] || '#a0a7b4', on: true, thrust: c.group === 'propulsion' && /motor/.test(c.name),
       group: c.group, ...(c.role ? { role: c.role } : {}),
       // exact central tensor (g·mm², drone-com axes) so a re-import reproduces the sim's inertia
@@ -16448,6 +16518,7 @@ function exportDroneCom(model, opts = {}) {
       ...(c.area ? { area: +(c.area * 1e6).toFixed(1) } : {}),
       ...(c.material ? { material: c.material } : {}),
       ...(c.mesh ? { mesh: c.mesh } : {}),
+      ...(c.rotor ? { rotor: c.rotor } : {}),
       ...(Number.isInteger(c.tiltServo) && model.servos && model.servos[c.tiltServo] ? { tiltServo: model.servos[c.tiltServo].name } : {}),
     };
   });
@@ -16770,6 +16841,13 @@ __exp(__exports, { "pitotReading": () => pitotReading, "registerLoadsMonitor": (
 // see mission.js 'land' landAt; landings[] has every landing), quadChutes (count of quad-chute / abort events), minAltAGL
 // (lowest true CG height above ground in hover / transitions / FW), missionTimeS, maxAttitudeDeg (largest roll or pitch
 // deviation from the mode's nominal attitude, see _attitudeDev) and energyByPhaseWh.
+//
+// AUTONOMY OPTIONS (all opt-in, default off; docs/AUTONOMY_SIM.md): missionMap (a MissionMap or its JSON: home, terrain,
+// obstacles, geofence, environment, GNSS outages; with no missionType it flies the map's mission as type 'custom'),
+// sensorSuite (true | profile name | { profile, seed, faults, … }: raw sensors in sim.lastSuite every control tick),
+// control: 'external' with externalController(sensors, sim, dt) → { rotorOmegaCmd (rad/s), servoCmd (rad), mode } or
+// beginControlTick() / endControlTick(cmd) for out-of-process autopilots (PX4 bridge), thermal (true | overrides of
+// THERMAL_DEFAULTS; summary.thermal) and loads (true, after importing src/analysis/flownLoads.js; summary.loads).
 
 
 
@@ -17994,18 +18072,29 @@ class Simulator {
   get flightMode() { return this.external ? this._extModeNow || 'ground' : this.ctrl.mode; }
 
   /** Set the actuator command used from the next control tick on (external control). */
+  // rotorOmegaCmd: rad/s per rotor (model.rotors order); servoCmd: rad per servo (model.servos order, clamped to each
+  // servo's limits by the plant). A field left out holds its previous value; a wrong length or a non-finite entry is
+  // an error (it used to become a stopped rotor without a word).
   setExternalCommand(cmd, { mode } = {}) {
     const nR = this.model.rotors.length, nS = this.model.servos.length;
     const w = new Float64Array(nR), sv = new Float64Array(nS);
-    if (cmd && cmd.rotorOmegaCmd) for (let i = 0; i < nR; i++) w[i] = Math.max(0, Number(cmd.rotorOmegaCmd[i]) || 0);
-    if (cmd && cmd.servoCmd) for (let j = 0; j < nS; j++) sv[j] = Number(cmd.servoCmd[j]) || 0;
+    const check = (a, n, what) => {
+      if (a == null || typeof a.length !== 'number' || a.length !== n) throw new Error(`Simulator: external ${what} must have ${n} entries (got ${a == null ? a : a.length})`);
+      for (let i = 0; i < n; i++) if (!Number.isFinite(Number(a[i]))) throw new Error(`Simulator: external ${what}[${i}] is ${a[i]}`);
+    };
+    if (cmd && cmd.rotorOmegaCmd != null) { check(cmd.rotorOmegaCmd, nR, 'rotorOmegaCmd'); for (let i = 0; i < nR; i++) w[i] = Math.max(0, Number(cmd.rotorOmegaCmd[i])); }
+    else if (this._extCmd) w.set(this._extCmd.rotorOmegaCmd);
+    if (cmd && cmd.servoCmd != null) { check(cmd.servoCmd, nS, 'servoCmd'); for (let j = 0; j < nS; j++) sv[j] = Number(cmd.servoCmd[j]); }
     else if (this._extCmd) sv.set(this._extCmd.servoCmd);
     this._extCmd = { ...(this._extCmd || {}), rotorOmegaCmd: w, servoCmd: sv };
-    if (mode !== undefined) this._extModeDecl = mode;
+    if (mode !== undefined) this.setExternalMode(mode);
   }
 
   /** Declare the external autopilot's flight mode (one of PHASE_OF_MODE's keys), or null to infer it. */
-  setExternalMode(mode) { this._extModeDecl = mode || null; }
+  setExternalMode(mode) {
+    if (mode && !Object.hasOwn(PHASE_OF_MODE, mode)) throw new Error(`Simulator: unknown external mode '${mode}' (modes: ${Object.keys(PHASE_OF_MODE).join(', ')})`);
+    this._extModeDecl = mode || null;
+  }
 
   /**
    * Flight mode under external control. Declared by the external side, else inferred: on the gear → 'ground' (rotors
@@ -23023,7 +23112,13 @@ __exp(__exports, { "sensorRng": () => sensorRng, "GaussMarkov": () => GaussMarko
 function sensorRng(seed, salt) {
   let h = 0x811c9dc5;
   for (let i = 0; i < salt.length; i++) { h ^= salt.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return createRng(((h ^ Math.imul((seed >>> 0) || 1, 0x9e3779b1)) >>> 0) || 1);
+  // integer seeds 1 … 2³²−1 map as before; 0, fractional and larger seeds get their own streams (they used to collapse
+  // onto seed 1)
+  const x = Number(seed) || 0, lo = x >>> 0, hi = Math.floor(x / 4294967296) >>> 0, fr = Math.floor((x - Math.floor(x)) * 4294967296) >>> 0;
+  let s = lo;
+  if (hi || fr) s = (Math.imul(lo ^ hi, 0x85ebca6b) ^ Math.imul(fr | 1, 0xc2b2ae35)) >>> 0;
+  if (x === 0) s = 0x6a09e667;
+  return createRng(((h ^ Math.imul(s || 1, 0x9e3779b1)) >>> 0) || 1);
 }
 
 /**
@@ -23115,7 +23210,7 @@ const { BaroModel, BARO_DEFAULTS } = __req("src/sensors/baro.js");
 const { MagModel, MAG_DEFAULTS } = __req("src/sensors/mag.js");
 const { GnssModel, GNSS_DEFAULTS } = __req("src/sensors/gnss.js");
 const { AirspeedModel, AIRSPEED_DEFAULTS, RangefinderModel, RANGE_DEFAULTS } = __req("src/sensors/airdata.js");
-__exp(__exports, { "SENSOR_NAMES": () => SENSOR_NAMES, "resolveSuiteConfig": () => resolveSuiteConfig, "SensorSuite": () => SensorSuite });
+__exp(__exports, { "SENSOR_NAMES": () => SENSOR_NAMES, "FAULT_TYPES": () => FAULT_TYPES, "resolveSuiteConfig": () => resolveSuiteConfig, "SensorSuite": () => SensorSuite });
 // SensorSuite: the raw sensors an autopilot sees (IMU, barometer, magnetometer, GNSS, airspeed, rangefinder), each
 // at its own rate, on its own RNG stream, with mounting positions on the airframe, per-run calibration errors, slowly
 // varying errors and white noise, plus scripted sensor faults. It is what the PX4 SITL bridge (src/px4/bridge.js)
@@ -23153,6 +23248,7 @@ __exp(__exports, { "SENSOR_NAMES": () => SENSOR_NAMES, "resolveSuiteConfig": () 
 
 
 const SENSOR_NAMES = ['imu', 'baro', 'mag', 'gnss', 'airspeed', 'range'];
+const FAULT_TYPES = ['off', 'stuck', 'bias', 'drift', 'scale', 'noise', 'jamming'];
 
 const DEFAULTS = { imu: IMU_DEFAULTS, baro: BARO_DEFAULTS, mag: MAG_DEFAULTS, gnss: GNSS_DEFAULTS, airspeed: AIRSPEED_DEFAULTS, range: RANGE_DEFAULTS };
 
@@ -23204,8 +23300,16 @@ class SensorSuite {
     this.seed = Number.isFinite(opts.seed) ? opts.seed : 1;
     this.geo = opts.geo instanceof GeoReference ? opts.geo : new GeoReference(opts.home || DEFAULT_HOME);
     this.terrain = typeof opts.terrain === 'function' ? opts.terrain : null;
-    this.faults = (opts.faults || []).map((f) => ({ t0: 0, t1: Infinity, ...f }));
-    for (const f of this.faults) if (!SENSOR_NAMES.includes(f.sensor)) throw new Error(`SensorSuite: fault on unknown sensor '${f.sensor}'`);
+    // faults: { sensor, type (or kind), t0?, t1?, field?, value? }; checked here, so a typo fails at construction and
+    // not at t0 half-way through a run
+    this.faults = (opts.faults || []).map((f) => {
+      const g = { t0: 0, t1: Infinity, ...f, type: f.type ?? f.kind, sensor: f.sensor === 'rangefinder' ? 'range' : f.sensor };
+      if (!SENSOR_NAMES.includes(g.sensor)) throw new Error(`SensorSuite: fault on unknown sensor '${f.sensor}' (sensors: ${SENSOR_NAMES.join(', ')})`);
+      if (!FAULT_TYPES.includes(g.type)) throw new Error(`SensorSuite: unknown fault type '${g.type}' on ${g.sensor} (types: ${FAULT_TYPES.join(', ')})`);
+      if (g.type === 'jamming' && g.sensor !== 'gnss') throw new Error('SensorSuite: jamming applies to gnss only');
+      if (!(Number(g.t1) > Number(g.t0))) throw new Error(`SensorSuite: fault on ${g.sensor} needs t1 > t0`);
+      return g;
+    });
     this.gnssOutages = (opts.gnssOutages || []).map((g) => ({ t0: 0, t1: Infinity, ...g }));
     // default mounting: IMU in the avionics bay, mag and GNSS antenna on a mast above it, rangefinder under it
     const av = (model.components || []).find((c) => c.group === 'avionics');
@@ -23234,7 +23338,14 @@ class SensorSuite {
     this.gnss = new GnssModel(c.gnss, sensorRng(seed, 'gnss'));
     this.airspeed = new AirspeedModel(c.airspeed, sensorRng(seed, 'airspeed'));
     this.range = new RangefinderModel(c.range, sensorRng(seed, 'range'));
-    this.faultRng = sensorRng(seed, 'faults');
+    // one stream per fault, salted by what the fault is (not its position in the list), so adding a fault to one
+    // sensor leaves every other sensor's and fault's noise unchanged
+    const seen = new Map();
+    this.faultRngs = this.faults.map((f) => {
+      const key = `fault:${f.sensor}:${f.type}:${f.field || ''}:${f.t0}`, k = seen.get(key) || 0;
+      seen.set(key, k + 1);
+      return sensorRng(seed, `${key}:${k}`);
+    });
     this.gates = Object.fromEntries(SENSOR_NAMES.map((s) => [s, new RateGate(c[s].enabled ? c[s].rateHz : 0)]));
     this.latest = Object.fromEntries(SENSOR_NAMES.map((s) => [s, null]));
     this._stuck = new Map();
@@ -23325,7 +23436,6 @@ class SensorSuite {
   _applyFaults(s, t, m) {
     const fs = this._active(s, t);
     if (!fs.length) return m;
-    const r = this.faultRng;
     const fieldOf = (f) => (s === 'imu' ? f.field || 'gyro' : { baro: 'pressurePa', mag: 'field', gnss: 'posNED', airspeed: 'diffPressurePa', range: 'distance' }[s]);
     const apply = (x, fn, k) => (Array.isArray(x) ? x.map((v, i) => fn(v, Array.isArray(k) ? k[i] || 0 : k)) : fn(x, Array.isArray(k) ? k[0] : k));
     let o = { ...m };
@@ -23344,7 +23454,7 @@ class SensorSuite {
         case 'bias': o[key] = apply(o[key], (v, k) => v + k, f.value || 0); break;
         case 'drift': o[key] = apply(o[key], (v, k) => v + k * (t - f.t0), f.value || 0); break;
         case 'scale': o[key] = apply(o[key], (v, k) => v * k, f.value ?? 1); break;
-        case 'noise': o[key] = apply(o[key], (v, k) => v + k * r.normal(), f.value || 0); break;
+        case 'noise': { const r = this.faultRngs[this.faults.indexOf(f)]; o[key] = apply(o[key], (v, k) => v + k * r.normal(), f.value || 0); break; }
         case 'jamming': break;   // handled in the GNSS model
         default: throw new Error(`SensorSuite: unknown fault type '${f.type}'`);
       }
@@ -23353,6 +23463,8 @@ class SensorSuite {
         o.lat = lla.lat; o.lon = lla.lon; o.alt = lla.alt;
       }
     }
+    // a faulted rangefinder reading outside the sensor's range is not valid
+    if (s === 'range') o.valid = Number.isFinite(o.distance) && o.distance >= o.minM && o.distance <= o.maxM;
     return o;
   }
 
@@ -23916,6 +24028,13 @@ class GnssModel {
     const pos = [p[0] + j * (eN + c.horizWhite * nd[0]), p[1] + j * (eE + c.horizWhite * nd[1]), p[2] + j * (eD + c.vertWhite * nd[2])];
     const vel = [v[0] + j * c.velNoise * nd[3], v[1] + j * c.velNoise * nd[4], v[2] + j * c.velNoiseV * nd[5]];
     const noFix = tr.outage || t < c.coldStartS;
+    // without a fix the receiver has no new solution: report the last fixed one (zeros before the first fix), never
+    // the true position, so code that ignores fixType cannot keep navigating on truth during an outage
+    if (noFix) {
+      const last = this.lastFix;
+      pos.splice(0, 3, ...(last ? last.pos : [0, 0, 0]));
+      vel.splice(0, 3, 0, 0, 0);
+    } else this.lastFix = { pos: pos.slice() };
     const lla = geo.toLla(pos);
     const gs = Math.hypot(vel[0], vel[1]);
     const meas = {
@@ -24021,11 +24140,14 @@ function hCylinder(v, D, rho, Tfilm) {
   const [C, m] = Re < 4 ? [0.989, 0.33] : Re < 40 ? [0.911, 0.385] : Re < 4000 ? [0.683, 0.466] : Re < 40000 ? [0.193, 0.618] : [0.027, 0.805];
   return (C * Re ** m * PR ** (1 / 3) * k) / D;
 }
-/** Forced convection over a flat plate of length L, W/m²/K (laminar below Re 5e5, turbulent above). */
+/**
+ * Forced convection over a flat plate of length L, W/m²/K: laminar average below Re 5e5, mixed laminar–turbulent
+ * average above (Incropera eq. 7.38, Nu = (0.037 Re^0.8 − 871) Pr^1/3: continuous at the transition Reynolds number).
+ */
 function hPlate(v, L, rho, Tfilm) {
   const { k, mu } = airProps(Tfilm);
   const Re = (rho * Math.abs(v) * L) / mu;
-  const Nu = Re < 5e5 ? 0.664 * Math.sqrt(Re) * PR ** (1 / 3) : 0.037 * Re ** 0.8 * PR ** (1 / 3);
+  const Nu = Re < 5e5 ? 0.664 * Math.sqrt(Re) * PR ** (1 / 3) : (0.037 * Re ** 0.8 - 871) * PR ** (1 / 3);
   return (Nu * k) / L;
 }
 const combine = (hf, hn) => Math.cbrt(hf ** 3 + hn ** 3);
@@ -24063,7 +24185,7 @@ class ThermalModel {
     // battery
     const bt = model.battery || {};
     const th = packThermal(bt);
-    const cadB = comps.find((p) => p.cad && p.role === 'battery');
+    const cadB = comps.filter((p) => p.cad && p.role === 'battery').reduce((a, p) => (!a || p.mass > a.mass ? p : a), null);
     const dims = cadB?.dims && cadB.dims.every((v) => v > 0) ? cadB.dims : bt.packDims || [0.14, 0.09, 0.075];
     const Apack = c.battery.area ?? cadB?.area ?? th.areaM2;
     const tMin = Math.min(...dims);
@@ -24077,6 +24199,13 @@ class ThermalModel {
     this.fus = { L: fl, Awall: 2 * (fl * fw + fl * fh) };
     this.avionicsW = model.avionicsPowerW || 0;
     this.n = model.rotors.length;
+    // the cell block heats the pack; the wiring / connector part of the ohmic loss (battery.js wiringR) does not
+    this.wiringR = model.battery?.wiringR ?? 0.003;
+    // every node needs a positive, finite heat capacity (0 gave infinite sub-steps, a negative one cooled when heated)
+    const caps = [...this.motors.flatMap((M) => [[`motor ${M.name} winding`, M.Cw], [`motor ${M.name} stator`, M.Cs]]),
+      ...this.escs.map((E, i) => [`ESC ${this.rotorNames[i]}`, E.C]), ['battery core', this.batt.Cc], ['battery surface', this.batt.Cs], ['bay', c.bay.heatCap]];
+    for (const [nm, C] of caps) if (!(Number.isFinite(C) && C > 0)) throw new Error(`ThermalModel: ${nm} heat capacity must be positive (got ${C}); check its mass / cp`);
+    if (c.initialC != null && !Number.isFinite(Number(c.initialC))) throw new Error(`ThermalModel: initialC must be a number (got ${JSON.stringify(c.initialC)})`);
     this.reset(null);
   }
 
@@ -24084,7 +24213,7 @@ class ThermalModel {
   reset(T0 = null) {
     const T = T0 ?? this.cfg.initialC;
     this.T = null;
-    this._T0 = T;
+    this._T0 = T == null ? null : Number(T);
     this.stats = null;
     this.events = [];
     this._flag = {};
@@ -24104,7 +24233,8 @@ class ThermalModel {
    * @returns snapshot (see snapshot())
    */
   step(dt, ev, TambC, rho, o = {}) {
-    if (!this.T) { this._init(TambC); if (!this.cfg.couplePack && Number.isFinite(o.battTempC)) this.T.bc = this.T.bs = o.battTempC; }
+    // the pack starts at the plant's pack temperature (e.g. the packTempC option), coupled or not, unless initialC is set
+    if (!this.T) { this._init(TambC); if (!Number.isFinite(this._T0) && Number.isFinite(o.battTempC)) this.T.bc = this.T.bs = o.battTempC; }
     const c = this.cfg, T = this.T, n = this.n;
     const V = ev.airspeed || 0;
     const rot = ev.rotors || [];
@@ -24114,7 +24244,8 @@ class ThermalModel {
     const Pcu0 = rot.map((r) => Math.max(0, r?.Pcopper || 0));
     const Pnl = rot.map((r) => Math.max(0, r?.Pnoload || 0));
     const Pesc = rot.map((r) => Math.max(0, r?.Pesc || 0));
-    const Pbatt = Math.max(0, ev.elec?.Pohm ?? 0);
+    const Ib = ev.elec?.Ibatt;
+    const Pbatt = Math.max(0, (ev.elec?.Pohm ?? 0) - (Number.isFinite(Ib) ? Ib * Ib * this.wiringR : 0));
     // conductances at this operating point (frozen over the sub-steps)
     const vBay = c.bay.kRam * V + c.bay.kWash * viMean;
     const mdot = rho * c.bay.inletArea * vBay;
@@ -24215,17 +24346,21 @@ class ThermalModel {
    * Steady-state temperatures at a constant operating point (same loads and airflow), by integrating to equilibrium.
    * Useful for ratings: e.g. steadyState({ rotors: [{ Pcopper, Pnoload, Pesc, vi, Omega }], airspeed, elec: { Pohm } }).
    */
-  steadyState(ev, TambC = 25, rho = 1.2, { tMax = 7200, tol = 1e-3 } = {}) {
+  // The pack's time constant is hours, so the march uses growing steps (5 s → 600 s; the explicit sub-steps keep it
+  // stable) and stops when every node, battery surface included, changes by less than `tol` K/s. `converged` says
+  // whether it got there within tMax simulated seconds.
+  steadyState(ev, TambC = 25, rho = 1.2, { tMax = 2e6, tol = 1e-6 } = {}) {
     const save = { T: this.T, stats: this.stats, events: this.events, flag: this._flag, last: this.last };
     this.T = null; this._flag = {}; this.events = [];
-    let prev = null;
-    for (let t = 0; t < tMax; t += 5) {
-      const s = this.step(5, ev, TambC, rho, { t });
-      const v = [...s.winding, ...s.stator, ...s.esc, s.battCore, s.bay];
-      if (prev && v.every((x, i) => Math.abs(x - prev[i]) < tol * 5)) break;
-      prev = v;
+    let prev = null, t = 0, dt = 5, converged = false;
+    while (t < tMax) {
+      const s = this.step(dt, ev, TambC, rho, { t });
+      const v = [...s.winding, ...s.stator, ...s.esc, s.battCore, s.battSurf, s.bay];
+      if (!v.every(Number.isFinite)) break;
+      if (prev && v.every((x, i) => Math.abs(x - prev[i]) < tol * dt)) { converged = true; break; }
+      prev = v; t += dt; dt = Math.min(600, dt * 1.5);
     }
-    const out = this.snapshot();
+    const out = { ...this.snapshot(), converged, tSettleS: t };
     Object.assign(this, { T: save.T, stats: save.stats, events: save.events, _flag: save.flag, last: save.last });
     return out;
   }
@@ -24268,6 +24403,7 @@ __exp(__exports, { "MissionMap": () => MissionMap, "loadMissionMap": () => loadM
 
 
 
+const MAP_KEYS = new Set(['format', 'version', 'name', 'description', 'notes', 'home', 'environment', 'terrain', 'obstacles', 'geofence', 'fence', 'gnssOutages', 'mission', 'cruiseSpeed', 'takeoffAlt', 'items']);
 const DEG = Math.PI / 180;
 
 class MissionMap {
@@ -24275,22 +24411,40 @@ class MissionMap {
     if (!json || typeof json !== 'object') throw new Error('MissionMap: expected an object');
     if (json.format && json.format !== 'sky3-mission-map') throw new Error(`MissionMap: unknown format '${json.format}'`);
     if (!json.home) throw new Error('MissionMap: home { lat, lon, alt } is required');
+    if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('MissionMap: expected a map object');
     this.json = json;
+    // unknown top-level keys are reported (a typo such as "obstacle" would otherwise be ignored without a word)
+    this.warnings = Object.keys(json).filter((k) => !MAP_KEYS.has(k)).map((k) => `unknown map key '${k}' ignored`);
+    if (json.fence && json.geofence) throw new Error("MissionMap: give 'geofence' or its alias 'fence', not both");
     this.name = json.name || 'mission map';
     this.geo = new GeoReference(json.home);
     this.environment = json.environment || null;
     this._buildTerrain(json.terrain || { type: 'flat' });
     this.obstacles = (json.obstacles || []).map((o, i) => this._obstacle(o, i));
-    this.fence = json.geofence ? {
-      polygon: (json.geofence.polygon || []).map((p) => this.ne(p)),
-      maxAltM: json.geofence.maxAltM ?? Infinity, action: json.geofence.action || 'rtl',
+    const gf = json.geofence || json.fence;
+    this.fence = gf ? {
+      polygon: (gf.polygon || []).map((p) => this.ne(p)),
+      maxAltM: gf.maxAltM ?? Infinity, action: gf.action || 'rtl',
     } : null;
+    if (this.fence && !['none', 'warn', 'hold', 'rtl', 'terminate', 'land'].includes(this.fence.action)) throw new Error(`MissionMap: unknown geofence action '${this.fence.action}'`);
     if (this.fence && this.fence.polygon.length && this.fence.polygon.length < 3) throw new Error('MissionMap: geofence polygon needs ≥ 3 vertices');
     this.gnssOutages = (json.gnssOutages || []).map((g) => ({ t0: 0, t1: Infinity, ...g }));
+    // mission: { cruiseSpeed, takeoffAlt, items } (or the same three keys at the top level)
     const m = json.mission || {};
-    this.cruiseSpeed = m.cruiseSpeed ?? 17;
-    this.takeoffAlt = m.takeoffAlt ?? 25;
-    this.items = (m.items || []).map((it) => this._item(it));
+    for (const k of ['cruiseSpeed', 'takeoffAlt', 'items']) if (json[k] !== undefined && m[k] !== undefined) throw new Error(`MissionMap: '${k}' given both at the top level and in 'mission'`);
+    this.cruiseSpeed = m.cruiseSpeed ?? json.cruiseSpeed ?? 17;
+    this.takeoffAlt = m.takeoffAlt ?? json.takeoffAlt ?? 25;
+    if (!(this.cruiseSpeed > 0) || !(this.takeoffAlt > 0)) throw new Error('MissionMap: cruiseSpeed and takeoffAlt must be positive');
+    this.items = (m.items || json.items || []).map((it) => this._item(it));
+    // the plant's ground is flat at the home ground level (terrain only enters the clearance / crash checks and the
+    // rangefinder), so a landing must be where the terrain is at that level
+    for (const it of this.items) {
+      if (it.type !== 'land' && it.type !== 'rtl') continue;
+      const p = it.type === 'rtl' ? [0, 0] : it.ne;
+      if (!p) continue;
+      const h = this.terrainHeight(p[0], p[1]);
+      if (Math.abs(h) > 0.5) throw new Error(`MissionMap: land point (${p[0].toFixed(0)}, ${p[1].toFixed(0)}) is ${h.toFixed(1)} m ${h > 0 ? 'above' : 'below'} the home ground; the simulated ground is flat at home level, so land where the terrain height is 0`);
+    }
   }
 
   /** {lat, lon} | {n, e} | [n, e] → [n, e] (m). */
@@ -24316,12 +24470,18 @@ class MissionMap {
       case 'grid': {
         const H = t.heights, ds = t.spacing;
         if (!Array.isArray(H) || !H.length || !(ds > 0)) throw new Error('MissionMap: grid terrain needs heights[][] and spacing');
+        if (!H.every((r) => Array.isArray(r) && r.length === H[0].length && r.length > 0 && r.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
+          throw new Error('MissionMap: grid terrain heights must be a rectangular array of finite numbers');
+        }
         const o = t.origin ? this.ne(t.origin) : [0, 0];
         const nr = H.length, nc = H[0].length;
         raw = (n, e) => {
           const fi = Math.max(0, Math.min(nr - 1, (n - o[0]) / ds)), fj = Math.max(0, Math.min(nc - 1, (e - o[1]) / ds));
+          // a single row or column interpolates linearly along the other direction
+          if (nr === 1 && nc === 1) return H[0][0];
+          if (nr === 1) { const j = Math.min(nc - 2, Math.floor(fj)), b = fj - j; return (1 - b) * H[0][j] + b * H[0][j + 1]; }
+          if (nc === 1) { const i = Math.min(nr - 2, Math.floor(fi)), a = fi - i; return (1 - a) * H[i][0] + a * H[i + 1][0]; }
           const i = Math.min(nr - 2, Math.floor(fi)), j = Math.min(nc - 2, Math.floor(fj));
-          if (nr === 1 || nc === 1) return H[Math.round(fi)][Math.round(fj)];
           const a = fi - i, b = fj - j;
           return (1 - a) * ((1 - b) * H[i][j] + b * H[i][j + 1]) + a * ((1 - b) * H[i + 1][j] + b * H[i + 1][j + 1]);
         };
@@ -24341,9 +24501,10 @@ class MissionMap {
     const c = this.ne(o);
     const base = this.terrainHeight(c[0], c[1]);
     const name = o.name || `obstacle ${i + 1}`;
-    if ((o.type || 'cylinder') === 'cylinder') return { name, type: 'cylinder', c, r: o.radius || 5, top: base + (o.height || 10), base };
+    const pos = (v, what) => { if (!(Number(v) > 0)) throw new Error(`MissionMap: ${name}: ${what} must be a positive number, got ${JSON.stringify(v)}`); return Number(v); };
+    if ((o.type || 'cylinder') === 'cylinder') return { name, type: 'cylinder', c, r: pos(o.radius ?? 5, 'radius'), top: base + pos(o.height ?? 10, 'height'), base };
     if (o.type === 'box') {
-      const [L, W, Hh] = o.size || [10, 10, 10];
+      const [L, W, Hh] = (o.size || [10, 10, 10]).map((v, k) => pos(v, `size[${k}]`));
       return { name, type: 'box', c, L, W, top: base + Hh, base, yaw: (o.yawDeg || 0) * DEG };
     }
     throw new Error(`MissionMap: unknown obstacle type '${o.type}'`);
@@ -24439,6 +24600,7 @@ class MissionMap {
           const c = it.ne || pos;
           if (it.ne) { ensureFw(c); items.push({ type: 'cruise', speed: V0, from: pos, to: c, stopLead: it.radius || 80, alt: it.alt ?? hAlt }); pos = c; }
           items.push({ type: 'loiter', speed: V0, radius: it.radius || 80, duration: it.time || 60 });
+          if (it.alt != null) hAlt = it.alt;   // the next leg starts from the loiter altitude
           break;
         }
         case 'land': landAt(it.ne || pos); break;
@@ -24450,17 +24612,24 @@ class MissionMap {
   }
 
   /** PX4 mission (MavClient.uploadMission items). */
+  // Same conventions as toSimMission: an item without a position acts at the current one (the previous item's), a
+  // mission without a take-off item gets one at the take-off altitude, and a landing approaches at no more than the
+  // take-off altitude
   toMavlinkMission() {
     const out = [], first = this.items.find((x) => x.ne);
-    let alt = this.takeoffAlt;
+    let alt = this.takeoffAlt, cur = [0, 0];
     const ll = (ne) => this.latlon(ne);
+    const takeoff = (a) => {
+      const tgt = first ? ll(first.ne) : this.geo.home;
+      out.push({ command: MAV.CMD_NAV_VTOL_TAKEOFF, lat: tgt.lat, lon: tgt.lon, alt: a });
+      out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: this.cruiseSpeed, param3: -1 });
+    };
+    if (this.items.length && this.items[0].type !== 'takeoff') takeoff(alt);
     for (const it of this.items) {
       switch (it.type) {
         case 'takeoff': {
           alt = it.alt ?? this.takeoffAlt;
-          const tgt = first ? ll(first.ne) : this.geo.home;
-          out.push({ command: MAV.CMD_NAV_VTOL_TAKEOFF, lat: tgt.lat, lon: tgt.lon, alt });
-          out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: this.cruiseSpeed, param3: -1 });
+          takeoff(alt);
           break;
         }
         case 'waypoint': {
@@ -24468,16 +24637,20 @@ class MissionMap {
           if (Number.isFinite(it.speed)) out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: it.speed, param3: -1 });
           const p = ll(it.ne);
           out.push({ command: MAV.CMD_NAV_WAYPOINT, param2: it.acceptRadius ?? 10, lat: p.lat, lon: p.lon, alt });
+          cur = it.ne;
           break;
         }
         case 'loiter': {
-          const p = it.ne ? ll(it.ne) : null;
-          out.push({ command: MAV.CMD_NAV_LOITER_TIME, param1: it.time || 60, param3: it.radius || 80, lat: p ? p.lat : 0, lon: p ? p.lon : 0, alt: it.alt ?? alt });
+          const c = it.ne || cur, p = ll(c);
+          if (it.alt != null) alt = it.alt;
+          out.push({ command: MAV.CMD_NAV_LOITER_TIME, param1: it.time || 60, param3: it.radius || 80, lat: p.lat, lon: p.lon, alt });
+          cur = c;
           break;
         }
         case 'land': {
-          const p = ll(it.ne || [0, 0]);
-          out.push({ command: MAV.CMD_NAV_VTOL_LAND, lat: p.lat, lon: p.lon, alt });
+          const c = it.ne || cur, p = ll(c);
+          out.push({ command: MAV.CMD_NAV_VTOL_LAND, lat: p.lat, lon: p.lon, alt: Math.min(alt, this.takeoffAlt) });
+          cur = c;
           break;
         }
         case 'rtl': out.push({ command: MAV.CMD_NAV_RETURN_TO_LAUNCH, frame: MAV.FRAME_MISSION }); break;
@@ -38455,6 +38628,9 @@ function surfaceForces(surface, ctx, details, out) {
       if (!d.F) d.F = [0, 0, 0];
       d.pos[0] = rx; d.pos[1] = ry; d.pos[2] = rz;
       d.F[0] = fx; d.F[1] = fy; d.F[2] = fz;
+      // the strip's own pitching moment (Cm·q·S·c about its reference point, body axes): output only, for free bodies
+      if (!d.Mc) d.Mc = [0, 0, 0];
+      d.Mc[0] = mcx; d.Mc[1] = mcy; d.Mc[2] = mcz;
       d.alpha = alpha; d.CL = COEF.CL; d.CD = COEF.CD; d.Cm = COEF.Cm; d.sigma = COEF.sigma;
       d.sigmaStatic = COEF.sigmaStatic;
       d.xSep = dsOff >= 0 && dsX && !dsInit ? dsX[dsBase + dsOff + 2 * i + 1] : NaN;
@@ -41878,9 +42054,11 @@ function buildVehicle(params) {
   }
   // CAD parts (params.parts, src/vehicle/parts.js): measured / CAD-exported components replace the generated ones of the
   // listed groups and are added to the mass model (mass, CG, inertia, moving assemblies via tiltServo)
-  const cadParts = applyParts(comps, p.parts, servos.list.map((s) => s.name));
-  // a CAD battery (role 'battery') replaces the generated pack's geometry in the 3-D view and the packaging check
-  const cadBatt = comps.find((c) => c.cad && c.role === 'battery' && Array.isArray(c.dims) && c.dims.every((v) => v > 0));
+  const cadParts = applyParts(comps, p.parts, servos.list.map((s) => s.name), servos.list.map((s, j) => (s.kind === 'tilt' ? j : -1)).filter((j) => j >= 0));
+  // a CAD battery (role 'battery'; the heaviest if several) replaces the generated pack's geometry in the 3-D view and
+  // the packaging check
+  const cadBatt = comps.filter((c) => c.cad && c.role === 'battery' && Array.isArray(c.dims) && c.dims.every((v) => v > 0))
+    .reduce((a, c) => (!a || c.mass > a.mass ? c : a), null);
   const battBox = cadBatt ? { pos: cadBatt.pos, dims: cadBatt.dims } : { pos: battComp.pos, dims: battDims };
   // battery auto-position to a CG target (optional; only while the battery is a generated component)
   if (bt.autoPosition && Number.isFinite(M.cgTargetMAC) && comps.includes(battComp)) {
@@ -42221,6 +42399,7 @@ function buildVehicle(params) {
     // CAD parts keep their pipeline fields (role → sensor mounts / thermal nodes, area, material, mesh, rotor)
     // central inertia tensor (body axes, kg·m²) so exports to the CG calculator / CAD round-trip exactly
     inertia: componentInertia(c),
+    ...(c.shape === 'cylinder' && c.axis ? { axis: Array.isArray(c.axis) ? c.axis.slice() : c.axis } : {}),
     ...(Number.isInteger(c.tiltServo) && c.tiltServo >= 0 ? { tiltServo: c.tiltServo } : {}),
     ...(c.cad ? { cad: true, role: c.role, area: c.area, material: c.material, mesh: c.mesh, rotor: c.rotor } : {}),
   }));
@@ -43001,13 +43180,13 @@ function transportCheck(model) {
 };
 __defs["src/vehicle/parts.js"] = function (__exports, __req, __dyn, __exp, __star) { 'use strict';
 
-__exp(__exports, { "importParts": () => importParts, "guessRole": () => guessRole, "loadPartsFile": () => loadPartsFile, "partsFromJson": () => partsFromJson, "applyParts": () => applyParts, "exportDroneCom": () => exportDroneCom, "sensorMountsFromModel": () => sensorMountsFromModel });
+__exp(__exports, { "importParts": () => importParts, "guessRole": () => guessRole, "partsFromJson": () => partsFromJson, "applyParts": () => applyParts, "exportDroneCom": () => exportDroneCom, "sensorMountsFromModel": () => sensorMountsFromModel });
 // CAD parts pipeline: measured / CAD-exported components into the vehicle model, and the model's components out to the
 // drone-com centre-of-mass calculator (a separate repository) and back.
 //
 //   Fusion 360 ──ExportDroneCOM.py──▶ drone-com JSON ◀──▶ drone-com app (drag parts, optimise the CG)
 //                                         │  ▲
-//                     importParts / loadPartsFile │  │ exportDroneCom (node scripts/parts.js export)
+//                     importParts / partsFromJson│  │ exportDroneCom (node scripts/parts.js export)
 //                                         ▼  │
 //                       params.parts ──▶ buildVehicle ──▶ mass, CG, inertia, sensor mounts, thermal parts
 //
@@ -43061,6 +43240,25 @@ function tensorOf(v) {
   throw new Error('parts: inertia must be a 3×3 array or { xx, yy, zz, xy, xz, yz }');
 }
 const T = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+/** XYZ Euler angles (deg) of a rotation matrix, three.js 'XYZ' convention (inverse of rotMat). */
+function eulerXYZ(R) {
+  const b = Math.asin(Math.max(-1, Math.min(1, R[0][2])));
+  let a, c;
+  if (Math.abs(R[0][2]) < 0.9999999) { a = Math.atan2(-R[1][2], R[2][2]); c = Math.atan2(-R[0][1], R[0][0]); }
+  else { a = Math.atan2(R[2][1], R[1][1]); c = 0; }
+  return [a, b, c].map((v) => +(v / D2R).toFixed(4));
+}
+// unit conversions for a document's optional `units` block (drone-com writes mm / g)
+const LEN = { mm: 1, cm: 10, m: 1000, in: 25.4 };
+const MASS = { g: 1, kg: 1000, lb: 453.59237, oz: 28.349523125 };
+function physical(I, name) {
+  const d = [I[0][0], I[1][1], I[2][2]], tol = 1e-9 * Math.max(...d.map(Math.abs), 1e-30);
+  const ok = I.every((r) => r.every(Number.isFinite)) && d.every((v) => v >= -tol)
+    && d[0] + d[1] >= d[2] - tol && d[1] + d[2] >= d[0] - tol && d[0] + d[2] >= d[1] - tol
+    && Math.abs(I[0][1] - I[1][0]) <= tol + 1e-9 * Math.abs(I[0][1]) && Math.abs(I[0][2] - I[2][0]) <= tol + 1e-9 * Math.abs(I[0][2]) && Math.abs(I[1][2] - I[2][1]) <= tol + 1e-9 * Math.abs(I[1][2]);
+  if (!ok) throw new Error(`parts: ${name}: inertia is not a physical tensor (needs a symmetric matrix with non-negative moments that satisfy the triangle inequality)`);
+  return I;
+}
 
 /**
  * drone-com document (or its component list) → params.parts.
@@ -43068,31 +43266,51 @@ const T = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
  * @param {{origin?:number[], replaceGroups?:string[], includeOff?:boolean}} [opts]
  */
 function importParts(doc, opts = {}) {
-  const list = Array.isArray(doc) ? doc : doc.components;
+  const list = Array.isArray(doc) ? doc : doc && doc.components;
   if (!Array.isArray(list)) throw new Error('parts: expected a drone-com document with components[]');
   const meta = (!Array.isArray(doc) && doc.sky3) || {};
+  const u = (!Array.isArray(doc) && doc.units) || {};
+  const kL = LEN[u.length || 'mm'], kM = MASS[u.mass || 'g'];
+  if (!kL || !kM) throw new Error(`parts: unsupported units ${JSON.stringify(u)} (length: ${Object.keys(LEN).join('|')}; mass: ${Object.keys(MASS).join('|')})`);
   const o = opts.origin || meta.origin || [0, 0, 0];
+  if (!Array.isArray(o) || o.length !== 3 || !o.every(Number.isFinite)) throw new Error(`parts: origin must be 3 finite numbers (mm), got ${JSON.stringify(o)}`);
   const items = [];
   for (const [i, p] of list.entries()) {
+    if (!p || typeof p !== 'object') throw new Error(`parts: component ${i + 1} is not an object`);
     if (p.on === false && !opts.includeOff) continue;
-    const mG = Number(p.mass) || 0;
-    if (!(mG > 0)) continue;
-    const pos = p.pos || [0, 0, 0];
-    const size = p.size || [0, 0, 0];
+    const name = p.name != null ? String(p.name) : `part ${i + 1}`;
+    const mRaw = p.mass == null || p.mass === '' ? 0 : Number(p.mass);
+    if (!Number.isFinite(mRaw) || mRaw < 0) throw new Error(`parts: ${name}: mass must be a non-negative number, got ${JSON.stringify(p.mass)}`);
+    const mG = mRaw * kM;
+    if (!(mG > 0)) continue;   // zero-mass placeholders are skipped
+    const num3 = (v, what, def) => {
+      if (v == null) return def;
+      const a = Array.isArray(v) ? v.map(Number) : null;
+      if (!a || a.length !== 3 || !a.every(Number.isFinite)) throw new Error(`parts: ${name}: ${what} must be 3 finite numbers, got ${JSON.stringify(v)}`);
+      return a;
+    };
+    const pos = num3(p.pos, 'pos', [0, 0, 0]).map((v) => v * kL);
+    const size = num3(p.size, 'size', [0, 0, 0]).map((v) => Math.abs(v) * kL);
     const shape = ['box', 'cylinder', 'sphere'].includes(p.shape) ? p.shape : 'box';
+    const R = rotMat(p.rot);
     let I = tensorOf(p.inertia);
-    if (!I) {
-      const L = localInertia(shape, size, mG), R = rotMat(p.rot);
+    if (I) I = physical(I.map((r) => r.map((v) => v * kM * kL * kL)), name);
+    else {
+      const L = localInertia(shape, size, mG);
       I = mm3(mm3(R, [[L[0], 0, 0], [0, L[1], 0], [0, 0, L[2]]]), tr3(R));
     }
     const Is = mm3(mm3(T, I), T).map((r) => r.map((v) => v * 1e-9));   // g·mm² → kg·m², drone-com → sim axes
-    const role = p.role || guessRole(p.name || '');
+    const role = p.role || guessRole(name);
+    // axis-aligned extent of the rotated part (sim axes are drone-com's up to sign): used for the 3-D box, the battery
+    // bay packaging check and the thermal model, so a part turned 90° occupies its turned footprint
+    const dims = [0, 1, 2].map((r) => (Math.abs(R[r][0]) * size[0] + Math.abs(R[r][1]) * size[1] + Math.abs(R[r][2]) * size[2]) / 1000);
+    const area = p.area == null || p.area === '' ? NaN : Number(p.area) * kL * kL;
     items.push({
-      name: String(p.name || `part ${i + 1}`), group: p.group || ROLE_GROUP[role] || 'cad', role,
+      name, group: p.group || ROLE_GROUP[role] || 'cad', role,
       mass: mG / 1000,
       pos: [(pos[0] - o[0]) / 1000, -(pos[1] - o[1]) / 1000, -(pos[2] - o[2]) / 1000],
-      shape: 'inertia', inertia: Is, dims: size.map((v) => v / 1000),
-      ...(Number.isFinite(p.area) ? { area: p.area * 1e-6 } : {}),
+      shape: 'inertia', inertia: Is, dims,
+      ...(Number.isFinite(area) && area > 0 ? { area: area * 1e-6 } : {}),
       ...(p.material ? { material: p.material } : {}),
       ...(p.mesh ? { mesh: p.mesh } : {}),
       ...(p.rotor ? { rotor: p.rotor } : {}),
@@ -43100,62 +43318,73 @@ function importParts(doc, opts = {}) {
       ...(p.thrust ? { thrust: true } : {}),
     });
   }
-  return { source: 'drone-com', name: doc.name, origin: o, replaceGroups: opts.replaceGroups || meta.replaceGroups || [], items };
+  return { source: 'drone-com', name: Array.isArray(doc) ? undefined : doc.name, origin: o, replaceGroups: groupList(opts.replaceGroups || meta.replaceGroups || []), items };
 }
 
-/** Role from common part names (used when a CAD export has no role field). */
+const groupList = (g) => (Array.isArray(g) ? g : typeof g === 'string' ? g.split(',') : []).map((s) => String(s).trim()).filter(Boolean);
+
+/**
+ * Role from common part names (used when a CAD export has no role field). Battery accessories (tray, connector, strap…)
+ * are not batteries; when several rules match, the keyword that comes first in the name wins ("Compass (in GNSS puck)"
+ * is a magnetometer, "GPS + compass module" a GNSS receiver).
+ */
 function guessRole(name) {
-  const n = name.toLowerCase();
+  const n = String(name ?? '').toLowerCase();
+  if (/batt|lipo|li-?ion|\bpack\b/.test(n)) {
+    if (/connector|cable|lead|wire|xt\d+|plug/.test(n)) return 'wiring';
+    if (/tray|holder|strap|mount|bracket|cover|door|plate|box|foam|velcro/.test(n)) return 'structure';
+  }
   const rules = [
-    [/batt|lipo|li-?ion|pack/, 'battery'], [/\besc\b|speed controller/, 'esc'], [/motor/, 'motor'], [/prop(eller)?\b/, 'prop'],
+    [/batt|lipo|li-?ion|\bpack\b/, 'battery'], [/\besc\b|speed controller/, 'esc'], [/motor/, 'motor'], [/prop(eller)?\b/, 'prop'],
     [/gps|gnss|rtk/, 'gnss'], [/\bimu\b/, 'imu'], [/compass|magnetometer|\bmag\b/, 'mag'], [/lidar|rangefinder|sonar/, 'rangefinder'],
     [/flight controller|autopilot|pixhawk|\bfc\b|cube|companion|jetson|raspberry|avionics/, 'avionics'],
     [/radio|telemetry|receiver|\brx\b|vtx|antenna/, 'radio'], [/camera|gimbal|payload/, 'payload'], [/servo/, 'servo'],
     [/gear|skid|leg/, 'gear'], [/wing/, 'wing'], [/tail|fin|stab/, 'tail'], [/fuselage|body|frame|plate|arm|boom/, 'structure'],
   ];
-  for (const [re, r] of rules) if (re.test(n)) return r;
-  return 'structure';
+  let best = null;
+  for (const [re, r] of rules) { const m = re.exec(n); if (m && (!best || m.index < best.i)) best = { i: m.index, r }; }
+  return best ? best.r : 'structure';
 }
 
-/** Read a parts file: drone-com JSON, or sky3 'sky3-parts' JSON (already in sim units). Node only. */
-function loadPartsFile(file, opts = {}) {
-  // dynamic require of fs keeps this module importable in the browser bundle
-  const fs = globalThis.process?.getBuiltinModule ? globalThis.process.getBuiltinModule('fs') : null;
-  if (!fs) throw new Error('loadPartsFile: needs Node ≥ 20.16 (process.getBuiltinModule)');
-  return partsFromJson(JSON.parse(fs.readFileSync(file, 'utf8')), opts);
-}
-
-/** Parts from parsed JSON (drone-com or sky3-parts). */
+/** Parts from parsed JSON (drone-com document, a bare drone-com component array, or sky3-parts). Reading the file is
+ *  left to the caller (scripts/lib/partsFile.js in Node, a file input in the browser). */
 function partsFromJson(json, opts = {}) {
-  if (json.format === 'sky3-parts') return { replaceGroups: [], ...json, ...(opts.replaceGroups ? { replaceGroups: opts.replaceGroups } : {}) };
-  if (json.format === 'drone-com' || Array.isArray(json.components)) return importParts(json, opts);
-  throw new Error(`parts: unknown file format '${json.format}'`);
+  if (json && json.format === 'sky3-parts') {
+    const out = { replaceGroups: [], ...json, ...(opts.replaceGroups ? { replaceGroups: opts.replaceGroups } : {}) };
+    return { ...out, replaceGroups: groupList(out.replaceGroups) };
+  }
+  if (Array.isArray(json) || (json && (json.format === 'drone-com' || Array.isArray(json.components)))) return importParts(json, opts);
+  throw new Error(`parts: unknown file format '${json && json.format}' (expected a drone-com document or 'sky3-parts')`);
 }
 
 /**
  * Builder hook: apply params.parts to the component list `comps` (datum frame). Removes the generated components of
  * the replaced groups and appends the CAD parts. Returns { replacedAll, removed, added }.
  */
-function applyParts(comps, parts, servoNames = []) {
-  if (!parts) return { replacedAll: false, removed: 0, added: 0 };
-  const rg = new Set(parts.replaceGroups || []);
+function applyParts(comps, parts, servoNames = [], tiltServos = null) {
+  if (!parts) return { replacedAll: false, removed: 0, added: 0, unmatchedGroups: [] };
+  const rg = new Set(groupList(parts.replaceGroups));
   const all = rg.has('*');
+  const present = new Set(comps.map((c) => c.group));
+  const unmatchedGroups = [...rg].filter((g) => g !== '*' && !present.has(g));
+  if (unmatchedGroups.length) throw new Error(`parts: replaceGroups ${unmatchedGroups.map((g) => `'${g}'`).join(', ')} match no generated component (groups: ${[...present].sort().join(', ')}, or '*')`);
   let removed = 0;
   for (let i = comps.length - 1; i >= 0; i--) if (all || rg.has(comps[i].group)) { comps.splice(i, 1); removed++; }
   let added = 0;
+  const tilts = tiltServos || servoNames.map((_, j) => j);
   for (const it of parts.items || []) {
     if (!(it.mass > 0)) continue;
     if (!Array.isArray(it.pos) || it.pos.length !== 3 || !it.pos.every(Number.isFinite)) throw new Error(`parts: ${it.name}: pos must be 3 finite numbers (m)`);
     const c = { ...it, pos: it.pos.slice(), cad: true };
-    if (typeof c.tiltServo === 'string') {
-      const j = servoNames.indexOf(c.tiltServo);
-      if (j < 0) throw new Error(`parts: ${it.name}: unknown tilt servo '${c.tiltServo}' (have ${servoNames.join(', ')})`);
+    if (c.tiltServo != null) {
+      const j = typeof c.tiltServo === 'string' ? servoNames.indexOf(c.tiltServo) : Number.isInteger(c.tiltServo) ? c.tiltServo : -1;
+      if (!tilts.includes(j)) throw new Error(`parts: ${it.name}: '${c.tiltServo}' is not a tilt servo of this design (tilt servos: ${tilts.map((k) => servoNames[k]).join(', ') || 'none'})`);
       c.tiltServo = j;
     }
     comps.push(c);
     added++;
   }
-  return { replacedAll: all || rg.has('wiringMisc'), removed, added };
+  return { replacedAll: all || rg.has('wiringMisc'), removed, added, unmatchedGroups };
 }
 
 /**
@@ -43172,10 +43401,24 @@ function exportDroneCom(model, opts = {}) {
     // model components are about the CG (body frame); back to the datum
     const pd = [c.pos[0] + cg[0], c.pos[1] + cg[1], c.pos[2] + cg[2]];
     const d = c.dims || [0.02, 0.02, 0.02];
+    // drone-com cylinders lie along their z axis: turn the sim cylinder (dims [L, 2r, 2r] along `axis`) onto it
+    let rot = [0, 0, 0], sz = d;
+    if (c.shape === 'cylinder') {
+      const ax = Array.isArray(c.axis) ? c.axis : { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[c.axis || 'x'];
+      const a = [ax[0], -ax[1], -ax[2]], n = Math.hypot(...a) || 1, z = a.map((v) => v / n);
+      // rotation taking ẑ to z (Rodrigues about ẑ × z)
+      const k = [-z[1], z[0], 0], s = Math.hypot(k[0], k[1]), cth = z[2];
+      let R = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+      if (s > 1e-12) {
+        const kx = k[0] / s, ky = k[1] / s, v = 1 - cth;
+        R = [[cth + kx * kx * v, kx * ky * v, ky * s], [kx * ky * v, cth + ky * ky * v, -kx * s], [-ky * s, kx * s, cth]];
+      } else if (cth < 0) R = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+      rot = eulerXYZ(R); sz = [d[1], d[2], d[0]];
+    }
     return {
       name: c.name, mass: +(c.mass * 1000).toFixed(3),
       pos: [+(pd[0] * 1000 + o[0]).toFixed(2), +(-pd[1] * 1000 + o[1]).toFixed(2), +(-pd[2] * 1000 + o[2]).toFixed(2)],
-      rot: [0, 0, 0], size: d.map((v) => Math.max(1, +(Math.abs(v) * 1000).toFixed(1))),
+      rot, size: sz.map((v) => Math.max(1, +(Math.abs(v) * 1000).toFixed(1))),
       shape: c.shape === 'cylinder' ? 'cylinder' : 'box', color: PAL[c.group] || '#a0a7b4', on: true, thrust: c.group === 'propulsion' && /motor/.test(c.name),
       group: c.group, ...(c.role ? { role: c.role } : {}),
       // exact central tensor (g·mm², drone-com axes) so a re-import reproduces the sim's inertia
@@ -43183,6 +43426,7 @@ function exportDroneCom(model, opts = {}) {
       ...(c.area ? { area: +(c.area * 1e6).toFixed(1) } : {}),
       ...(c.material ? { material: c.material } : {}),
       ...(c.mesh ? { mesh: c.mesh } : {}),
+      ...(c.rotor ? { rotor: c.rotor } : {}),
       ...(Number.isInteger(c.tiltServo) && model.servos && model.servos[c.tiltServo] ? { tiltServo: model.servos[c.tiltServo].name } : {}),
     };
   });
@@ -43505,6 +43749,13 @@ __exp(__exports, { "pitotReading": () => pitotReading, "registerLoadsMonitor": (
 // see mission.js 'land' landAt; landings[] has every landing), quadChutes (count of quad-chute / abort events), minAltAGL
 // (lowest true CG height above ground in hover / transitions / FW), missionTimeS, maxAttitudeDeg (largest roll or pitch
 // deviation from the mode's nominal attitude, see _attitudeDev) and energyByPhaseWh.
+//
+// AUTONOMY OPTIONS (all opt-in, default off; docs/AUTONOMY_SIM.md): missionMap (a MissionMap or its JSON: home, terrain,
+// obstacles, geofence, environment, GNSS outages; with no missionType it flies the map's mission as type 'custom'),
+// sensorSuite (true | profile name | { profile, seed, faults, … }: raw sensors in sim.lastSuite every control tick),
+// control: 'external' with externalController(sensors, sim, dt) → { rotorOmegaCmd (rad/s), servoCmd (rad), mode } or
+// beginControlTick() / endControlTick(cmd) for out-of-process autopilots (PX4 bridge), thermal (true | overrides of
+// THERMAL_DEFAULTS; summary.thermal) and loads (true, after importing src/analysis/flownLoads.js; summary.loads).
 
 
 
@@ -44729,18 +44980,29 @@ class Simulator {
   get flightMode() { return this.external ? this._extModeNow || 'ground' : this.ctrl.mode; }
 
   /** Set the actuator command used from the next control tick on (external control). */
+  // rotorOmegaCmd: rad/s per rotor (model.rotors order); servoCmd: rad per servo (model.servos order, clamped to each
+  // servo's limits by the plant). A field left out holds its previous value; a wrong length or a non-finite entry is
+  // an error (it used to become a stopped rotor without a word).
   setExternalCommand(cmd, { mode } = {}) {
     const nR = this.model.rotors.length, nS = this.model.servos.length;
     const w = new Float64Array(nR), sv = new Float64Array(nS);
-    if (cmd && cmd.rotorOmegaCmd) for (let i = 0; i < nR; i++) w[i] = Math.max(0, Number(cmd.rotorOmegaCmd[i]) || 0);
-    if (cmd && cmd.servoCmd) for (let j = 0; j < nS; j++) sv[j] = Number(cmd.servoCmd[j]) || 0;
+    const check = (a, n, what) => {
+      if (a == null || typeof a.length !== 'number' || a.length !== n) throw new Error(`Simulator: external ${what} must have ${n} entries (got ${a == null ? a : a.length})`);
+      for (let i = 0; i < n; i++) if (!Number.isFinite(Number(a[i]))) throw new Error(`Simulator: external ${what}[${i}] is ${a[i]}`);
+    };
+    if (cmd && cmd.rotorOmegaCmd != null) { check(cmd.rotorOmegaCmd, nR, 'rotorOmegaCmd'); for (let i = 0; i < nR; i++) w[i] = Math.max(0, Number(cmd.rotorOmegaCmd[i])); }
+    else if (this._extCmd) w.set(this._extCmd.rotorOmegaCmd);
+    if (cmd && cmd.servoCmd != null) { check(cmd.servoCmd, nS, 'servoCmd'); for (let j = 0; j < nS; j++) sv[j] = Number(cmd.servoCmd[j]); }
     else if (this._extCmd) sv.set(this._extCmd.servoCmd);
     this._extCmd = { ...(this._extCmd || {}), rotorOmegaCmd: w, servoCmd: sv };
-    if (mode !== undefined) this._extModeDecl = mode;
+    if (mode !== undefined) this.setExternalMode(mode);
   }
 
   /** Declare the external autopilot's flight mode (one of PHASE_OF_MODE's keys), or null to infer it. */
-  setExternalMode(mode) { this._extModeDecl = mode || null; }
+  setExternalMode(mode) {
+    if (mode && !Object.hasOwn(PHASE_OF_MODE, mode)) throw new Error(`Simulator: unknown external mode '${mode}' (modes: ${Object.keys(PHASE_OF_MODE).join(', ')})`);
+    this._extModeDecl = mode || null;
+  }
 
   /**
    * Flight mode under external control. Declared by the external side, else inferred: on the gear → 'ground' (rotors
@@ -49758,7 +50020,13 @@ __exp(__exports, { "sensorRng": () => sensorRng, "GaussMarkov": () => GaussMarko
 function sensorRng(seed, salt) {
   let h = 0x811c9dc5;
   for (let i = 0; i < salt.length; i++) { h ^= salt.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return createRng(((h ^ Math.imul((seed >>> 0) || 1, 0x9e3779b1)) >>> 0) || 1);
+  // integer seeds 1 … 2³²−1 map as before; 0, fractional and larger seeds get their own streams (they used to collapse
+  // onto seed 1)
+  const x = Number(seed) || 0, lo = x >>> 0, hi = Math.floor(x / 4294967296) >>> 0, fr = Math.floor((x - Math.floor(x)) * 4294967296) >>> 0;
+  let s = lo;
+  if (hi || fr) s = (Math.imul(lo ^ hi, 0x85ebca6b) ^ Math.imul(fr | 1, 0xc2b2ae35)) >>> 0;
+  if (x === 0) s = 0x6a09e667;
+  return createRng(((h ^ Math.imul(s || 1, 0x9e3779b1)) >>> 0) || 1);
 }
 
 /**
@@ -49850,7 +50118,7 @@ const { BaroModel, BARO_DEFAULTS } = __req("src/sensors/baro.js");
 const { MagModel, MAG_DEFAULTS } = __req("src/sensors/mag.js");
 const { GnssModel, GNSS_DEFAULTS } = __req("src/sensors/gnss.js");
 const { AirspeedModel, AIRSPEED_DEFAULTS, RangefinderModel, RANGE_DEFAULTS } = __req("src/sensors/airdata.js");
-__exp(__exports, { "SENSOR_NAMES": () => SENSOR_NAMES, "resolveSuiteConfig": () => resolveSuiteConfig, "SensorSuite": () => SensorSuite });
+__exp(__exports, { "SENSOR_NAMES": () => SENSOR_NAMES, "FAULT_TYPES": () => FAULT_TYPES, "resolveSuiteConfig": () => resolveSuiteConfig, "SensorSuite": () => SensorSuite });
 // SensorSuite: the raw sensors an autopilot sees (IMU, barometer, magnetometer, GNSS, airspeed, rangefinder), each
 // at its own rate, on its own RNG stream, with mounting positions on the airframe, per-run calibration errors, slowly
 // varying errors and white noise, plus scripted sensor faults. It is what the PX4 SITL bridge (src/px4/bridge.js)
@@ -49888,6 +50156,7 @@ __exp(__exports, { "SENSOR_NAMES": () => SENSOR_NAMES, "resolveSuiteConfig": () 
 
 
 const SENSOR_NAMES = ['imu', 'baro', 'mag', 'gnss', 'airspeed', 'range'];
+const FAULT_TYPES = ['off', 'stuck', 'bias', 'drift', 'scale', 'noise', 'jamming'];
 
 const DEFAULTS = { imu: IMU_DEFAULTS, baro: BARO_DEFAULTS, mag: MAG_DEFAULTS, gnss: GNSS_DEFAULTS, airspeed: AIRSPEED_DEFAULTS, range: RANGE_DEFAULTS };
 
@@ -49939,8 +50208,16 @@ class SensorSuite {
     this.seed = Number.isFinite(opts.seed) ? opts.seed : 1;
     this.geo = opts.geo instanceof GeoReference ? opts.geo : new GeoReference(opts.home || DEFAULT_HOME);
     this.terrain = typeof opts.terrain === 'function' ? opts.terrain : null;
-    this.faults = (opts.faults || []).map((f) => ({ t0: 0, t1: Infinity, ...f }));
-    for (const f of this.faults) if (!SENSOR_NAMES.includes(f.sensor)) throw new Error(`SensorSuite: fault on unknown sensor '${f.sensor}'`);
+    // faults: { sensor, type (or kind), t0?, t1?, field?, value? }; checked here, so a typo fails at construction and
+    // not at t0 half-way through a run
+    this.faults = (opts.faults || []).map((f) => {
+      const g = { t0: 0, t1: Infinity, ...f, type: f.type ?? f.kind, sensor: f.sensor === 'rangefinder' ? 'range' : f.sensor };
+      if (!SENSOR_NAMES.includes(g.sensor)) throw new Error(`SensorSuite: fault on unknown sensor '${f.sensor}' (sensors: ${SENSOR_NAMES.join(', ')})`);
+      if (!FAULT_TYPES.includes(g.type)) throw new Error(`SensorSuite: unknown fault type '${g.type}' on ${g.sensor} (types: ${FAULT_TYPES.join(', ')})`);
+      if (g.type === 'jamming' && g.sensor !== 'gnss') throw new Error('SensorSuite: jamming applies to gnss only');
+      if (!(Number(g.t1) > Number(g.t0))) throw new Error(`SensorSuite: fault on ${g.sensor} needs t1 > t0`);
+      return g;
+    });
     this.gnssOutages = (opts.gnssOutages || []).map((g) => ({ t0: 0, t1: Infinity, ...g }));
     // default mounting: IMU in the avionics bay, mag and GNSS antenna on a mast above it, rangefinder under it
     const av = (model.components || []).find((c) => c.group === 'avionics');
@@ -49969,7 +50246,14 @@ class SensorSuite {
     this.gnss = new GnssModel(c.gnss, sensorRng(seed, 'gnss'));
     this.airspeed = new AirspeedModel(c.airspeed, sensorRng(seed, 'airspeed'));
     this.range = new RangefinderModel(c.range, sensorRng(seed, 'range'));
-    this.faultRng = sensorRng(seed, 'faults');
+    // one stream per fault, salted by what the fault is (not its position in the list), so adding a fault to one
+    // sensor leaves every other sensor's and fault's noise unchanged
+    const seen = new Map();
+    this.faultRngs = this.faults.map((f) => {
+      const key = `fault:${f.sensor}:${f.type}:${f.field || ''}:${f.t0}`, k = seen.get(key) || 0;
+      seen.set(key, k + 1);
+      return sensorRng(seed, `${key}:${k}`);
+    });
     this.gates = Object.fromEntries(SENSOR_NAMES.map((s) => [s, new RateGate(c[s].enabled ? c[s].rateHz : 0)]));
     this.latest = Object.fromEntries(SENSOR_NAMES.map((s) => [s, null]));
     this._stuck = new Map();
@@ -50060,7 +50344,6 @@ class SensorSuite {
   _applyFaults(s, t, m) {
     const fs = this._active(s, t);
     if (!fs.length) return m;
-    const r = this.faultRng;
     const fieldOf = (f) => (s === 'imu' ? f.field || 'gyro' : { baro: 'pressurePa', mag: 'field', gnss: 'posNED', airspeed: 'diffPressurePa', range: 'distance' }[s]);
     const apply = (x, fn, k) => (Array.isArray(x) ? x.map((v, i) => fn(v, Array.isArray(k) ? k[i] || 0 : k)) : fn(x, Array.isArray(k) ? k[0] : k));
     let o = { ...m };
@@ -50079,7 +50362,7 @@ class SensorSuite {
         case 'bias': o[key] = apply(o[key], (v, k) => v + k, f.value || 0); break;
         case 'drift': o[key] = apply(o[key], (v, k) => v + k * (t - f.t0), f.value || 0); break;
         case 'scale': o[key] = apply(o[key], (v, k) => v * k, f.value ?? 1); break;
-        case 'noise': o[key] = apply(o[key], (v, k) => v + k * r.normal(), f.value || 0); break;
+        case 'noise': { const r = this.faultRngs[this.faults.indexOf(f)]; o[key] = apply(o[key], (v, k) => v + k * r.normal(), f.value || 0); break; }
         case 'jamming': break;   // handled in the GNSS model
         default: throw new Error(`SensorSuite: unknown fault type '${f.type}'`);
       }
@@ -50088,6 +50371,8 @@ class SensorSuite {
         o.lat = lla.lat; o.lon = lla.lon; o.alt = lla.alt;
       }
     }
+    // a faulted rangefinder reading outside the sensor's range is not valid
+    if (s === 'range') o.valid = Number.isFinite(o.distance) && o.distance >= o.minM && o.distance <= o.maxM;
     return o;
   }
 
@@ -50651,6 +50936,13 @@ class GnssModel {
     const pos = [p[0] + j * (eN + c.horizWhite * nd[0]), p[1] + j * (eE + c.horizWhite * nd[1]), p[2] + j * (eD + c.vertWhite * nd[2])];
     const vel = [v[0] + j * c.velNoise * nd[3], v[1] + j * c.velNoise * nd[4], v[2] + j * c.velNoiseV * nd[5]];
     const noFix = tr.outage || t < c.coldStartS;
+    // without a fix the receiver has no new solution: report the last fixed one (zeros before the first fix), never
+    // the true position, so code that ignores fixType cannot keep navigating on truth during an outage
+    if (noFix) {
+      const last = this.lastFix;
+      pos.splice(0, 3, ...(last ? last.pos : [0, 0, 0]));
+      vel.splice(0, 3, 0, 0, 0);
+    } else this.lastFix = { pos: pos.slice() };
     const lla = geo.toLla(pos);
     const gs = Math.hypot(vel[0], vel[1]);
     const meas = {
@@ -50756,11 +51048,14 @@ function hCylinder(v, D, rho, Tfilm) {
   const [C, m] = Re < 4 ? [0.989, 0.33] : Re < 40 ? [0.911, 0.385] : Re < 4000 ? [0.683, 0.466] : Re < 40000 ? [0.193, 0.618] : [0.027, 0.805];
   return (C * Re ** m * PR ** (1 / 3) * k) / D;
 }
-/** Forced convection over a flat plate of length L, W/m²/K (laminar below Re 5e5, turbulent above). */
+/**
+ * Forced convection over a flat plate of length L, W/m²/K: laminar average below Re 5e5, mixed laminar–turbulent
+ * average above (Incropera eq. 7.38, Nu = (0.037 Re^0.8 − 871) Pr^1/3: continuous at the transition Reynolds number).
+ */
 function hPlate(v, L, rho, Tfilm) {
   const { k, mu } = airProps(Tfilm);
   const Re = (rho * Math.abs(v) * L) / mu;
-  const Nu = Re < 5e5 ? 0.664 * Math.sqrt(Re) * PR ** (1 / 3) : 0.037 * Re ** 0.8 * PR ** (1 / 3);
+  const Nu = Re < 5e5 ? 0.664 * Math.sqrt(Re) * PR ** (1 / 3) : (0.037 * Re ** 0.8 - 871) * PR ** (1 / 3);
   return (Nu * k) / L;
 }
 const combine = (hf, hn) => Math.cbrt(hf ** 3 + hn ** 3);
@@ -50798,7 +51093,7 @@ class ThermalModel {
     // battery
     const bt = model.battery || {};
     const th = packThermal(bt);
-    const cadB = comps.find((p) => p.cad && p.role === 'battery');
+    const cadB = comps.filter((p) => p.cad && p.role === 'battery').reduce((a, p) => (!a || p.mass > a.mass ? p : a), null);
     const dims = cadB?.dims && cadB.dims.every((v) => v > 0) ? cadB.dims : bt.packDims || [0.14, 0.09, 0.075];
     const Apack = c.battery.area ?? cadB?.area ?? th.areaM2;
     const tMin = Math.min(...dims);
@@ -50812,6 +51107,13 @@ class ThermalModel {
     this.fus = { L: fl, Awall: 2 * (fl * fw + fl * fh) };
     this.avionicsW = model.avionicsPowerW || 0;
     this.n = model.rotors.length;
+    // the cell block heats the pack; the wiring / connector part of the ohmic loss (battery.js wiringR) does not
+    this.wiringR = model.battery?.wiringR ?? 0.003;
+    // every node needs a positive, finite heat capacity (0 gave infinite sub-steps, a negative one cooled when heated)
+    const caps = [...this.motors.flatMap((M) => [[`motor ${M.name} winding`, M.Cw], [`motor ${M.name} stator`, M.Cs]]),
+      ...this.escs.map((E, i) => [`ESC ${this.rotorNames[i]}`, E.C]), ['battery core', this.batt.Cc], ['battery surface', this.batt.Cs], ['bay', c.bay.heatCap]];
+    for (const [nm, C] of caps) if (!(Number.isFinite(C) && C > 0)) throw new Error(`ThermalModel: ${nm} heat capacity must be positive (got ${C}); check its mass / cp`);
+    if (c.initialC != null && !Number.isFinite(Number(c.initialC))) throw new Error(`ThermalModel: initialC must be a number (got ${JSON.stringify(c.initialC)})`);
     this.reset(null);
   }
 
@@ -50819,7 +51121,7 @@ class ThermalModel {
   reset(T0 = null) {
     const T = T0 ?? this.cfg.initialC;
     this.T = null;
-    this._T0 = T;
+    this._T0 = T == null ? null : Number(T);
     this.stats = null;
     this.events = [];
     this._flag = {};
@@ -50839,7 +51141,8 @@ class ThermalModel {
    * @returns snapshot (see snapshot())
    */
   step(dt, ev, TambC, rho, o = {}) {
-    if (!this.T) { this._init(TambC); if (!this.cfg.couplePack && Number.isFinite(o.battTempC)) this.T.bc = this.T.bs = o.battTempC; }
+    // the pack starts at the plant's pack temperature (e.g. the packTempC option), coupled or not, unless initialC is set
+    if (!this.T) { this._init(TambC); if (!Number.isFinite(this._T0) && Number.isFinite(o.battTempC)) this.T.bc = this.T.bs = o.battTempC; }
     const c = this.cfg, T = this.T, n = this.n;
     const V = ev.airspeed || 0;
     const rot = ev.rotors || [];
@@ -50849,7 +51152,8 @@ class ThermalModel {
     const Pcu0 = rot.map((r) => Math.max(0, r?.Pcopper || 0));
     const Pnl = rot.map((r) => Math.max(0, r?.Pnoload || 0));
     const Pesc = rot.map((r) => Math.max(0, r?.Pesc || 0));
-    const Pbatt = Math.max(0, ev.elec?.Pohm ?? 0);
+    const Ib = ev.elec?.Ibatt;
+    const Pbatt = Math.max(0, (ev.elec?.Pohm ?? 0) - (Number.isFinite(Ib) ? Ib * Ib * this.wiringR : 0));
     // conductances at this operating point (frozen over the sub-steps)
     const vBay = c.bay.kRam * V + c.bay.kWash * viMean;
     const mdot = rho * c.bay.inletArea * vBay;
@@ -50950,17 +51254,21 @@ class ThermalModel {
    * Steady-state temperatures at a constant operating point (same loads and airflow), by integrating to equilibrium.
    * Useful for ratings: e.g. steadyState({ rotors: [{ Pcopper, Pnoload, Pesc, vi, Omega }], airspeed, elec: { Pohm } }).
    */
-  steadyState(ev, TambC = 25, rho = 1.2, { tMax = 7200, tol = 1e-3 } = {}) {
+  // The pack's time constant is hours, so the march uses growing steps (5 s → 600 s; the explicit sub-steps keep it
+  // stable) and stops when every node, battery surface included, changes by less than `tol` K/s. `converged` says
+  // whether it got there within tMax simulated seconds.
+  steadyState(ev, TambC = 25, rho = 1.2, { tMax = 2e6, tol = 1e-6 } = {}) {
     const save = { T: this.T, stats: this.stats, events: this.events, flag: this._flag, last: this.last };
     this.T = null; this._flag = {}; this.events = [];
-    let prev = null;
-    for (let t = 0; t < tMax; t += 5) {
-      const s = this.step(5, ev, TambC, rho, { t });
-      const v = [...s.winding, ...s.stator, ...s.esc, s.battCore, s.bay];
-      if (prev && v.every((x, i) => Math.abs(x - prev[i]) < tol * 5)) break;
-      prev = v;
+    let prev = null, t = 0, dt = 5, converged = false;
+    while (t < tMax) {
+      const s = this.step(dt, ev, TambC, rho, { t });
+      const v = [...s.winding, ...s.stator, ...s.esc, s.battCore, s.battSurf, s.bay];
+      if (!v.every(Number.isFinite)) break;
+      if (prev && v.every((x, i) => Math.abs(x - prev[i]) < tol * dt)) { converged = true; break; }
+      prev = v; t += dt; dt = Math.min(600, dt * 1.5);
     }
-    const out = this.snapshot();
+    const out = { ...this.snapshot(), converged, tSettleS: t };
     Object.assign(this, { T: save.T, stats: save.stats, events: save.events, _flag: save.flag, last: save.last });
     return out;
   }
@@ -51003,6 +51311,7 @@ __exp(__exports, { "MissionMap": () => MissionMap, "loadMissionMap": () => loadM
 
 
 
+const MAP_KEYS = new Set(['format', 'version', 'name', 'description', 'notes', 'home', 'environment', 'terrain', 'obstacles', 'geofence', 'fence', 'gnssOutages', 'mission', 'cruiseSpeed', 'takeoffAlt', 'items']);
 const DEG = Math.PI / 180;
 
 class MissionMap {
@@ -51010,22 +51319,40 @@ class MissionMap {
     if (!json || typeof json !== 'object') throw new Error('MissionMap: expected an object');
     if (json.format && json.format !== 'sky3-mission-map') throw new Error(`MissionMap: unknown format '${json.format}'`);
     if (!json.home) throw new Error('MissionMap: home { lat, lon, alt } is required');
+    if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('MissionMap: expected a map object');
     this.json = json;
+    // unknown top-level keys are reported (a typo such as "obstacle" would otherwise be ignored without a word)
+    this.warnings = Object.keys(json).filter((k) => !MAP_KEYS.has(k)).map((k) => `unknown map key '${k}' ignored`);
+    if (json.fence && json.geofence) throw new Error("MissionMap: give 'geofence' or its alias 'fence', not both");
     this.name = json.name || 'mission map';
     this.geo = new GeoReference(json.home);
     this.environment = json.environment || null;
     this._buildTerrain(json.terrain || { type: 'flat' });
     this.obstacles = (json.obstacles || []).map((o, i) => this._obstacle(o, i));
-    this.fence = json.geofence ? {
-      polygon: (json.geofence.polygon || []).map((p) => this.ne(p)),
-      maxAltM: json.geofence.maxAltM ?? Infinity, action: json.geofence.action || 'rtl',
+    const gf = json.geofence || json.fence;
+    this.fence = gf ? {
+      polygon: (gf.polygon || []).map((p) => this.ne(p)),
+      maxAltM: gf.maxAltM ?? Infinity, action: gf.action || 'rtl',
     } : null;
+    if (this.fence && !['none', 'warn', 'hold', 'rtl', 'terminate', 'land'].includes(this.fence.action)) throw new Error(`MissionMap: unknown geofence action '${this.fence.action}'`);
     if (this.fence && this.fence.polygon.length && this.fence.polygon.length < 3) throw new Error('MissionMap: geofence polygon needs ≥ 3 vertices');
     this.gnssOutages = (json.gnssOutages || []).map((g) => ({ t0: 0, t1: Infinity, ...g }));
+    // mission: { cruiseSpeed, takeoffAlt, items } (or the same three keys at the top level)
     const m = json.mission || {};
-    this.cruiseSpeed = m.cruiseSpeed ?? 17;
-    this.takeoffAlt = m.takeoffAlt ?? 25;
-    this.items = (m.items || []).map((it) => this._item(it));
+    for (const k of ['cruiseSpeed', 'takeoffAlt', 'items']) if (json[k] !== undefined && m[k] !== undefined) throw new Error(`MissionMap: '${k}' given both at the top level and in 'mission'`);
+    this.cruiseSpeed = m.cruiseSpeed ?? json.cruiseSpeed ?? 17;
+    this.takeoffAlt = m.takeoffAlt ?? json.takeoffAlt ?? 25;
+    if (!(this.cruiseSpeed > 0) || !(this.takeoffAlt > 0)) throw new Error('MissionMap: cruiseSpeed and takeoffAlt must be positive');
+    this.items = (m.items || json.items || []).map((it) => this._item(it));
+    // the plant's ground is flat at the home ground level (terrain only enters the clearance / crash checks and the
+    // rangefinder), so a landing must be where the terrain is at that level
+    for (const it of this.items) {
+      if (it.type !== 'land' && it.type !== 'rtl') continue;
+      const p = it.type === 'rtl' ? [0, 0] : it.ne;
+      if (!p) continue;
+      const h = this.terrainHeight(p[0], p[1]);
+      if (Math.abs(h) > 0.5) throw new Error(`MissionMap: land point (${p[0].toFixed(0)}, ${p[1].toFixed(0)}) is ${h.toFixed(1)} m ${h > 0 ? 'above' : 'below'} the home ground; the simulated ground is flat at home level, so land where the terrain height is 0`);
+    }
   }
 
   /** {lat, lon} | {n, e} | [n, e] → [n, e] (m). */
@@ -51051,12 +51378,18 @@ class MissionMap {
       case 'grid': {
         const H = t.heights, ds = t.spacing;
         if (!Array.isArray(H) || !H.length || !(ds > 0)) throw new Error('MissionMap: grid terrain needs heights[][] and spacing');
+        if (!H.every((r) => Array.isArray(r) && r.length === H[0].length && r.length > 0 && r.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
+          throw new Error('MissionMap: grid terrain heights must be a rectangular array of finite numbers');
+        }
         const o = t.origin ? this.ne(t.origin) : [0, 0];
         const nr = H.length, nc = H[0].length;
         raw = (n, e) => {
           const fi = Math.max(0, Math.min(nr - 1, (n - o[0]) / ds)), fj = Math.max(0, Math.min(nc - 1, (e - o[1]) / ds));
+          // a single row or column interpolates linearly along the other direction
+          if (nr === 1 && nc === 1) return H[0][0];
+          if (nr === 1) { const j = Math.min(nc - 2, Math.floor(fj)), b = fj - j; return (1 - b) * H[0][j] + b * H[0][j + 1]; }
+          if (nc === 1) { const i = Math.min(nr - 2, Math.floor(fi)), a = fi - i; return (1 - a) * H[i][0] + a * H[i + 1][0]; }
           const i = Math.min(nr - 2, Math.floor(fi)), j = Math.min(nc - 2, Math.floor(fj));
-          if (nr === 1 || nc === 1) return H[Math.round(fi)][Math.round(fj)];
           const a = fi - i, b = fj - j;
           return (1 - a) * ((1 - b) * H[i][j] + b * H[i][j + 1]) + a * ((1 - b) * H[i + 1][j] + b * H[i + 1][j + 1]);
         };
@@ -51076,9 +51409,10 @@ class MissionMap {
     const c = this.ne(o);
     const base = this.terrainHeight(c[0], c[1]);
     const name = o.name || `obstacle ${i + 1}`;
-    if ((o.type || 'cylinder') === 'cylinder') return { name, type: 'cylinder', c, r: o.radius || 5, top: base + (o.height || 10), base };
+    const pos = (v, what) => { if (!(Number(v) > 0)) throw new Error(`MissionMap: ${name}: ${what} must be a positive number, got ${JSON.stringify(v)}`); return Number(v); };
+    if ((o.type || 'cylinder') === 'cylinder') return { name, type: 'cylinder', c, r: pos(o.radius ?? 5, 'radius'), top: base + pos(o.height ?? 10, 'height'), base };
     if (o.type === 'box') {
-      const [L, W, Hh] = o.size || [10, 10, 10];
+      const [L, W, Hh] = (o.size || [10, 10, 10]).map((v, k) => pos(v, `size[${k}]`));
       return { name, type: 'box', c, L, W, top: base + Hh, base, yaw: (o.yawDeg || 0) * DEG };
     }
     throw new Error(`MissionMap: unknown obstacle type '${o.type}'`);
@@ -51174,6 +51508,7 @@ class MissionMap {
           const c = it.ne || pos;
           if (it.ne) { ensureFw(c); items.push({ type: 'cruise', speed: V0, from: pos, to: c, stopLead: it.radius || 80, alt: it.alt ?? hAlt }); pos = c; }
           items.push({ type: 'loiter', speed: V0, radius: it.radius || 80, duration: it.time || 60 });
+          if (it.alt != null) hAlt = it.alt;   // the next leg starts from the loiter altitude
           break;
         }
         case 'land': landAt(it.ne || pos); break;
@@ -51185,17 +51520,24 @@ class MissionMap {
   }
 
   /** PX4 mission (MavClient.uploadMission items). */
+  // Same conventions as toSimMission: an item without a position acts at the current one (the previous item's), a
+  // mission without a take-off item gets one at the take-off altitude, and a landing approaches at no more than the
+  // take-off altitude
   toMavlinkMission() {
     const out = [], first = this.items.find((x) => x.ne);
-    let alt = this.takeoffAlt;
+    let alt = this.takeoffAlt, cur = [0, 0];
     const ll = (ne) => this.latlon(ne);
+    const takeoff = (a) => {
+      const tgt = first ? ll(first.ne) : this.geo.home;
+      out.push({ command: MAV.CMD_NAV_VTOL_TAKEOFF, lat: tgt.lat, lon: tgt.lon, alt: a });
+      out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: this.cruiseSpeed, param3: -1 });
+    };
+    if (this.items.length && this.items[0].type !== 'takeoff') takeoff(alt);
     for (const it of this.items) {
       switch (it.type) {
         case 'takeoff': {
           alt = it.alt ?? this.takeoffAlt;
-          const tgt = first ? ll(first.ne) : this.geo.home;
-          out.push({ command: MAV.CMD_NAV_VTOL_TAKEOFF, lat: tgt.lat, lon: tgt.lon, alt });
-          out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: this.cruiseSpeed, param3: -1 });
+          takeoff(alt);
           break;
         }
         case 'waypoint': {
@@ -51203,16 +51545,20 @@ class MissionMap {
           if (Number.isFinite(it.speed)) out.push({ command: MAV.CMD_DO_CHANGE_SPEED, frame: MAV.FRAME_MISSION, param1: 0, param2: it.speed, param3: -1 });
           const p = ll(it.ne);
           out.push({ command: MAV.CMD_NAV_WAYPOINT, param2: it.acceptRadius ?? 10, lat: p.lat, lon: p.lon, alt });
+          cur = it.ne;
           break;
         }
         case 'loiter': {
-          const p = it.ne ? ll(it.ne) : null;
-          out.push({ command: MAV.CMD_NAV_LOITER_TIME, param1: it.time || 60, param3: it.radius || 80, lat: p ? p.lat : 0, lon: p ? p.lon : 0, alt: it.alt ?? alt });
+          const c = it.ne || cur, p = ll(c);
+          if (it.alt != null) alt = it.alt;
+          out.push({ command: MAV.CMD_NAV_LOITER_TIME, param1: it.time || 60, param3: it.radius || 80, lat: p.lat, lon: p.lon, alt });
+          cur = c;
           break;
         }
         case 'land': {
-          const p = ll(it.ne || [0, 0]);
-          out.push({ command: MAV.CMD_NAV_VTOL_LAND, lat: p.lat, lon: p.lon, alt });
+          const c = it.ne || cur, p = ll(c);
+          out.push({ command: MAV.CMD_NAV_VTOL_LAND, lat: p.lat, lon: p.lon, alt: Math.min(alt, this.takeoffAlt) });
+          cur = c;
           break;
         }
         case 'rtl': out.push({ command: MAV.CMD_NAV_RETURN_TO_LAUNCH, frame: MAV.FRAME_MISSION }); break;

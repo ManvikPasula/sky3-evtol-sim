@@ -7,7 +7,11 @@
 //       what importing the parts file does to the vehicle: mass, CG (datum, mm), inertia, moving assemblies, sensor
 //       mounts, the parts added and the generated items removed, and a static-margin / hover-trim check
 //   node scripts/parts.js params [preset] <parts.json> [--replace …] --out params.json
-//       write a full vehicle params file with the parts embedded (load it in the UI's import box or with --params)
+//       write a full vehicle params file with the parts embedded (load it in the browser app's design import)
+//
+// [preset] is any preset id, including placement designs (tilt-2p2@<placement>); default tilt-2p2. An unknown id is an
+// error. With a single positional argument after report / params, a name ending in .json (or an existing file) is the
+// parts file.
 //
 // Parts files: drone-com JSON (Fusion 360 → fusion/ExportDroneCOM in the drone-com repo, or saved from the drone-com
 // app) or 'sky3-parts' JSON (already in sim units). Other tools take the same file: px4-sitl.js run --parts,
@@ -15,19 +19,25 @@
 import fs from 'node:fs';
 import { getPreset, PRESETS } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
-import { loadPartsFile, exportDroneCom, sensorMountsFromModel } from '../src/vehicle/parts.js';
+import { exportDroneCom, sensorMountsFromModel } from '../src/vehicle/parts.js';
+import { loadPartsFile } from './lib/partsFile.js';
 
 const args = process.argv.slice(2);
 const VALUE_FLAGS = new Set(['--out', '--replace', '--origin']);
 const flag = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? (VALUE_FLAGS.has(`--${name}`) ? args[i + 1] : true) : def; };
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && VALUE_FLAGS.has(args[i - 1])));
 const cmd = pos[0];
-const presetIds = new Set(PRESETS.map((p) => p.id));
-const preset = pos[1] && presetIds.has(pos[1]) ? pos[1] : 'tilt-2p2';
-const file = pos.find((a, i) => i >= 1 && !presetIds.has(a));
+const looksLikeFile = (a) => /\.json$/i.test(a) || (fs.existsSync(a) && fs.statSync(a).isFile());
+let preset = 'tilt-2p2', file;
+if (cmd === 'export') preset = pos[1] || preset;
+else if (pos.length >= 3) { preset = pos[1]; file = pos[2]; }
+else if (pos[1]) { if (looksLikeFile(pos[1])) file = pos[1]; else preset = pos[1]; }
+try { getPreset(preset); } catch (e) { console.error(e.message); process.exit(2); }
 const origin = flag('origin', null) ? flag('origin').split(',').map(Number) : undefined;
+if (origin && (origin.length !== 3 || !origin.every(Number.isFinite))) { console.error(`--origin needs x,y,z in mm (got '${flag('origin')}')`); process.exit(2); }
 const replace = flag('replace', null) ? flag('replace').split(',').map((s) => s.trim()).filter(Boolean) : undefined;
 
+void PRESETS;
 const mm = (v) => v.map((x) => (x * 1000).toFixed(1)).join(', ');
 
 function usage() {
@@ -79,4 +89,12 @@ if (cmd === 'export') {
   if (rep.assemblies.length) console.log(`  tilt assemblies: ${rep.assemblies.map((a) => `${a.name} ${(a.mass * 1000).toFixed(0)} g`).join('; ')}`);
   const sm = Object.entries(rep.sensorMounts);
   if (sm.length) console.log(`  sensor mounts from CAD (body, about CG): ${sm.map(([k, v]) => `${k} [${mm(v)}] mm`).join('; ')}`);
+  if (d1.packaging && !d1.packaging.ok) console.log(`  warning: packaging: ${d1.packaging.issues.join('; ')}`);
+  // the CAD battery sets mass, CG, geometry and thermal properties only: the electrical pack (cells, capacity) stays the
+  // preset's, so flag a mismatch the user may want to fix in the preset's battery parameters
+  const genBatt = m0.components.filter((c) => c.group === 'battery').reduce((s, c) => s + c.mass, 0);
+  const cadBatt = parts.items.filter((it) => it.role === 'battery').reduce((s, it) => s + it.mass, 0);
+  const battReplaced = parts.replaceGroups.includes('*') || parts.replaceGroups.includes('battery');
+  if (battReplaced && !cadBatt) console.log(`  warning: the battery group is replaced but the parts file has no battery (removed ${(genBatt * 1000).toFixed(0)} g); the electrical pack is unchanged`);
+  else if (cadBatt && Math.abs(cadBatt - genBatt) > 0.05 * genBatt) console.log(`  note: CAD battery ${(cadBatt * 1000).toFixed(0)} g vs the preset's pack ${(genBatt * 1000).toFixed(0)} g; the simulated cells and capacity are still the preset's (battery.series / parallel / cell)`);
 } else usage();

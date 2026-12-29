@@ -76,11 +76,14 @@ export function hCylinder(v, D, rho, Tfilm) {
   const [C, m] = Re < 4 ? [0.989, 0.33] : Re < 40 ? [0.911, 0.385] : Re < 4000 ? [0.683, 0.466] : Re < 40000 ? [0.193, 0.618] : [0.027, 0.805];
   return (C * Re ** m * PR ** (1 / 3) * k) / D;
 }
-/** Forced convection over a flat plate of length L, W/m²/K (laminar below Re 5e5, turbulent above). */
+/**
+ * Forced convection over a flat plate of length L, W/m²/K: laminar average below Re 5e5, mixed laminar–turbulent
+ * average above (Incropera eq. 7.38, Nu = (0.037 Re^0.8 − 871) Pr^1/3: continuous at the transition Reynolds number).
+ */
 export function hPlate(v, L, rho, Tfilm) {
   const { k, mu } = airProps(Tfilm);
   const Re = (rho * Math.abs(v) * L) / mu;
-  const Nu = Re < 5e5 ? 0.664 * Math.sqrt(Re) * PR ** (1 / 3) : 0.037 * Re ** 0.8 * PR ** (1 / 3);
+  const Nu = Re < 5e5 ? 0.664 * Math.sqrt(Re) * PR ** (1 / 3) : (0.037 * Re ** 0.8 - 871) * PR ** (1 / 3);
   return (Nu * k) / L;
 }
 const combine = (hf, hn) => Math.cbrt(hf ** 3 + hn ** 3);
@@ -118,7 +121,7 @@ export class ThermalModel {
     // battery
     const bt = model.battery || {};
     const th = packThermal(bt);
-    const cadB = comps.find((p) => p.cad && p.role === 'battery');
+    const cadB = comps.filter((p) => p.cad && p.role === 'battery').reduce((a, p) => (!a || p.mass > a.mass ? p : a), null);
     const dims = cadB?.dims && cadB.dims.every((v) => v > 0) ? cadB.dims : bt.packDims || [0.14, 0.09, 0.075];
     const Apack = c.battery.area ?? cadB?.area ?? th.areaM2;
     const tMin = Math.min(...dims);
@@ -132,6 +135,13 @@ export class ThermalModel {
     this.fus = { L: fl, Awall: 2 * (fl * fw + fl * fh) };
     this.avionicsW = model.avionicsPowerW || 0;
     this.n = model.rotors.length;
+    // the cell block heats the pack; the wiring / connector part of the ohmic loss (battery.js wiringR) does not
+    this.wiringR = model.battery?.wiringR ?? 0.003;
+    // every node needs a positive, finite heat capacity (0 gave infinite sub-steps, a negative one cooled when heated)
+    const caps = [...this.motors.flatMap((M) => [[`motor ${M.name} winding`, M.Cw], [`motor ${M.name} stator`, M.Cs]]),
+      ...this.escs.map((E, i) => [`ESC ${this.rotorNames[i]}`, E.C]), ['battery core', this.batt.Cc], ['battery surface', this.batt.Cs], ['bay', c.bay.heatCap]];
+    for (const [nm, C] of caps) if (!(Number.isFinite(C) && C > 0)) throw new Error(`ThermalModel: ${nm} heat capacity must be positive (got ${C}); check its mass / cp`);
+    if (c.initialC != null && !Number.isFinite(Number(c.initialC))) throw new Error(`ThermalModel: initialC must be a number (got ${JSON.stringify(c.initialC)})`);
     this.reset(null);
   }
 
@@ -139,7 +149,7 @@ export class ThermalModel {
   reset(T0 = null) {
     const T = T0 ?? this.cfg.initialC;
     this.T = null;
-    this._T0 = T;
+    this._T0 = T == null ? null : Number(T);
     this.stats = null;
     this.events = [];
     this._flag = {};
@@ -159,7 +169,8 @@ export class ThermalModel {
    * @returns snapshot (see snapshot())
    */
   step(dt, ev, TambC, rho, o = {}) {
-    if (!this.T) { this._init(TambC); if (!this.cfg.couplePack && Number.isFinite(o.battTempC)) this.T.bc = this.T.bs = o.battTempC; }
+    // the pack starts at the plant's pack temperature (e.g. the packTempC option), coupled or not, unless initialC is set
+    if (!this.T) { this._init(TambC); if (!Number.isFinite(this._T0) && Number.isFinite(o.battTempC)) this.T.bc = this.T.bs = o.battTempC; }
     const c = this.cfg, T = this.T, n = this.n;
     const V = ev.airspeed || 0;
     const rot = ev.rotors || [];
@@ -169,7 +180,8 @@ export class ThermalModel {
     const Pcu0 = rot.map((r) => Math.max(0, r?.Pcopper || 0));
     const Pnl = rot.map((r) => Math.max(0, r?.Pnoload || 0));
     const Pesc = rot.map((r) => Math.max(0, r?.Pesc || 0));
-    const Pbatt = Math.max(0, ev.elec?.Pohm ?? 0);
+    const Ib = ev.elec?.Ibatt;
+    const Pbatt = Math.max(0, (ev.elec?.Pohm ?? 0) - (Number.isFinite(Ib) ? Ib * Ib * this.wiringR : 0));
     // conductances at this operating point (frozen over the sub-steps)
     const vBay = c.bay.kRam * V + c.bay.kWash * viMean;
     const mdot = rho * c.bay.inletArea * vBay;
@@ -270,17 +282,21 @@ export class ThermalModel {
    * Steady-state temperatures at a constant operating point (same loads and airflow), by integrating to equilibrium.
    * Useful for ratings: e.g. steadyState({ rotors: [{ Pcopper, Pnoload, Pesc, vi, Omega }], airspeed, elec: { Pohm } }).
    */
-  steadyState(ev, TambC = 25, rho = 1.2, { tMax = 7200, tol = 1e-3 } = {}) {
+  // The pack's time constant is hours, so the march uses growing steps (5 s → 600 s; the explicit sub-steps keep it
+  // stable) and stops when every node, battery surface included, changes by less than `tol` K/s. `converged` says
+  // whether it got there within tMax simulated seconds.
+  steadyState(ev, TambC = 25, rho = 1.2, { tMax = 2e6, tol = 1e-6 } = {}) {
     const save = { T: this.T, stats: this.stats, events: this.events, flag: this._flag, last: this.last };
     this.T = null; this._flag = {}; this.events = [];
-    let prev = null;
-    for (let t = 0; t < tMax; t += 5) {
-      const s = this.step(5, ev, TambC, rho, { t });
-      const v = [...s.winding, ...s.stator, ...s.esc, s.battCore, s.bay];
-      if (prev && v.every((x, i) => Math.abs(x - prev[i]) < tol * 5)) break;
-      prev = v;
+    let prev = null, t = 0, dt = 5, converged = false;
+    while (t < tMax) {
+      const s = this.step(dt, ev, TambC, rho, { t });
+      const v = [...s.winding, ...s.stator, ...s.esc, s.battCore, s.battSurf, s.bay];
+      if (!v.every(Number.isFinite)) break;
+      if (prev && v.every((x, i) => Math.abs(x - prev[i]) < tol * dt)) { converged = true; break; }
+      prev = v; t += dt; dt = Math.min(600, dt * 1.5);
     }
-    const out = this.snapshot();
+    const out = { ...this.snapshot(), converged, tSettleS: t };
     Object.assign(this, { T: save.T, stats: save.stats, events: save.events, _flag: save.flag, last: save.last });
     return out;
   }

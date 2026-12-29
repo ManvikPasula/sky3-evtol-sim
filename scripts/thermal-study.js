@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import { getPreset } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
 import { runMission } from '../src/sim/simulator.js';
-import { loadPartsFile } from '../src/vehicle/parts.js';
+import { loadPartsFile } from './lib/partsFile.js';
 
 const args = process.argv.slice(2);
 const VALUE_FLAGS = new Set(['--temp', '--sweep', '--hover', '--map', '--parts', '--esc', '--inlet', '--soak', '--trace', '--csv']);

@@ -1,6 +1,6 @@
 # Autonomy simulator: sensors, PX4 SITL, mission maps, CAD parts, thermal and flown loads
 
-> **Status: current** (as of 2026-12-26, code `dd84fb1`). Covers the opt-in autonomy features: raw sensors (`src/sensors/`), mission maps (`src/sim/missionMap.js`), external controllers and PX4 SITL (`src/px4/`), CAD parts (`src/vehicle/parts.js`), the thermal network (`src/physics/thermal.js`) and flown loads (`src/analysis/flownLoads.js`). All are off by default, so no preset or stored result moves.
+> **Status: current** (as of 2026-12-29: corrections from an adversarial test pass, see section 8). Covers the opt-in autonomy features: raw sensors (`src/sensors/`), mission maps (`src/sim/missionMap.js`), external controllers and PX4 SITL (`src/px4/`), CAD parts (`src/vehicle/parts.js`), the thermal network (`src/physics/thermal.js`) and flown loads (`src/analysis/flownLoads.js`). All are off by default, so no preset or stored result moves.
 
 The 6-DOF plant can be used as a simulator for autonomy code. Every feature in this guide is opt-in, and with none of them enabled the simulator behaves exactly as before.
 
@@ -38,21 +38,21 @@ The sensors:
 | Barometer | 50 Hz | ISA pressure at the true altitude. Noise 1.2 Pa, drift 8 Pa (τ 300 s), static-port error ∝ q, rotor-wash error, quantisation |
 | Magnetometer | 100 Hz | World Magnetic Model field at the map's home (generated from PX4's WMM tables). Hard and soft iron. Motor and battery currents add a 1/d³ field from their actual positions |
 | GNSS | 10 Hz, 110 ms latency | Correlated horizontal and vertical position error with white noise, velocity noise, antenna lever arm. Outages, jamming, cold start. Reports satellites, eph and epv |
-| Airspeed | with the IMU | Δp = ½ρV²·scale + offset + noise |
+| Airspeed | 50 Hz | Δp = ½ρV²·scale + offset + noise |
 | Rangefinder | 20 Hz, 0.1–30 m | Ray-marched against the map terrain. Enable with `rangefinder: true` |
 
 Sensor positions default to the avionics component: the IMU in the bay, the magnetometer 12 cm and the GNSS antenna 15 cm above it, and the rangefinder below it. A CAD part with role `imu`, `mag`, `gnss` or `rangefinder` overrides that sensor's position (section 5).
 
-Faults use `{ sensor, kind, t0, t1, field?, value? }` with these kinds: `off`, `stuck`, `bias`, `drift`, `scale`, `noise`, `jamming`. For example:
+Faults use `{ sensor, type, t0, t1, field?, value? }` with these types: `off`, `stuck`, `bias`, `drift`, `scale`, `noise`, `jamming` (GNSS only). `kind` is accepted as an alias of `type`, and `rangefinder` as an alias of the sensor name `range`. Faults are checked when the suite is built: an unknown sensor or type, `jamming` on a sensor other than GNSS, or `t1 ≤ t0` throws. For example:
 
 ```js
 sensorSuite: {
   profile: 'realistic',
-  faults: [{ sensor: 'gnss', kind: 'off', t0: 120, t1: 150 }, { sensor: 'imu', field: 'gyro', kind: 'bias', value: [0, 0.02, 0], t0: 60 }],
+  faults: [{ sensor: 'gnss', type: 'off', t0: 120, t1: 150 }, { sensor: 'imu', field: 'gyro', type: 'bias', value: [0, 0.02, 0], t0: 60 }],
 }
 ```
 
-Every sensor has its own seeded RNG stream, so runs are reproducible and changing one sensor's configuration does not change the noise of the others. Tests: `tests/sensors-suite.test.js`.
+Every sensor and every fault has its own seeded RNG stream, so runs are reproducible and changing one sensor's configuration does not change the noise of the others. Any finite seed works (0, fractions and values above 2³² give distinct streams). Without a fix the GNSS receiver reports its last fixed position (zeros before the first fix) and zero velocity. The rangefinder's `valid` flag follows its range limits after faults are applied. Tests: `tests/sensors-suite.test.js`.
 
 ## 2. Mission maps
 
@@ -62,10 +62,13 @@ A map is one JSON file (`maps/stanford-oval.json` is the example). It contains:
 - `environment`: `{ tempC, wind: { speed, dirDeg, turbulence } }`.
 - `terrain`: `flat`, `hills` (Gaussian bumps) or `grid` (bilinear heights), relative to the home ground.
 - `obstacles`: cylinders `{ n, e, radius, height }` and boxes `{ n, e, size, yawDeg }`.
-- `fence`: `{ polygon: [[n, e], …], maxAltM, action }`.
-- `gnssOutages`: `[{ t0, t1 }]`.
-- `cruiseSpeed` and `takeoffAlt`.
-- `items`: `takeoff`, `waypoint`, `loiter`, `land` and `rtl`, in local metres.
+- `geofence` (alias `fence`; give one, not both): `{ polygon: [[n, e], …], maxAltM, action }`.
+- `gnssOutages`: `[{ t0, t1 }]`, simulated time.
+- `mission`: `{ cruiseSpeed, takeoffAlt, items }`, where `items` are `takeoff`, `waypoint`, `loiter`, `land` and `rtl` in local metres. The three keys are also accepted at the top level (not both places). A loiter with `alt` holds that altitude.
+
+Unknown top-level keys are listed in `map.warnings` (and printed by `run-mission.js`) instead of being silently ignored. Grid terrain must be rectangular and finite; obstacle sizes must be positive.
+
+The plant's ground is flat at the home level: terrain heights are used for clearance checks, the rangefinder and the sensors, but the vehicle cannot touch down on a hill. A `land` or `rtl` point where the terrain is more than 0.5 m from the home level is therefore rejected. The map's `gnssOutages` reach the raw sensor suite (and so PX4 and external controllers); the built-in controller flies on ideal navigation and ignores them.
 
 The map supplies the mission, the environment and the sensor home. While flying, the simulator checks terrain clearance, obstacle collisions and geofence breaches. Collisions and terrain impacts end the run as crashes; fence breaches are reported as `geofence-breach` events. The summary's `map` block holds the minimum terrain and obstacle clearances, breach counts and the maximum height above ground.
 
@@ -79,7 +82,9 @@ node scripts/px4-sitl.js plan --map maps/stanford-oval.json --out stanford.plan
 
 The first command flies the map with the built-in controller. The second writes the map as a QGroundControl plan: mission, fence and home.
 
-For the built-in controller, fixed-wing climbs are split into sub-legs of 8 m or less, and landings approach at takeoff altitude before the back-transition. For PX4 the map exports to MAVLink mission items (`VTOL_TAKEOFF`, `WAYPOINT`, `LOITER_TIME`, `VTOL_LAND`, `RTL`), a fence and the `GF_*` parameters. Tests: `tests/mission-map.test.js`.
+With `--map`, `run-mission.js` ignores the positional mission name, `--cruise` and `--cruiseTime` (it says so), takes the environment from the map with only the flags you pass (`--wind`, `--temp`, …) overriding it, and defaults `--maxTime` to 1200 s.
+
+For the built-in controller, fixed-wing climbs are split into sub-legs of 8 m or less, and landings approach at takeoff altitude before the back-transition (a short final leg can leave the back-transition starting higher). For PX4 the map exports to MAVLink mission items (`VTOL_TAKEOFF`, `WAYPOINT`, `LOITER_TIME`, `VTOL_LAND`, `RTL`), a fence and the `GF_*` parameters. A `VTOL_TAKEOFF` is inserted when the first item is not a take-off, and a loiter or landing without a position uses the previous position. Tests: `tests/mission-map.test.js`.
 
 ## 3. In-process autonomy code
 
@@ -88,7 +93,7 @@ const sim = new Simulator(model, {
   control: 'external', missionMap: map, sensorSuite: 'realistic',
   externalController(sensors, sim, dt) {              // every control tick (250 Hz)
     // sensors = { t, imu, baro, mag, gnss, airspeed, range }   (your estimator + controller here)
-    return { rotorOmegaCmd: [/* rad/s per rotor */], servoCmd: [/* deg per servo */] };   // or { cmd, mode }
+    return { rotorOmegaCmd: [/* rad/s per rotor */], servoCmd: [/* rad per servo */] };   // or { cmd, mode }
   },
 });
 sim.start();
@@ -96,7 +101,7 @@ while (!sim.finished && !sim.crashed && sim.state.t < 600) sim.step(0.5);
 console.log(sim.summary());
 ```
 
-Rotor and servo order are `model.rotors` and `model.servos`. Under external control, everything except the built-in controller still runs: faults, wind, the run monitor, phase tracking, the log, crash and map checks, thermal and loads. The flight mode used for bookkeeping is the one you declare (`{ cmd, mode }` or `sim.setExternalMode`), or else it is inferred from the flight state. For code that runs outside the process, such as PX4, use `sim.beginControlTick()` and `sim.endControlTick(cmd)`. The bridge in section 4 does this.
+Rotor and servo order are `model.rotors` and `model.servos`. Arrays must have the right length and finite values (otherwise it throws); a missing `rotorOmegaCmd` or `servoCmd` holds the previous command, and a `mode` must be one of the controller's mode names. Under external control, everything except the built-in controller still runs: faults, wind, the run monitor, phase tracking, the log, crash and map checks, thermal and loads. The flight mode used for bookkeeping is the one you declare (`{ cmd, mode }` or `sim.setExternalMode`), or else it is inferred from the flight state. For code that runs outside the process, such as PX4, use `sim.beginControlTick()` and `sim.endControlTick(cmd)`. The bridge in section 4 does this.
 
 ## 4. PX4 SITL
 
@@ -112,20 +117,22 @@ Tested with PX4 v1.18 (`px4_sitl_default`, no Gazebo needed).
    ```bash
    node scripts/px4-sitl.js run tilt-2p2 --map maps/stanford-oval.json --launch --px4 <PX4-Autopilot> --auto --speed 0 --out run.json
    ```
-   Add `--thermal` and/or `--loads` to run those monitors while PX4 flies. `--parts file.json` flies a CAD-modified vehicle.
+   Add `--thermal` and/or `--loads` to run those monitors while PX4 flies. `--parts file.json` flies a CAD-modified vehicle, `--rangefinder` adds the rangefinder, `--seed N` changes the sensor noise, `--id N` the airframe number and `--duration S` the time limit (default 900 s). `--sensors degraded` (8 satellites) did not get PX4's EKF2 to a usable position in our tests; use `realistic` or `ideal`.
+   The bridge binds its port before PX4 is started, so a busy port fails at once. `--port` other than 4560 works only without `--launch`. Exit codes: 0 ok, 1 error, 2 crashed, 3 `--auto` but the vehicle never flew, 4 PX4 stalled (3 consecutive actuator timeouts). Ctrl-C stops PX4 as well.
    Without `--auto`, connect QGroundControl on UDP 14550, or MAVSDK, MAVROS or the ROS 2 uXRCE-DDS bridge on PX4's onboard link (UDP 14540), and fly with your own autonomy stack.
 
-The bridge (`src/px4/bridge.js`) is a TCP server on port 4560 that PX4's `simulator_mavlink` connects to. It runs in lockstep: every HIL_SENSOR advances PX4's clock, and the plant waits for the matching HIL_ACTUATOR_CONTROLS. It sends HIL_SENSOR (from the sensor suite, in PX4 units), HIL_GPS, DISTANCE_SENSOR and HIL_STATE_QUATERNION ground truth. `--speed 1` runs in real time; `--speed 0` runs as fast as both sides allow.
+The bridge (`src/px4/bridge.js`) is a TCP server on port 4560 that PX4's `simulator_mavlink` connects to. It runs in lockstep: every HIL_SENSOR advances PX4's clock, and the plant waits for the matching HIL_ACTUATOR_CONTROLS (PX4 stamps it with the sensor message's time; older, duplicate replies are dropped). It sends HIL_SENSOR (from the sensor suite, in PX4 units), HIL_GPS, DISTANCE_SENSOR and HIL_STATE_QUATERNION ground truth. `--speed 1` runs in real time; `--speed 0` runs as fast as both sides allow.
 
-Verified run (tilt-2p2, Stanford map): take-off, front transition, waypoints 0–6, loiter, back-transition and landing, ending with "Mission finished, landed". That was 359 s of flight in 68 s of wall time (5.3× real time), with no actuator timeouts, no fence breaches and 81 m minimum obstacle clearance.
+Verified run (tilt-2p2, Stanford map, re-run on 2026-12-29 after the fixes, with `--thermal --loads`): take-off, front transition, waypoints 0–6, loiter, back-transition and landing, disarmed on the ground. That was 351 s of flight in 67 s of wall time (5.2× real time), with no actuator timeouts, no fence breaches, 82 m minimum obstacle clearance, no parameter errors in PX4's log, a governing wing-root flown MoS of +0.15 (front transition, t = 37 s) and peak temperatures below 42 °C at the map's 18 °C.
 
 Known limits of the PX4 integration:
 
-- **Front-transition pull-out on the tilt-2p2.** The flown-loads monitor caught this on its first PX4 run. PX4's front transition flies phase 1 nose-down (about −12° of pitch against a level setpoint), so the wing has negative angle of attack when PX4 switches to fixed-wing. After the switch the vehicle dives (−47°) and the fixed-wing controller pulls out at about 4.9 g, just above the 4.63 g design load factor (wing-root flown MoS −0.01).
+- **Front-transition pull-out on the tilt-2p2.** The flown-loads monitor caught this on its first PX4 run. PX4's front transition flies phase 1 nose-down (about −12° of pitch against a level setpoint), so the wing has negative angle of attack when PX4 switches to fixed-wing. After the switch the vehicle dives (−47°) and the fixed-wing controller pulls out at about 4.9 g, just above the 4.63 g design load factor (wing-root flown MoS −0.01). The numbers vary from run to run (a later run: pitch −44°, flight-path angle −39°, 4.7 g, MoS +0.02, with a −1.4 g push-over before it), because with `--auto` the arm time depends on wall-clock MAVLink timing, so PX4 runs are not bit-reproducible.
   - Raising `VT_ARSP_TRANS` to 1.3 × V_stall reduced this from 5.0 g and −64°. This is now in the generated airframe.
   - Lengthening phase 2 (`VT_TRANS_P2_DUR` 3 s) made it worse and crashed. During phase 2 PX4 keeps multicopter pitch control running, so only the lift rotors behind the CG carry the collective.
   - A proper fix is transition tuning of the tilt schedule and pitch gains, which is the work this setup is for.
 - **Tailsitters** use PX4's tailsitter frame mapping, which is experimental here.
+- The demo map's GNSS outage (400–420 s) is never reached by PX4: the mission ends at about 350 s. Move it earlier to test it.
 - **tilt-tri:** its yaw-tilt servo (hover = cruise angle) does not map well onto PX4's tilt allocation.
 
 Tests: `tests/px4-bridge.test.js`. These cover the MAVLink encoder and parser against reference bytes, the airframe generator, actuator mapping and a lockstep exchange with a fake PX4.
@@ -162,12 +169,12 @@ Optional per-part fields, all kept by drone-com when it saves:
 |---|---|
 | `role` | `battery`, `motor`, `esc`, `imu`, `gnss`, `mag`, `rangefinder`, `payload`, `avionics`, `structure`, …; guessed from the name when missing. Sensor roles set the sensor mount; `battery`, `motor` and `esc` feed the thermal model |
 | `group` | sim mass group (default from the role) |
-| `tiltServo` | name of the sim tilt servo the part moves with (it joins that servo's moving assembly) |
+| `tiltServo` | name or index of the sim tilt servo the part moves with (it joins that servo's moving assembly); a surface servo or unknown name throws |
 | `rotor` | name of the sim rotor a motor or ESC belongs to (thermal) |
 | `area` | exposed surface, mm² (thermal) |
 | `material`, `mesh` | kept for reference |
 
-Document-level `sky3.replaceGroups` names the generated mass groups the file replaces: for example `["battery", "payload", "avionics"]`, or `["*"]` when the CAD model is complete, which also drops the wiring and miscellaneous allowance. In the 3-D view each CAD part is drawn as its bounding box, and a CAD battery replaces the generated pack.
+Document-level `sky3.replaceGroups` names the generated mass groups the file replaces: for example `["battery", "payload", "avionics"]` (a comma-separated string also works), or `["*"]` when the CAD model is complete, which also drops the wiring and miscellaneous allowance. A name that matches no generated group throws. `units.length` (`mm`, `cm`, `m`, `in`) and `units.mass` (`g`, `kg`, `lb`, `oz`) are honoured; negative or non-numeric masses throw and zero masses are skipped. In the 3-D view each CAD part is drawn as its rotated bounding box (packaging checks use the same box), and a CAD battery replaces the generated pack; with several CAD batteries the heaviest one drives the pack and thermal model. Roles guessed from names put battery connectors, leads and trays under `wiring` or `structure`, not `battery`.
 
 The Fusion script (`fusion/ExportDroneCOM/ExportDroneCOM.py` in drone-com) now also exports each part's central inertia tensor. It rebuilds the tensor from Fusion's principal moments and axes, which sidesteps Fusion's undocumented sign convention for products of inertia, and cross-checks it against the XYZ moments. It also exports surface area and material. This part of the script was tested against a mock of the Fusion API, not inside Fusion.
 
@@ -201,7 +208,7 @@ Cooling is forced convection, using Hilpert's correlation for cylinders and flat
 - **ESCs:** in the slipstream, or in the bay.
 - **Battery:** bay air with ram plus rotor-wash ventilation through an inlet, plus conduction through the fuselage shell.
 
-Motors and ESCs also radiate. The pack core temperature replaces the plant's lumped pack temperature (`couplePack`), so pack resistance and capacity follow the cooling. Events `thermal-warning` and `thermal-limit` fire once per node; the defaults are:
+Motors and ESCs also radiate. The pack core temperature replaces the plant's lumped pack temperature (`couplePack`, on by default), so pack resistance and capacity follow the cooling: with the default the thermal model is not a pure monitor and can change the flight slightly. Set `couplePack: false` for a monitor only. The pack is seeded from the battery temperature (`packTempC`) unless `initialC` is given. Only the cell resistance heats the pack; the wiring resistance (`battery.wiringR`) is not counted in it. `steadyState()` returns `converged` and `tSettleS` along with the temperatures. Events `thermal-warning` and `thermal-limit` fire once per node; the defaults are:
 
 | Node | Warn / limit |
 |---|---|
@@ -228,7 +235,7 @@ node scripts/flown-loads.js tilt-2p2 delivery
 ```
 
 ```bash
-node scripts/flown-loads.js tilt-2p2 --map maps/stanford-oval.json --wind 8 --gust 5 --csv moments.csv
+node scripts/flown-loads.js tilt-2p2 --map maps/stanford-oval.json --wind 5 --gust 3 --csv moments.csv
 ```
 
 ```js
@@ -246,10 +253,23 @@ At every control tick, the monitor takes a free body of each structural member f
 - the wing strip forces;
 - the per-leg gear contact forces.
 
-From these it reports bending, torsion and shear at the root.
+From these it reports bending, torsion and shear at the root. The wing's torsion includes the strip pitching moments. Only the right wing root is evaluated (the left is its mirror in symmetric flight, not in rolling manoeuvres). The tilt-rate gyroscopic term (rotor spin × tilt rate) is not included. Contact forces use the body origin, so they match the plant when parts move the CG.
 
-Margins: because bending stress is linear in the moment, each section's allowable moment is M_LC·(1 + MoS_LC) from the E11 limit cases. The flown margin is M_allow / M_peak − 1. Fatigue is screened with ASTM E1049 rainflow counting, damage-equivalent loads at Wöhler exponents 10 (CFRP) and 4, and Basquin/Goodman Miner damage per flight. The summary also gives the airborne load factor against LC2, the landing factor against LC3 and the peak gyroscopic moment.
+Margins: because bending stress is linear in the moment, each section's allowable moment is M_LC·(1 + MoS_LC) from the E11 limit cases. The flown margin is M_allow / M_peak − 1. The boom allowables come from the E11 combined (bending + shear) cases, so they are conservative for pure bending. Fatigue is screened with ASTM E1049 rainflow counting on the signed moment about two fixed perpendicular axes per section (the more damaging axis is reported), using, damage-equivalent loads at Wöhler exponents 10 (CFRP) and 4, and Basquin/Goodman Miner damage per flight. The summary also gives the airborne load factor against LC2, the landing factor against LC3 and the peak gyroscopic moment.
 
 The free body matches thrust × arm − weight × arm in hover to within 1 %, and balances the gear legs and weights at rest (`tests/flown-loads.test.js`). It costs about 1 s of setup and about 10 % runtime.
 
 This is preliminary: simulator loads against screening allowables, not structural substantiation (audit F27). It is for finding governing manoeuvres and comparing designs, missions and autopilot tunings. Section 4 shows an example of it doing exactly that.
+
+## 8. Adversarial test pass (2026-12-29)
+
+Five independent test passes tried to break each feature. What was fixed in the code:
+
+- **PX4:** two airframe parameters that do not exist in v1.18 removed; GNSS offsets now use `SENS_GPS0_OFF*`. The bridge drops stale actuator replies, aborts after 3 consecutive timeouts (exit 4), binds before launching PX4 and stops PX4 on Ctrl-C or error.
+- **Sensors and maps:** faults validated, `kind` alias, one RNG stream per fault, more seed values distinct; GNSS without a fix no longer leaks truth; map key warnings and validation; landing on terrain rejected; PX4 export of position-less loiter or land items; CLI environment flags only override what is given (before, passing `--wind` reset the map's wind direction to the default 90°).
+- **CAD parts:** rotated parts' footprint, unit fields, role guessing for battery accessories, `replaceGroups` checks, tilt-servo checks, cylinder axes on export, rotors on export; `scripts/parts.js` accepts placement ids. In drone-com: Y-up import of rotated parts, keeping the CAD tensor while the mass field is edited, integer `tiltServo`.
+- **Thermal:** steady state converges and agrees with a long transient; turbulent plate correlation continuous; pack seeding; wiring loss not counted in the pack; bad heat capacities throw.
+- **Flown loads:** gear forces with a CG offset (the tilt-wing's gear read 0 before), signed fatigue histories, wing torsion with Cm.
+
+With every feature off, flights are bit-identical to before (checked on all presets).
+
