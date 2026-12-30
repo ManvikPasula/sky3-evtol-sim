@@ -8,6 +8,9 @@
 // The motor-placement study (docs/placement-study/PLAN.md §6) is covered too: the tilt-2p2 'Motor placement' selector,
 // every study design builds and trims (hover + cruise) in the app, hash / gallery / design-JSON round trips, the
 // placement trade-study set and the 400 px phone layout with a placement loaded.
+// The Build view (CG editor: numeric edit, a real drag, undo, STL import incl. a 200k-triangle responsiveness probe, apply,
+// optimizer, a flight, suggestions) and the Autonomy view (pass-through template run, errors, PX4 command) are covered
+// too; `--views-only` runs just those two plus the layout checks (quicker while working on them).
 // Without --bundle it starts scripts/serve.js on a free port, drives the app, fails on any console error / page
 // error, saves screenshots to $SMOKE_OUT (default <os tmpdir>/sky3-ui-smoke/ui3-*.png), kills the server.
 import { spawn } from 'node:child_process';
@@ -20,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE = process.argv.includes('--bundle');
+const VIEWS_ONLY = process.argv.includes('--views-only');
 const OUT = process.env.SMOKE_OUT || path.join(os.tmpdir(), 'sky3-ui-smoke');
 const require = createRequire(import.meta.url);
 
@@ -99,6 +103,167 @@ async function bundleVariants(browser) {
   }
 }
 
+/** Binary STL text of a UV sphere (radius r mm at c) with about `tris` triangles, built in the page. */
+const STL_IN_PAGE = `(tris, r, c) => {
+  const nu = Math.max(4, Math.round(Math.sqrt(tris / 2))), nv = Math.max(3, Math.round(tris / 2 / nu));
+  const P = (i, j) => { const th = Math.PI * j / nv, ph = 2 * Math.PI * (i % nu) / nu, st = j === 0 || j === nv ? 0 : Math.sin(th), ct = j === 0 ? 1 : j === nv ? -1 : Math.cos(th); return [c[0] + r * st * Math.cos(ph), c[1] + r * st * Math.sin(ph), c[2] + r * ct]; };
+  const T = [];
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+    const a = P(i, j), b = P(i + 1, j), d = P(i, j + 1), e = P(i + 1, j + 1);
+    if (j > 0) T.push([a, d, b]);
+    if (j < nv - 1) T.push([b, d, e]);
+  }
+  const buf = new ArrayBuffer(84 + 50 * T.length), dv = new DataView(buf);
+  dv.setUint32(80, T.length, true);
+  T.forEach((t, k) => { let o = 84 + 50 * k + 12; for (const p of t) for (const v of p) { dv.setFloat32(o, v, true); o += 4; } });
+  return buf;
+}`;
+
+/** Build view (CG editor, CAD import, apply, optimizer, flight, suggestions) and Autonomy view (template run). */
+async function buildAndAutonomy(page, shot) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.click('.vtab[data-view="sim"]');
+  await page.selectOption('#preset-select', 'tilt-2p2');
+  await sleep(300);
+  await page.click('.vtab[data-view="build"]');
+  await page.waitForFunction(() => sky3.build && sky3.build.doc && sky3.build.report, null, { timeout: 20000 });
+  await sleep(400);
+  const b0 = await page.evaluate(() => ({ n: sky3.build.doc.components.length, live: sky3.build.liveText(), hash: location.hash, sm: sky3.build.report.staticMargin, mass: sky3.build.report.mass, model: sky3.model.mass }));
+  check(b0.n > 20 && /kg/.test(b0.live) && /view=build/.test(b0.hash) && Math.abs(b0.mass - b0.model) < 1e-6, `Build view opens with the design's ${b0.n} parts, mass ${b0.mass.toFixed(3)} kg, SM ${(b0.sm * 100).toFixed(1)} % (${b0.hash})`);
+  await shot('12a-build');
+  // numeric edit of the battery position → CG readout changes
+  await page.click('.bv-row:has-text("battery")');
+  const xIn = page.locator('.bv-editor .bv-tri').first().locator('input').first();
+  const x0 = Number(await xIn.inputValue());
+  await xIn.fill(String(x0 - 40));
+  await xIn.press('Enter');
+  await sleep(500);
+  const b1 = await page.evaluate(() => ({ live: sky3.build.liveText(), x: sky3.build.doc.components.find((p) => p.name === 'battery').pos[0], sm: sky3.build.report.staticMargin, dirty: sky3.build.dirty }));
+  check(Math.abs(b1.x - (x0 - 40)) < 1e-6 && b1.live !== b0.live && b1.sm < b0.sm && b1.dirty, `numeric edit: battery x ${x0} → ${b1.x} mm, CG readout changed, SM ${(b0.sm * 100).toFixed(1)} → ${(b1.sm * 100).toFixed(1)} %`);
+  // a real drag of an outer wing panel on the horizontal plane
+  const DRAG = 'wing-R#0.40';
+  const pt = await page.evaluate((n) => sky3.build.screenPoint(n), DRAG);
+  const pay0 = await page.evaluate((n) => sky3.build.doc.components.find((p) => p.name === n).pos.slice(), DRAG);
+  await page.mouse.move(pt.x, pt.y);
+  await page.mouse.down();
+  for (let k = 1; k <= 8; k++) { await page.mouse.move(pt.x + 6 * k, pt.y + 3 * k); await sleep(20); }
+  await page.mouse.up();
+  await sleep(400);
+  const b2 = await page.evaluate((n) => ({ pos: sky3.build.doc.components.find((p) => p.name === n).pos.slice(), live: sky3.build.liveText() }), DRAG);
+  check((b2.pos[0] !== pay0[0] || b2.pos[1] !== pay0[1]) && b2.pos[2] === pay0[2] && b2.live !== b1.live, `drag moves ${DRAG} on the horizontal plane ${JSON.stringify(pay0)} → ${JSON.stringify(b2.pos)}, CG readout follows`);
+  await page.keyboard.press('Control+z');
+  await sleep(300);
+  const b3 = await page.evaluate((n) => sky3.build.doc.components.find((p) => p.name === n).pos.slice(), DRAG);
+  check(JSON.stringify(b3) === JSON.stringify(pay0), `Ctrl+Z undoes the drag (${JSON.stringify(b3)})`);
+  // small STL: dialog with a weighed mass, then the part is in the document with its mesh
+  const nBefore = await page.evaluate(() => sky3.build.doc.components.length);
+  await page.evaluate(`(() => { const buf = (${STL_IN_PAGE})(2000, 40, [150, 0, -40]); window.__imp = sky3.build.importFile(new File([buf], 'camera pod.stl')); })()`);
+  await page.waitForSelector('.bv-dialog', { timeout: 15000 });
+  await page.fill('.bv-dialog tbody input[type=number]', '200');
+  await shot('12b-mesh-dialog');
+  await page.click('.bv-dialog .btn.primary');
+  await page.evaluate(() => window.__imp);
+  await sleep(400);
+  const b4 = await page.evaluate(() => { const p = sky3.build.doc.components.at(-1); return { n: sky3.build.doc.components.length, name: p.name, mass: p.mass, mesh: !!p.mesh, role: p.role, tris: p.mesh?.triCount, closed: p.mesh?.closed }; });
+  check(b4.n === nBefore + 1 && b4.mass === 200 && b4.mesh && b4.closed && b4.role === 'payload', `STL import: '${b4.name}' ${b4.mass} g, ${b4.tris} triangles (closed ${b4.closed}), role ${b4.role}`);
+  // 200k-triangle STL: the page keeps animating while it is processed (chunked steps), then cancel
+  const gap = await page.evaluate(`(async () => {
+    const buf = (${STL_IN_PAGE})(200000, 120, [0, 0, 0]);
+    let max = 0, last = performance.now(), on = true;
+    const tick = () => { const n = performance.now(); max = Math.max(max, n - last); last = n; if (on) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    const t0 = performance.now();
+    const p = sky3.build.importFile(new File([buf], 'big sphere.stl'));
+    while (!document.querySelector('.bv-dialog') && performance.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 30));
+    on = false;
+    const ms = performance.now() - t0;
+    const tris = new DataView(buf).getUint32(80, true);
+    document.querySelector('.bv-dialog .btn:not(.primary):not(.icon)').click();
+    await p;
+    return { max, ms, tris };
+  })()`);
+  check(gap.max < 600, `200k-triangle STL (${gap.tris} triangles) processed in ${gap.ms.toFixed(0)} ms, longest frame gap ${gap.max.toFixed(0)} ms (timing-sensitive)`);
+  // apply to the simulator
+  const m0 = await page.evaluate(() => sky3.model.mass);
+  await page.click('.bv-bar .btn.primary');
+  await sleep(600);
+  const ap = await page.evaluate(() => ({ mass: sky3.model.mass, parts: sky3.params.parts ? sky3.params.parts.replaceGroups : null, items: sky3.params.parts?.items?.length, dirty: sky3.build.dirty, state: document.querySelector('.bv-state').textContent }));
+  check(ap.parts && ap.parts.includes('battery') && Math.abs(ap.mass - m0 - 0.2) < 0.03 && !ap.dirty, `Apply: model mass ${m0.toFixed(3)} → ${ap.mass.toFixed(3)} kg, replaceGroups ${JSON.stringify(ap.parts)}, ${ap.items} items, ${ap.state}`);
+  // optimizer: typical movable parts, solve, apply to the document
+  await page.click('[data-btab="opt"]');
+  await page.click('text=Typical movable parts');
+  await page.click('.bv-pane .btn.primary:has-text("Solve")');
+  await sleep(300);
+  const op = await page.evaluate(() => ({ res: document.querySelector('.bv-pane .pill')?.textContent, rows: document.querySelectorAll('.bv-pane .panel:last-child tbody tr').length }));
+  check(op.res === 'reached', `optimizer: ${op.res}, ${op.rows} part move(s) listed`);
+  await shot('12c-optimizer');
+  await page.click('.bv-pane .btn.primary:has-text("Apply to document")').catch(() => {});
+  await sleep(300);
+  // fly the applied design (Apply & fly), then suggestions with the flight
+  await page.click('.bv-bar .btn:has-text("Apply & fly")');
+  await sleep(300);
+  await page.selectOption('#speed', '16');
+  const tf = Date.now();
+  while (Date.now() - tf < 150000) { if (await page.evaluate(() => !!sky3.summary)) break; await sleep(500); }
+  const fl = await page.evaluate(() => ({ view: sky3.view, done: !!sky3.summary, crashed: sky3.sim.crashed, t: sky3.sim.state.t, parts: !!sky3.params.parts }));
+  check(fl.view === 'sim' && fl.done && fl.parts, `Apply & fly: flew the CAD-parts design to the end (t ${fl.t.toFixed(0)} s${fl.crashed ? ', crashed' : ''}, ${((Date.now() - tf) / 1000).toFixed(0)} s wall)`);
+  await page.click('.vtab[data-view="build"]');
+  await page.click('[data-btab="sugg"]');
+  const btnTxt = await page.textContent('.bv-pane .btn.primary');
+  await page.click('.bv-pane .btn.primary');
+  await page.waitForFunction(() => sky3.build.suggestions && sky3.build.suggestions.length > 0, null, { timeout: 20000 }).catch(() => {});
+  const sg = await page.evaluate(() => ({ n: sky3.build.suggestions?.length || 0, cards: document.querySelectorAll('.bv-sg').length, apply: document.querySelectorAll('.bv-sg .btn.primary').length, note: document.querySelector('.bv-pane .panel p.muted')?.textContent || '' }));
+  check(sg.n > 0 && sg.cards === sg.n && /flight/.test(btnTxt), `suggestions after the flight: ${sg.n} items (${sg.apply} with Apply) [${btnTxt}]`);
+  await shot('12d-suggestions');
+  // an aft CG (battery 150 mm aft, applied as a CAD document) gives a battery-move option; Apply fixes it, Ctrl+Z undoes it
+  await page.click('[data-btab="files"]');
+  await page.click('text=Remove CAD parts from the design');
+  await sleep(500);
+  check(await page.evaluate(() => !sky3.params.parts), 'Files tab: Remove CAD parts restores the generated mass model');
+  await page.evaluate(() => { const p = sky3.build.doc.components.find((q) => q.name === 'battery'); sky3.build.movePart('battery', [-150, 0, 0]); return p.pos; });
+  await page.click('.bv-bar .btn.primary');
+  await sleep(500);
+  const smAft = await page.evaluate(() => sky3.model.derived.staticMargin);
+  await page.click('[data-btab="sugg"]');
+  await page.click('.bv-pane .btn.primary');
+  await page.waitForSelector('[data-sid="cg-move-battery"] .btn.primary', { timeout: 20000 }).catch(() => {});
+  const hasMove = await page.$('[data-sid="cg-move-battery"] .btn.primary');
+  if (hasMove) {
+    await page.click('[data-sid="cg-move-battery"] .btn:has-text("Preview")');
+    await sleep(200);
+    await page.click('[data-sid="cg-move-battery"] .btn.primary');
+    await sleep(800);
+    const smFix = await page.evaluate(() => sky3.model.derived.staticMargin);
+    await page.keyboard.press('Control+z');
+    await sleep(800);
+    const smUndo = await page.evaluate(() => sky3.model.derived.staticMargin);
+    check(smAft < 0.05 && smFix >= 0.05 && Math.abs(smUndo - smAft) < 1e-9, `suggestion "move the battery": static margin ${(smAft * 100).toFixed(1)} → ${(smFix * 100).toFixed(1)} % MAC; Ctrl+Z back to ${(smUndo * 100).toFixed(1)} %`);
+  } else check(false, `no cg-move-battery suggestion with an aft CG (SM ${(smAft * 100).toFixed(1)} %)`);
+  // remove the CAD parts again for the rest of the test
+  await page.click('[data-btab="files"]');
+  await page.click('text=Remove CAD parts from the design');
+  await sleep(500);
+  check(await page.evaluate(() => !sky3.params.parts), 'design back to the generated mass model');
+
+  // ---- Autonomy view: the pass-through template runs for a few seconds with no errors
+  await page.click('.vtab[data-view="autonomy"]');
+  await page.waitForFunction(() => sky3.autonomy, null, { timeout: 20000 });
+  await page.evaluate(() => { sky3.autonomy.loadTemplate('pass'); sky3.autonomy.duration = 4; });
+  await page.click('.av-bar .btn.primary');
+  await page.waitForFunction(() => sky3.autonomy.run && sky3.autonomy.run.state !== 'running' && sky3.autonomy.run.state !== 'ready', null, { timeout: 60000 }).catch(() => {});
+  const au = await page.evaluate(() => { const r = sky3.autonomy.run; return { state: r?.state, err: r?.error, t: r?.sim.state.t, lines: sky3.autonomy.lines.length, series: r ? [...r.series.keys()].length : 0, summary: !document.querySelector('.av-summary').hidden, cmd: document.querySelector('.av-cmd')?.textContent || '' }; });
+  check(au.state === 'done' && !au.err && au.t >= 3.9 && au.lines >= 4 && au.series >= 3 && au.summary, `Autonomy: pass-through template ran ${au.t?.toFixed(1)} s, ${au.lines} console lines, ${au.series} plot series, summary shown${au.err ? ', error ' + au.err : ''}`);
+  check(/^node scripts\/px4-sitl\.js run tilt-2p2 /.test(au.cmd), `PX4 command for the design: ${au.cmd}`);
+  // an exception in user code stops the run with its line number
+  await page.evaluate(() => { sky3.autonomy.code = 'function externalController(s, sim, dt, ctx) {\n  const a = null;\n  return a.b;\n}\n'; sky3.autonomy.duration = 2; });
+  await page.click('.av-bar .btn.primary');
+  await page.waitForFunction(() => sky3.autonomy.run && sky3.autonomy.run.state === 'error', null, { timeout: 20000 }).catch(() => {});
+  const ae = await page.evaluate(() => ({ line: sky3.autonomy.run?.errorLine, box: document.querySelector('.av-error')?.textContent || '' }));
+  check(ae.line === 3 && /Line 3/.test(ae.box), `user-code exception reported at line ${ae.line}: ${ae.box.slice(0, 80)}`);
+  await page.evaluate(() => { sky3.autonomy.loadTemplate('pass'); });
+  await shot('13-autonomy');
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const bundleFile = path.join(root, 'dist/sky3-evtol-sim.html');
@@ -145,6 +310,7 @@ async function main() {
     check(ov.sw <= ov.cw && ov.docW <= ov.winW, `toolbar / page do not overflow at 1280x800 (${JSON.stringify(ov)})`);
     await shot('01-initial');
 
+    if (!VIEWS_ONLY) {
     // ---- run transition-test at 16x until cruise
     await page.selectOption('#speed', '16');
     await page.click('#btn-run');
@@ -383,7 +549,12 @@ async function main() {
       check(back === 7, `back to the configuration set: ${back} rows (cached)`);
     }
 
+    } // !VIEWS_ONLY
+
+    await buildAndAutonomy(page, shot);
+
     // ---- layout: no horizontal page scroll from 1024 px up (both views); stacked layout below
+    await page.click('.vtab[data-view="analysis"]');
     for (const [w, h] of [[1024, 768], [1100, 800], [1280, 720], [1366, 768]]) {
       await page.setViewportSize({ width: w, height: h });
       await sleep(250);
@@ -404,6 +575,25 @@ async function main() {
       check(o.doc <= o.win && o.body <= o.win && o.tb <= 0 && o.top <= 0 && o.vp >= 150 && o.topH <= 56, `simulator view: no horizontal scroll at ${w}x${h}, 3-D viewport ${o.vp} px, one-row top bar (${JSON.stringify(o)})`);
       if (w === 1024) await shot('09-sim-1024');
     }
+    // Build and Autonomy views: no horizontal scroll, one-row top bar, the 3-D / editor panes keep a usable size
+    for (const view of ['build', 'autonomy']) {
+      await page.click(`.vtab[data-view="${view}"]`);
+      for (const [w, h] of [[1024, 768], [1280, 720], [1366, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await sleep(400);
+        const o = await page.evaluate((v) => {
+          const main = document.querySelector(`#view-${v}`);
+          const pane = v === 'build' ? document.querySelector('.bv-canvas') : document.querySelector('.av-code');
+          return { doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth, main: main.scrollWidth - main.clientWidth,
+            top: document.querySelector('.topbar').scrollWidth - document.querySelector('.topbar').clientWidth, topH: Math.round(document.querySelector('.topbar').getBoundingClientRect().height),
+            picker: !document.querySelector('#placement-picker').hidden, paneW: Math.round(pane.getBoundingClientRect().width), paneH: Math.round(pane.getBoundingClientRect().height) };
+        }, view);
+        check(o.doc <= o.win && o.body <= o.win && o.main <= 0 && o.top <= 0 && o.topH <= 56 && o.picker && o.paneW >= 300 && o.paneH >= 200,
+          `${view} view: no horizontal scroll at ${w}x${h}, one-row top bar with the placement picker (${JSON.stringify(o)})`);
+        if (w === 1024 || w === 1280) await shot(`12-${view}-${w}`);
+      }
+    }
+    await page.click('.vtab[data-view="sim"]');
     await page.setViewportSize({ width: 820, height: 900 });
     await sleep(500);
     const st2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth, vp: document.querySelector('#viewport').getBoundingClientRect().height, canScroll: document.scrollingElement.scrollHeight > innerHeight + 50 }));

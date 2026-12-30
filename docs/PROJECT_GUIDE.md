@@ -132,6 +132,7 @@ Dates are the commit dates (UTC). Each row names the commits and the document to
 | 2026-12-26 | after `4fc7756` | Documentation review: status note on every document, this guide, [CLAUDE.md](../CLAUDE.md), [AGENTS.md](../AGENTS.md) | this guide |
 | 2026-12-26 | `dd84fb1` | Autonomy-simulator additions, all opt-in switches (default off, so presets and stored results do not move): raw sensor suite, mission maps, external controllers, PX4 SITL bridge, CAD parts pipeline, thermal network, flown loads and fatigue | [AUTONOMY_SIM.md](AUTONOMY_SIM.md) |
 | 2026-12-29 | after `b9ce798` | Adversarial test of the autonomy features; bugs fixed in PX4 parameters and lockstep, sensor faults and seeds, map validation and CLI wind flags, CAD part import and export, thermal steady state and pack coupling, flown-load gear forces and fatigue. Still opt-in; with the features off, flights are bit-identical. The code tag changes, so campaign caches are invalidated (rule 4) | [AUTONOMY_SIM.md](AUTONOMY_SIM.md) §8 |
+| 2026-12-30 | after `7906983` | Browser Build view (CG calculator, CAD upload of drone-com JSON, STL and OBJ, optimizer, configuration suggestions from flight results) and Autonomy view (in-browser controller code, sensors, faults, maps, PX4 command and run replay); STL/OBJ mass properties (`src/vehicle/mesh.js`) and the suggestion engine (`src/analysis/suggest.js`); opt-in PX4 tiltrotor transition patch (`px4/patches/`); bundler fix for multi-name `export const` lists; embedded worker comment-stripped | [SPEC.md](SPEC.md) §7.7–§7.8, [CAD_AND_SUGGESTIONS.md](CAD_AND_SUGGESTIONS.md), [PX4_TILTROTOR.md](PX4_TILTROTOR.md) |
 
 ### 3.2 What was found and fixed
 
@@ -202,12 +203,12 @@ The reports agree on the measurements that matter most (section 10.1): a thrust 
 | `src/control/` | the flight controller | `controller.js` (`FlightController`: mode manager, INDI, transitions, protections), `vtol.js` (`DEFAULT_CONTROL`, `DEFAULT_TRANSITION`, tilt schedules), `mc.js` (hover loops), `fw.js` (TECS, L1), `attitude.js`, `effectiveness.js`, `allocator.js` (`wlsAlloc`) |
 | `src/vehicle/` | design parameters → vehicle model | `presets.js` (the 7 presets, `getPreset`), `placements.js` (the placement registry), `builder.js` (`buildVehicle`, geometry checks), `massprops.js`, `schema.js` (parameter-editor schema), `parts.js` (CAD parts pipeline) |
 | `src/sim/` | running a flight | `simulator.js` (`Simulator`, `runMission`, sensor model, result status, `scoreRun`), `mission.js` (mission types), `faults.js` (rotor and servo faults), `missionMap.js` (mission maps) |
-| `src/sensors/`, `src/px4/` | opt-in raw sensors and PX4 SITL ([AUTONOMY_SIM.md](AUTONOMY_SIM.md)) | `suite.js`, `imu.js`, `baro.js`, `mag.js`, `gnss.js`, `airdata.js`; `bridge.js`, `airframe.js`, `client.js`, `mavlink.js` |
+| `src/sensors/`, `src/px4/` | opt-in raw sensors and PX4 SITL ([AUTONOMY_SIM.md](AUTONOMY_SIM.md)) | `suite.js`, `imu.js`, `baro.js`, `mag.js`, `gnss.js`, `airdata.js`; `bridge.js`, `airframe.js`, `client.js`, `mavlink.js`; the PX4 tiltrotor patch is in `px4/patches/` |
 | `src/analysis/` | analyses built on the plant | `trim.js`, `performance.js` (power curve, endurance, reference mission), `tradestudy.js`, `requirements.js`, `authority.js`, `liftingline.js`, `uncertainty.js` (parameter registry), `campaign.js` (scenario groups, decision rules, aggregation), `structures.js` (preliminary structures, placement study), `flownLoads.js` (opt-in flown loads and fatigue) |
 | `src/ui/`, `index.html` | the browser app | `main.js` (entry, hash, keys, exports), `panels.js` (sidebar, parameter editor, gallery), `placementUi.js`, `analysisView.js` (Analysis tab, Web Worker), `scene.js`, `aircraftMesh.js`, `hud.js` (three.js view), `plots.js`, `format.js`, `coords.js`, `mock.js` (fallback back-end) |
 | `scripts/` | command-line tools (section 7) | `validate.js`, `trade-study.js`, `campaign.js`, `placement-campaign.js`, `run-mission.js`, `bundle.js`, … |
 | `scripts/placement-performance/` | placement-study performance analysis (`.mjs`) | `generate.mjs`, `composite-*.mjs`, `lib.mjs` |
-| `tests/` | 72 test files, 787 tests (`node:test`) | one file per topic, e.g. `vehicle.test.js`, `integration.test.js` |
+| `tests/` | 76 test files, 826 tests (`node:test`) | one file per topic, e.g. `vehicle.test.js`, `integration.test.js` |
 | `docs/` | all documentation and committed results | section 6 |
 | `vendor/`, `dist/`, `dev/` | vendored three.js r160; the committed single-file build; a 3-D scene test bench (`dev/scene-demo.html`) | |
 
@@ -321,6 +322,8 @@ Status words: **current** (describes the code and results as they are), **histor
 | [CONTROL.md](CONTROL.md) | current | the flight controller, sensors, missions, run classification, tuning |
 | [VALIDATION.md](VALIDATION.md) | current | test suite, closed-loop mission matrix, every remaining failure, how to reproduce |
 | [AUTONOMY_SIM.md](AUTONOMY_SIM.md) | current | autonomy simulator: raw sensors, mission maps, in-process controllers, PX4 SITL, CAD parts from the drone-com CG calculator, thermal network, flown loads (all opt-in) |
+| [CAD_AND_SUGGESTIONS.md](CAD_AND_SUGGESTIONS.md) | current | STL/OBJ mass properties, the configuration-suggestion rules and the CG placement optimizer |
+| [PX4_TILTROTOR.md](PX4_TILTROTOR.md) | current | the opt-in PX4 tiltrotor front-transition patch (`px4/patches/`): design and before/after SITL results |
 | [PARAMETER_SET.md](PARAMETER_SET.md) | decision record (values current) | the best-estimate parameter set, decision D-G2, and its review |
 | [PARAMETER_REGISTRY.md](PARAMETER_REGISTRY.md) | current, generated | every uncertain input with range, source and correlation scope |
 | [DRAG_BUDGET.md](DRAG_BUDGET.md) | current, generated | item-by-item cruise drag and power budget of the three main designs |
@@ -359,7 +362,7 @@ Run everything from the repository root with **Node 22**. Times were measured on
 
 ### 7.2 Run the tests
 
-- `npm test`: 787 tests in 72 files. About **3–3.5 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 30–40 s on an idle machine and up to 3 min when the machine is shared.
+- `npm test`: 826 tests in 76 files. About **4 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 30–40 s on an idle machine and up to 3 min when the machine is shared.
 - One file: `node --test tests/vehicle.test.js`.
 - The golden test in `tests/integration.test.js` re-flies one matrix cell and must reproduce `docs/validation/mission-matrix.json` exactly. A physics or control change that moves results fails it until the matrix is regenerated.
 
@@ -436,8 +439,8 @@ Read the usage comment at the top of each script instead.
 
 ### 7.8 Build the single file and export a PDF
 
-- **Bundle:** `npm run bundle` (same as `node scripts/bundle.js`) writes `dist/sky3-evtol-sim.html` in under 1 s. Options: `--out FILE`, `--strip`, `--artifact` (a build for sandboxed hosts that shows export text to copy instead of downloading). The file is 4,059 KiB (about 3.96 MiB) of a 4 MiB limit. No test checks that the committed copy matches the sources, so **rebuild it after any change to `src/`, `index.html` or `vendor/`**.
-- **Browser smoke test:** `node scripts/ui-smoke.js` (68 checks; starts its own server) or `--bundle` (75 checks against the single file). Needs Playwright and Chromium. Its frame-gap check is timing-sensitive, so run it on an otherwise idle machine.
+- **Bundle:** `npm run bundle` (same as `node scripts/bundle.js`) writes `dist/sky3-evtol-sim.html` in under 1 s. Options: `--out FILE`, `--strip`, `--keep-worker-comments` (the embedded worker program is comment-stripped by default), `--artifact` (a build for sandboxed hosts that shows export text to copy instead of downloading). The file is 3,914 KiB (about 3.82 MiB) of a 4 MiB limit. No test checks that the committed copy matches the sources, so **rebuild it after any change to `src/`, `index.html` or `vendor/`**.
+- **Browser smoke test:** `node scripts/ui-smoke.js` (90 checks; starts its own server), `--bundle` (97 checks against the single file) or `--views-only` (the Build and Autonomy views and the layout checks only). Needs Playwright and Chromium. Its frame-gap check is timing-sensitive, so run it on an otherwise idle machine.
 - **PDF:** `node scripts/md-to-pdf.js docs/MOTOR_PLACEMENT_STUDY.md docs/MOTOR_PLACEMENT_STUDY.pdf`. Needs Playwright and Chromium (`--html out.html` writes the HTML if they are missing). Relative links become links to the project's GitHub repository; pass `--repo-url URL` for a fork. Other options: `--paper Letter|A4`, `--meta "line under the title"`.
 - **If a script says Playwright is not installed:** Playwright must be resolvable by `require()`. If it is installed globally, prefix the command with `NODE_PATH=$(npm root -g)`, for example `NODE_PATH=$(npm root -g) node scripts/md-to-pdf.js docs/X.md docs/X.pdf`. Otherwise install it outside the repository; never add it to `package.json`. The same applies to `ui-smoke.js`.
 

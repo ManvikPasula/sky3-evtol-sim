@@ -10,7 +10,7 @@ A browser-based 6-DOF physics and flight-control simulator for the Sky 3-1 fixed
 
 ```sh
 npm start                                   # dev server, http://localhost:8080
-npm test                                    # 787 tests, about 3–3.5 min idle, 6–7 min shared
+npm test                                    # 826 tests, about 4 min idle, 6–7 min shared
 node --test tests/vehicle.test.js           # one test file
 node scripts/run-mission.js tilt-2p2 transition-test           # one mission, about 11 s
 node scripts/validate.js tilt-2p2 --cases calm --no-write --workers 1   # one validation cell, about 12 s

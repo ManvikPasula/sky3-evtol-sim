@@ -75,6 +75,18 @@ test('airframe: tilt-2p2 geometry, KM signs from the rotor spin, hover throttle,
   assert.match(af.text, /param set-default CA_ROTOR0_KM 0\.0\d+/);
   assert.match(af.text, /param set-default PWM_MAIN_FUNC10 206/);
   assert.equal(af.fileName, `22100_${c.name}`);
+  // airspeed-scheduled front transition of the PX4 tiltrotor patch (px4/patches, docs/PX4_TILTROTOR.md)
+  assert.match(af.text, /param set-default VT_FT_SCHED_EN 1\n/);
+  assert.match(af.text, /param set-default VT_FT_PITCH_MIN 2\n/);
+});
+
+test('airframe: the VT_FT_* tiltrotor transition parameters are written for tiltrotors only', () => {
+  for (const id of ['quadplane', 'tailsitter-quad']) {
+    const af = px4AirframeFile(px4Config(buildVehicle(getPreset(id))), { id: 22100 });
+    assert.doesNotMatch(af.text, /VT_FT_/, id);
+  }
+  // PX4 parameter names are at most 16 characters
+  for (const name of px4AirframeFile(px4Config(tilt), { id: 22100 }).text.match(/VT_FT_\w+/g)) assert.ok(name.length <= 16, name);
 });
 
 test('airframe: quadplane is a standard VTOL with a forward pusher; tailsitter uses the MC body frame', () => {

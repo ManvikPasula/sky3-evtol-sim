@@ -5,7 +5,8 @@
 //       save, and import the result back)
 //   node scripts/parts.js report [preset] <parts.json> [--replace battery,payload|*] [--origin x,y,z] [--json]
 //       what importing the parts file does to the vehicle: mass, CG (datum, mm), inertia, moving assemblies, sensor
-//       mounts, the parts added and the generated items removed, and a static-margin / hover-trim check
+//       mounts, the parts added and the generated items removed, and a static-margin / hover-trim check (the numbers
+//       come from massReport in src/analysis/suggest.js, which the browser app shares)
 //   node scripts/parts.js params [preset] <parts.json> [--replace …] --out params.json
 //       write a full vehicle params file with the parts embedded (load it in the browser app's design import)
 //
@@ -19,7 +20,8 @@
 import fs from 'node:fs';
 import { getPreset, PRESETS } from '../src/vehicle/presets.js';
 import { buildVehicle } from '../src/vehicle/builder.js';
-import { exportDroneCom, sensorMountsFromModel } from '../src/vehicle/parts.js';
+import { exportDroneCom } from '../src/vehicle/parts.js';
+import { massReport } from '../src/analysis/suggest.js';
 import { loadPartsFile } from './lib/partsFile.js';
 
 const args = process.argv.slice(2);
@@ -64,32 +66,34 @@ if (cmd === 'export') {
     console.log(`wrote ${out} (${preset} + ${parts.items.length} CAD parts, replace [${parts.replaceGroups.join(', ')}])`);
     process.exit(0);
   }
+  const r0 = massReport(m0), r1 = massReport(m1);
+  // the report's before / after block (field names and order kept for --json consumers)
+  const brief = (r) => ({ mass: r.mass, cgDatum: r.cgDatum, inertia: r.inertia, staticMargin: r.staticMargin, cgPercentMAC: r.cgPercentMAC, TW: r.TW, hoverShares: r.hoverShares });
   const removed = m0.components.filter((c) => !m1.components.some((d) => d.name === c.name && !d.cad));
   const rep = {
     preset, file, replaceGroups: parts.replaceGroups,
     added: parts.items.map((it) => ({ name: it.name, role: it.role, group: it.group, massKg: it.mass, posDatumMm: it.pos.map((v) => v * 1000) })),
     removed: removed.map((c) => ({ name: c.name, group: c.group, massKg: c.mass })),
-    before: { mass: m0.mass, cgDatum: m0.cgDatum, inertia: m0.inertia, staticMargin: m0.derived.staticMargin, cgPercentMAC: m0.derived.cgPercentMAC, TW: m0.derived.TW, hoverShares: m0.derived.hoverShares },
-    after: { mass: m1.mass, cgDatum: m1.cgDatum, inertia: m1.inertia, staticMargin: m1.derived.staticMargin, cgPercentMAC: m1.derived.cgPercentMAC, TW: m1.derived.TW, hoverShares: m1.derived.hoverShares },
+    before: brief(r0),
+    after: brief(r1),
     assemblies: m1.assemblies.map((a) => ({ name: a.name, mass: a.mass, parts: a.components })),
-    sensorMounts: sensorMountsFromModel(m1),
+    sensorMounts: r1.sensorMounts,
   };
   if (flag('json', false)) { console.log(JSON.stringify(rep, null, 2)); process.exit(0); }
   console.log(`${preset} + ${file}  (replace: ${parts.replaceGroups.length ? parts.replaceGroups.join(', ') : 'none'})`);
   console.log(`  added ${rep.added.length}: ${rep.added.map((a) => `${a.name} [${a.role}] ${(a.massKg * 1000).toFixed(0)} g`).join('; ')}`);
   if (rep.removed.length) console.log(`  removed ${rep.removed.length}: ${rep.removed.map((c) => `${c.name} ${(c.massKg * 1000).toFixed(0)} g`).join('; ')}`);
-  console.log(`  mass   ${m0.mass.toFixed(3)} → ${m1.mass.toFixed(3)} kg (${((m1.mass - m0.mass) * 1000).toFixed(0)} g)`);
-  console.log(`  CG     [${mm(m0.cgDatum)}] → [${mm(m1.cgDatum)}] mm (datum, FRD)`);
+  console.log(`  mass   ${r0.mass.toFixed(3)} → ${r1.mass.toFixed(3)} kg (${((r1.mass - r0.mass) * 1000).toFixed(0)} g)`);
+  console.log(`  CG     [${mm(r0.cg)}] → [${mm(r1.cg)}] mm (datum, FRD)`);
   const J = (I) => [I[0][0], I[1][1], I[2][2]].map((v) => v.toFixed(4)).join(', ');
-  console.log(`  Jxx,yy,zz ${J(m0.inertia)} → ${J(m1.inertia)} kg·m²`);
-  const d0 = m0.derived, d1 = m1.derived;
-  console.log(`  CG ${d0.cgPercentMAC.toFixed(1)} → ${d1.cgPercentMAC.toFixed(1)} % MAC, static margin ${(100 * d0.staticMargin).toFixed(1)} → ${(100 * d1.staticMargin).toFixed(1)} % MAC, T/W ${d0.TW.toFixed(2)} → ${d1.TW.toFixed(2)}`);
-  if (Array.isArray(d1.hoverShares)) console.log(`  hover thrust per rotor [${d0.hoverShares.map((v) => v.toFixed(3)).join(', ')}] → [${d1.hoverShares.map((v) => v.toFixed(3)).join(', ')}]`);
-  if (!d1.cgWithinWing) console.log('  warning: CG outside the wing root chord band');
+  console.log(`  Jxx,yy,zz ${J(r0.inertia)} → ${J(r1.inertia)} kg·m²`);
+  console.log(`  CG ${r0.cgMacPct.toFixed(1)} → ${r1.cgMacPct.toFixed(1)} % MAC, static margin ${(100 * r0.staticMargin).toFixed(1)} → ${(100 * r1.staticMargin).toFixed(1)} % MAC, T/W ${r0.TW.toFixed(2)} → ${r1.TW.toFixed(2)}`);
+  if (Array.isArray(m1.derived.hoverShares)) console.log(`  hover thrust per rotor [${r0.hoverThrustPerRotor.map((v) => v.toFixed(3)).join(', ')}] → [${r1.hoverThrustPerRotor.map((v) => v.toFixed(3)).join(', ')}]`);
+  if (!r1.cgWithinWing) console.log('  warning: CG outside the wing root chord band');
   if (rep.assemblies.length) console.log(`  tilt assemblies: ${rep.assemblies.map((a) => `${a.name} ${(a.mass * 1000).toFixed(0)} g`).join('; ')}`);
   const sm = Object.entries(rep.sensorMounts);
   if (sm.length) console.log(`  sensor mounts from CAD (body, about CG): ${sm.map(([k, v]) => `${k} [${mm(v)}] mm`).join('; ')}`);
-  if (d1.packaging && !d1.packaging.ok) console.log(`  warning: packaging: ${d1.packaging.issues.join('; ')}`);
+  if (r1.packaging && !r1.packaging.ok) console.log(`  warning: packaging: ${r1.packaging.issues.join('; ')}`);
   // the CAD battery sets mass, CG, geometry and thermal properties only: the electrical pack (cells, capacity) stays the
   // preset's, so flag a mismatch the user may want to fix in the preset's battery parameters
   const genBatt = m0.components.filter((c) => c.group === 'battery').reduce((s, c) => s + c.mass, 0);

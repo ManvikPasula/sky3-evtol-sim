@@ -201,6 +201,11 @@ export function px4AirframeFile(cfg, { id = 22100, sensors = null, extra = {} } 
   // tilt flat, so on a 2+2 layout only the lift rotors behind the CG carry the collective and a long phase 2 (3 s tried)
   // builds a nose-down moment into a dive (quad-chute, crash in SITL)
   if (cfg.airframe === 3) p('VT_TILT_TRANS', 0.6);
+  // tiltrotors: airspeed-scheduled front transition (tilt on airspeed, acceleration limit, pitch floor, stability gate
+  // before phase 2; VT_FT_ACC_MAX stays at its 2.5 m/s² default). The VT_FT_* parameters exist only in PX4 with
+  // px4/patches/0001-tiltrotor-sky3-transition.patch (docs/PX4_TILTROTOR.md); a stock PX4 logs "Parameter ... not
+  // found." for them and flies its default transition
+  if (cfg.airframe === 3) { p('VT_FT_SCHED_EN', 1); p('VT_FT_PITCH_MIN', 2); }
   p('VT_F_TR_OL_TM', 12);
   p('VT_TRANS_TIMEOUT', 25);
   p('FW_AIRSPD_STALL', cfg.speeds.stall);

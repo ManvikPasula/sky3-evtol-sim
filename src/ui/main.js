@@ -22,6 +22,10 @@
 //   W/S pitch (hover: forward/back velocity, FW: speed), A/D roll (hover: lateral velocity,
 //   FW: bank), Q/E yaw, R/F throttle (climb/descend; R on the ground commands take-off),
 //   T transition toggle, L land, Space run/pause, 1/2/3 cameras, H help.
+//
+// Views (top-bar tabs, #view=… in the address bar): Simulator, Analysis & Trade Study (analysisView.js), Build (CG
+// editor, CAD upload, suggestions: buildView.js) and Autonomy (controller testing, PX4 runs: autonomyView.js). The last
+// two load on first use. Files dropped anywhere on the page go to the view that reads them (dropFiles below).
 
 import {
   fmt, fmtTime, framesToCSV, parseHash, buildHash, hashString, createPhaseAccumulator, describeEvent, DASH,
@@ -54,7 +58,7 @@ const app = {
   running: false, speed: P.store.get('speed', 1), uiMode: 'auto',
   toggles: { hud: true, forces: false, trail: true, xray: false, wind: true, surfx: false, ...P.store.get('toggles', {}) }, camera: P.store.get('camera', 'chase'),
   phaseAcc: createPhaseAccumulator(), logIndex: 0, eventIndex: 0, finishHandled: false, summary: null,
-  missions: {}, view: 'sim', pendingStep: 0, rtFactor: 0,
+  missions: {}, view: 'sim', pendingStep: 0, rtFactor: 0, build: null, autonomy: null,
   sticks: { roll: 0, pitch: 0, yaw: 0, throttle: 0 }, keys: new Set(),
   scene: null, hud: null, sceneKind: 'none',
 };
@@ -604,16 +608,108 @@ function setCamera(id) {
   app.scene?.setCamera?.(id);
 }
 
+const VIEWS = ['sim', 'analysis', 'build', 'autonomy'];
+
 function setView(v) {
+  if (!VIEWS.includes(v)) v = 'sim';
   app.view = v;
   for (const b of document.querySelectorAll('.vtab[data-view]')) { const on = b.dataset.view === v; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }
-  $('#view-sim').hidden = v !== 'sim';
-  $('#view-analysis').hidden = v !== 'analysis';
+  for (const id of VIEWS) $(`#view-${id}`).hidden = v !== id;
   $('#toolbar').hidden = v !== 'sim';
   document.body.dataset.view = v;
-  if (v === 'analysis') analysis?.show(); else { analysis?.hide(); requestAnimationFrame(onResize); }
+  if (v === 'analysis') analysis?.show(); else analysis?.hide();
+  if (v !== 'build') app.build?.hide();
+  if (v !== 'autonomy') app.autonomy?.hide();
+  if (v === 'build' || v === 'autonomy') {
+    ensureView(v).then((view) => { if (view && app.view === v) view.show(); }).catch((e) => { console.error(e); P.toast(`${v} view failed to load: ${e.message}`, 'error', 6000); });
+  }
+  if (v === 'sim') requestAnimationFrame(onResize);
   writeHash();
 }
+
+/** Build / Autonomy views: created on first use (literal dynamic imports, so scripts/bundle.js inlines them). */
+const viewLoads = {};
+function ensureView(v) {
+  if (v === 'build') {
+    viewLoads.build ??= import('./buildView.js').then((m) => {
+      app.build = m.createBuildView($('#view-build'), {
+        getModel: () => app.model, getParams: () => app.params, buildVehicle: (p) => app.buildVehicle(p), getEnv: () => P.envForSim(app.env),
+        applyParams: (p, note) => applyParams(p, note), getFlight: () => lastFlight(), fly: () => { setView('sim'); if (!app.running) runMission(); },
+        importDesign: (obj) => { if (importDesign(obj)) setView('sim'); }, toAutonomy: (name, json) => openInAutonomy(name, json),
+      });
+      return app.build;
+    });
+    return viewLoads.build;
+  }
+  viewLoads.autonomy ??= import('./autonomyView.js').then((m) => {
+    app.autonomy = m.createAutonomyView($('#view-autonomy'), {
+      getModel: () => app.model, getSimulator: () => app.Simulator, getSceneModule: () => app.mods.scene, getParams: () => app.params,
+      designId: () => currentDesignId(), isEdited: () => { const p = { ...app.params }; delete p.parts; return diffCount(p, app.presetParams) > 0; },
+    });
+    return app.autonomy;
+  });
+  return viewLoads.autonomy;
+}
+
+/** Design parameters from another view (Build: CAD parts, suggestions): the normal rebuild path plus the editor. */
+function applyParams(params, note = '') {
+  onParamsChanged(params);
+  ui.editor.setParams(app.params, app.presetParams);
+  if (note) ui.events?.note(`${note}: design updated`, 'info', app.sim?.state?.t ?? 0);
+}
+
+/** The latest finished flight of the current design (summary + log), preferring the selected mission type. */
+function lastFlight() {
+  const m = app.missions[designKey()];
+  if (!m) return null;
+  const type = P.missionForSim(app.mission).missionType;
+  const k = m[type] ? type : Object.keys(m).pop();
+  return k && m[k] && m[k].summary ? { type: k, summary: m[k].summary, log: m[k].log } : null;
+}
+
+async function openInAutonomy(name, content) {
+  const view = await ensureView('autonomy');
+  setView('autonomy');
+  try { await view.openFile(name, content); } catch (e) { P.toast(`${name}: ${e.message}`, 'error', 6000); }
+}
+
+/**
+ * Files dropped anywhere on the page: STL / OBJ / CSV and parts JSON → Build view; .js controllers, mission maps and
+ * run.json files → Autonomy view; a design JSON → the design import.
+ */
+async function dropFiles(files) {
+  for (const f of files) {
+    const name = f.name || 'file';
+    const kind = /\.(stl|obj|csv|txt)$/i.test(name) ? 'build' : /\.m?js$/i.test(name) ? 'autonomy' : /\.json$/i.test(name) ? 'json' : null;
+    try {
+      if (kind === 'build') { const v = await ensureView('build'); setView('build'); await v.importFile(f); }
+      else if (kind === 'autonomy') await openInAutonomy(name, await f.text());
+      else if (kind === 'json') {
+        const j = JSON.parse(await f.text());
+        if (j && (j.format === 'sky3-mission-map' || (j.home && (j.mission || j.geofence || j.obstacles)) || (Array.isArray(j.log) && (j.stats || j.summary)))) await openInAutonomy(name, j);
+        else if (j && (Array.isArray(j) || j.format === 'drone-com' || Array.isArray(j.components) || j.format === 'sky3-parts')) { const v = await ensureView('build'); setView('build'); await v.importFile(f); }
+        else importDesign(j);
+      } else P.toast(`${name}: drop STL, OBJ, CSV, JSON or .js files`, 'warn');
+    } catch (e) { P.toast(`${name}: ${e.message}`, 'error', 6000); }
+  }
+}
+function setupDrop() {
+  let depth = 0;
+  const hint = P.h('div', { class: 'drop-hint', hidden: true }, P.h('div', {}, 'Drop CAD / parts files (STL, OBJ, drone-com JSON, CSV), a design JSON, a controller (.js), a mission map or a PX4 run.json'));
+  document.body.appendChild(hint);
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  document.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; depth++; hint.hidden = false; });
+  document.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) hint.hidden = true; });
+  document.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0; hint.hidden = true;
+    dropFiles([...e.dataTransfer.files]);
+  });
+}
+app.dropFiles = (files) => dropFiles(files);
+app.ensureView = (v) => ensureView(v);
 
 function updateButtons() {
   const s = app.sim;
@@ -905,7 +1001,7 @@ function importDesign(obj) {
 }
 
 function writeHash() {
-  const h = buildHash({ preset: app.presetId, placement: app.placement || undefined, view: app.view === 'analysis' ? 'analysis' : undefined });
+  const h = buildHash({ preset: app.presetId, placement: app.placement || undefined, view: app.view !== 'sim' ? app.view : undefined });
   try { if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search); } catch { /* sandboxed / opaque origin */ }
 }
 
@@ -913,7 +1009,7 @@ function onHashChange() {
   const hs = parseHash(location.hash);
   const want = hashDesign(hs);
   if (want && (want.preset !== app.presetId || (want.placement || null) !== app.placement)) loadPreset(want.preset, { placement: want.placement || null });
-  const v = hs.view === 'analysis' ? 'analysis' : 'sim';
+  const v = VIEWS.includes(hs.view) ? hs.view : 'sim';
   if (v !== app.view) setView(v);
 }
 
@@ -929,6 +1025,8 @@ function onResize() {
   app.scene?.resize?.();
   ui.charts?.resize();
   analysis?.resize();
+  if (app.view === 'build') app.build?.resize();
+  if (app.view === 'autonomy') app.autonomy?.resize();
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1009,7 +1107,8 @@ async function boot() {
   window.addEventListener('hashchange', onHashChange);
   window.addEventListener('resize', onResize);
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => onResize()).observe($('#viewport'));
-  setView(hs.view === 'analysis' ? 'analysis' : 'sim');
+  setupDrop();
+  setView(VIEWS.includes(hs.view) ? hs.view : 'sim');
   $('#boot')?.remove();
   updateStatusChips();
   requestAnimationFrame(frame);

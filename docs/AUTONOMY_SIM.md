@@ -103,16 +103,20 @@ console.log(sim.summary());
 
 Rotor and servo order are `model.rotors` and `model.servos`. Arrays must have the right length and finite values (otherwise it throws); a missing `rotorOmegaCmd` or `servoCmd` holds the previous command, and a `mode` must be one of the controller's mode names. Under external control, everything except the built-in controller still runs: faults, wind, the run monitor, phase tracking, the log, crash and map checks, thermal and loads. The flight mode used for bookkeeping is the one you declare (`{ cmd, mode }` or `sim.setExternalMode`), or else it is inferred from the flight state. For code that runs outside the process, such as PX4, use `sim.beginControlTick()` and `sim.endControlTick(cmd)`. The bridge in section 4 does this.
 
+### In the browser
+
+The app's **Autonomy** tab (`src/ui/autonomyView.js`, `src/ui/autonomy.js`; SPEC §7.8) runs the same interface on the design loaded in the app. Write `function externalController(sensors, sim, dt, ctx)` (and optionally `init(sim, ctx)`) in its editor or start from a template: *Pass-through / logging*, *Raw-sensor hover hold* (a tilt-rotor hover from IMU, baro, magnetometer and GNSS) or *Built-in controller wrapper* (returns `ctx.builtin()`, the built-in mission and flight controller's command, which you can monitor or change; returned unchanged, it flies bit-identically to the internal controller). `ctx` also has `model`, `dt`, a persistent `state` object, `omegaForThrust(i, T)`, `hoverThrust()`, `truth()` (for plots only), `plot(name, value)` and `log(…)`. The run options map to the simulator options above: sensor profile and seed (`sensorSuite`), faults (section 1), wind and turbulence, a mission map (section 2; the Stanford demo is built in, others can be uploaded), `thermal`, `loads` and the rangefinder. The run is stepped in slices of each animation frame; the view shows a chase camera, the map with the flown track, sensor-against-truth plots, a console and the summary. A loop guard stops a tick that takes too long, and errors point at the line in the user's code. The code runs with the page's privileges.
+
 ## 4. PX4 SITL
 
 Tested with PX4 v1.18 (`px4_sitl_default`, no Gazebo needed).
 
-1. Build PX4 SITL once: `git clone --recursive https://github.com/PX4/PX4-Autopilot && cd PX4-Autopilot && make px4_sitl_default`. This follows PX4's own setup; its Python requirements are listed in `Tools/setup/requirements.txt`.
+1. Build PX4 SITL once: `git clone --recursive https://github.com/PX4/PX4-Autopilot && cd PX4-Autopilot && make px4_sitl_default`. This follows PX4's own setup; its Python requirements are listed in `Tools/setup/requirements.txt`. Optionally, before building, apply the sky3 tiltrotor transition patch: `git apply <sky3-evtol-sim>/px4/patches/0001-tiltrotor-sky3-transition.patch` (see [px4/README.md](../px4/README.md) and [PX4_TILTROTOR.md](PX4_TILTROTOR.md)).
 2. Generate the airframe. This writes `22100_sky3_<preset>` into `build/px4_sitl_default/etc/init.d-posix/airframes/`:
    ```bash
    node scripts/px4-sitl.js airframe tilt-2p2 --px4 <PX4-Autopilot> --map maps/stanford-oval.json
    ```
-   The file holds the control-allocation geometry from the model: rotor positions and axes, moment coefficients and tilt servos. It also has the surface torques from a cruise evaluation, the hover throttle, transition and fixed-wing airspeeds, and the EKF2 IMU and GNSS offsets.
+   The file holds the control-allocation geometry from the model: rotor positions and axes, moment coefficients and tilt servos. It also has the surface torques from a cruise evaluation, the hover throttle, transition and fixed-wing airspeeds, and the EKF2 IMU and GNSS offsets. For tiltrotors it also sets `VT_FT_SCHED_EN 1` and `VT_FT_PITCH_MIN 2`, which exist only in a PX4 built with the patch; a stock PX4 logs "Parameter … not found" for these two and flies its default transition.
 3. Fly. `--launch` starts PX4 against the bridge. `--auto` uploads the map's mission and fence over MAVLink, arms the vehicle and starts the mission:
    ```bash
    node scripts/px4-sitl.js run tilt-2p2 --map maps/stanford-oval.json --launch --px4 <PX4-Autopilot> --auto --speed 0 --out run.json
@@ -123,7 +127,7 @@ Tested with PX4 v1.18 (`px4_sitl_default`, no Gazebo needed).
 
 The bridge (`src/px4/bridge.js`) is a TCP server on port 4560 that PX4's `simulator_mavlink` connects to. It runs in lockstep: every HIL_SENSOR advances PX4's clock, and the plant waits for the matching HIL_ACTUATOR_CONTROLS (PX4 stamps it with the sensor message's time; older, duplicate replies are dropped). It sends HIL_SENSOR (from the sensor suite, in PX4 units), HIL_GPS, DISTANCE_SENSOR and HIL_STATE_QUATERNION ground truth. `--speed 1` runs in real time; `--speed 0` runs as fast as both sides allow.
 
-Verified run (tilt-2p2, Stanford map, re-run on 2026-12-29 after the fixes, with `--thermal --loads`): take-off, front transition, waypoints 0–6, loiter, back-transition and landing, disarmed on the ground. That was 351 s of flight in 67 s of wall time (5.2× real time), with no actuator timeouts, no fence breaches, 82 m minimum obstacle clearance, no parameter errors in PX4's log, a governing wing-root flown MoS of +0.15 (front transition, t = 37 s) and peak temperatures below 42 °C at the map's 18 °C.
+Verified run with stock PX4 v1.18 (tilt-2p2, Stanford map, 2026-12-29, with `--thermal --loads`): take-off, front transition, waypoints 0–6, loiter, back-transition and landing, disarmed on the ground. That was 351 s of flight in 67 s of wall time (5.2× real time), with no actuator timeouts, no fence breaches, 82 m minimum obstacle clearance, no parameter errors in PX4's log (before the `VT_FT_*` lines were added), a governing wing-root flown MoS of +0.15 (front transition, t = 37 s) and peak temperatures below 42 °C at the map's 18 °C. With the tiltrotor patch (2026-12-30, 6 runs): the same mission completes, the airborne load factor stays within −0.5…+2.0 g and the governing MoS is +1.14…+1.37 at the back transition or touchdown ([PX4_TILTROTOR.md](PX4_TILTROTOR.md)).
 
 Known limits of the PX4 integration:
 
@@ -131,6 +135,7 @@ Known limits of the PX4 integration:
   - Raising `VT_ARSP_TRANS` to 1.3 × V_stall reduced this from 5.0 g and −64°. This is now in the generated airframe.
   - Lengthening phase 2 (`VT_TRANS_P2_DUR` 3 s) made it worse and crashed. During phase 2 PX4 keeps multicopter pitch control running, so only the lift rotors behind the CG carry the collective.
   - A proper fix is transition tuning of the tilt schedule and pitch gains, which is the work this setup is for.
+  - **Fixed by the opt-in patch** `px4/patches/0001-tiltrotor-sky3-transition.patch` (2026-12-30): an airspeed-scheduled front transition taken from the sim's controller (tilt on airspeed, acceleration limit, pitch floor, stability gate before phase 2). Over 5 runs the peak load factor fell from 4.7–5.1 g to 1.3–1.4 g and the altitude loss from 13–20 m to under 1 m; the transition takes about twice as long. Without a valid airspeed it falls back to the stock transition. Design and results: [PX4_TILTROTOR.md](PX4_TILTROTOR.md).
 - **Tailsitters** use PX4's tailsitter frame mapping, which is experimental here.
 - The demo map's GNSS outage (400–420 s) is never reached by PX4: the mission ends at about 350 s. Move it earlier to test it.
 - **tilt-tri:** its yaw-tilt servo (hover = cruise angle) does not map well onto PX4's tilt allocation.
@@ -177,6 +182,10 @@ Optional per-part fields, all kept by drone-com when it saves:
 Document-level `sky3.replaceGroups` names the generated mass groups the file replaces: for example `["battery", "payload", "avionics"]` (a comma-separated string also works), or `["*"]` when the CAD model is complete, which also drops the wiring and miscellaneous allowance. A name that matches no generated group throws. `units.length` (`mm`, `cm`, `m`, `in`) and `units.mass` (`g`, `kg`, `lb`, `oz`) are honoured; negative or non-numeric masses throw and zero masses are skipped. In the 3-D view each CAD part is drawn as its rotated bounding box (packaging checks use the same box), and a CAD battery replaces the generated pack; with several CAD batteries the heaviest one drives the pack and thermal model. Roles guessed from names put battery connectors, leads and trays under `wiring` or `structure`, not `battery`.
 
 The Fusion script (`fusion/ExportDroneCOM/ExportDroneCOM.py` in drone-com) now also exports each part's central inertia tensor. It rebuilds the tensor from Fusion's principal moments and axes, which sidesteps Fusion's undocumented sign convention for products of inertia, and cross-checks it against the XYZ moments. It also exports surface area and material. This part of the script was tested against a mock of the Fusion API, not inside Fusion.
+
+### In the browser
+
+The app's **Build** tab (`src/ui/buildView.js`, `src/ui/buildModel.js`; SPEC §7.7) is a drone-com editor wired to the simulator. It opens the current vehicle as a drone-com document (as `scripts/parts.js export` would), shows mass, CG, inertia, static margin, % MAC and T/W live for the vehicle rebuilt from the edits, runs a CG optimizer over the movable parts, and imports CAD files directly: STL and OBJ meshes (mass properties from the mesh, `src/vehicle/mesh.js`; units, up axis, placement, mass or density and role set in a dialog), drone-com JSON, parts arrays, sky3-parts JSON and CSV. *Apply to simulator* writes `params.parts`: by default `replaceGroups` lists only the generated groups whose parts were edited (new parts are added on top); *whole design* uses `["*"]`. *Apply & fly* then flies the mission in the Simulator tab, and the Suggestions panel (`src/analysis/suggest.js`, [CAD_AND_SUGGESTIONS.md](CAD_AND_SUGGESTIONS.md)) checks the result against its limits with previews and undoable changes. Exports: drone-com JSON, CSV and sky3-parts JSON for `--parts`. The PX4 section of the Autonomy tab builds the matching `px4-sitl.js run … --parts parts.json` command.
 
 ## 6. Thermal
 

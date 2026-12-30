@@ -22,7 +22,9 @@
     </div>
     <nav class="view-tabs" role="tablist" aria-label="View">
       <button class="vtab active" role="tab" aria-selected="true" data-view="sim">Simulator</button>
-      <button class="vtab" role="tab" aria-selected="false" data-view="analysis">Analysis &amp; Trade Study</button>
+      <button class="vtab" role="tab" aria-selected="false" data-view="analysis" title="Analysis &amp; trade study"><span class="vt-long">Analysis &amp; Trade Study</span><span class="vt-short">Analysis</span></button>
+      <button class="vtab" role="tab" aria-selected="false" data-view="build" title="Centre of mass, CAD parts and configuration suggestions">Build</button>
+      <button class="vtab" role="tab" aria-selected="false" data-view="autonomy" title="Test autonomy code against the raw sensors; PX4 SITL runs">Autonomy</button>
     </nav>
     <div class="grow"></div>
     <div class="preset-picker">
@@ -129,6 +131,10 @@
 
   <main id="view-analysis" class="analysis" hidden></main>
 
+  <main id="view-build" class="buildv" hidden aria-label="Build: centre of mass, CAD parts and suggestions"></main>
+
+  <main id="view-autonomy" class="autonomy" hidden aria-label="Autonomy code testing"></main>
+
   <div id="gallery" class="overlay" hidden></div>
 
   <div id="help" class="overlay" hidden>
@@ -145,6 +151,8 @@
             <li>Set the <b>environment</b> (temperature −10…40 °C, wind, turbulence, discrete gust) and the <b>mission</b>.</li>
             <li>Press <b>Run Mission</b>. Use <b>Speed</b> for time acceleration. The bottom charts, phase/energy table and events log fill in as it flies.</li>
             <li>Open <b>Analysis &amp; Trade Study</b> for the power-required curve, the transition corridor, the scored comparison of all presets and the SKY3 requirement checklist.</li>
+            <li>Open <b>Build</b> to edit the mass model: drag parts (Shift = vertical) or use the gizmo, watch the CG, static margin and hover thrust per rotor, run the optimizer, import CAD files (STL, OBJ, drone-com JSON, CSV: drop them anywhere on the page), read the configuration suggestions, then <b>Apply to simulator</b> and fly. Keys there: <kbd>W</kbd> move, <kbd>E</kbd> rotate, <kbd>F</kbd> fit, <kbd>D</kbd> mirror copy, <kbd>Del</kbd>, <kbd>Esc</kbd>, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>.</li>
+            <li>Open <b>Autonomy</b> to fly your own controller (JavaScript, from a template or a .js file) against the raw sensors, with sensor faults, wind and a mission map; it also builds the PX4 SITL command and replays a PX4 <code>run.json</code>.</li>
             <li>Export the 50 Hz telemetry (<b>CSV</b>) or the run summary (<b>JSON</b>). The parameter panel's <b>Export</b> / <b>Import</b> save and restore the design (preset, motor placement and every edit). The address bar keeps the preset and placement (<code>#preset=tilt-2p2&amp;placement=…</code>).</li>
           </ol>
         </section>

@@ -17,13 +17,14 @@ Read this first, then [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) (context, h
 | `src/core/` | math, RNG, atmosphere, wind/turbulence, RK4, filters |
 | `src/physics/` | the plant: `model.js` (6-DOF assembly), `aero.js`, `rotor.js`, `motor.js`, `propulsion.js`, `battery.js`, `ground.js`, `thermal.js` (opt-in thermal network) |
 | `src/control/` | `controller.js` (mode manager, INDI, transitions), `vtol.js` (defaults), `mc.js`, `fw.js`, `attitude.js`, `effectiveness.js`, `allocator.js` |
-| `src/vehicle/` | `presets.js`, `placements.js`, `builder.js`, `massprops.js`, `schema.js`, `parts.js` (CAD parts) |
+| `src/vehicle/` | `presets.js`, `placements.js`, `builder.js`, `massprops.js`, `schema.js`, `parts.js` (CAD parts), `mesh.js` (STL/OBJ mass properties) |
 | `src/sim/` | `simulator.js` (sensors, result status), `mission.js`, `missionMap.js`, `faults.js` |
 | `src/sensors/`, `src/px4/` | opt-in raw sensor suite (IMU, baro, WMM mag, GNSS, airspeed, rangefinder); MAVLink codec, PX4 airframe, lockstep SITL bridge ([docs/AUTONOMY_SIM.md](docs/AUTONOMY_SIM.md)) |
-| `src/analysis/` | `trim.js`, `performance.js`, `tradestudy.js`, `requirements.js`, `authority.js`, `liftingline.js`, `uncertainty.js`, `campaign.js`, `structures.js`, `flownLoads.js` |
-| `src/ui/`, `index.html` | browser app (`main.js` entry; `mock.js` fallback) |
+| `px4/` | opt-in PX4 v1.18 patch for the tiltrotor front transition ([docs/PX4_TILTROTOR.md](docs/PX4_TILTROTOR.md)); not part of any stored result |
+| `src/analysis/` | `trim.js`, `performance.js`, `tradestudy.js`, `requirements.js`, `authority.js`, `liftingline.js`, `uncertainty.js`, `campaign.js`, `structures.js`, `flownLoads.js`, `suggest.js` (configuration suggestions, CG optimizer) |
+| `src/ui/`, `index.html` | browser app (`main.js` entry; `mock.js` fallback); Build view `buildView.js`/`buildModel.js`, Autonomy view `autonomyView.js`/`autonomy.js` |
 | `scripts/` | CLIs (validation, studies, campaigns, bundle, server, smoke test, PDF) |
-| `tests/` | 72 files, 787 tests, one file per topic |
+| `tests/` | 76 files, 826 tests, one file per topic |
 | `docs/` | documentation and **committed results** (see the document map in the guide) |
 | `vendor/`, `dist/`, `dev/` | three.js r160; committed single-file build; `dev/scene-demo.html` test bench |
 
@@ -34,7 +35,7 @@ Data flow: `getPreset(id)` → `buildVehicle(params)` → `createPhysics(model)`
 | Task | Command | Time |
 |---|---|---|
 | Dev server | `npm start` → http://localhost:8080 (`node scripts/serve.js 9000` or `PORT=9000`) | instant |
-| All tests | `npm test` | 787 tests, ~3–3.5 min idle, 6–7 min shared |
+| All tests | `npm test` | 826 tests, ~4 min idle, 6–7 min shared |
 | One test file | `node --test tests/vehicle.test.js` | seconds to minutes |
 | One mission | `node scripts/run-mission.js tilt-2p2 transition-test` | ~11 s |
 | One validation cell | `node scripts/validate.js tilt-2p2 --cases calm --no-write --workers 1` | ~12 s |
@@ -43,8 +44,8 @@ Data flow: `getPreset(id)` → `buildVehicle(params)` → `createPhysics(model)`
 | Quick trade study | `node scripts/trade-study.js --quick --no-write --workers 2` | ~16 s |
 | Trim metrics | `node scripts/physics-metrics.js main` (or `all`, or `tilt-2p2@ref`) | ~7 s |
 | Campaign plans | `node scripts/campaign.js --list`; `node scripts/placement-campaign.js --list --cuts none --workers 3` | ~1 s |
-| Bundle | `npm run bundle` (`--out`, `--strip`, `--artifact`) | <1 s |
-| Browser smoke test | `node scripts/ui-smoke.js` (or `--bundle`); needs Playwright + Chromium; `SMOKE_OUT=<scratch-folder>` saves screenshots | minutes |
+| Bundle | `npm run bundle` (`--out`, `--strip`, `--keep-worker-comments`, `--artifact`) | <1 s |
+| Browser smoke test | `node scripts/ui-smoke.js` (or `--bundle`, or `--views-only` for the Build / Autonomy views and layouts); needs Playwright + Chromium; `SMOKE_OUT=<scratch-folder>` saves screenshots | minutes |
 | PDF | `node scripts/md-to-pdf.js docs/X.md docs/X.pdf`; needs Playwright + Chromium | ~1 s+ |
 
 Playwright must be resolvable by `require()`. If it is installed globally and the PDF or smoke script says it is missing, prefix the command with `NODE_PATH=$(npm root -g)`; otherwise install it outside the repository (never into `package.json`).
@@ -117,7 +118,7 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 - `serve.js`: the `PORT` variable wins over the port argument. `ui-smoke.js` has a timing-sensitive frame-gap check: run it on an idle machine.
 - `setBatteryCurrentHint` in `src/physics/model.js` is a no-op (still called by `src/analysis/authority.js`, the authority screen).
 - **The finished placement study is locked to today's `tilt-2p2`.** `tests/placements.test.js` and `tests/placement-performance.test.js` compare the current preset with the committed study outputs, so any change to a `tilt-2p2` value fails them. Re-running the study or changing the lock tests is a team decision (PROJECT_GUIDE §8.8).
-- The bundle is 4,059 KiB (about 3.96 MiB) of its 4 MiB limit (`scripts/bundle.js` fails above it).
+- The bundle is 3,914 KiB (about 3.82 MiB) of its 4 MiB limit (`scripts/bundle.js` fails above it); the embedded worker is comment-stripped by default (`--keep-worker-comments` turns that off, and the file then goes over the limit).
 
 ## Where to look first
 
@@ -131,6 +132,6 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 | a requirement grade | `src/analysis/requirements.js` header, PROJECT_GUIDE §2.3, `docs/TRADE_STUDY.md` |
 | the design decision | `docs/DESIGN_COMPARISON_UPDATED_PHYSICS.md` §2, `docs/MOTOR_PLACEMENT_STUDY.md` "At a glance", `docs/TRADE_STUDY.md` "Decision guide" |
 | re-running a campaign or study | `docs/campaign-updated/README.md`, `docs/placement-study/README.md`, `docs/uncertainty/README.md` |
-| autonomy code, PX4 SITL, sensors, maps, CAD parts, thermal, flown loads | `docs/AUTONOMY_SIM.md` |
+| autonomy code, PX4 SITL, sensors, maps, CAD parts, thermal, flown loads | `docs/AUTONOMY_SIM.md`; PX4 patch `docs/PX4_TILTROTOR.md`; mesh import and suggestions `docs/CAD_AND_SUGGESTIONS.md`; the Build and Autonomy views SPEC §7.7–§7.8 |
 | the browser app | `docs/SPEC.md` §7, `src/ui/main.js` header, README "Using the simulator" |
 | what changed when | PROJECT_GUIDE §3, `git log` |

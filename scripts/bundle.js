@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Zero-dependency single-file bundler: index.html + src/**/*.js + vendor/*.js + CSS  ->  dist/sky3-evtol-sim.html
 //
-//   node scripts/bundle.js [--out dist/sky3-evtol-sim.html] [--strip] [--artifact]
+//   node scripts/bundle.js [--out dist/sky3-evtol-sim.html] [--strip] [--keep-worker-comments] [--artifact]
+//
+// Comments: the page's own program keeps its comments unless --strip is given. The embedded worker program (below)
+// duplicates modules that are already in the page, so its comments, blank lines and indentation are always stripped
+// (scripts/lib/jsStrip.js, a tokenizer that leaves strings, template literals and regex literals alone) unless
+// --keep-worker-comments is given; that keeps the file under the 4 MiB limit.
 //
 // The output is ONE self-contained HTML file (no network requests, no external files) that runs when opened
 // from file:// and inside a sandboxed iframe (sandbox="allow-scripts"): everything is inlined as classic scripts.
@@ -25,12 +30,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripComments } from './lib/jsStrip.js';
+import { moreDeclarators } from './lib/jsStrip.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const argVal = (k, d) => { const i = args.indexOf(k); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const OUT = path.resolve(root, argVal('--out', 'dist/sky3-evtol-sim.html'));
 const STRIP = args.includes('--strip');
+const STRIP_WORKER = !args.includes('--keep-worker-comments');
 // --artifact: hosted build for a sandboxed page (claude.ai artifact): downloads are blocked there, so the export
 // buttons show the text to copy (panels.showExportPanel); short title and a search description for the host.
 const ARTIFACT = args.includes('--artifact');
@@ -77,15 +85,7 @@ function parseClause(clause) {
   return out;
 }
 
-function stripComments(code) {
-  // conservative: only whole-line // comments and /* ... */ blocks that start and end on their own lines
-  return code
-    .replace(/^[ \t]*\/\*[\s\S]*?\*\/[ \t]*$/gm, (m) => m.replace(/[^\n]/g, '').replace(/\n+/g, '\n'))
-    .replace(/^[ \t]*\/\/.*$/gm, '')
-    .replace(/\n{3,}/g, '\n\n');
-}
-
-function transform(file, ids, resolveId) {
+function transform(file, ids, resolveId, strip) {
   let code = fs.readFileSync(file, 'utf8');
   const id = rel(file);
   const deps = [];       // static dependency ids, in order
@@ -146,26 +146,31 @@ function transform(file, ids, resolveId) {
     defaultExpr = '__default';
     return 'const __default =';
   });
-  code = code.replace(EXPORT_DECL, (_m, kind, name) => { exportsMap.push([name, name]); return `${kind}${name}`; });
+  code = code.replace(EXPORT_DECL, (m, kind, name, off, str) => {
+    exportsMap.push([name, name]);
+    // `export const a = 1, b = 2;` declares every name in the list, not only the first
+    if (/^const\s/.test(kind)) for (const n of moreDeclarators(str, off + m.length)) exportsMap.push([n, n]);
+    return `${kind}${name}`;
+  });
   if (/^export\s/m.test(code)) throw new Error(`${id}: unparsed export statement: ${(code.match(/^export\s.*$/m) || [''])[0].slice(0, 100)}`);
   if (defaultExpr) exportsMap.push(['default', defaultExpr]);
 
   code = code.replace(/\bimport\.meta\.url\b/g, '(globalThis.location ? globalThis.location.href : "")');
   if (/\bimport\.meta\b/.test(code)) throw new Error(`${id}: unsupported import.meta usage`);
-  if (STRIP) code = stripComments(code);
+  if (strip) code = stripComments(code);
 
   const exp = exportsMap.length ? `__exp(__exports, { ${exportsMap.map(([k, v]) => `${JSON.stringify(k)}: () => ${v}`).join(', ')} });\n` : '';
   return { id, deps, dyn, body: `${head.join('\n')}\n${exp}${code}` };
 }
 
 // ------------------------------------------------------------------------------------------ graph
-function buildGraph(entryFile) {
+function buildGraph(entryFile, strip = STRIP) {
   const mods = new Map();
   const resolveId = (f) => rel(f);
   const visit = (file) => {
     const id = rel(file);
     if (mods.has(id)) return;
-    const m = transform(file, mods, resolveId);
+    const m = transform(file, mods, resolveId, strip);
     mods.set(id, m);
     for (const d of [...m.deps, ...m.dyn]) visit(path.join(root, d));
   };
@@ -214,7 +219,7 @@ const forScript = (s) => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '
 
 // ------------------------------------------------------------------------------------------ main
 const mainGraph = buildGraph(path.join(root, 'src/ui/main.js'));
-const workerGraph = buildGraph(path.join(root, 'src/ui/analysisView.js'));
+const workerGraph = buildGraph(path.join(root, 'src/ui/analysisView.js'), STRIP || STRIP_WORKER);
 const mainJs = forScript(emit(mainGraph, 'src/ui/main.js'));
 const workerJs = emit(workerGraph, 'src/ui/analysisView.js');
 if (/<\/script/i.test(workerJs)) {
@@ -245,5 +250,5 @@ if (ARTIFACT) {
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, html);
 const size = Buffer.byteLength(html);
-console.log(`bundle: ${rel(OUT)}  ${(size / 1024).toFixed(0)} KiB  (main: ${mainGraph.size} modules, worker: ${workerGraph.size} modules${STRIP ? ', comments stripped' : ''})`);
+console.log(`bundle: ${rel(OUT)}  ${(size / 1024).toFixed(0)} KiB  (main: ${mainGraph.size} modules, worker: ${workerGraph.size} modules${STRIP ? ', comments stripped' : STRIP_WORKER ? ', worker comments stripped' : ''})`);
 if (size > SIZE_LIMIT) { console.error(`bundle exceeds ${SIZE_LIMIT / 1024 / 1024} MB`); process.exit(1); }

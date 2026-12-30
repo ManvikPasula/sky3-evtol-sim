@@ -12,7 +12,7 @@ A browser-based 6-DOF physics and flight-control simulator for the Stanford Stud
 |---|---|
 | Just use it | Open `dist/sky3-evtol-sim.html` in a browser. It is one self-contained file and works offline. Or access https://sky3-evtol-sim.vercel.app/. |
 | Develop | `npm start`, then open <http://localhost:8080>. Another port: `node scripts/serve.js 9000` or `PORT=9000 npm start`. |
-| Test | `npm test`: 787 tests in 72 files, about 3–3.5 min on an idle 4-core machine (6–7 min when it is shared). Use Node 22: `package.json` says `>=18`, but the test script's glob pattern needs Node 21 or later, and only Node 22 was tested. |
+| Test | `npm test`: 826 tests in 76 files, about 4 min on an idle 4-core machine (6–7 min when it is shared). Use Node 22: `package.json` says `>=18`, but the test script's glob pattern needs Node 21 or later, and only Node 22 was tested. |
 | Rebuild the single file | `npm run bundle` after any change to `src/`, `index.html` or `vendor/`. No test checks that the committed `dist/` file is up to date. |
 
 If the real simulator modules fail to load in the browser, the app falls back to a mock back-end: it shows a red banner and a "Physics: MOCK" chip, and hides the placement selector.
@@ -25,6 +25,10 @@ If the real simulator modules fail to load in the browser, the app falls back to
 4. **Choose a mission** in the **Mission** tab (ten choices below), with take-off altitude, cruise airspeed (default 18 m/s), cruise duration, hover duration and heading. Changing the mission or the environment resets the simulation.
 5. **Fly it:** ▶ Run Mission (or Space), ❚❚ Pause, Step (0.1 s of simulated time), ↺ Reset, speed 0.25× to 16×, and Auto or Manual mode.
 6. **Watch** the 3-D view (cameras Chase, Orbit, Side, keys 1 2 3; the mouse wheel zooms, and in Orbit you drag to turn the view). Toggles: HUD, Forces, Trail, X-ray, Wind (windsock) and Surf ×3. Every control surface moves with its true servo deflection; "Surf ×3" draws the deflections three times larger, and the HUD's "Control surfaces" block always shows true degrees. The dock under the view has live charts (tabs Flight, Transition, Propulsion & power, All; time window 30 s to 5 min; drag its top edge to resize). The right sidebar shows live readouts, the mission-result card, the phase and energy table and the event log.
+7. **Check the mass model and add CAD parts** in the **Build** tab: centre of mass, inertia, static margin, a CG optimizer, STL / OBJ / drone-com imports and suggested changes, then *Apply & fly* (see [below](#build-view-centre-of-mass-cad-files-suggestions)).
+8. **Test your own autonomy code** in the **Autonomy** tab: write a controller against the raw sensors, run it with faults, wind and a mission map, and get the PX4 SITL command for the same design (see [below](#autonomy-view-test-controller-code)).
+
+**Drop files anywhere on the page:** STL, OBJ, CSV and parts JSON open the Build tab's import dialog, a design JSON loads the design, and a `.js` controller, mission map or PX4 `run.json` opens in the Autonomy tab.
 
 **Missions:** `transition-test` (take-off, hover, both transitions, short cruise, land), `hover-gust` (position hold in wind and gusts), `circuit` (out, loiter, return, land at the pad), `endurance-sample` (long cruise; use time acceleration), `delivery` (multi-stop), `inspection` (stations), `go-around`, `survey` (loiter), `hover-endurance`, and **Manual flight**. [docs/CONTROL.md](docs/CONTROL.md) §14.1 describes what each one flies.
 
@@ -32,7 +36,7 @@ The Mission tab's cruise speed defaults to 18 m/s for every design. The trade st
 
 **The app remembers your settings.** The last design and placement, environment, mission, speed, camera, toggles, open tabs and dock size, and the Analysis tab's weights, design set and last trade-study result are stored in the browser (`localStorage` keys starting with `sky3:`). Without a URL hash the app opens the last design, and leftover wind or mission settings come back too. Clear the site data to start fresh. Parameter edits are **not** stored: export the design to keep them.
 
-**Links (URL hash):** `#preset=<id>` opens any preset, `&placement=<id>` a motor placement, `&view=analysis` the Analysis tab. `#placement=<id>` alone implies `tilt-2p2`, and `#preset=tilt-2p2@<id>` is rewritten to the short form. An unknown placement loads `ref` with a notice. Changing the hash in an open page switches the design. Edits are not in the hash; share a design file instead.
+**Links (URL hash):** `#preset=<id>` opens any preset, `&placement=<id>` a motor placement, `&view=analysis`, `&view=build` or `&view=autonomy` a tab. `#placement=<id>` alone implies `tilt-2p2`, and `#preset=tilt-2p2@<id>` is rewritten to the short form. An unknown placement loads `ref` with a notice. Changing the hash in an open page switches the design. Edits are not in the hash; share a design file instead.
 
 ### Manual flight keys
 
@@ -56,6 +60,26 @@ Any flight key switches to Manual mode. The flight controller still stabilises t
 - **Trade study:** a design-set selector (the 7 configurations, the 11 tilt-2p2 placements, or both, 18); *Quick study (static)* uses trim only, *▶ Full study (fly missions)* also flies the transition and hover-gust missions with 1 or 4 turbulence seeds. Pick a weight profile (Balanced, Power efficiency, Robustness, Simplicity) or drag the sliders; click a row for its per-criterion breakdown.
 - **SKY3 requirements compliance** for the current design (pass, warn, fail, n/a).
 - The analysis runs in a Web Worker. Its score and "Best" use the app's adjustable weights, not the studies' pre-registered rules. The browser study has no wind-transition pass fraction (that comes from the offline validation sweep), so its robustness ranking can differ from [docs/trade-study/results.md](docs/trade-study/results.md).
+
+### Build view: centre of mass, CAD files, suggestions
+
+The Build tab is the centre-of-mass calculator (the drone-com format: millimetres, grams, x forward, y left, z up, origin at the simulator datum) wired to the simulator.
+
+- **Start:** it opens the current design's mass items as parts (battery, payload, avionics, wing, tail, fuselage, booms, motors, ESCs, …). Click a part in the list or the 3-D view; edit mass, position, rotation, size and shape in the editor, or drag the part (horizontal plane; hold Shift for vertical). W / E switch the gizmo between move and rotate, F fits the view, D makes a mirror copy across the centre line, Del deletes, Ctrl+Z / Ctrl+Shift+Z undo and redo. The `wiring + misc` allowance follows the CG of the other parts and cannot be moved.
+- **Mass & CG** tab: total mass, CG, thrust centre, inertia tensor and principal moments, a per-group breakdown, and for the vehicle rebuilt from your edits the simulator's static margin, CG in % MAC, T/W and hover thrust per rotor. The live overlay in the 3-D view shows the same numbers; the markers are the CG (yellow), the simulator's CG target (cyan), the drone-com target (green) and the neutral point (magenta).
+- **Optimize** tab: pick the parts that may move (or *Typical movable parts*: battery, payload, avionics ±60 mm), the axes and limits, and a target (the simulator's CG target, the document's target or your own point). *Solve* finds the least-cost moves; *Toggle preview* shows them as ghosts; *Apply to document* keeps them. It does not check for collisions.
+- **Import** (button or drop): **STL / OBJ** from any CAD tool. A dialog sets units (guessed), up axis, where the part goes (at the current CG, or at its CAD coordinates plus an offset), its mass or density, and its role (battery, payload, imu, gnss, …); mass properties come from the mesh itself. **drone-com JSON** (also what its Fusion 360 script exports), a parts array, sky3-parts JSON and CSV add parts or replace the document. A full design JSON loads as a design.
+- **Apply to simulator** sends the document to the simulator as `params.parts`. *Changed groups* (default) replaces only the generated groups you changed and adds new parts; *whole design (\*)* replaces every generated mass (the wiring allowance then stops scaling). *Apply & fly ▶* also switches to the Simulator tab and flies the mission. The chip next to the buttons says whether the simulator has your edits.
+- **Suggestions** tab: *Analyse* checks the design with a hover trim and the last flight (if you flew one) and lists findings by severity, each with its evidence, the proposed change, and whether the effect was **rebuilt and checked** or is a **first-order estimate**. *Preview* shows the effect; *Apply* makes the change (Ctrl+Z undoes it). PX4 parameters (EKF2 sensor offsets), thermal changes and component swaps are notes to act on yourself. Suggestions are checks against limits, not a best design: the design choice stays with the team.
+- **Files** tab: save named configurations in the browser, export drone-com JSON (opens in drone-com), CSV or sky3-parts JSON (what `scripts/parts.js` and `--parts` read), reload from the simulator or remove all CAD parts.
+
+### Autonomy view: test controller code
+
+- **Write a controller** in the editor or load a template (*Pass-through / logging*, *Raw-sensor hover hold* for tilt-rotors, *Built-in controller wrapper*). Define `externalController(sensors, sim, dt, ctx)`, called every control tick (250 Hz) with the raw sensor packets (`imu`, `baro`, `mag`, `gnss`, `airspeed`, `range`), returning `{ rotorOmegaCmd, servoCmd }` in `model.rotors` / `model.servos` order; an optional `init(sim, ctx)` runs once. `ctx.plot(name, value)` adds a plot channel, `console.log` goes to the console pane, `ctx.builtin()` gives the built-in controller's command, `ctx.hoverThrust()` and `ctx.omegaForThrust(i, T)` help with the rotor maths. Open and save `.js` files; Ctrl+Enter runs.
+- **Run options:** sensor profile (realistic, degraded, ideal) and seed, duration, wind and turbulence, a mission map (the built-in Stanford demo or your own map JSON), sensor faults as JSON (for example `[{"sensor":"gnss","type":"off","t0":10,"t1":20}]`), and the thermal, flown-loads and rangefinder monitors.
+- **Watch it:** a chase 3-D view, a 2-D map with fence, obstacles and track, sensor-vs-truth plots, and a summary at the end (outcome, map clearances, geofence breaches, thermal and loads results). Errors show the line in your code; a hanging loop is stopped.
+- **PX4 SITL:** the PX4 section gives the `scripts/px4-sitl.js` command for the same design, map and CAD parts (with downloads of `parts.json` and the map), and *Load run.json…* replays a PX4 flight in the 3-D view with plots. PX4 itself runs from the command line ([docs/AUTONOMY_SIM.md](docs/AUTONOMY_SIM.md) §4).
+- Your code runs in the page with the page's permissions; only run code you trust.
 
 ### Export and import
 
@@ -99,6 +123,8 @@ The plant doubles as a simulator for autonomy code ([docs/AUTONOMY_SIM.md](docs/
   ```bash
   node scripts/px4-sitl.js run tilt-2p2 --map maps/stanford-oval.json --launch --px4 <PX4-Autopilot> --auto
   ```
+
+  An optional PX4 patch (`px4/patches/`, [px4/README.md](px4/README.md)) gives PX4's tiltrotor an airspeed-scheduled front transition modelled on the sim's controller; it removes the dive and 5 g pull-out after PX4's stock transition on the tilt-2p2 ([docs/PX4_TILTROTOR.md](docs/PX4_TILTROTOR.md)).
 
 - **CAD parts** from Fusion 360 through the drone-com CG calculator (a separate repository): `params.parts`, `scripts/parts.js`.
 - **Thermal network** for motors, ESCs, battery and bay, driven by losses and airflow: `thermal: true`, `scripts/thermal-study.js`.
@@ -188,9 +214,9 @@ Validation cases: `calm`, `wind0`, `wind90`, `wind180`, `cold`, `hot`, `gust`, `
 
 | Command | Purpose | Options |
 |---|---|---|
-| `node scripts/bundle.js` (`npm run bundle`) | build `dist/sky3-evtol-sim.html` (under 1 s; 4,059 KiB, about 3.96 MiB, of its 4 MiB limit) | `--out FILE` `--strip` `--artifact` (for sandboxed hosts: shows export text to copy instead of downloading) |
+| `node scripts/bundle.js` (`npm run bundle`) | build `dist/sky3-evtol-sim.html` (under 1 s; 3,914 KiB, about 3.82 MiB, of its 4 MiB limit; the embedded worker is always comment-stripped) | `--out FILE` `--strip` `--keep-worker-comments` `--artifact` (for sandboxed hosts: shows export text to copy instead of downloading) |
 | `node scripts/serve.js [port]` (`npm start`) | static dev server, default port 8080 | `PORT` environment variable (wins over the argument) |
-| `node scripts/ui-smoke.js` | browser smoke test against the real modules (68 checks; needs Playwright + Chromium); run on an idle machine, its frame-gap check is timing-sensitive | `--bundle` (75 checks against the single file); `SMOKE_OUT=DIR` for screenshots. Playwright must be resolvable by `require()`: see the note below |
+| `node scripts/ui-smoke.js` | browser smoke test against the real modules (90 checks, including the Build and Autonomy views; needs Playwright + Chromium); run on an idle machine, its frame-gap check is timing-sensitive | `--bundle` (97 checks against the single file); `--views-only` (only the Build / Autonomy views and the layout checks); `SMOKE_OUT=DIR` for screenshots. Playwright must be resolvable by `require()`: see the note below |
 | `node scripts/md-to-pdf.js <in.md> [out.pdf]` | export a Markdown report to PDF (needs Playwright + Chromium) | `--html out.html` `--paper Letter\|A4` `--meta "line under the title"` `--repo-url URL` (relative links point at the project's GitHub repository; set this for a fork) |
 
 **Notes**
@@ -215,7 +241,7 @@ Validation cases: `calm`, `wind0`, `wind90`, `wind180`, `cold`, `hot`, `gust`, `
 | `src/analysis/` | trim, performance and budgets, trade study, requirement checks, campaign, control-authority screen, lifting line, parameter registry and uncertainty study, preliminary structures (`structures.js`), flown loads and fatigue (`flownLoads.js`) |
 | `src/ui/`, `index.html` | browser app: `main.js` (entry), `panels.js` (sidebar, parameter editor, gallery), `placementUi.js`, `analysisView.js` (Analysis tab, Web Worker), `scene.js` / `aircraftMesh.js` / `hud.js` (three.js view), `plots.js`, `format.js`, `coords.js`, `mock.js` (fallback) |
 | `scripts/` | command-line tools; `scripts/placement-performance/` holds the placement study's performance generators |
-| `tests/` | 72 test files (unit, property, integration and UI tests) |
+| `tests/` | 76 test files (unit, property, integration and UI tests) |
 | `maps/`, `examples/parts/` | example mission map (Stanford, terrain, obstacles, geofence) and an example CAD parts file |
 | `docs/` | reports, references, research notes, the placement study (`docs/placement-study/`), campaign, trade-study, uncertainty, validation and verification results |
 | `vendor/` | vendored three.js r160 and its licence |
