@@ -72,7 +72,7 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 4. **Physics, control, vehicle or analysis changes invalidate campaign caches** through the code tag (PROJECT_GUIDE §8.6). That is intended; budget the re-fly.
 5. **Carry-over** of cached records to a new tag (`scripts/placement-carry-over.js`) only with a code-path proof that the change cannot reach those runs **and** a bit-identity sample (see `docs/placement-study/results/swirl-fix.md` §3–5, §13).
 6. **Regenerate dependent results after a physics or control change**, in order: `validate.js` matrix → seed sweep → `trade-study.js` → other studies. The golden test (`tests/integration.test.js`) fails until the matrix is regenerated.
-7. **Rebuild `dist/sky3-evtol-sim.html`** (`npm run bundle`) after any change to `src/`, `index.html` or `vendor/`. No test checks it.
+7. **Rebuild `dist/sky3-evtol-sim.html`** (`npm run bundle`) after any change to `src/`, `index.html` or `vendor/`. No test checks it. The hosted app is https://raw.githack.com/ManvikPasula/sky3-evtol-sim/main/dist/sky3-evtol-sim.html, which serves that file from `main` (not Vercel): it updates only when a rebuilt `dist/` reaches `main`, and raw.githack may cache it for a few minutes.
 8. **As-run records stay as written** (research notes, `PHYSICS_AUDIT.md`, PLAN text, finished reports' results). Add a short dated note at the top instead.
 
 ## Keep the docs in sync
