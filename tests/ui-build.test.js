@@ -233,3 +233,48 @@ test('tilt-2p2: model → document → params.parts → buildVehicle keeps mass,
   const m5 = buildVehicle(p5);
   close(m5.mass, m.mass - (offPart.mass + doc.components.filter((c) => c.group === 'gear').reduce((a, c) => a + c.mass, 0) - 40) / 1000, 0.07, 'mass after off / removed / added (the generated wiring item scales with the rest)');
 });
+
+test('re-applying a document reloaded after a CAD import works (wiring + misc is never a changed group)', () => {
+  const p0 = getPreset('tilt-2p2');
+  const base = B.docFromModel(buildVehicle(p0), exportDroneCom);
+  const gen = B.docGroups(base);
+  const doc = structuredClone(base);
+  doc.components.push({ id: 'cad0', name: 'gps puck', group: 'avionics', role: 'gnss', on: true, mass: 60, pos: [100, 0, 50], rot: [0, 0, 0], size: [20, 20, 20], shape: 'box' });
+  const m1 = buildVehicle(B.docToParams(p0, doc, partsFromJson, { groups: B.changedGroups(doc, base), baseGroups: gen }));
+  // the view reloads the document from the rebuilt vehicle: its wiring item grew with the added mass
+  const doc2 = B.docFromModel(m1, exportDroneCom);
+  const groups = B.changedGroups(doc2, base);
+  assert.ok(!groups.includes('wiringMisc'), `changed groups ${groups}`);
+  const m2 = buildVehicle(B.docToParams(p0, doc2, partsFromJson, { groups, baseGroups: gen }));
+  assert.ok(Math.abs(m2.mass - m1.mass) < 1e-9, `mass ${m2.mass} vs ${m1.mass}`);
+  assert.ok(m2.components.some((c) => c.group === 'wiringMisc' && !c.cad), 'the generator still places the wiring + misc allowance');
+});
+
+test('mesh import "replace everything": only mesh parts fly, applied as the whole design', async () => {
+  const { parseMesh, meshToParts } = await import('../src/vehicle/mesh.js');
+  const v = [[0, 0, 0], [200, 0, 0], [200, 100, 0], [0, 100, 0], [0, 0, 50], [200, 0, 50], [200, 100, 50], [0, 100, 50]];
+  const F = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const stl = (n) => `solid ${n}\n` + F.map((f) => `facet normal 0 0 0\nouter loop\n${f.map((i) => `vertex ${v[i].join(' ')}`).join('\n')}\nendloop\nendfacet`).join('\n') + `\nendsolid ${n}\n`;
+  const p0 = getPreset('tilt-2p2');
+  const doc = B.docFromModel(buildVehicle(p0), exportDroneCom);
+  const add = (name, grams, at) => {
+    const { parts } = meshToParts(parseMesh(stl(name), name + '.stl').objects, { units: 'mm', masses: { [name]: grams } });
+    B.shiftParts(parts, at.map((x, k) => x - parts[0].pos[k]));
+    doc.components.push(...parts.map((q, i) => B.normPart(q, doc.components.length + i)));
+  };
+  const nGen = doc.components.length;
+  assert.equal(B.switchOffNonMesh(doc), nGen);
+  add('airframe', 6000, [-100, 0, 0]);
+  assert.equal(B.switchOffNonMesh(doc), 0, 'a second file keeps the first mesh');
+  add('pack', 1800, [50, 0, -20]);
+  const m = buildVehicle(B.docToParams(p0, doc, partsFromJson));          // whole design (replaceGroups ['*'])
+  close(m.mass, 7.8, 1e-9, 'only the two meshes (no generated masses, no wiring allowance)');
+  assert.ok(m.components.every((c) => c.cad), 'every component is a CAD part');
+  // CG in sim FRD (m): drone-com x fwd / z up at the datum origin
+  close(m.cgDatum[0], (6 * -0.1 + 1.8 * 0.05) / 7.8, 1e-6, 'cg x');
+  close(m.cgDatum[2], (1.8 * 0.02) / 7.8, 1e-6, 'cg z (down)');
+  // switching a generated part back on (e.g. the battery) brings it back
+  const batt = doc.components.find((c) => c.group === 'battery' && !c.mesh);
+  batt.on = true;
+  close(buildVehicle(B.docToParams(p0, doc, partsFromJson)).mass, 7.8 + batt.mass / 1000, 1e-9, 'battery back on');
+});

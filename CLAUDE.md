@@ -24,7 +24,7 @@ Read this first, then [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) (context, h
 | `src/analysis/` | `trim.js`, `performance.js`, `tradestudy.js`, `requirements.js`, `authority.js`, `liftingline.js`, `uncertainty.js`, `campaign.js`, `structures.js`, `flownLoads.js`, `suggest.js` (configuration suggestions, CG optimizer) |
 | `src/ui/`, `index.html` | browser app (`main.js` entry; `mock.js` fallback); Build view `buildView.js`/`buildModel.js`, Autonomy view `autonomyView.js`/`autonomy.js` |
 | `scripts/` | CLIs (validation, studies, campaigns, bundle, server, smoke test, PDF) |
-| `tests/` | 76 files, 826 tests, one file per topic |
+| `tests/` | 76 files, 829 tests, one file per topic |
 | `docs/` | documentation and **committed results** (see the document map in the guide) |
 | `vendor/`, `dist/`, `dev/` | three.js r160; committed single-file build; `dev/scene-demo.html` test bench |
 
@@ -35,7 +35,7 @@ Data flow: `getPreset(id)` → `buildVehicle(params)` → `createPhysics(model)`
 | Task | Command | Time |
 |---|---|---|
 | Dev server | `npm start` → http://localhost:8080 (`node scripts/serve.js 9000` or `PORT=9000`) | instant |
-| All tests | `npm test` | 826 tests, ~4 min idle, 6–7 min shared |
+| All tests | `npm test` | 829 tests, ~4 min idle, 6–7 min shared |
 | One test file | `node --test tests/vehicle.test.js` | seconds to minutes |
 | One mission | `node scripts/run-mission.js tilt-2p2 transition-test` | ~11 s |
 | One validation cell | `node scripts/validate.js tilt-2p2 --cases calm --no-write --workers 1` | ~12 s |
@@ -118,7 +118,7 @@ Full tables (every study, its outputs, times, workers): PROJECT_GUIDE §7, [docs
 - `serve.js`: the `PORT` variable wins over the port argument. `ui-smoke.js` has a timing-sensitive frame-gap check: run it on an idle machine.
 - `setBatteryCurrentHint` in `src/physics/model.js` is a no-op (still called by `src/analysis/authority.js`, the authority screen).
 - **The finished placement study is locked to today's `tilt-2p2`.** `tests/placements.test.js` and `tests/placement-performance.test.js` compare the current preset with the committed study outputs, so any change to a `tilt-2p2` value fails them. Re-running the study or changing the lock tests is a team decision (PROJECT_GUIDE §8.8).
-- The bundle is 3,914 KiB (about 3.82 MiB) of its 4 MiB limit (`scripts/bundle.js` fails above it); the embedded worker is comment-stripped by default (`--keep-worker-comments` turns that off, and the file then goes over the limit).
+- The bundle is 3,918 KiB (about 3.83 MiB) of its 4 MiB limit (`scripts/bundle.js` fails above it); the embedded worker is comment-stripped by default (`--keep-worker-comments` turns that off, and the file then goes over the limit).
 
 ## Where to look first
 

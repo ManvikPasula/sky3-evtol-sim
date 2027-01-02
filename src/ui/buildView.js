@@ -1128,8 +1128,18 @@ export function createBuildView(root, ctx) {
       const off = objs.length > 1 ? [0, 0, 0] : (com || [0, 0, 0]).map((v) => Math.round(v));
       const dens = { v: 1250 };
       const roleOf = (n) => guessRole(n);
-      // default: add the parts; replacing a generated group (switching its parts off) is the user's choice
+      // default: add the parts; replacing a generated group (switching its parts off) or the whole design is the user's choice
       const rep = groupSelect('');
+      const mode = h('select', { class: 'mini-select', title: 'Add the mesh to the design, or let it replace every mass the simulator generated' },
+        h('option', { value: 'add' }, 'add to the design'), h('option', { value: 'replace' }, 'replace everything in the simulator'));
+      const modeHint = h('p', { class: 'muted small', hidden: true },
+        'Replace everything: every part that did not come from a mesh is switched off (switch any back on in the parts list, e.g. the battery or motors if the mesh is only the airframe) and Apply switches to "whole design (*)", so the simulator uses only these masses; the generated wiring allowance is dropped. Wing, rotor and tail geometry for the aerodynamics still come from the design parameters. Place the mesh so the CAD origin lands on the sim datum (front wing-root quarter chord) with the offset. A single body is taken as uniform density: for a realistic CG and inertia export the bodies separately (several STLs, or one OBJ with several objects) and enter weighed masses.');
+      const syncMode = () => {
+        const r = mode.value === 'replace';
+        rep.disabled = r; modeHint.hidden = !r;
+        if (r && place.value !== 'cad') { place.value = 'cad'; for (let k = 0; k < 3; k++) { off[k] = 0; offIns[k].value = '0'; } }
+      };
+      mode.addEventListener('change', syncMode);
       const rows = objs.map((o) => {
         const mIn = h('input', { type: 'number', step: '0.1', min: '0', class: 'bv-num', placeholder: 'from density' });
         mIn.addEventListener('keydown', (e) => e.stopPropagation());
@@ -1137,6 +1147,7 @@ export function createBuildView(root, ctx) {
         rSel.value = ROLES.includes(roleOf(o.name)) ? roleOf(o.name) : 'structure';
         return { o, mIn, rSel };
       });
+      const offIns = [0, 1, 2].map((k) => numIn(off[k], (v) => { off[k] = v; }, { step: '1' }));
       const info = h('p', { class: 'small' });
       const updInfo = () => {
         const s = { mm: 1, cm: 10, m: 1000, in: 25.4 }[units.value];
@@ -1147,9 +1158,11 @@ export function createBuildView(root, ctx) {
       const ov = overlay(`Import mesh: ${fileName}`, [info,
         h('div', { class: 'bv-form' },
           h('label', {}, 'Units'), units, h('label', {}, 'Up axis'), up, h('label', {}, 'Placement'), place,
-          h('label', {}, 'Offset (mm)'), h('div', { class: 'bv-tri' }, [0, 1, 2].map((k) => numIn(off[k], (v) => { off[k] = v; }, { step: '1' }))),
+          h('label', {}, 'Offset (mm)'), h('div', { class: 'bv-tri' }, offIns),
           h('label', {}, 'Density (kg/m³)'), numIn(dens.v, (v) => { dens.v = Math.max(1, v); }, { step: '10', title: 'Used when no mass is entered (solid PLA ≈ 1240; printed parts with infill weigh less: weigh them)' }),
+          h('label', {}, 'Mode'), mode,
           h('label', {}, 'Replaces generated group'), rep),
+        modeHint,
         h('table', { class: 'data-table mini' }, h('thead', {}, h('tr', {}, h('th', {}, 'Object'), h('th', {}, 'Triangles'), h('th', {}, 'Model'), h('th', {}, 'Mass (g)'), h('th', {}, 'Role'))),
           h('tbody', {}, rows.map(({ o, mIn, rSel }) => h('tr', {}, h('td', {}, o.name), h('td', {}, o.triCount.toLocaleString()), h('td', { title: o.props.warnings.join('\n') }, o.props.closed ? 'solid' : 'shell (open mesh)'), h('td', {}, mIn), h('td', {}, rSel))))),
         h('p', { class: 'muted small' }, 'Mass: the weighed value when entered, else density × volume (open meshes: area × 2 mm wall). The inertia tensor comes from the mesh. The 3-D view draws at most 20 000 triangles.'),
@@ -1173,14 +1186,20 @@ export function createBuildView(root, ctx) {
           S.meshGeo.set(np.id, geo);
           added.push(np);
         });
-        if (rep.value) for (const p of S.doc.components) if (p.group === rep.value) p.on = false;
+        const replaceAll = mode.value === 'replace';
+        if (replaceAll) B.switchOffNonMesh(S.doc);
+        else if (rep.value) for (const p of S.doc.components) if (p.group === rep.value) p.on = false;
         S.doc.components.push(...added);
         S.sel = added[0]?.id || S.sel;
+        if (replaceAll && S.applyMode !== 'all') { S.applyMode = 'all'; applySel.value = 'all'; }
         commit();
+        if (replaceAll) { renderState(); schedulePreview(0); }
         ov2.remove();
         fit();
         for (const w of res.warnings.filter((x) => !/units not given/.test(x)).slice(0, 3)) P.toast(w, 'warn', 6000);
-        P.toast(`Imported ${added.length} mesh part${added.length > 1 ? 's' : ''} (${fmt(res.totalMass, 1)} g): press Apply to simulator, then fly`, 'success', 4500);
+        P.toast(replaceAll
+          ? `Imported ${added.length} mesh part${added.length > 1 ? 's' : ''} (${fmt(res.totalMass, 1)} g) replacing the generated design (apply mode: whole design): check the mass and CG, then Apply to simulator`
+          : `Imported ${added.length} mesh part${added.length > 1 ? 's' : ''} (${fmt(res.totalMass, 1)} g): press Apply to simulator, then fly`, 'success', 5500);
         resolve(added.length);
       } }, 'Import')]);
       ov.querySelector('.bv-dialog .btn.primary')?.focus();
@@ -1219,7 +1238,7 @@ export function createBuildView(root, ctx) {
 
   return {
     show, hide, resize, importFile, apply, fit, select, runSuggest, undo, redo,
-    get doc() { return S.doc; }, get report() { return S.report; }, get suggestions() { return S.sugg; }, get dirty() { return S.dirty; },
+    get doc() { return S.doc; }, get report() { return S.report; }, get suggestions() { return S.sugg; }, get dirty() { return S.dirty; }, get applyMode() { return S.applyMode; },
     /** Smoke test / console: move a part by name or id (mm, document frame) as a numeric edit would. */
     movePart(nameOrId, d) {
       const p = S.doc.components.find((q) => q.id === nameOrId || q.name === nameOrId);

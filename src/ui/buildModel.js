@@ -15,6 +15,7 @@
 //   docFromModel(model, exportDroneCom)      working document of a built vehicle (replaceGroups ['*'])
 //   docToParams(params, doc, { groups, baseGroups })  params with params.parts from the document (partsFromJson injected)
 //   changedGroups(doc, base)                 groups that differ from the generated design (the default 'Apply' set)
+//   switchOffNonMesh(doc)                    "replace everything" on a mesh import: every non-mesh part switched off
 //   simToDoc / docToSim                      positions: sim datum frame (m, FRD) ↔ document (mm, FLU)
 //   applyMove(doc, change), applyParam(params, change)   suggestion changes (src/analysis/suggest.js)
 //   toCsv(doc), parseCsv(text), csvToParts(text, lenF, massF)
@@ -213,7 +214,8 @@ export function docToParams(params, doc, partsFromJson, { groups = null, baseGro
 
 /**
  * Groups whose parts differ from the generated design `base` (a document of the model built without params.parts):
- * a part moved, turned, resized, re-massed, switched off, added or removed. 'Apply' in the default mode replaces only
+ * a part moved, turned, resized, re-massed, switched off, added or removed ('wiringMisc' never counts: that allowance follows
+ * the other masses and is regenerated). 'Apply' in the default mode replaces only
  * these groups, so the generator keeps every other group (and follows later parameter edits there). Parts without a
  * group (or with a group the generator does not have) are always applied and do not count here. Tolerances: 0.01 mm, 0.01°, 0.001 g.
  */
@@ -230,13 +232,25 @@ export function changedGroups(doc, base) {
   const gen = new Set(base.components.map((p) => p.group).filter(Boolean));
   for (const p of doc.components) {
     if (!p.group || !gen.has(p.group)) continue;   // added parts replace nothing
+    if (p.group === 'wiringMisc') continue;         // the wiring + misc allowance follows the other masses (locked here)
     const k = kd(p);
     const q = bm.get(k);
     seen.add(k);
     if (!q || !same(p, q)) out.add(p.group);
   }
-  for (const [k, q] of bm) if (!seen.has(k)) out.add(q.group);
+  for (const [k, q] of bm) if (!seen.has(k) && q.group !== 'wiringMisc') out.add(q.group);
   return [...out].sort();
+}
+
+/**
+ * 'Replace everything' for a mesh import: switch off every part that did not come from a mesh (the generated design and
+ * other non-mesh parts), keeping earlier mesh imports, so several files dropped together build up the new design.
+ * Returns the number of parts switched off. The caller also sets the apply mode to the whole design (replaceGroups ['*']).
+ */
+export function switchOffNonMesh(doc) {
+  let n = 0;
+  for (const p of doc.components) if (!p.mesh && p.on) { p.on = false; n++; }
+  return n;
 }
 
 /** Document position change of a suggestion { kind: 'move', component, delta: [dx, dy, dz] (m, sim FRD) }; returns the part or null. */

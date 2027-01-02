@@ -164,3 +164,15 @@ test('export: sim cylinders become drone-com cylinders along the same axis', () 
   assert.ok(rel < 0.25, `boom Iyy from shape ${back[1][1]} vs exact ${exact[1][1]}`);
   assert.ok(Math.abs(d.size[2] - Math.max(...d.size)) < 1e-9, `cylinder length on z: ${d.size}`);
 });
+
+test("replaceGroups 'wiringMisc' is accepted (the builder adds that group after the parts) and drops the allowance", () => {
+  const p = getPreset('tilt-2p2');
+  const base = buildVehicle(p);
+  const wm = base.components.find((c) => c.group === 'wiringMisc');
+  p.parts = { replaceGroups: ['wiringMisc'], items: [{ name: 'harness', group: 'wiringMisc', mass: 0.3, pos: [0.1, 0, 0.02] }] };
+  const m = buildVehicle(p);
+  assert.ok(!m.components.some((c) => c.group === 'wiringMisc' && !c.cad), 'generated allowance dropped');
+  assert.ok(Math.abs(m.mass - (base.mass - wm.mass + 0.3)) < 1e-9);
+  p.parts = { replaceGroups: ['foo'], items: [] };
+  assert.throws(() => buildVehicle(p), /'foo' match no generated component/);
+});

@@ -182,7 +182,9 @@ export function applyParts(comps, parts, servoNames = [], tiltServos = null) {
   if (!parts) return { replacedAll: false, removed: 0, added: 0, unmatchedGroups: [] };
   const rg = new Set(groupList(parts.replaceGroups));
   const all = rg.has('*');
-  const present = new Set(comps.map((c) => c.group));
+  // 'wiringMisc' is valid although it is not in comps yet: the builder adds the wiring + misc allowance after the parts
+  // (at the CG of the other masses); replacing it drops that allowance (replacedAll)
+  const present = new Set([...comps.map((c) => c.group), 'wiringMisc']);
   const unmatchedGroups = [...rg].filter((g) => g !== '*' && !present.has(g));
   if (unmatchedGroups.length) throw new Error(`parts: replaceGroups ${unmatchedGroups.map((g) => `'${g}'`).join(', ')} match no generated component (groups: ${[...present].sort().join(', ')}, or '*')`);
   let removed = 0;

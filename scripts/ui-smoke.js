@@ -244,6 +244,23 @@ async function buildAndAutonomy(page, shot) {
   await page.click('text=Remove CAD parts from the design');
   await sleep(500);
   check(await page.evaluate(() => !sky3.params.parts), 'design back to the generated mass model');
+  // STL import with "replace everything": only the mesh masses fly (whole design), then back to the generated design
+  await page.evaluate(`(() => { const buf = (${STL_IN_PAGE})(2000, 150, [-60, 0, 0]); window.__imp = sky3.build.importFile(new File([buf], 'whole airframe.stl')); })()`);
+  await page.waitForSelector('.bv-dialog', { timeout: 15000 });
+  await page.fill('.bv-dialog tbody input[type=number]', '7500');
+  await page.selectOption('.bv-dialog select[title^="Add the mesh"]', 'replace');
+  await page.click('.bv-dialog .btn.primary');
+  await page.evaluate(() => window.__imp);
+  await sleep(300);
+  await page.click('text=Apply to simulator');
+  await sleep(800);
+  const rp = await page.evaluate(() => ({ mass: sky3.model.mass, rg: sky3.params.parts?.replaceGroups, on: sky3.build.doc.components.filter((p) => p.on).length, mode: sky3.build.applyMode }));
+  check(Math.abs(rp.mass - 7.5) < 1e-6 && JSON.stringify(rp.rg) === '["*"]' && rp.on === 1 && rp.mode === 'all', `STL "replace everything": model mass ${rp.mass.toFixed(3)} kg, replaceGroups ${JSON.stringify(rp.rg)}, ${rp.on} part on, apply mode ${rp.mode}`);
+  await page.click('[data-btab="files"]');
+  await page.click('text=Remove CAD parts from the design');
+  await sleep(500);
+  await page.evaluate(() => { const s = document.querySelector('.bv-bar select[title^="What"]'); s.value = 'auto'; s.dispatchEvent(new Event('change')); });
+  check(await page.evaluate(() => !sky3.params.parts && sky3.build.doc.components.every((p) => p.on)), 'design back to the generated mass model (all parts on)');
 
   // ---- Autonomy view: the pass-through template runs for a few seconds with no errors
   await page.click('.vtab[data-view="autonomy"]');

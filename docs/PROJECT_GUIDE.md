@@ -208,7 +208,7 @@ The reports agree on the measurements that matter most (section 10.1): a thrust 
 | `src/ui/`, `index.html` | the browser app | `main.js` (entry, hash, keys, exports), `panels.js` (sidebar, parameter editor, gallery), `placementUi.js`, `analysisView.js` (Analysis tab, Web Worker), `scene.js`, `aircraftMesh.js`, `hud.js` (three.js view), `plots.js`, `format.js`, `coords.js`, `mock.js` (fallback back-end) |
 | `scripts/` | command-line tools (section 7) | `validate.js`, `trade-study.js`, `campaign.js`, `placement-campaign.js`, `run-mission.js`, `bundle.js`, … |
 | `scripts/placement-performance/` | placement-study performance analysis (`.mjs`) | `generate.mjs`, `composite-*.mjs`, `lib.mjs` |
-| `tests/` | 76 test files, 826 tests (`node:test`) | one file per topic, e.g. `vehicle.test.js`, `integration.test.js` |
+| `tests/` | 76 test files, 829 tests (`node:test`) | one file per topic, e.g. `vehicle.test.js`, `integration.test.js` |
 | `docs/` | all documentation and committed results | section 6 |
 | `vendor/`, `dist/`, `dev/` | vendored three.js r160; the committed single-file build; a 3-D scene test bench (`dev/scene-demo.html`) | |
 
@@ -362,7 +362,7 @@ Run everything from the repository root with **Node 22**. Times were measured on
 
 ### 7.2 Run the tests
 
-- `npm test`: 826 tests in 76 files. About **4 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 30–40 s on an idle machine and up to 3 min when the machine is shared.
+- `npm test`: 829 tests in 76 files. About **4 min** on an idle 4-core machine, 6–7 min when the machine is shared. The slowest single test (a tilt-2p2 delivery mission) takes about 30–40 s on an idle machine and up to 3 min when the machine is shared.
 - One file: `node --test tests/vehicle.test.js`.
 - The golden test in `tests/integration.test.js` re-flies one matrix cell and must reproduce `docs/validation/mission-matrix.json` exactly. A physics or control change that moves results fails it until the matrix is regenerated.
 
@@ -439,7 +439,7 @@ Read the usage comment at the top of each script instead.
 
 ### 7.8 Build the single file and export a PDF
 
-- **Bundle:** `npm run bundle` (same as `node scripts/bundle.js`) writes `dist/sky3-evtol-sim.html` in under 1 s. Options: `--out FILE`, `--strip`, `--keep-worker-comments` (the embedded worker program is comment-stripped by default), `--artifact` (a build for sandboxed hosts that shows export text to copy instead of downloading). The file is 3,914 KiB (about 3.82 MiB) of a 4 MiB limit. No test checks that the committed copy matches the sources, so **rebuild it after any change to `src/`, `index.html` or `vendor/`**.
+- **Bundle:** `npm run bundle` (same as `node scripts/bundle.js`) writes `dist/sky3-evtol-sim.html` in under 1 s. Options: `--out FILE`, `--strip`, `--keep-worker-comments` (the embedded worker program is comment-stripped by default), `--artifact` (a build for sandboxed hosts that shows export text to copy instead of downloading). The file is 3,918 KiB (about 3.83 MiB) of a 4 MiB limit. No test checks that the committed copy matches the sources, so **rebuild it after any change to `src/`, `index.html` or `vendor/`**.
 - **Browser smoke test:** `node scripts/ui-smoke.js` (90 checks; starts its own server), `--bundle` (97 checks against the single file) or `--views-only` (the Build and Autonomy views and the layout checks only). Needs Playwright and Chromium. Its frame-gap check is timing-sensitive, so run it on an otherwise idle machine.
 - **PDF:** `node scripts/md-to-pdf.js docs/MOTOR_PLACEMENT_STUDY.md docs/MOTOR_PLACEMENT_STUDY.pdf`. Needs Playwright and Chromium (`--html out.html` writes the HTML if they are missing). Relative links become links to the project's GitHub repository; pass `--repo-url URL` for a fork. Other options: `--paper Letter|A4`, `--meta "line under the title"`.
 - **If a script says Playwright is not installed:** Playwright must be resolvable by `require()`. If it is installed globally, prefix the command with `NODE_PATH=$(npm root -g)`, for example `NODE_PATH=$(npm root -g) node scripts/md-to-pdf.js docs/X.md docs/X.pdf`. Otherwise install it outside the repository; never add it to `package.json`. The same applies to `ui-smoke.js`.
